@@ -16,7 +16,7 @@
   <a href="https://lihaoze123.github.io/xcpc-workstation/"><img src="https://img.shields.io/badge/Docs-%E5%9C%A8%E7%BA%BF%E6%96%87%E6%A1%A3-0B6989" alt="在线文档" /></a>
   <a href="https://github.com/lihaoze123/xcpc-workstation/releases"><img src="https://img.shields.io/github/v/release/lihaoze123/xcpc-workstation?include_prereleases&label=Release&color=0B6989" alt="Release" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-52525B" alt="License" /></a>
-  <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-52525B" alt="Platform" />
+  <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20macOS-52525B" alt="Platform" />
   <img src="https://img.shields.io/badge/QQ%E7%BE%A4-1134941278-0B6989" alt="QQ 群 1134941278" />
 </p>
 
@@ -28,13 +28,14 @@
 
 ## 核心特性
 
-- **零 TeX 环境，毫秒级实时预览**：基于原生 [Typst](https://typst.app/) 引擎与分块增量光栅化，无需安装数 GB 的 TeX Live。内置对齐 `olymp.sty` 中文版的 `olymp-classic`、高度还原 CCF CSP/NOI 官方版式的 `cnoi-classic` 与 `minimal` 三套声明式模板，支持单题、带封面与试题列表的整本试题册、可选奇偶留白页、跨页样例表与 A4 题解册；并内置 `cetz`、`pinit`、`mannot` 等离线回退包与 `templates/preamble.typ` 自定义宏。
-- **本地 Polygon（传统题 / 交互题 / 多轮通信 / OI 子任务）**：基于本机原生 `g++` / `clang++` 与内置最新版 `testlib.h`，提供编译/生成/运行三级内容哈希缓存与轻量进程监控。完整支持：
+- **零 TeX 环境，毫秒级实时预览**：基于原生 [Typst](https://typst.app/) 引擎与分块增量光栅化，无需安装数 GB 的 TeX Live。内置对齐 `olymp.sty` 中文版的 `olymp-classic`、高度还原 CCF CSP/NOI 官方版式的 `cnoi-classic` 与 `minimal` 三套声明式模板，支持声明式排版模板插件、独立题解模板（`editorial-template`）、带封面与试题列表的整本试题册、可选奇偶留白页、跨页样例表与 A4/演示文稿题解册；并离线内置 `cetz`、`pinit`、`mannot` 与 `touying:0.8.0` 等包及 `templates/preamble.typ` 自定义宏。
+- **题目构建与验收（传统题 / stdio 交互 / 函数式交互 / 多轮通信 / OI 子任务）**：基于本机原生 `g++` / `clang++` 与内置最新版 `testlib.h`，提供编译/生成/运行三级内容哈希缓存与轻量进程监控。完整支持：
   - **传统题**：内置标准 Checker 家族（`wcmp`/`ncmp`/`fcmp`/`lcmp`/`rcmp4`/`rcmp6`/`rcmp9`/`yesno`/`nyesno`）与自定义 `checker.cpp`、`validator.cpp` 及自测、声明式 `[[test]]` 生成器与对拍（`stress`）；
   - **stdio 交互题与多轮通信题（`runs = N`）**：双管道代理录制截断双向交互日志（`→` / `←`），精准区分 CPU `TLE` 与未 flush 死锁 `ILE`，支持交互器直判或 `checker` 二段复判以及多轮累计 CPU 计时；
+  - **函数式交互题（`grader/`）**：零新增 `problem.toml` 必填字段，与 `interactor.cpp`、`runs`、`[[subtask]]` 完全正交，同时支持单进程与双进程分离式函数交互/通信；仅传 `-I grader/` 隔离头文件、自动联编对拍/内存检查/验题人代码，并在 `--strict` 下强制校验 `sample_grader.cpp` 与标程联合编译；
   - **OI 子任务与部分分（`[[subtask]]`）**：支持 `min`（捆绑）/ `sum`（按点均分）、DAG 前置依赖、`testlib.h` `quitp` 部分分比例、`validator --group <id>` 自动分组校验与部分分解得分断言；
   - **双档门禁与「动静分离」**：开发态支持局部子集调试，`--strict` 严格验收强制通过自测、全量过检与标程时限余量检查；`xcpc check`、定稿与导出仅核对验收哈希，不暗中编译跑数。
-- **Polygon / DOMjudge / Hydro 生态数据包流转**：一键导入 Polygon 单题或整场比赛 ZIP（LaTeX 题面自动转 Markdown，完整导入 `interactor`、`run-count` 与 `groups` 子任务）；一键导出 DOMjudge 与 Hydro 最小集合 ZIP（自动剔除内部解法/生成器，内嵌 Typst 题面 PDF，支持交互题与 Hydro OI 子任务 `config.yaml`）。
+- **Polygon / DOMjudge / Hydro 生态数据包流转**：一键导入 Polygon 单题或整场比赛 ZIP（LaTeX 题面自动转 Markdown，完整导入 `interactor`、`run-count` 与 `groups` 子任务）；一键导出 DOMjudge 与 Hydro 最小集合 ZIP（自动剔除内部解法/生成器，内嵌 Typst 题面 PDF，支持交互题、函数式交互库与附件及 Hydro OI 子任务 `config.yaml`）。
 - **大规模题库组织、活引用组卷与多人 Git 协同**：全部项目数据以纯文本 Markdown + TOML 存储在开放目录中，个人配置与 `.xcpc/` 本地缓存彻底隔离；题库中心提供持久化分组侧栏、动态视图分组、多选与批量操作（加赛 / 归组 / 批量严格验收 / 批量导出）以及 `Ctrl+K` 分组配额与 `>` 动作检索；比赛以活引用组卷，定稿后将源文件、生效模板与两本 PDF 写入 `snapshot/` 永久只读复现。
 - **活体板子书（Living TRD）与可验证算法模板库**：开放目录 `snippets/` 与 `trds/` 同源管理代码、数学说明与验板脚本；自动解析 `#include` 依赖 DAG，提供一键单文件 C++ 展开器（`xcpc bundle`）、KACTL++ 逐行累计校验短哈希、三源自动验板（自测 / 题库 / Library Checker 按需缓存），以及 `trd-compact`（横向 A4 三栏紧凑风）与 `trd-book` 印刷级模板，支持可逆定稿归档。
 - **高密度训练看板与多平台 OJ 同步**：内置 Codeforces / AtCoder 增量同步，运行时自动合并外部提交与本地 `training/logs.jsonl` 记录（训练状态不污染题库文件）。提供全局时间窗、双模式年度热力图、Rating 走势曲线、难度突破趋势（P75 / P90）、难度与标签下钻分布、近期比赛日历、提交检索与题解聚合。
@@ -72,10 +73,11 @@
 |---|---|---|
 | **Windows (x86_64)** | `xcpc-workstation-*-windows-x86_64-setup.exe` | Inno Setup 每用户安装器（免管理员权限，可选将 `xcpc` 加入 PATH，支持应用内自动更新） |
 | **Windows (x86_64)** | `xcpc-workstation-*-windows-x86_64.zip` | 绿色便携包（含桌面端与 `xcpc.exe`） |
+| **macOS (Apple Silicon)** | `xcpc-workstation-*-macos-aarch64.dmg` / `.tar.gz` | 拖拽安装镜像（`.app` 内置 `xcpc` CLI）；`.tar.gz` 支持应用内自动更新 |
 | **Debian / Ubuntu** | `xcpc-workstation_*_amd64.deb` | `sudo apt install ./xcpc-workstation_*_amd64.deb` |
 | **Arch Linux** | `xcpc-workstation-*-x86_64.pkg.tar.zst` | `sudo pacman -U xcpc-workstation-*-x86_64.pkg.tar.zst` |
 | **Linux 通用** | `xcpc-workstation-*-linux-x86_64.AppImage` / `.tar.gz` | AppImage 赋权即可运行；`.tar.gz` 支持应用内自动更新 |
-| **纯 CLI / MCP** | `xcpc-cli-*-{linux,windows}-x86_64.{tar.gz,zip}` | 仅包含无头 `xcpc` 二进制，适合服务器与 Agent 环境 |
+| **纯 CLI / MCP** | `xcpc-cli-*-{linux,windows,macos}-*.{tar.gz,zip}` | 仅包含无头 `xcpc` 二进制，适合服务器与 Agent 环境 |
 
 > **Linux 运行依赖**：桌面端基于原生 GTK4 + WebKitGTK 6.0，`.deb` 与 `.pkg.tar.zst` 会自动声明依赖；使用 AppImage 或 `.tar.gz` 时请确保系统已安装 `gtk4` 与 `webkitgtk-6.0`。
 
@@ -164,7 +166,9 @@ xcpc plugin check ./my-tool
 - **Phase 3A–3D（已完成）**：本地 Polygon 全链路（原生 `g++`/`clang++` + 内置 `testlib.h`、三级内容哈希缓存、严格验收门禁、对拍、ASan/UBSan 体检、外部验题人零污染试跑与整场审计）、Polygon ZIP 导入与 DOMjudge / Hydro 最小集合 ZIP 导出、题库分组 / 批量操作、交互题 / 多轮通信题 / OI 子任务，以及官方出题 Skill。
 - **Phase 4A–4D（已完成）**：混合沙箱插件引擎（Core QuickJS + 强制 `pending_trust` 信任门 + 纯 Web `<WebView>` 沙箱 `ui.html`）、Codeforces / AtCoder 训练同步与高密度训练看板（双模式热力图、Rating 曲线、难度突破趋势、比赛日历、提交检索与题解聚合）、纯净插件化「工具」Tab、`@xcpc-workstation/plugin-sdk` + Vite 单文件工具链与独立官方插件仓库 [`xcpc-plugins`](https://github.com/lihaoze123/xcpc-plugins)。
 - **Phase 5A–5C（已完成，v0.5.0）**：活体板子书（Living TRD）与可验证算法模板库（`snippets/` 与 `trds/` 开放目录、依赖 DAG、单文件 C++ 展开器、KACTL++ 累计短哈希、自测/题库/Library Checker 三源验板、`trd-compact` / `trd-book` 模板、可逆定稿归档、桌面端「模板」空间及 CLI / MCP / `xcpc-trd-curator` Skill）。
-- **Phase 6A–6G（已完成，v0.6.0-beta.1）**：宿主框架升级至 NSH 0.7.1 与 `nshm` 生态模块（`nsh-icon` / `nsh-o11y`）、Core 解耦（`xcpc-app`）与 `sccache` / `thin` LTO 构建加速、独立多窗口 `nsh-o11y` 开发者诊断面板（实时指标、跨线程瀑布图与基线对比、结构化日志、Perfetto 导出），以及全套设计系统与桌面端 UI 焕新（集中式设计/排版/动效 Token、内嵌 Inter & JetBrains Mono、双层悬浮面板与核心视图打磨、三档空态/加载/错误与焦点环全覆盖、物理弹簧动效与 `prefers-reduced-motion` 支持）。
+- **Phase 6A–6G（已完成，v0.6.0）**：宿主框架升级至 NSH 0.7.1 与 `nshm` 生态模块（`nsh-icon` / `nsh-o11y`）、Core 解耦（`xcpc-app`）、独立多窗口 `nsh-o11y` 开发者诊断面板、全套设计系统与桌面端 UI 焕新（集中式设计/排版/动效 Token、物理弹簧动效），以及 Linux / Windows / macOS（Apple Silicon）三平台完整体验、极致内存优化与中英双语文档站。
+- **Phase 7A–7C（已完成，v0.7.0）**：Plugin API v2 正式落地——纯声明式 Typst 排版模板插件、独立题解排版模板与离线内置 Touying 0.8 演示引擎、QuickJS 与 WebView 统一工作区读投影及受控领域级写权限（`workspace_write`）、纯内存 Typst/LaTeX 渲染、内存 ZIP 与 SHA-256，同步发布 `@xcpc-workstation/plugin-sdk` `v0.3.0`。
+- **v0.7.1 增量更新（已完成，v0.7.1）**：原生支持**函数式交互题（`grader/`）**——单进程与双进程分离式函数交互/通信、`-I grader/` 头文件隔离与多源文件普通/Sanitizer 联编缓存、`sample_grader.cpp` 严格编译门禁、Hydro / DOMjudge 导出、桌面端「提交方式」正交切换与「交互库」文件标签页，以及 CLI `--grader` / `--sample-grader`、MCP 与出题 Skill 全链路打通。
 
 完整设计规格与阶段细节见 [`docs/`](./docs/README.md)（[产品规格](./docs/product.md)、[系统架构](./docs/architecture.md)、[题面版式](./docs/statement-style.md)、[设计系统](./docs/design-system.md)、[路线图](./docs/roadmap.md)）。
 
