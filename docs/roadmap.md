@@ -415,25 +415,49 @@
 
 **不做**（Phase 7 整体）：模板插件 QuickJS 编译期钩子或 AST 改写器、原始文件系统路径暴露、删除题目/比赛或比赛解冻写接口、剪贴板读取、`openExternal`、新增侵入式主界面 UI 插槽。
 
-## Phase 8：极简领域化 Git 与离线盲验流转（待实施，目标 v0.8.0）
+> 发布衔接：先以当前代码（`v0.7.0-beta.2`）稳定切出 **`v0.7.0` 正式版**，随后依次推进下述 `v0.7.1` 与 Phase 8。
 
-2026-11-28 `/grill-me` 对齐确认并正式排期，详细规格见 [specs/workspace-vcs-and-handoff.md](./specs/workspace-vcs-and-handoff.md)。在**零新增主导航**与**零新增配置字段**前提下，按 **8A → 8B** 两步推进：
+## v0.7.1 增量更新：函数式交互题（Grader / Stub）（待实施，目标 v0.7.1）
 
-### Phase 8A：极薄离线流转（`crates/xcpc-packages`）
+2026-11-29 `/grill-me` 对齐确认并正式排期，作为 Phase 3C 出题/评测链路的垂直能力补齐（不单独占用新 Phase 编号），详细规格见 [specs/functional-grader-interactive.md](./specs/functional-grader-interactive.md)。在零新增 `problem.toml` 必填字段的前提下，按 5 步连续闭环交付：
 
-- **导出盲验包（ZIP）**：严格白名单脱敏打包（仅含 `<比赛标题>-试题册.pdf` 与按题号命名的 `samples/A/...`，零剧透、不暴露内部 `slug`），提供比赛导出菜单、`xcpc export blind` 与 MCP `export_blind_bundle`；盲验人发回的代码直接对接现有「试跑验题人代码」闭环。
-- **从 XCPC 题目目录导入**：支持安全合入外部单题目录（含路径穿越与符号链接逃逸校验、slug 冲突防静默覆盖），提供题库导入菜单与 `xcpc import dir`。
+1. **Core 编译与构建链路（`xcpc-judge`、`xcpc-lint`）**：以 `grader/grader.cpp` 为约定的正交函数式联编模式（支持单进程 `Batch + grader` 与双进程 `grader + interactor.cpp` / 多轮通信 / 子任务叠加）；`-I <problem>/grader` 头文件隔离、多源文件普通与 Sanitizer 联编缓存及 C++ 标准协商、包哈希与 `samples/` 默认跳过；打通对拍、内存检查与外部验题人代码试跑；`--strict` 校验 `grader/sample_grader.cpp` 与标程 `std` 联合编译；补齐 `xcpc-lint` 章节与头文件非阻断 warning。
+2. **生态数据包导出（`xcpc-packages`）**：Hydro ZIP 导出写入 `testdata/`（含 `user_extra_files`）与 `additional_file/`（头文件 + 可选 `sample_grader.cpp`）并附编译提示 warning；DOMjudge ZIP 导出附带 `domjudge_functional_grader_unsupported` 结构化 warning。
+3. **CLI、MCP 与 App 外壳（`xcpc-app`、`xcpc-mcp`）**：补齐 `xcpc package init --grader [--sample-grader]`、JSON 输出字段扩展，以及 `grader/` 源码安全读写/删除接口。
+4. **桌面端出题 UI（`apps/desktop`）**：遵循 `authoring-ui-refactor.md`，在「题型」页增加正交控件「提交方式（完整程序 / 函数实现）」与摘要扩展，启用后在侧栏展示「交互库」入口与轻量文件标签页，联动状态浮层跳转与中英双语 i18n。
+5. **文档与 Skill 收尾**：更新 `skills/xcpc-problem-creator/`、中英双语 `website/` 文档，并同步修订本文件 Phase 3 与 [specs/phase-3c-interactive-communication-subtasks.md](./specs/phase-3c-interactive-communication-subtasks.md) 中原「不做函数式 `grader.cpp`」的范围说明。
 
-### Phase 8B：极简领域化 Git 主干闭环（`crates/xcpc-vcs`）
+**不做**：CMS / IOI TPS 等新外部 OJ 导出格式、CMS 专用命名管道 / FIFO `argv` 协议、C++ 以外语言的函数式 ABI 联编、自动将 `grader/*.h` 签名注入 `statement.md`、提交答案题与自定义 Judger。
 
-- 以系统 `git` CLI 轻量 wrapper 构建 `crates/xcpc-vcs`（零 C 依赖、复用本机 SSH / GCM / 代理、沿用「设置 → 工具链」探测）；
-- 桌面端补齐品牌页「从 Git 仓库克隆」、顶栏右侧「版本状态胶囊」与锚点「版本面板」（按题目/比赛/模板归组提交、隐藏暂存区双栏）、低频后台静默 `fetch`、显式主干同步与轻量冲突中止（`rebase --abort`）、以及单题/比赛工作室「历史」源码 `DiffView` 与原子安全恢复；
-- `xcpc-mcp` 仅暴露只读查询（`vcs_status` / `vcs_log` / `vcs_diff`），所有写操作永远由人触发。
+## Phase 8：个人训练成长体系——算法技能树与里程碑成就（待实施，目标 v0.8.0）
 
-**不做**（Phase 8 整体）：`libgit2` / `gix`、分支管理 UI、应用内三方冲突合并编辑器、历史版本 PDF 视觉 Diff、Git 托管平台 PR API、自建协作服务端与跨仓同步协议、新增任何工作区/题目/比赛配置字段。
+2026-11-29 `/grill-me` 对齐确认并正式排期（在 `v0.7.1` 函数式交互题完全闭环后集中推进），详细规格见 [specs/training-progression-skill-tree-and-achievements.md](./specs/training-progression-skill-tree-and-achievements.md)。按 **8A → 8B → 8C** 三步连续落地，8B 完成后可先切 `v0.8.0-beta.1` 实机验收，8C 收口后转正发布 `v0.8.0`：
+
+### Phase 8A：Core 引擎、默认 64 节点图谱与 CLI / MCP
+
+- `xcpc-domain` 落地三级统一声明式 TOML Schema、DAG 环检测、内置 `builtin:xcpc-default` 7 大领域 64 节点图谱与 18 项内置成就（10 阶梯实绩 + 5 显式高光彩蛋 + 3 隐藏彩蛋）；
+- `xcpc-sync` 实现全量历史归因（严守 CF 粗标签不污染细子节点、单向汇总不变量）、已验证 `snippets/` 加分联动、5 档熟练度推导（区分实绩与自评）、软前置「推荐下一步」、声明式成就求值器与真实达成日期回溯，以及 `oj_sync.db` 本地 `training_achievement_seen` 游标表（首次静默零轰炸）；
+- 支持工作区可选 `training/progression.toml` 与原子写入 `training/skill-states.toml`（永不写入 `problem.toml`）；
+- `xcpc-app` / `xcpc-mcp` 落地 `xcpc training progression` / `skill-set` 与 MCP `get_training_progression` / `set_skill_status`（遵守 `--read-only`）。
+
+### Phase 8B：桌面端「成长」界面与总览联动（完成后可切 `v0.8.0-beta.1`）
+
+- 训练 52pt 顶栏新增「成长」Tab（含 `5pt` 未阅红点）与 `[ 技能树 | 成就 ]` 分段及条件预设下拉框；
+- 实现零抖动三栏精密分栏「技能树」（左 `188px` 领域轨 + 中点阵蓝图横向 DAG 画布，全包围阶梯描边节点、纯 GPU `transform` 平移缩放、悬浮 HUD 与 `140ms` 悬停脉络高亮 + 右 `296px` 固定检查器与手动状态切换/提交钻取）；
+- 实现「成就」精密六边形线性徽记与一卡多阶网格（含筛选、隐藏彩蛋与一次性低幅度描边微光）；
+- 在「总览」页插入 `48px` 极薄「成长摘要条」，接入主动同步 / 记一题 / 模板验收后的单槽右下角合并 Toast 与中英双语 i18n。
+
+### Phase 8C：纯声明式 `TrainingPack` 插件生态与文档收口（转正 `v0.8.0`）
+
+- `xcpc-plugin` 新增 `PluginCapability::TrainingPack`（复用 Phase 7A 纯声明式无 JS、免 `pending_trust` 信任门模式，内置体量/路径/无环护栏），打通 `preset` 切换、`overlay` 叠加与插件禁用安全回退；
+- 扩展 `xcpc plugin init --kind training-pack`、`xcpc plugin check` 与 `xcpc plugin pack`；
+- `@xcpc-workstation/plugin-sdk` 增量升级至 `v0.3.1`（仅 `manifest.schema.json` 与文档增量，仓库内以脚手架与集成测试完成闭环验收，不在主仓额外维护示例包），同步更新 `docs/plugin-development.md` 与中英双语 `website/` 文档。
+
+**不做**（Phase 8 整体）：全局 RPG 经验值/人物等级数值体系、桌面端可视化拖拽式技能树编辑器、技能树/成就插件 QuickJS 脚本钩子、社交排行榜/好友对比/年度海报、混入出题/验题/定稿等创作者指标、初次或后台静默同步弹窗轰炸及礼花粒子动画。
 
 ## 待定与远期（尚未排期）
 
+- **极简领域化 Git 与离线盲验流转（原 Phase 8，2026-11-29 确认延后至远期）**（规格见 [specs/workspace-vcs-and-handoff.md](./specs/workspace-vcs-and-handoff.md)）：当前需求边界与交互形态仍不够明确，暂移出近期排期。保留两步方案供后续重评——极薄离线流转（`crates/xcpc-packages` 白名单脱敏盲验包 ZIP 导出与 `xcpc import dir` 单题目录安全合入）与极简领域化 Git 主干闭环（系统 `git` CLI 轻量 wrapper `crates/xcpc-vcs`、顶栏版本状态胶囊与按题归组提交、工作室历史源码 `DiffView` 与安全恢复、只读 MCP 查询），坚持零新增主导航、零新增配置字段，不做 `libgit2`/`gix`、分支管理 UI、三方冲突合并编辑器、历史 PDF 视觉 Diff 与 Git 托管平台 PR API。
 - **Vello 预览渲染引擎与 `nsh-gpu` 零拷贝演进（原 Phase 6H，2026-11-28 确认整体延后）**（规格见 [specs/phase-6h-vello-preview.md](./specs/phase-6h-vello-preview.md)）：保留两阶段设计（`xcpc-engine` 可选 feature `vello-preview` 解耦 Sparse Strips 转换器与按页矢量场景缓存 → 接入 `nsh-gpu` `<GpuPageView>` 零拷贝直连，撤掉 512px 分块瓦片与 48 MiB `PIXELS` 缓存）。**重启前置条件**：上游 `longbridge/nsh` 合入 Windows D3D12 `GpuView` 后端且 `nsh-gpu` 与 Vello 对齐同一 `wgpu` 主版本后再统一评估重启。
 - **远期（原候选 Phase 3E）：Lemon-like 本地比赛求解器与 XCPC 反作弊审计**（概念 Spec 见 [specs/local-contest-solver-concept.md](./specs/local-contest-solver-concept.md)，2026-11-24 确认排到远期）：定义开放提交归档协议（`submissions.jsonl` + `codes/`，兼容传统 Lemon 选手目录），Linux 原生轻量沙箱（`bwrap` / namespace + 断网 + 只读工作目录，fail-closed）运行不可信选手代码，支持 ICPC / OI / IOI 赛制与断点续测；引入三道防线反作弊与分层审计模型，产出离线 HTML 成绩单与审计报告、CSV 及 XCPCIO / Resolver 滚榜 JSON。
 - **更多社区 OJ 插件**（洛谷 / 牛客 / QOJ / LeetCode 等，基于 Phase 4A 的 `oj_source` + `credentials` 插件协议按需扩展，无需宿主硬编码）。
