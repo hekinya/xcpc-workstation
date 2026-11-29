@@ -2,6 +2,22 @@
 
 所有值得注意的变更都会记录在本文件中。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.7.0] - 2026-11-29
+
+Phase 7（Plugin API v2）正式版：落地**声明式排版模板插件**、**独立题解排版模板与离线内置 Touying 0.8 演示引擎**、统一且受控的**工作区读写能力**与**纯内存 Typst / LaTeX 数学渲染、内存 ZIP 与 SHA-256** 等宿主底层能力，同步发布 `@xcpc-workstation/plugin-sdk` `v0.3.0`。
+
+### 核心亮点
+
+- **声明式排版模板插件与独立题解模板（Phase 7A）**：
+  - 支持纯声明式 Typst 模板插件（`capabilities = ["template"]`、`[[templates]]`、`font_dirs`），覆盖题面、题解（`kind = "editorial"`）与团队参考手册（TRD）三类模板；`xcpc-engine` 提供 `/plugins/<plugin-id>/...` 只读沙箱虚拟挂载、零拷贝 `LayeredFontStore` 按需字体加载，并离线内嵌 `@preview/touying:0.8.0` 与 `World::today`。
+  - 工作区（`workspace.toml`）与比赛（`contest.toml`）支持独立配置 `editorial-template`，桌面端「设置」与比赛「版式」检查器同步提供模板分组选择、参数编辑、一键「复制到工作区」（Eject）及冻结完整归档（`snapshot/template/` 与 `snapshot/editorial-template/`）。
+- **统一工作区读投影与受控领域级写权限（Phase 7B）**：
+  - QuickJS 与 WebView 共享 `StorageWorkspaceBridge`，拉齐 8 个只读投影接口且不暴露宿主机绝对路径；新增触发 Core 信任门的 `[permissions].workspace_write = true` 领域级写权限，仅开放 `createProblem`、`updateProblem`、`setSamples` 与 `upsertSnippet`。
+- **宿主底层能力与 SDK `v0.3.0`（Phase 7C）**：
+  - 提供独立无磁盘纯内存 `renderTypst` / `renderMath`（QuickJS 与 WebView 双向可用）、QuickJS 内存 ZIP 归档（`host.archive.*`）与 `host.crypto.sha256`，以及 WebView `window.xcpc.files.{saveBinary, pickFiles}`；同步升级 `@xcpc-workstation/plugin-sdk` 至 `v0.3.0`。
+- **平台稳定性**：
+  - 为 macOS 交互评测空闲与墙钟超时增加冷启动余量，消除 CI 偶发超时波动。
+
 ## [0.7.0-beta.2] - 2026-11-28
 
 Phase 7 第二个测试版：支持**独立题解排版模板**与**离线内置 Touying 0.8 演示引擎**，配套官方 `editorial-slides` 题解演示模板插件，并补齐 macOS 交互评测冷启动超时余量。
