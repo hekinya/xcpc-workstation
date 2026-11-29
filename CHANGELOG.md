@@ -2,6 +2,24 @@
 
 所有值得注意的变更都会记录在本文件中。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.8.0-beta.1] - 2026-11-30
+
+Phase 8（个人训练成长系统）首个测试版：推出本地优先的**算法技能树（9 域 109 节点）**、**声明式里程碑成就体系（40 项内置成就、24 个声明式指标原语）**、纯声明式 **`training_pack` 插件能力**，同步升级 `@xcpc-workstation/plugin-sdk` 至 `v0.3.1`。
+
+### 新增功能
+
+- **算法技能树与 5 级熟练度引擎（`xcpc-domain`、`xcpc-sync`）**：
+  - 内置 `builtin:xcpc-default` 技能树，覆盖 **9 个算法域、109 个知识点**（入门与基础、基础算法与搜索、数据结构、图论、树论、动态规划、数学、字符串、计算几何），支持跨领域前置依赖、全量历史数据派生、已验证算法模板加权、3 档分级熟练度门槛（入门 / 主力 / 高阶）与 Codeforces 粗标签严格隔离。
+  - 手动节点状态覆写原子写入 `training/skill-states.toml`（不修改任何 `problem.toml`），工作区支持通过 `training/progression.toml` 覆写预设、补充标签别名与扩展节点。
+- **声明式里程碑成就体系（`xcpc-domain`、`xcpc-sync`）**：
+  - 提供 **24 个声明式指标原语**与 **40 项内置成就**（18 项 4 阶梯成就 + 14 项高光成就 + 8 项隐藏彩蛋），覆盖刷题量、难度突破、赛场 Rating 表现、零失误连胜、全领域涉猎、单域精通、月度全勤与算法专题，按时间升序精确回溯解锁日期与触发记录；首次初始化静默写入已读游标，杜绝历史成就弹窗轰炸。
+- **桌面端「成长」工作区（`apps/desktop`）**：
+  - 训练看板新增「总览」48px 成长摘要条与独立「成长」标签页（支持「技能树 / 成就」分段切换与单槽合并 Toast 解锁提示）。
+  - 技能树采用零抖动三栏 Blueprint DAG 画布（188px 9 域导航栏、GPU 合成器平移缩放点阵画布、三次贝塞尔连线、双向悬停高亮、296px 固定检查器与跨领域前置一键跳转）；成就墙采用 42×42px 六边形徽章卡片、4 段阶梯进度条与状态筛选。
+- **CLI、MCP 与声明式 `training_pack` 插件（`xcpc-app`、`xcpc-mcp`、`xcpc-plugin`）**：
+  - 新增 `xcpc training progression [--preset <id>] [--json]`、`xcpc training skill-set <node_id> <auto|learning|mastered>` 与 `xcpc plugin init <dir> --kind training-pack`；新增 MCP 工具 `get_training_progression`（只读）与 `set_skill_status`（受 `--read-only` 门禁保护）。
+  - 新增 `PluginCapability::TrainingPack`，支持纯声明式无 JS 的技能树预设/叠加层与成就包插件，并在 Core 层强制校验路径越界、体积、数量、DAG 环、图标与指标白名单；同步升级 `@xcpc-workstation/plugin-sdk` 至 `v0.3.1` 并更新中英双语文档站。
+
 ## [0.7.1] - 2026-11-29
 
 功能增量版：原生支持**函数式交互题（单进程 `grader` 与双进程分离式 `grader + interactor`）**，零新增 `problem.toml` 必填字段，打通本地编译缓存、严格检查、对拍、内存检查、验题人试跑、Hydro / DOMjudge 导出、桌面端出题面板、CLI 与 MCP 全链路。
