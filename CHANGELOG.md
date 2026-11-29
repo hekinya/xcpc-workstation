@@ -2,6 +2,23 @@
 
 所有值得注意的变更都会记录在本文件中。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.7.1] - 2026-11-29
+
+功能增量版：原生支持**函数式交互题（单进程 `grader` 与双进程分离式 `grader + interactor`）**，零新增 `problem.toml` 必填字段，打通本地编译缓存、严格检查、对拍、内存检查、验题人试跑、Hydro / DOMjudge 导出、桌面端出题面板、CLI 与 MCP 全链路。
+
+### 新增功能
+
+- **正交函数式联编与评测管线（`xcpc-judge`、`xcpc-lint`）**：
+  - 按目录约定识别 `grader/grader.{cpp,20.cpp,23.cpp,17.cpp}`、`grader/sample_grader.*` 与 `grader/*.{h,hpp}`，与 `interactor.cpp`、`runs`、`[[subtask]]` / `quitp` 完全正交，同时覆盖单进程与双进程函数式交互/通信题。
+  - 新增多源文件普通与 ASan/UBSan 联编缓存（仅传入 `-I <problem>/grader` 隔离题目根目录与 `testlib.h`，C++ 标准按 `max(grader_std, solution_std)` 协商，头文件或交互库改动即时失效缓存与 `package_hash`）；存在 `grader/` 时默认跳过 `samples/` 自动纳入。
+  - 全链路打通对拍、内存检查与外部验题人代码试跑；`--strict` 新增 `sample_grader_compile` 硬门禁，强制校验 `grader/sample_grader.cpp` 与主标程 `std` 联合编译通过并支持诊断跳转；`xcpc-lint` 补充缺失实现细节/交互说明章节与缺失头文件非阻断提示。
+- **生态数据包导出（`xcpc-packages`）**：
+  - Hydro ZIP 导出自动写入 `testdata/grader.cpp`、头文件（`user_extra_files`）及选手下载附件 `additional_file/`，并附 `hydro_functional_grader_compile_hint` 提示；DOMjudge ZIP 导出附 `domjudge_functional_grader_unsupported` 结构化提示。
+- **CLI、MCP 与桌面端出题界面（`xcpc-app`、`xcpc-mcp`、`apps/desktop`）**：
+  - `xcpc package init` 与 MCP `init_package` 新增 `--grader` / `--sample-grader` 脚手架参数，`inspect` / `build` / `stress` 输出补齐 `grader`、`sample_grader`、`grader_headers` 字段；`write_problem` 扩展 `grader/` 安全白名单校验。
+  - 桌面端「题型」页新增正交控件「提交方式（完整程序 / 函数实现）」与摘要扩展，启用后侧栏展示「交互库」入口及轻量文件标签页（支持头文件新建/重命名/删除与样例交互库创建/删除），切换回完整程序需二次确认；状态浮层与编译失败诊断支持「前往」直达对应源文件。
+  - 同步更新出题 Skill（`skills/xcpc-problem-creator/`）与中英双语文档站。
+
 ## [0.7.0] - 2026-11-29
 
 Phase 7（Plugin API v2）正式版：落地**声明式排版模板插件**、**独立题解排版模板与离线内置 Touying 0.8 演示引擎**、统一且受控的**工作区读写能力**与**纯内存 Typst / LaTeX 数学渲染、内存 ZIP 与 SHA-256** 等宿主底层能力，同步发布 `@xcpc-workstation/plugin-sdk` `v0.3.0`。
