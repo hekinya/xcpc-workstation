@@ -264,6 +264,95 @@ export function cardShadow(): string {
   return colorScheme() === "dark" ? "0 1px 2px rgba(0,0,0,0.24)" : "0 1px 2px rgba(0,0,0,0.035)";
 }
 
+// ── Phase 8B: Training Progression palettes (HexBadge tiers & Blueprint DAG) ─
+
+export interface HexTierColors {
+  readonly stroke: string;
+  readonly fill: string;
+  readonly text: string;
+  readonly doubleRing: boolean;
+}
+
+/** Light & dark theme-aware palette for achievement hexagon tiers 0..4 (Spec §6.4). */
+export function hexTierPalette(tier: number, unlocked: boolean, dark = colorScheme() === "dark"): HexTierColors {
+  if (!unlocked || tier <= 0) {
+    return {
+      stroke: dark ? "#3F3F46" : "#D4D4D8",
+      fill: "transparent",
+      text: dark ? "#71717A" : "#A1A1AA",
+      doubleRing: false,
+    };
+  }
+  switch (tier) {
+    case 1: // Bronze I
+      return {
+        stroke: dark ? "#D97706" : "#B45309",
+        fill: dark ? "rgba(217,119,6,0.12)" : "rgba(180,83,9,0.08)",
+        text: dark ? "#F59E0B" : "#B45309",
+        doubleRing: false,
+      };
+    case 2: // Silver II
+      return {
+        stroke: dark ? "#CBD5E1" : "#64748B",
+        fill: dark ? "rgba(203,213,225,0.12)" : "rgba(100,116,139,0.08)",
+        text: dark ? "#E2E8F0" : "#475569",
+        doubleRing: false,
+      };
+    case 3: // Gold III
+      return {
+        stroke: dark ? "#FACC15" : "#B8860B",
+        fill: dark ? "rgba(250,204,21,0.12)" : "rgba(184,134,11,0.09)",
+        text: dark ? "#FDE047" : "#9A6F08",
+        doubleRing: false,
+      };
+    default: // Max IV: Brand Deep Petrol / Teal-Blue double-ring hexagon
+      return {
+        stroke: dark ? "#22D3EE" : "#0B6989",
+        fill: dark ? "rgba(34,211,238,0.12)" : "rgba(11,105,137,0.08)",
+        text: dark ? "#22D3EE" : "#0B6989",
+        doubleRing: true,
+      };
+  }
+}
+
+export interface SkillTreePalette {
+  readonly tealSoft: string;
+  readonly tealLight: string;
+  readonly tealDeep: string;
+  readonly tealInner: string;
+  readonly untouchedBg: string;
+  readonly mutedEdge: string;
+  readonly recommendedEdge: string;
+  readonly dotGrid: string;
+}
+
+const SKILL_TREE_LIGHT: SkillTreePalette = {
+  tealSoft: "rgba(11,105,137,0.48)",
+  tealLight: "rgba(11,105,137,0.38)",
+  tealDeep: "#09546D",
+  tealInner: "rgba(11,105,137,0.16)",
+  untouchedBg: "#F8F8FA",
+  mutedEdge: "rgba(113,113,122,0.34)",
+  recommendedEdge: "rgba(11,105,137,0.58)",
+  dotGrid: "rgba(9,9,11,0.10)",
+};
+
+const SKILL_TREE_DARK: SkillTreePalette = {
+  tealSoft: "rgba(34,211,238,0.52)",
+  tealLight: "rgba(34,211,238,0.42)",
+  tealDeep: "#22D3EE",
+  tealInner: "rgba(34,211,238,0.22)",
+  untouchedBg: "#141417",
+  mutedEdge: "rgba(161,161,170,0.34)",
+  recommendedEdge: "rgba(34,211,238,0.62)",
+  dotGrid: "rgba(255,255,255,0.08)",
+};
+
+/** Reactive theme-aware palette for the Skill Tree Blueprint DAG (Spec §6.2–6.3). */
+export function skillTreePalette(dark = colorScheme() === "dark"): SkillTreePalette {
+  return dark ? SKILL_TREE_DARK : SKILL_TREE_LIGHT;
+}
+
 // ── Appearance & editor typography preferences (Phase 2.5) ───────────────────
 
 export type AppearanceMode = "system" | "light" | "dark";

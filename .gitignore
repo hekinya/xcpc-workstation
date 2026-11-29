@@ -7,3 +7,5 @@ __pycache__/
 tests/fixtures/**/workspace/build/
 website/site/
 website/.cache/
+build/
+.xcpc/

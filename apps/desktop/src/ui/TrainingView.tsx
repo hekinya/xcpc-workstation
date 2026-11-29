@@ -4,12 +4,14 @@
 // and primary Manual Log ("记一题") button on the right.
 
 import { computed, effect, signal, untracked, View } from "nsh";
-import { t } from "./i18n";
-import { Btn, IconBtn, Segmented, tip } from "./kit";
+import { resolveLocalized, t } from "./i18n";
+import { Btn, Chevron, FOCUS_RING, IconBtn, Segmented, tip, TruncText } from "./kit";
 import { GUTTER, Spacer, Toolbar } from "./layout";
+import { AppMenu, type MenuEntry } from "./Menu";
 import {
   globalLastSyncedAt,
   info,
+  jumpToSnippet,
   openStudio,
   pluginsRevision,
   preview,
@@ -17,15 +19,33 @@ import {
   refreshPluginsOverview,
   revision,
   setGlobalLastSyncedAt,
+  snippetsRevision,
+  trainingRouteRequest,
   workspaceVersion,
 } from "./store";
 import { showToast } from "./Toast";
+import { AchievementsPane } from "./training/AchievementsPane";
 import { ContestsTab } from "./training/ContestsTab";
 import { EditorialsTab } from "./training/EditorialsTab";
-import { zhEn } from "./training/locale";
+import { isEn, zhEn } from "./training/locale";
 import { ManualLogModal } from "./training/ManualLogModal";
 import type { OnboardingOjSource } from "./training/OnboardingEmptyState";
 import { OverviewTab } from "./training/OverviewTab";
+import {
+  fetchTrainingProgression,
+  markTrainingAchievementsSeen,
+  setTrainingSkillStatus,
+  showNewlyUnlockedAchievementsToast,
+} from "./training/progressionBridge";
+import {
+  applyOptimisticSkillStatus,
+  drilldownFromSkillNode,
+  type ProgressionSubTab,
+  type SkillManualStatus,
+  type SkillNodeState,
+  type TrainingProgression,
+} from "./training/progressionLogic";
+import { SkillTreePane } from "./training/SkillTreePane";
 import { SubmissionsTab } from "./training/SubmissionsTab";
 import {
   DEFAULT_EDITORIAL_FILTER,
@@ -45,7 +65,7 @@ import {
   type TrainingTab,
 } from "./training/types";
 
-import { SPACE } from "./tokens";
+import { colorTransition, CONTROL, RADIUS, SPACE, TYPE } from "./tokens";
 const PAGE_LIMIT = 50;
 
 const EMPTY_SUBMISSIONS_PAGE: SubmissionsPage = {
@@ -58,6 +78,7 @@ const EMPTY_SUBMISSIONS_PAGE: SubmissionsPage = {
 export interface TrainingViewProps {
   active: boolean;
   onOpenProblem?: (id: string, opts?: { initialTab?: "statement" | "editorial" }) => void;
+  onOpenSnippet?: (slug: string) => void;
   submitManualLog?: (reqJson: string) => {
     ok: boolean;
     libraryProblemId?: string | null;
@@ -75,6 +96,14 @@ export interface TrainingViewProps {
     year: number | null,
     tagMinRating: number | null,
   ) => TrainingDashboardData | undefined;
+  fetchProgression?: (preset?: string | null) => TrainingProgression | Promise<TrainingProgression | undefined> | undefined;
+  setSkillStatus?: (
+    nodeId: string,
+    status: SkillManualStatus,
+  ) =>
+    | { ok: boolean; data?: TrainingProgression; error?: string }
+    | Promise<{ ok: boolean; data?: TrainingProgression; error?: string }>;
+  markAchievementsSeen?: () => boolean | Promise<boolean>;
   fetchOjSources?: () => OnboardingOjSource[];
   fetchContests?: (platform: string | null, includeFinished: boolean) => ContestCalendarItem[];
   fetchSubmissions?: (filter: SubmissionsFilter, offset: number) => SubmissionsPage;
@@ -104,6 +133,11 @@ export function TrainingView(props: TrainingViewProps) {
   const editorialTags = signal<string[]>([]);
 
   const dashboard = signal<TrainingDashboardData | undefined>(undefined);
+  const progression = signal<TrainingProgression | undefined>(undefined);
+  const progressionSubTab = signal<ProgressionSubTab>("skills");
+  const selectedPreset = signal<string | null>(null);
+  const selectedDomainId = signal<string>("");
+  const selectedNodeId = signal<string | null>(null);
   const contests = signal<ContestCalendarItem[]>([]);
   const seenContestPlatforms = signal<string[]>([]);
   const submissions = signal<SubmissionsPage>(EMPTY_SUBMISSIONS_PAGE);
@@ -112,6 +146,9 @@ export function TrainingView(props: TrainingViewProps) {
   const manualLogOpen = signal(false);
   const syncing = signal(false);
   const reloadTick = signal(0);
+  let progressionReqSeq = 0;
+  let pendingNotifyNew = false;
+  let lastHandledRouteSeq = 0;
 
   const loadOjSources = () => {
     try {
@@ -302,15 +339,119 @@ export function TrainingView(props: TrainingViewProps) {
     }
   };
 
+  const applyProgressionData = (next: TrainingProgression | undefined) => {
+    if (!next) return;
+    progression.set(next);
+    const curDom = untracked(selectedDomainId);
+    if (!curDom || !next.domains.some((d) => d.id === curDom)) {
+      selectedDomainId.set(next.domains[0]?.id ?? "");
+    }
+  };
+
+  const loadProgression = async (opts?: { notifyNew?: boolean }): Promise<{
+    data?: TrainingProgression;
+    toasted: boolean;
+  }> => {
+    if (opts?.notifyNew) {
+      pendingNotifyNew = true;
+    }
+    const seq = ++progressionReqSeq;
+    const preset = selectedPreset();
+    try {
+      const next = props.fetchProgression
+        ? await Promise.resolve(props.fetchProgression(preset))
+        : await fetchTrainingProgression(preset);
+      if (seq !== progressionReqSeq) return { toasted: false };
+      applyProgressionData(next);
+      const shouldNotify = pendingNotifyNew;
+      pendingNotifyNew = false;
+      let toasted = false;
+      if (shouldNotify && next && next.newly_unlocked.length > 0) {
+        toasted = showNewlyUnlockedAchievementsToast(next.newly_unlocked, () => {
+          openAchievements();
+        });
+      }
+      return { data: next, toasted };
+    } catch {
+      if (seq === progressionReqSeq) {
+        pendingNotifyNew = false;
+      }
+      return { toasted: false };
+    }
+  };
+
+  const handleSetSkillStatus = (nodeId: string, status: SkillManualStatus) => {
+    const prev = progression();
+    if (prev) {
+      progression.set(applyOptimisticSkillStatus(prev, nodeId, status));
+    }
+    const run = props.setSkillStatus
+      ? Promise.resolve(props.setSkillStatus(nodeId, status))
+      : setTrainingSkillStatus(nodeId, status);
+    void run.then((res) => {
+      if (res.ok && res.data) {
+        applyProgressionData(res.data);
+      } else if (!res.ok) {
+        if (prev) progression.set(prev);
+        if (res.error) showToast({ tone: "issues", text: res.error });
+      }
+    });
+  };
+
+  const handleMarkAchievementsSeen = () => {
+    const prev = progression();
+    if (prev && prev.achievement_summary.unread_count > 0) {
+      progression.set({
+        ...prev,
+        achievement_summary: {
+          ...prev.achievement_summary,
+          unread_count: 0,
+        },
+        achievements: prev.achievements.map((a) => (a.is_new ? { ...a, is_new: false } : a)),
+        newly_unlocked: [],
+      });
+    }
+    const run = props.markAchievementsSeen
+      ? Promise.resolve(props.markAchievementsSeen())
+      : markTrainingAchievementsSeen();
+    void run;
+  };
+
+  const openSkillTree = (opts?: { domainId?: string; nodeId?: string }) => {
+    if (opts?.domainId) selectedDomainId.set(opts.domainId);
+    if (opts?.nodeId !== undefined) selectedNodeId.set(opts.nodeId);
+    progressionSubTab.set("skills");
+    tab.set("progression");
+  };
+
+  const openAchievements = () => {
+    progressionSubTab.set("achievements");
+    tab.set("progression");
+  };
+
+  // Honor external route requests (e.g. clicking "View" on achievement Toast from Snippets space).
+  effect(() => {
+    const req = trainingRouteRequest();
+    if (!req || req.seq === lastHandledRouteSeq) return;
+    lastHandledRouteSeq = req.seq;
+    if (req.domainId) selectedDomainId.set(req.domainId);
+    if (req.nodeId !== undefined) selectedNodeId.set(req.nodeId);
+    if (req.subTab) progressionSubTab.set(req.subTab);
+    tab.set(req.tab);
+  });
+
   // Reload active data when view is active or workspace/filter inputs change.
   effect(() => {
     void revision();
     void workspaceVersion();
     void pluginsRevision();
+    void snippetsRevision();
     void reloadTick();
+    void selectedPreset();
     if (!props.active) return;
     loadOjSources();
     loadDashboard();
+    void loadProgression();
   });
 
   effect(() => {
@@ -412,16 +553,15 @@ export function TrainingView(props: TrainingViewProps) {
             failed: failed.map((f) => f.platform).join(", "),
           }),
         });
-      } else if (totalSubs > 0) {
-        showToast({
-          tone: "success",
-          text: zhEn(`已同步，新增 ${totalSubs} 条提交`, `Synced, ${totalSubs} new submissions`),
-        });
       } else {
-        showToast({
-          tone: "success",
-          text: zhEn("已是最新", "Already up to date"),
-        });
+        const fallbackText =
+          totalSubs > 0
+            ? zhEn(`已同步，新增 ${totalSubs} 条提交`, `Synced, ${totalSubs} new submissions`)
+            : zhEn("已是最新", "Already up to date");
+        const progRes = await loadProgression({ notifyNew: true });
+        if (!progRes.toasted) {
+          showToast({ tone: "success", text: fallbackText });
+        }
       }
       refresh();
       loadOjSources();
@@ -450,6 +590,10 @@ export function TrainingView(props: TrainingViewProps) {
     applyDrilldown(drilldownFromTag(tag, minRating));
   };
 
+  const handleDrilldownSkillNode = (node: SkillNodeState) => {
+    applyDrilldown(drilldownFromSkillNode(node));
+  };
+
   const openProblemEditorial = (problemId: string) => {
     if (props.onOpenProblem) {
       props.onOpenProblem(problemId, { initialTab: "editorial" });
@@ -462,12 +606,52 @@ export function TrainingView(props: TrainingViewProps) {
     }
   };
 
+  const openSnippet = (slug: string) => {
+    if (props.onOpenSnippet) {
+      props.onOpenSnippet(slug);
+    } else {
+      jumpToSnippet(slug);
+    }
+  };
+
+  const unreadAchievementsCount = computed(() => {
+    const p = progression();
+    if (!p) return 0;
+    return Math.max(p.achievement_summary.unread_count, p.newly_unlocked.length);
+  });
+
   const tabItems = computed(() => [
     { value: "overview" as const, label: t("training.tab.overview"), testID: "training-tab-overview" },
+    {
+      value: "progression" as const,
+      label: t("training.tab.progression"),
+      testID: "training-tab-progression",
+      dot: unreadAchievementsCount() > 0,
+    },
     { value: "contests" as const, label: t("training.tab.contests"), testID: "training-tab-contests" },
     { value: "submissions" as const, label: t("training.tab.submissions"), testID: "training-tab-submissions" },
     { value: "editorials" as const, label: t("training.tab.editorials"), testID: "training-tab-editorials" },
   ]);
+
+  const progressionSubItems = computed(() => [
+    { value: "skills" as const, label: t("training.progression.subSkills"), testID: "progression-subtab-skills" },
+    {
+      value: "achievements" as const,
+      label: t("training.progression.subAchievements"),
+      testID: "progression-subtab-achievements",
+      dot: unreadAchievementsCount() > 0,
+    },
+  ]);
+
+  const presetMenuEntries = computed<MenuEntry[]>(() => {
+    const p = progression();
+    if (!p) return [];
+    return p.available_presets.map((opt) => ({
+      id: opt.id,
+      label: resolveLocalized(opt.name) || opt.id,
+      checked: opt.id === p.active_preset_id,
+    }));
+  });
 
   const windowItems = computed(() => [
     { value: "30d" as const, label: t("training.window.30d"), testID: "training-window-30d" },
@@ -498,7 +682,7 @@ export function TrainingView(props: TrainingViewProps) {
           items={tabItems()}
           value={tab()}
           onChange={(next) => tab.set(next)}
-          itemWidth={80}
+          itemWidth={isEn() ? 92 : 80}
           underline
         />
         <Spacer />
@@ -509,6 +693,53 @@ export function TrainingView(props: TrainingViewProps) {
               value={windowVal()}
               onChange={(w) => windowVal.set(w)}
               itemWidth={68}
+            />
+          </If>
+
+          <If when={tab() === "progression"}>
+            <If when={progressionSubTab() === "skills" && (progression()?.available_presets.length ?? 0) > 1}>
+              <AppMenu
+                entries={presetMenuEntries()}
+                align="end"
+                minWidth={200}
+                onSelect={(presetId) => {
+                  selectedPreset.set(presetId);
+                  selectedNodeId.set(null);
+                }}
+                trigger={
+                  <View
+                    testID="progression-preset-menu"
+                    class={`border border-border bg-card hover:bg-muted active:bg-accent ${FOCUS_RING}`}
+                    style={{
+                      height: CONTROL.md,
+                      maxWidth: 180,
+                      paddingLeft: SPACE[8],
+                      paddingRight: SPACE[8],
+                      borderRadius: RADIUS.sm,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: SPACE[6],
+                      ...colorTransition(),
+                    }}
+                  >
+                    <TruncText
+                      style={[TYPE.caption, { flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }]}
+                      class="text-foreground"
+                    >
+                      {resolveLocalized(progression()?.active_preset_name) || progression()?.active_preset_id || ""}
+                    </TruncText>
+                    <Chevron />
+                  </View>
+                }
+              />
+            </If>
+            <Segmented
+              items={progressionSubItems()}
+              value={progressionSubTab()}
+              onChange={(sub) => {
+                progressionSubTab.set(sub);
+              }}
+              itemWidth={isEn() ? 104 : 76}
             />
           </If>
 
@@ -555,6 +786,7 @@ export function TrainingView(props: TrainingViewProps) {
           <View style={{ flex: 1, minHeight: 0, width: "100%", maxWidth: 1120, alignSelf: "center", overflow: "hidden" }}>
             <OverviewTab
               data={dashboard()}
+              progression={progression()}
               ojSources={ojSources()}
               hasConfiguredAccounts={hasConfiguredAccounts()}
               window={windowVal()}
@@ -562,6 +794,8 @@ export function TrainingView(props: TrainingViewProps) {
               onTagMinRatingChange={(m) => tagMinRating.set(m)}
               onDrilldownBucket={handleDrilldownBucket}
               onDrilldownTag={handleDrilldownTag}
+              onOpenSkillTree={openSkillTree}
+              onOpenAchievements={openAchievements}
               onOpenManualLog={() => manualLogOpen.set(true)}
               onAccountConfigured={() => {
                 loadOjSources();
@@ -570,6 +804,34 @@ export function TrainingView(props: TrainingViewProps) {
               }}
             />
           </View>
+        </If>
+
+        <If when={tab() === "progression"}>
+          <If
+            when={progressionSubTab() === "skills"}
+            else={
+              <View style={{ flex: 1, minHeight: 0, width: "100%", maxWidth: 1120, alignSelf: "center", overflow: "hidden" }}>
+                <AchievementsPane
+                  progression={progression()}
+                  active={props.active && tab() === "progression" && progressionSubTab() === "achievements"}
+                  onMarkSeen={handleMarkAchievementsSeen}
+                />
+              </View>
+            }
+          >
+            <SkillTreePane
+              progression={progression()}
+              selectedDomainId={selectedDomainId()}
+              selectedNodeId={selectedNodeId()}
+              readOnly={readOnly()}
+              onSelectDomain={(domId) => selectedDomainId.set(domId)}
+              onSelectNode={(nodeId) => selectedNodeId.set(nodeId)}
+              onSetNodeStatus={handleSetSkillStatus}
+              onDrilldownNode={handleDrilldownSkillNode}
+              onOpenSnippet={openSnippet}
+              onOpenProblemEditorial={openProblemEditorial}
+            />
+          </If>
         </If>
 
         <If when={tab() === "contests"}>
@@ -624,10 +886,15 @@ export function TrainingView(props: TrainingViewProps) {
           reloadTick.set(reloadTick() + 1);
           if (res.openEditorial && res.libraryProblemId) {
             openProblemEditorial(res.libraryProblemId);
+            void loadProgression({ notifyNew: true });
           } else {
-            showToast({
-              tone: "success",
-              text: t("training.manualLog.savedToast"),
+            void loadProgression({ notifyNew: true }).then((progRes) => {
+              if (!progRes.toasted) {
+                showToast({
+                  tone: "success",
+                  text: t("training.manualLog.savedToast"),
+                });
+              }
             });
           }
         }}

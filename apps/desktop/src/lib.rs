@@ -2569,6 +2569,45 @@ impl Preview {
         })
     }
 
+    /// Computes full-history training progression (skill tree & achievements) as JSON.
+    pub fn training_progression(&self, preset: Option<String>) -> JsonReportResultJs {
+        self.app.training_progression(preset).into()
+    }
+
+    /// Computes full-history training progression off the UI thread so switching to
+    /// the Progression tab never blocks a frame on SQLite / snippet scanning.
+    pub async fn training_progression_async(
+        this: Instance<Self>,
+        preset: Option<String>,
+    ) -> JsonReportResultJs {
+        if this.is_disposed() {
+            return JsonReportResultJs {
+                ok: false,
+                error: Some("Preview disposed".to_owned()),
+                ..Default::default()
+            };
+        }
+        let state = this.with(|p| p.app.state.clone());
+        blocking(move || state.training_progression(preset).into())
+            .await
+            .unwrap_or_else(|e| JsonReportResultJs {
+                ok: false,
+                error: Some(format!("training_progression_async task failed: {e}")),
+                ..Default::default()
+            })
+    }
+
+    /// Sets or clears a manual status override (`auto | learning | mastered`) for a skill node
+    /// in `training/skill-states.toml` and returns the updated `TrainingProgression` JSON.
+    pub fn training_skill_set(&self, node_id: String, status: String) -> JsonReportResultJs {
+        self.app.training_skill_set(node_id, status).into()
+    }
+
+    /// Marks all currently unlocked achievements as seen in `oj_sync.db`.
+    pub fn training_achievements_mark_seen(&self) -> ActionResult {
+        self.app.training_achievements_mark_seen().into()
+    }
+
     /// Queries aggregated upcoming / running (and optional finished) OJ contests as JSON.
     pub fn training_contests(
         &self,

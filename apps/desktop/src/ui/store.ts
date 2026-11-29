@@ -537,6 +537,48 @@ export function jumpToProblem(problemId: string) {
   savePrefs({ lastSpace: "problems", lastTarget: null, lastId: null, lastLabel: null });
 }
 
+export interface TrainingRouteRequest {
+  tab: "overview" | "progression" | "contests" | "submissions" | "editorials";
+  subTab?: "skills" | "achievements";
+  domainId?: string;
+  nodeId?: string;
+  seq: number;
+}
+
+let trainingRouteSeq = 0;
+export const trainingRouteRequest = signal<TrainingRouteRequest | undefined>(undefined);
+
+/** Navigates directly to Training -> Progression -> Achievements (e.g. from a Toast action). */
+export function openTrainingAchievements() {
+  if (!info().trainingEnabled) return;
+  batch(() => {
+    studio.set(undefined);
+    activeSnippetStudio.set(undefined);
+    activeTrdStudio.set(undefined);
+    trainingRouteRequest.set({
+      tab: "progression",
+      subTab: "achievements",
+      seq: ++trainingRouteSeq,
+    });
+    space.set("training");
+  });
+  savePrefs({ lastSpace: "training", lastTarget: null, lastId: null, lastLabel: null });
+}
+
+/** Navigates from Training Skill Tree inspector directly to a verified snippet in Snippets space. */
+export function jumpToSnippet(slug: string) {
+  if (!info().snippetsEnabled) return;
+  batch(() => {
+    studio.set(undefined);
+    activeTrdStudio.set(undefined);
+    snippetsSubTab.set("library");
+    selectedSnippetSlug.set(slug);
+    activeSnippetStudio.set(slug);
+    space.set("snippets");
+  });
+  savePrefs({ lastSpace: "snippets", lastTarget: null, lastId: null, lastLabel: null });
+}
+
 /** Controls the collapsible "Advanced" block in Settings -> Toolchain (e.g. expanded when jumping from offline Library Checker toast). */
 export const toolchainAdvancedOpen = signal(false);
 

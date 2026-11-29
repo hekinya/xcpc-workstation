@@ -3,6 +3,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod ingest;
+pub mod progression;
 pub mod scheduler;
 
 use std::path::PathBuf;
@@ -18,12 +19,21 @@ pub use analytics::{
 pub use config::{CONFIG_FILENAME, SyncConfig};
 pub use db::{
     CachedAccount, CachedContest, CachedProblemMeta, CachedRatingChange, CachedSubmission,
-    CachedSummary, DB_FILENAME, SyncDb,
+    CachedSummary, DB_FILENAME, SeenAchievementRow, SyncDb,
 };
 pub use error::{Result, SyncError};
 pub use ingest::{
     IngestProblemRequest, IngestProblemResult, ManualLogRequest, ManualLogResult, ingest_problem,
     log_training_record,
+};
+pub use progression::{
+    AchievementState, AchievementSummary, AchievementTierUnlock, MatchedProblemRef,
+    MatchedSnippetRef, NewlyUnlockedAchievement, NextLevelGap, PluginProgressionOverlay,
+    PluginSkillTreePreset, ProgressionOptions, ProgressionPresetOption, ResolvedProgressionDefs,
+    SkillDomainState, SkillNodeState, SkillTreeSummary, TrainingProgression, VerifiedSnippetRecord,
+    compute_progression, normalize_programming_language, read_progression_config,
+    read_skill_states, resolve_progression_definitions, set_skill_node_manual_status,
+    write_skill_states,
 };
 pub use scheduler::{
     PlatformSyncReport, ResolvedProblemUrl, SyncEngine, SyncOptions, SyncReport,
@@ -100,5 +110,7 @@ pub fn unix_secs_to_rfc3339_utc(secs: i64) -> String {
 
 #[cfg(test)]
 mod analytics_tests;
+#[cfg(test)]
+mod progression_tests;
 #[cfg(test)]
 mod tests;

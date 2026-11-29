@@ -32,19 +32,22 @@ pub use io_ext::{
 pub use kv::KvStore;
 pub use manager::{
     AggregatedRepoCatalog, AggregatedRepoPlugin, InstalledPlugin, LEGACY_OFFICIAL_PLUGIN_REPO_URL,
-    LoadedPlugin, LoadedPluginUiHtml, MAX_PLUGIN_FONT_FILE_BYTES, MAX_PLUGIN_UNPACKED_TOTAL_BYTES,
+    LoadedPlugin, LoadedPluginUiHtml, LoadedTrainingPackOverlay, LoadedTrainingPackPreset,
+    LoadedTrainingPacks, MAX_PLUGIN_FONT_FILE_BYTES, MAX_PLUGIN_UNPACKED_TOTAL_BYTES,
     OFFICIAL_PLUGIN_REPO_ENV, OFFICIAL_PLUGIN_REPO_NAME, OFFICIAL_PLUGIN_REPO_URL,
     OFFICIAL_PLUGIN_SDK_PACKAGE, OFFICIAL_PLUGIN_SDK_VERSION, PluginCheckIssue, PluginCheckReport,
     PluginLinkEntry, PluginManager, PluginOrigin, PluginPackReport, PluginRepoConfig,
-    PluginTestReport, RepoCatalog, RepoFetchError, RepoPluginEntry, ScaffoldKind, check_plugin_dir,
-    extract_zip_safe, init_plugin_scaffold, init_plugin_scaffold_vite, official_repo_url,
-    pack_plugin_dir, sha256_hex, test_plugin_dir, test_plugin_dir_with_writer,
-    validate_plugin_package_limits, validate_repo_url,
+    PluginTestReport, RepoCatalog, RepoFetchError, RepoPluginEntry, ScaffoldKind,
+    TrainingPackLoadError, check_plugin_dir, extract_zip_safe, init_plugin_scaffold,
+    init_plugin_scaffold_vite, load_training_pack_from_dir, official_repo_url, pack_plugin_dir,
+    sha256_hex, test_plugin_dir, test_plugin_dir_with_writer, validate_plugin_package_limits,
+    validate_repo_url,
 };
 pub use manifest::{
-    CommandContext, CommandSpec, CredentialFieldSpec, ExporterSpec, ImporterSpec, PluginCapability,
-    PluginManifest, PluginPermissionSummary, PluginPermissions, TemplateSpec, ToolInputSpec,
-    ToolSpec, is_domain_allowed, requires_trust,
+    AchievementPackSpec, CommandContext, CommandSpec, CredentialFieldSpec, ExporterSpec,
+    ImporterSpec, PluginCapability, PluginManifest, PluginPermissionSummary, PluginPermissions,
+    SkillTreeMode, SkillTreeSpec, TemplateSpec, ToolInputSpec, ToolSpec, is_domain_allowed,
+    requires_trust,
 };
 pub use oj::{
     OjAccountSync, OjContest, OjContext, OjPluginClient, OjProblemDetail, OjRatingChange, OjSample,

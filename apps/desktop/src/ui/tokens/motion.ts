@@ -111,6 +111,20 @@ export function colorTransition(): ViewStyle {
   };
 }
 
+/** Hover lineage highlight (`opacity` + `colors` at `DURATION.base`, preserved under reduced motion per §6G §6). */
+export function hoverHighlightTransition(): ViewStyle {
+  return {
+    transitionProperty: "opacity, colors",
+    transitionDuration: scaledDuration(DURATION.base),
+    transitionTimingFunction: EASE_STANDARD,
+  };
+}
+
+/** One-shot border shimmer hold duration (`2 * DURATION.base`, or `0` under reduced motion). */
+export function shimmerHoldMs(): number {
+  return isReducedMotion() ? 0 : scaledDuration(DURATION.base * 2);
+}
+
 /** Pure opacity fade (`DURATION.fast` or `DURATION.base`, preserved under reduced motion). */
 export function opacityTransition(speed: DurationToken = "base"): ViewStyle {
   return {

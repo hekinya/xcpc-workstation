@@ -4,13 +4,13 @@ title: Dashboard Views & Manual Logging
 
 # Dashboard Views & Manual Logging
 
-Switching to the **Training** space in the desktop app presents four sub-views in the top toolbar — **Overview**, **Contests**, **Submissions**, and **Editorials** — alongside quick **Sync** and **Log Problem** actions. All core metrics and logging workflows are also exposed via the `xcpc training` CLI and MCP tools.
+Switching to the **Training** space in the desktop app presents five sub-views in the top toolbar — **Overview**, **Progression**, **Contests**, **Submissions**, and **Editorials** — alongside quick **Sync** and **Log Problem** actions. All core metrics and logging workflows are also exposed via the `xcpc training` CLI and MCP tools.
 
 ![XCPC Workstation Training Dashboard Overview](../assets/images/training.png)
 
 ---
 
-## Four Sub-Views
+## Five Sub-Views
 
 ### 1. Overview
 
@@ -32,7 +32,14 @@ The top of the Overview page provides a global time-window selector (**30 Days `
   - Right: solved count and average rating by algorithm tag, with a minimum rating threshold filter (**All** / `≥ 1600` / `≥ 1900` / `≥ 2200`);
   - **Clicking any difficulty bar or tag row** navigates directly to the **Submissions** view with the corresponding filters pre-applied.
 
-### 2. Contests
+### 2. Progression (Algorithm Skill Tree & Milestone Achievements)
+
+Derived from full-history training data (independent of the Overview time-window filter), the Progression view provides **Skill Tree** and **Achievements** sub-views in the top toolbar:
+
+- **Algorithm Skill Tree**: Ships with the built-in `builtin:xcpc-default` 9-domain, 109-node horizontal DAG covering competitive programming topics (with 3-tier mastery thresholds T1/T2/T3). Automatically computes 5 mastery levels (`untouched` / `learning` / `novice` / `proficient` / `mastered`) from `oj_sync.db` solves, `training/logs.jsonl`, fine-grained `problems/*/problem.toml` tags, and verified workspace **Algorithm Snippets** (`snippets/`, providing a `+2` effective solves bonus), while highlighting **Recommended Next** nodes whose prerequisites are satisfied. Manual status overrides (`auto` / `learning` / `mastered`) are written atomically to `training/skill-states.toml` without touching `problem.toml`. Workspaces can also switch presets or overlay custom nodes via `training/progression.toml` and declarative `training_pack` plugins.
+- **Milestone Achievements**: Ships with 40 built-in declarative achievements (18 four-tier badges, 14 highlight milestones, and 8 hidden achievements, powered by 24 declarative metric primitives) with deterministic ascending-timestamp backtracking for exact unlock dates and trigger problems. Custom declarative achievements can be added via `training/progression.toml` or `training_pack` plugins.
+
+### 3. Contests
 
 Aggregates schedules synced from all enabled `oj_source` plugins and groups them by local time into **Today**, **This Week**, and **Later** (enabling the **Show finished** toggle appends a **Finished** group):
 
@@ -40,7 +47,7 @@ Aggregates schedules synced from all enabled `oj_source` plugins and groups them
 - A platform filter bar appears automatically when multiple platforms have contests;
 - Clicking any row opens the contest page in your default browser.
 
-### 3. Submissions & One-Click Library Ingestion
+### 4. Submissions & One-Click Library Ingestion
 
 Searches external submissions from `oj_sync.db` together with local records across three display modes and multi-dimensional filters:
 
@@ -51,7 +58,7 @@ Searches external submissions from `oj_sync.db` together with local records acro
 - **Filter dimensions**: Free-text search (problem key, title, or contest ID), platform filter, verdict (`AC`, `WA`, `TLE`, plus expandable `MLE`, `RE`, `CE`), preset difficulty ranges (`<1200`, `1200–1599`, `1600–1999`, `2000–2399`, `2400+`), and tag filters carried over from Overview drill-downs.
 - **One-click Add to Library**: Hover any external problem not yet in your workspace and click **Add to Library**. Core deduplicates by `[[source]]`, populates the title, unified rating, and tags from `oj_sync.db`, and offers a direct link in the confirmation toast to jump to the **Editorial** tab in Studio. Problems already in the workspace display an **Open** action directly.
 
-### 4. Editorials
+### 5. Editorials
 
 Displays a split-pane browser of every problem in the current workspace that has a non-empty `editorial.md`, designed for pre-contest review and topic revision:
 
@@ -74,7 +81,7 @@ The desktop **Log Problem** dialog supports three input workflows:
 
 ## `xcpc training` CLI Reference
 
-`xcpc training` provides 6 subcommands. All subcommands support the global `--json` flag for structured machine-readable output.
+`xcpc training` provides 8 subcommands. All subcommands support the global `--json` flag for structured machine-readable output.
 
 ### `xcpc training status` — Update a Workspace Problem's Training Status
 
@@ -186,4 +193,29 @@ xcpc training editorials --tag dp --min-rating 1800
 
 # Search by keyword (matches problem ID, title, tags, and editorial excerpt)
 xcpc training editorials --search "convex hull trick" --max-rating 2400 --json
+```
+
+### `xcpc training progression` — Inspect Skill Tree & Milestone Achievements
+
+Computes and outputs full-history skill tree mastery, recommended next nodes, linked verified Algorithm Snippets, and achievement progress with backtracked unlock dates:
+
+```bash
+# Inspect progression using the workspace's active preset
+xcpc training progression
+
+# Temporarily evaluate against a specific preset in JSON format
+xcpc training progression --preset builtin:xcpc-default --json
+```
+
+### `xcpc training skill-set` — Set or Clear a Skill Node's Manual Status
+
+Atomically updates `<workspace>/training/skill-states.toml` and prints the updated derived node state (blocked under `--read-only`):
+
+```bash
+# Mark nodes as learning or self-assessed mastered
+xcpc training skill-set dsu-rb mastered
+xcpc training skill-set bbst learning
+
+# Revert to automatic derivation from solves and verified snippets
+xcpc training skill-set bbst auto
 ```

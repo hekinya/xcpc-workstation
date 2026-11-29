@@ -93,6 +93,14 @@ CREATE TABLE IF NOT EXISTS oj_summaries (
     rating INTEGER,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS training_achievement_seen (
+    workspace_key TEXT NOT NULL,
+    achievement_id TEXT NOT NULL,
+    seen_tier INTEGER NOT NULL,
+    notified_at INTEGER NOT NULL,
+    PRIMARY KEY (workspace_key, achievement_id)
+);
 "#;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,6 +196,14 @@ pub struct CachedSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating: Option<i64>,
     pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeenAchievementRow {
+    pub workspace_key: String,
+    pub achievement_id: String,
+    pub seen_tier: u8,
+    pub notified_at: i64,
 }
 
 /// Rebuildable SQLite cache at `<dataDir>/oj_sync.db`.
@@ -893,6 +909,95 @@ impl SyncDb {
             }
         }
         Ok(out)
+    }
+
+    // ---- Training Achievement Seen Cursor (Phase 8, Spec §2.2 & §4.4) ------------------
+
+    /// Returns `true` if `training_achievement_seen` already has at least one row for `workspace_key`.
+    pub fn has_achievement_seen_records(&self, workspace_key: &str) -> Result<bool> {
+        let count: i64 = self.conn.query_row(
+            "SELECT COUNT(1) FROM training_achievement_seen WHERE workspace_key = ?1",
+            params![workspace_key],
+            |row| row.get(0),
+        )?;
+        Ok(count > 0)
+    }
+
+    /// Lists all seen achievement tiers for `workspace_key` as `achievement_id -> seen_tier`.
+    pub fn list_achievement_seen(&self, workspace_key: &str) -> Result<HashMap<String, u8>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT achievement_id, seen_tier
+             FROM training_achievement_seen
+             WHERE workspace_key = ?1",
+        )?;
+        let rows = stmt.query_map(params![workspace_key], |row| {
+            let id: String = row.get(0)?;
+            let tier: i64 = row.get(1)?;
+            Ok((id, tier.clamp(0, u8::MAX as i64) as u8))
+        })?;
+        let mut out = HashMap::new();
+        for row in rows {
+            let (id, tier) = row?;
+            out.insert(id, tier);
+        }
+        Ok(out)
+    }
+
+    /// Evaluates unread/newly-unlocked achievements against `training_achievement_seen`.
+    ///
+    /// - **First-init zero-bombardment** (Spec §4.4): if `workspace_key` has zero rows in
+    ///   `training_achievement_seen`, silently seeds all `(achievement_id, current_tier)` rows
+    ///   at their current tier and returns an empty list.
+    /// - **Subsequent checks**: returns all `(achievement_id, current_tier)` where
+    ///   `current_tier > seen_tier`, without advancing the cursor (call
+    ///   [`Self::mark_achievements_seen`] when the user views or dismisses the notification).
+    pub fn check_or_seed_achievement_seen(
+        &self,
+        workspace_key: &str,
+        current_tiers: &[(String, u8)],
+        now_unix: i64,
+    ) -> Result<Vec<(String, u8)>> {
+        if !self.has_achievement_seen_records(workspace_key)? {
+            self.mark_achievements_seen(workspace_key, current_tiers, now_unix)?;
+            return Ok(Vec::new());
+        }
+        let seen = self.list_achievement_seen(workspace_key)?;
+        let mut newly_unlocked = Vec::new();
+        for (id, current_tier) in current_tiers {
+            let seen_tier = seen.get(id).copied().unwrap_or(0);
+            if *current_tier > seen_tier {
+                newly_unlocked.push((id.clone(), *current_tier));
+            }
+        }
+        Ok(newly_unlocked)
+    }
+
+    /// Marks `(achievement_id, tier)` entries as seen for `workspace_key` (monotonic: never lowers `seen_tier`).
+    pub fn mark_achievements_seen(
+        &self,
+        workspace_key: &str,
+        achievements: &[(String, u8)],
+        now_unix: i64,
+    ) -> Result<usize> {
+        if achievements.is_empty() {
+            return Ok(0);
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        {
+            let mut stmt = tx.prepare_cached(
+                "INSERT INTO training_achievement_seen
+                    (workspace_key, achievement_id, seen_tier, notified_at)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(workspace_key, achievement_id) DO UPDATE SET
+                    seen_tier = MAX(training_achievement_seen.seen_tier, excluded.seen_tier),
+                    notified_at = excluded.notified_at",
+            )?;
+            for (id, tier) in achievements {
+                stmt.execute(params![workspace_key, id, i64::from(*tier), now_unix])?;
+            }
+        }
+        tx.commit()?;
+        Ok(achievements.len())
     }
 }
 

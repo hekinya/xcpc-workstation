@@ -1255,6 +1255,22 @@ impl AppController {
             .training_dashboard(window, heatmap_year, tag_min_rating)
     }
 
+    /// Computes full-history training progression (skill tree & achievements) as JSON.
+    pub fn training_progression(&self, preset: Option<String>) -> JsonReportResultJs {
+        self.state.training_progression(preset)
+    }
+
+    /// Sets or clears a manual status override (`auto | learning | mastered`) for a skill node
+    /// in `training/skill-states.toml` and returns the updated `TrainingProgression` JSON.
+    pub fn training_skill_set(&self, node_id: String, status: String) -> JsonReportResultJs {
+        self.state.training_skill_set(&node_id, &status)
+    }
+
+    /// Marks all currently unlocked achievements as seen in `oj_sync.db`.
+    pub fn training_achievements_mark_seen(&self) -> ActionResult {
+        self.state.training_achievements_mark_seen()
+    }
+
     /// Queries aggregated upcoming / running (and optional finished) OJ contests as JSON.
     pub fn training_contests(
         &self,

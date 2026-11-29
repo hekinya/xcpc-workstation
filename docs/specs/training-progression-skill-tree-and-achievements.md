@@ -87,9 +87,11 @@ CREATE TABLE IF NOT EXISTS training_achievement_seen (
 
 ---
 
-## 3. 算法技能树模型与默认 XCPC 64 节点图谱
+## 3. 算法技能树模型与默认 XCPC 109 节点图谱
 
-### 3.1 内置默认图谱（`builtin:xcpc-default`，7 大领域共 64 节点）
+### 3.1 内置默认图谱（`builtin:xcpc-default`，9 大领域共 109 节点）
+
+> 已于 `v0.8.0` 扩展并落地于 `crates/xcpc-domain/src/progression_builtin.rs`：共 9 大领域（`intro` 6、`basic` 14、`ds` 18、`graph` 13、`tree` 9、`dp` 15、`math` 18、`string` 9、`geo` 7 = **109 节点**），采用三档节点熟练度阈值（T1 入门：熟练 `2@1100 / 3`、精通 `4@1400 / 6@1200`；T2 默认：熟练 `3@1600 / 5`、精通 `6@1900 / 10@1600`；T3 进阶：熟练 `2@1900 / 3`、精通 `4@2200 / 5@2000`），并维持全部 32 个 Codeforces 粗标签严格隔离。下方保留原 64 节点初版基线清单供追溯。
 
 默认图谱面向 XCPC 竞赛体系，按 **7 个大领域 × 自左向右 4 层深度（`col = 0..3`，基础 → 进阶 → 高阶）** 组织，每域 5–12 个节点，确保单域在一屏横向 DAG 画布内清晰可读：
 
@@ -136,7 +138,9 @@ CREATE TABLE IF NOT EXISTS training_achievement_seen (
 
 ## 4. 里程碑成就系统与声明式规则引擎
 
-### 4.1 内置成就清单（精选 18 项：10 阶梯实绩 + 5 显式高光彩蛋 + 3 隐藏彩蛋）
+### 4.1 内置成就清单（精选 40 项：18 阶梯实绩 + 14 显式高光 + 8 隐藏彩蛋）
+
+> 已于 `v0.8.0` 扩展至 **40 项内置双语声明式成就**（18 阶梯 + 14 高光 + 8 隐藏，完整定义见 `crates/xcpc-domain/src/progression_builtin.rs`；`skill-coverage` 阈值调整为 `[15, 35, 65, 95]`，`skill-mastery` 调整为 `[5, 15, 30, 55]`），由 **24 种声明式 `metric` 原语**驱动。下方保留首批 18 项核心基线表供参考。
 
 文案遵循极客克制风格（无感叹号、不浮夸、不拟人）：
 
@@ -194,9 +198,9 @@ min_rating = 2000                   # 可选过滤条件
 tags = ["dp", "动态规划"]             # 可选：任意命中其一
 ```
 
-支持的声明式 `metric` 原语白名单：
-- **累计计数类**：`ac_count`（支持 `min_rating`、`tags`、`platform`、`domain_id`、`upsolved_only`）、`max_solved_rating`（支持 `tags`、`platform`）、`longest_streak_days`、`contest_count`（支持 `platform`）、`editorial_count`、`verified_snippet_count`、`skill_lit_count`（支持 `domain_id`）、`skill_mastered_count`、`distinct_languages`、`distinct_platforms`（支持 `min_ac_per_platform`）、`max_daily_ac`；
-- **事件匹配类**（返回首个匹配事件与触发题目）：`one_shot_ac`（`min_rating`）、`comeback_ac`（`min_failed_attempts`、`min_rating`）、`post_contest_upsolve`（`within_days`）、`local_hour_ac`（`hour_start`、`hour_end`、`min_rating`）、`domain_fully_lit`（可选 `domain_id`，缺省为任意大域）。
+支持的声明式 `metric` 原语白名单（共 24 种）：
+- **累计计数与峰值类**：`ac_count`（支持 `min_rating`、`tags`、`platform`、`domain_id`、`upsolved_only`）、`max_solved_rating`（支持 `tags`、`platform`）、`longest_streak_days`、`contest_count`（支持 `platform`）、`editorial_count`、`verified_snippet_count`、`skill_lit_count`（支持 `domain_id`）、`skill_mastered_count`、`distinct_languages`、`distinct_platforms`（支持 `min_ac_per_platform`）、`max_daily_ac`、`max_contest_rating`（支持 `platform`）、`max_rating_gain`（支持 `platform`）、`longest_rating_gain_streak`（支持 `platform`）、`longest_clean_ac_streak`、`max_monthly_active_days`；
+- **事件匹配类**（返回首个匹配事件与触发题目）：`one_shot_ac`（`min_rating`）、`comeback_ac`（`min_failed_attempts`、`min_rating`）、`post_contest_upsolve`（`within_days`）、`local_hour_ac`（`hour_start`、`hour_end`、`min_rating`）、`domain_fully_lit`（可选 `domain_id`，缺省为任意大域）、`in_contest_ac`（`min_rating`）、`all_domains_lit`、`domain_fully_mastered`（可选 `domain_id`）。
 
 ### 4.3 真实达成日期回溯算法
 

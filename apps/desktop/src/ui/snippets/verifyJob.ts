@@ -1,8 +1,9 @@
 // Shared snippet verification runner & poller (used by SnippetsView, SnippetStudio, and CommandPalette).
 
 import { t } from "../i18n";
-import { bumpSnippetsRevision, goSettings, preview } from "../store";
+import { bumpSnippetsRevision, goSettings, info, openTrainingAchievements, preview } from "../store";
 import { showToast } from "../Toast";
+import { fetchTrainingProgression, showNewlyUnlockedAchievementsToast } from "../training/progressionBridge";
 import { parseJsonPayload } from "./snippetLogic";
 import type { SnippetVerifyJobState } from "./types";
 
@@ -64,10 +65,22 @@ export function runSnippetVerifyJob(opts: {
         action: { label: t("snippets.verify.goSettings"), run: () => goSettings("toolchain", { expandAdvanced: true }) },
       });
     } else if (reports.length > 0) {
-      showToast({
-        tone: "success",
-        text: t("snippets.studio.verifyDonePass", { count: reports.length }),
-      });
+      const passText = t("snippets.studio.verifyDonePass", { count: reports.length });
+      if (info().trainingEnabled) {
+        void fetchTrainingProgression().then((prog) => {
+          const toasted =
+            info().trainingEnabled && prog && prog.newly_unlocked.length > 0
+              ? showNewlyUnlockedAchievementsToast(prog.newly_unlocked, () => {
+                  openTrainingAchievements();
+                })
+              : false;
+          if (!toasted) {
+            showToast({ tone: "success", text: passText });
+          }
+        });
+      } else {
+        showToast({ tone: "success", text: passText });
+      }
     }
   }, 180);
   return true;

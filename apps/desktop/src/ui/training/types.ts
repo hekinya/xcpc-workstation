@@ -4,7 +4,7 @@
 import { ratingTier, type TierName } from "../logic";
 
 export type TimeWindow = "30d" | "90d" | "year" | "all";
-export type TrainingTab = "overview" | "contests" | "submissions" | "editorials";
+export type TrainingTab = "overview" | "progression" | "contests" | "submissions" | "editorials";
 export type HeatmapMode = "count" | "rating";
 export type ManualLogStatus = "ac" | "upsolved" | "attempted" | "todo";
 

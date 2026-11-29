@@ -179,7 +179,7 @@ fn tools_list_has_all_ten_tools_and_no_unfreeze() {
 
     let list = client.request("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 41);
+    assert_eq!(tools.len(), 43);
 
     let mut read_only_map = std::collections::BTreeMap::new();
     for tool in tools {
@@ -204,6 +204,7 @@ fn tools_list_has_all_ten_tools_and_no_unfreeze() {
         "audit_contest",
         "run_external_solution",
         "get_training_dashboard",
+        "get_training_progression",
         "list_training_editorials",
         "search_snippets",
         "get_snippet",
@@ -237,6 +238,7 @@ fn tools_list_has_all_ten_tools_and_no_unfreeze() {
         "import_polygon",
         "export_oj_package",
         "set_training_status",
+        "set_skill_status",
         "ingest_problem",
         "log_training_record",
         "write_snippet",

@@ -1,6 +1,20 @@
 import { describe, expect, open, test } from "nsh/test";
+import { resolveLocalized } from "./i18n";
 import { spaceName, windowTitle } from "./logic";
 import { goSpace, info, space } from "./store";
+import {
+  applyOptimisticSkillStatus,
+  computeChainHighlight,
+  computeFitTransform,
+  drilldownFromSkillNode,
+  filterAchievements,
+  formatNewlyUnlockedToastText,
+  layoutDomainDag,
+  zoomAtPoint,
+  type AchievementState,
+  type SkillNodeState,
+  type TrainingProgression,
+} from "./training/progressionLogic";
 import {
   buildRollingHeatmapGrid,
   DEFAULT_SUBMISSIONS_FILTER,
@@ -450,5 +464,318 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     await app.press("id:contests-platform-all");
     expect(app.shows("id:contests-platform-bar")).toBe(true);
     expect(app.shows("id:contests-platform-codeforces")).toBe(true);
+  });
+
+  test("Progression DAG layout, bidirectional chain highlight, zoom/fit, optimistic status, achievement filtering & toast formatting", () => {
+    const nodes: SkillNodeState[] = [
+      {
+        id: "bit",
+        domain: "ds",
+        name: { zh: "树状数组", en: "Fenwick" },
+        col: 0,
+        prereqs: [],
+        tags: ["bit"],
+        level: "mastered",
+        proven_level: "mastered",
+        manual_status: "auto",
+        self_assessed: false,
+        recommended_next: false,
+        solves: 14,
+        effective_solves: 16,
+        max_rating: 2200,
+        verified_snippets: [],
+        recent_problems: [],
+        next_level_gap: null,
+      },
+      {
+        id: "segtree",
+        domain: "ds",
+        name: { zh: "线段树", en: "Segtree" },
+        col: 1,
+        prereqs: ["bit"],
+        tags: ["data structures"],
+        level: "proficient",
+        proven_level: "proficient",
+        manual_status: "auto",
+        self_assessed: false,
+        recommended_next: false,
+        solves: 6,
+        effective_solves: 6,
+        max_rating: 2000,
+        verified_snippets: [],
+        recent_problems: [],
+        next_level_gap: null,
+      },
+      {
+        id: "hjt",
+        domain: "ds",
+        name: { zh: "主席树", en: "Persistent" },
+        col: 2,
+        prereqs: ["segtree"],
+        tags: ["hjt"],
+        level: "untouched",
+        proven_level: "untouched",
+        manual_status: "auto",
+        self_assessed: false,
+        recommended_next: true,
+        solves: 0,
+        effective_solves: 0,
+        max_rating: null,
+        verified_snippets: [],
+        recent_problems: [],
+        next_level_gap: null,
+      },
+      {
+        id: "st",
+        domain: "ds",
+        name: { zh: "ST 表", en: "Sparse Table" },
+        col: 0,
+        prereqs: [],
+        tags: ["st"],
+        level: "untouched",
+        proven_level: "untouched",
+        manual_status: "auto",
+        self_assessed: false,
+        recommended_next: false,
+        solves: 0,
+        effective_solves: 0,
+        max_rating: null,
+        verified_snippets: [],
+        recent_problems: [],
+        next_level_gap: null,
+      },
+    ];
+
+    const layout = layoutDomainDag(nodes);
+    expect(layout.nodes.length).toBe(4);
+    expect(layout.columnCount).toBe(3);
+    expect(layout.edges.length).toBe(2);
+    expect(layout.edges.find((e) => e.fromId === "bit" && e.toId === "segtree")?.kind).toBe("lit");
+    expect(layout.edges.find((e) => e.fromId === "segtree" && e.toId === "hjt")?.kind).toBe("recommended");
+
+    // Hovering segtree highlights upstream (bit) and downstream (hjt), excluding unrelated (st)
+    const chain = computeChainHighlight(nodes, "segtree");
+    expect(chain.activeNodeIds.has("bit")).toBe(true);
+    expect(chain.activeNodeIds.has("segtree")).toBe(true);
+    expect(chain.activeNodeIds.has("hjt")).toBe(true);
+    expect(chain.activeNodeIds.has("st")).toBe(false);
+    expect(chain.activeEdgeKeys.has("bit->segtree")).toBe(true);
+    expect(chain.activeEdgeKeys.has("segtree->hjt")).toBe(true);
+
+    // Fit & focal-point zoom (including 18-node dense domain with cross-domain prereqs)
+    const denseNodes: SkillNodeState[] = Array.from({ length: 18 }, (_, i) => ({
+      ...nodes[0],
+      id: `ds-${i}`,
+      domain: "ds",
+      col: Math.min(3, Math.floor(i / 5)),
+      prereqs: i === 0 ? ["external-prereq"] : i >= 5 ? [`ds-${i - 5}`] : [],
+      level: i < 5 ? "novice" : "untouched",
+      recommended_next: i === 5,
+    }));
+    const denseLayout = layoutDomainDag(denseNodes);
+    expect(denseLayout.nodes.length).toBe(18);
+    expect(denseLayout.columnCount).toBe(4);
+    // Cross-domain prereq ("external-prereq") must not produce a dangling edge in single-domain canvas
+    expect(denseLayout.edges.every((e) => e.fromId !== "external-prereq")).toBe(true);
+    const denseFit = computeFitTransform(denseLayout.width, denseLayout.height, 640, 480);
+    expect(denseFit.scale).toBeGreaterThanOrEqual(0.35);
+    expect(denseFit.scale).toBeLessThanOrEqual(1.6);
+
+    const fit = computeFitTransform(layout.width, layout.height, 800, 500);
+    expect(fit.scale).toBeGreaterThanOrEqual(0.35);
+    expect(fit.scale).toBeLessThanOrEqual(1.6);
+    const zoomed = zoomAtPoint(fit, fit.scale * 1.25, 400, 250);
+    expect(zoomed.scale).toBeGreaterThan(fit.scale);
+
+    // Drilldown filter from skill node
+    const subFilter = drilldownFromSkillNode(nodes[1]);
+    expect(subFilter.byProblem).toBe(true);
+    expect(subFilter.verdict).toBe("AC");
+    expect(subFilter.tag).toBe("data structures");
+
+    // Optimistic manual status update (self-assessed vs learning vs auto)
+    const baseProg: TrainingProgression = {
+      active_preset_id: "builtin:xcpc-default",
+      active_preset_name: "Default",
+      available_presets: [],
+      tree_summary: {
+        total_nodes: 4,
+        lit_nodes: 2,
+        mastered_nodes: 1,
+        proven_mastered_nodes: 1,
+        proficient_nodes: 1,
+        novice_nodes: 0,
+        learning_nodes: 0,
+        untouched_nodes: 2,
+        verified_snippets_total: 0,
+      },
+      domains: [
+        {
+          id: "ds",
+          name: "DS",
+          order: 1,
+          total_nodes: 4,
+          lit_nodes: 2,
+          mastered_nodes: 1,
+          verified_snippets: 0,
+          has_recommended_next: true,
+          unique_solves: 20,
+        },
+      ],
+      nodes,
+      recommended_next_ids: ["hjt"],
+      achievement_summary: {
+        total_count: 0,
+        unlocked_count: 0,
+        earned_tiers: 0,
+        total_tiers: 0,
+        unread_count: 0,
+      },
+      achievements: [],
+      newly_unlocked: [],
+    };
+    const asMastered = applyOptimisticSkillStatus(baseProg, "hjt", "mastered");
+    const hjtM = asMastered.nodes.find((n) => n.id === "hjt")!;
+    expect(hjtM.level).toBe("mastered");
+    expect(hjtM.self_assessed).toBe(true);
+    expect(asMastered.tree_summary.lit_nodes).toBe(3);
+
+    const asLearning = applyOptimisticSkillStatus(asMastered, "hjt", "learning");
+    expect(asLearning.nodes.find((n) => n.id === "hjt")!.level).toBe("learning");
+    expect(asLearning.tree_summary.learning_nodes).toBe(1);
+
+    // Achievement filtering & toast formatting
+    const achs: AchievementState[] = [
+      {
+        id: "ac-volume",
+        title: { zh: "千题之路", en: "Road to 1000" },
+        description: "",
+        icon: "trophy",
+        kind: "tiered",
+        hidden_hint: "",
+        unit: "",
+        tiers: [50, 200, 500, 1000],
+        display_tier: 2,
+        current_tier: 2,
+        max_tier: 4,
+        unlocked: true,
+        is_new: true,
+        current_value: 220,
+        tier_unlocks: [],
+      },
+      {
+        id: "streak",
+        title: { zh: "日拱一卒", en: "Daily Streak" },
+        description: "",
+        icon: "flame",
+        kind: "tiered",
+        hidden_hint: "",
+        unit: "",
+        tiers: [7, 14, 30, 100],
+        display_tier: 0,
+        current_tier: 0,
+        max_tier: 4,
+        unlocked: false,
+        is_new: false,
+        current_value: 3,
+        tier_unlocks: [],
+      },
+      {
+        id: "midnight-ac",
+        title: { zh: "深夜微光", en: "Midnight Glow" },
+        description: "",
+        icon: "moon",
+        kind: "hidden",
+        hidden_hint: "quiet hours",
+        unit: "",
+        tiers: [1],
+        display_tier: 4,
+        current_tier: 0,
+        max_tier: 1,
+        unlocked: false,
+        is_new: false,
+        current_value: 0,
+        tier_unlocks: [],
+      },
+    ];
+    expect(filterAchievements(achs, "all").length).toBe(3);
+    expect(filterAchievements(achs, "unlocked").map((a) => a.id)).toEqual(["ac-volume"]);
+    expect(filterAchievements(achs, "in_progress").map((a) => a.id)).toEqual(["streak"]);
+    expect(filterAchievements(achs, "easter_egg").map((a) => a.id)).toEqual(["midnight-ac"]);
+
+    expect(
+      formatNewlyUnlockedToastText(
+        [{ id: "midnight-ac", title: { zh: "深夜微光", en: "Midnight Glow" }, tier: 1, display_tier: 4, kind: "hidden" }],
+        (lt) => resolveLocalized(lt, "zh-CN"),
+        {
+          single: (title) => `解锁成就：${title}`,
+          multiple: (count) => `新解锁 ${count} 项成就`,
+        },
+      ),
+    ).toBe("解锁成就：深夜微光");
+    expect(
+      formatNewlyUnlockedToastText(
+        [
+          { id: "a", title: "A", tier: 1, display_tier: 1, kind: "tiered" },
+          { id: "b", title: "B", tier: 1, display_tier: 1, kind: "tiered" },
+        ],
+        (lt) => resolveLocalized(lt, "en"),
+        {
+          single: (title) => `Achievement unlocked: ${title}`,
+          multiple: (count) => `${count} achievements unlocked`,
+        },
+      ),
+    ).toBe("2 achievements unlocked");
+  });
+
+  test("TrainingView 5-tab topbar, Overview progression strip, Skill Tree inspector & Achievements markSeen flow", async () => {
+    const app = await open("./training/testHarness.tsx", {
+      width: 1120,
+      height: 820,
+      storage: { mode: "shell-populated" },
+    });
+    await new Promise((r) => setTimeout(r, 40));
+
+    // 5 tabs present + unread dot on Progression tab + 48px Overview progression strip
+    expect(app.shows("id:training-tab-progression")).toBe(true);
+    expect(app.shows("id:training-tab-progression-dot")).toBe(true);
+    expect(app.shows("id:training-progression-strip")).toBe(true);
+    expect(app.shows("id:progression-strip-next-pill")).toBe(true);
+
+    // Click Recommended Next pill on Overview strip -> jumps directly to Skill Tree with node selected
+    await app.press("id:progression-strip-next-pill");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(app.shows("id:training-skill-tree-pane")).toBe(true);
+    expect(app.shows("id:progression-preset-menu")).toBe(true);
+    expect(app.shows("id:skill-inspector-node-detail")).toBe(true);
+    expect(app.shows("id:skill-manual-mastered")).toBe(true);
+
+    // Toggle manual status to Mastered (optimistic + live callback)
+    await app.press("id:skill-manual-mastered");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(app.texts()).toContain("已掌握（自评）");
+
+    // Switch to Graph domain, select node with cross-domain prereq ("bit" in "ds"), and click prereq chip -> switches back to DS & selects "bit"
+    await app.press("id:skill-domain-item-graph");
+    await new Promise((r) => setTimeout(r, 20));
+    await app.press("id:skill-node-graph-traversal");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(app.shows("id:skill-prereq-pill-bit")).toBe(true);
+    await app.press("id:skill-prereq-pill-bit");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(app.shows("id:skill-node-bit")).toBe(true);
+    expect(app.shows("id:skill-snippet-card-fenwick-tree")).toBe(true);
+
+    // Switch to Achievements sub-tab -> hides preset menu, reveals grid, hides locked hidden title as ？？？, and marks seen
+    await app.press("id:progression-subtab-achievements");
+    await new Promise((r) => setTimeout(r, 40));
+    expect(app.shows("id:progression-preset-menu")).toBe(false);
+    expect(app.shows("id:training-achievements-scroll")).toBe(true);
+    expect(app.shows("id:achievement-card-ac-volume")).toBe(true);
+    expect(app.shows("id:achievement-card-midnight-ac")).toBe(true);
+    expect(app.texts()).toContain("？？？");
+    expect(app.texts()).toContain("seen:1");
+    // Unread dot clears after opening Achievements
+    expect(app.shows("id:training-tab-progression-dot")).toBe(false);
   });
 });

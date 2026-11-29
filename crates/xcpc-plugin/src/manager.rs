@@ -13,7 +13,8 @@ use crate::error::{PluginError, Result};
 use crate::http::{HttpClient, HttpRequest, MockHttpClient};
 use crate::kv::{KvStore, write_atomic};
 use crate::manifest::{
-    PluginCapability, PluginManifest, PluginPermissionSummary, requires_trust, validate_plugin_id,
+    PluginCapability, PluginManifest, PluginPermissionSummary, SkillTreeMode, requires_trust,
+    validate_plugin_id,
 };
 use crate::runtime::{HostContext, PluginLogEntry, PluginRuntime, SandboxLimits};
 use crate::workspace::WorkspaceReader;
@@ -23,7 +24,7 @@ pub const OFFICIAL_PLUGIN_REPO_URL: &str =
 pub const LEGACY_OFFICIAL_PLUGIN_REPO_URL: &str =
     "https://raw.githubusercontent.com/lihaoze123/xcpc-plugins/main/index.json";
 pub const OFFICIAL_PLUGIN_SDK_PACKAGE: &str = "@xcpc-workstation/plugin-sdk";
-pub const OFFICIAL_PLUGIN_SDK_VERSION: &str = "^0.3.0";
+pub const OFFICIAL_PLUGIN_SDK_VERSION: &str = "^0.3.1";
 pub const OFFICIAL_PLUGIN_REPO_NAME: &str = "XCPC Official";
 pub const OFFICIAL_PLUGIN_REPO_ENV: &str = "XCPC_OFFICIAL_PLUGIN_REPO";
 
@@ -262,6 +263,50 @@ pub enum ScaffoldKind {
     Oj,
     Tool,
     Template,
+    TrainingPack,
+}
+
+/// A validated skill tree preset (`mode = "preset"`) loaded from an enabled `training_pack` plugin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoadedTrainingPackPreset {
+    /// Qualified preset identifier (`"plugin:<plugin_id>/<tree_id>"`).
+    pub id: String,
+    pub plugin_id: String,
+    pub tree_id: String,
+    pub name: xcpc_domain::LocalizedText,
+    pub tree: xcpc_domain::SkillTreeDef,
+}
+
+/// Validated overlay skill tree(s) (`mode = "overlay"`) and/or achievement packs
+/// loaded from an enabled `training_pack` plugin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoadedTrainingPackOverlay {
+    pub plugin_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree_overlay: Option<xcpc_domain::SkillTreeDef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub achievements: Vec<xcpc_domain::AchievementDef>,
+}
+
+/// Structured validation error emitted when a `training_pack` plugin fails validation
+/// and is skipped cleanly during loading.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrainingPackLoadError {
+    pub plugin_id: String,
+    pub code: String,
+    pub message: String,
+}
+
+/// Aggregated result of loading all enabled, trusted `training_pack` plugins.
+/// Presets and overlays are deterministically sorted by `plugin_id`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoadedTrainingPacks {
+    #[serde(default)]
+    pub presets: Vec<LoadedTrainingPackPreset>,
+    #[serde(default)]
+    pub overlays: Vec<LoadedTrainingPackOverlay>,
+    #[serde(default)]
+    pub errors: Vec<TrainingPackLoadError>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1286,6 +1331,264 @@ impl PluginManager {
         }
         mounts
     }
+
+    /// Loads and validates declarative `training_pack` skill trees and achievement packs
+    /// from all enabled, trusted plugins declaring the `training_pack` capability.
+    ///
+    /// Plugins are processed in deterministic lexicographical order by `plugin_id`.
+    /// Any plugin whose pack fails validation emits a structured [`TrainingPackLoadError`]
+    /// and is skipped cleanly without affecting other plugins.
+    pub fn load_training_packs(&self) -> LoadedTrainingPacks {
+        let Ok(mut plugins) = self.list_plugins() else {
+            return LoadedTrainingPacks::default();
+        };
+        plugins.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
+
+        let mut loaded = LoadedTrainingPacks::default();
+        for plugin in plugins {
+            if !plugin.enabled
+                || plugin.pending_trust
+                || !plugin
+                    .manifest
+                    .has_capability(PluginCapability::TrainingPack)
+                || (plugin.manifest.skill_trees.is_empty()
+                    && plugin.manifest.achievement_packs.is_empty())
+            {
+                continue;
+            }
+            let Some(root) = plugin.local_dir else {
+                continue;
+            };
+            match load_training_pack_from_dir(&root, &plugin.manifest) {
+                Ok((presets, overlay)) => {
+                    loaded.presets.extend(presets);
+                    if let Some(ov) = overlay {
+                        loaded.overlays.push(ov);
+                    }
+                }
+                Err(e) => {
+                    loaded.errors.push(TrainingPackLoadError {
+                        plugin_id: plugin.manifest.id,
+                        code: e.code().to_string(),
+                        message: e.detail(),
+                    });
+                }
+            }
+        }
+        loaded
+    }
+}
+
+/// Loads and validates all declarative `skill_trees` and `achievement_packs` declared by
+/// `manifest` inside `dir`, enforcing all security guardrails:
+/// - UTF-8 TOML files strictly inside `dir` (no path traversal, no symlinks)
+/// - Total pack size `<= MAX_TRAINING_PACK_BYTES` (2 MiB)
+/// - Skill tree limits (`<= 256` nodes, `<= 16` domains) and DAG acyclicity
+/// - Achievement limits (`<= 128`), icon whitelist, and declarative metric validation
+pub fn load_training_pack_from_dir(
+    dir: &Path,
+    manifest: &PluginManifest,
+) -> Result<(
+    Vec<LoadedTrainingPackPreset>,
+    Option<LoadedTrainingPackOverlay>,
+)> {
+    let canonical_dir = std::fs::canonicalize(dir).map_err(|e| {
+        PluginError::InvalidPackage(format!(
+            "failed to resolve plugin directory '{}': {e}",
+            dir.display()
+        ))
+    })?;
+
+    // Pure training_pack plugins must keep their entire unpacked directory within 2 MiB.
+    if is_pure_training_pack(manifest) {
+        let mut dir_bytes: u64 = 0;
+        walk_dir_size_checked(&canonical_dir, &canonical_dir, &mut dir_bytes)?;
+        if dir_bytes > xcpc_domain::MAX_TRAINING_PACK_BYTES as u64 {
+            return Err(PluginError::InvalidPackage(format!(
+                "training_pack plugin '{}' total size ({dir_bytes} bytes) exceeds 2 MiB limit ({} bytes)",
+                manifest.id,
+                xcpc_domain::MAX_TRAINING_PACK_BYTES
+            )));
+        }
+    }
+
+    let mut pack_bytes: usize = 0;
+    let mut presets: Vec<LoadedTrainingPackPreset> = Vec::new();
+    let mut merged_overlay: Option<xcpc_domain::SkillTreeDef> = None;
+    let mut combined_achievements: Vec<xcpc_domain::AchievementDef> = Vec::new();
+
+    for st in &manifest.skill_trees {
+        let raw = read_plugin_toml_safe(&canonical_dir, &st.entry, "skill_trees[].entry")?;
+        pack_bytes = pack_bytes.saturating_add(raw.len());
+        if pack_bytes > xcpc_domain::MAX_TRAINING_PACK_BYTES {
+            return Err(PluginError::InvalidPackage(format!(
+                "training_pack plugin '{}' resources ({pack_bytes} bytes) exceed 2 MiB limit ({} bytes)",
+                manifest.id,
+                xcpc_domain::MAX_TRAINING_PACK_BYTES
+            )));
+        }
+
+        let mut tree: xcpc_domain::SkillTreeDef = toml::from_str(&raw).map_err(|e| {
+            PluginError::InvalidPackage(format!(
+                "skill tree '{}' ('{}') invalid TOML: {e}",
+                st.id, st.entry
+            ))
+        })?;
+
+        match st.mode {
+            SkillTreeMode::Preset => {
+                let qualified_id = format!("plugin:{}/{}", manifest.id, st.id);
+                tree.id = qualified_id.clone();
+                if tree.name.resolve("en").trim().is_empty() {
+                    tree.name = st.name.clone();
+                }
+                xcpc_domain::validate_skill_tree(&tree).map_err(|e| {
+                    PluginError::InvalidPackage(format!("skill tree '{}': {e}", st.id))
+                })?;
+                presets.push(LoadedTrainingPackPreset {
+                    id: qualified_id,
+                    plugin_id: manifest.id.clone(),
+                    tree_id: st.id.clone(),
+                    name: st.name.clone(),
+                    tree,
+                });
+            }
+            SkillTreeMode::Overlay => {
+                xcpc_domain::validate_skill_tree_overlay(&tree).map_err(|e| {
+                    PluginError::InvalidPackage(format!("skill tree overlay '{}': {e}", st.id))
+                })?;
+                match merged_overlay {
+                    None => merged_overlay = Some(tree),
+                    Some(ref mut acc) => {
+                        acc.domains.extend(tree.domains);
+                        acc.nodes.extend(tree.nodes);
+                        for (node_id, aliases) in tree.tag_aliases {
+                            acc.tag_aliases.entry(node_id).or_default().extend(aliases);
+                        }
+                        xcpc_domain::validate_skill_tree_overlay(acc).map_err(|e| {
+                            PluginError::InvalidPackage(format!(
+                                "merged skill tree overlays in plugin '{}': {e}",
+                                manifest.id
+                            ))
+                        })?;
+                    }
+                }
+            }
+        }
+    }
+
+    for ap in &manifest.achievement_packs {
+        let raw = read_plugin_toml_safe(&canonical_dir, &ap.entry, "achievement_packs[].entry")?;
+        pack_bytes = pack_bytes.saturating_add(raw.len());
+        if pack_bytes > xcpc_domain::MAX_TRAINING_PACK_BYTES {
+            return Err(PluginError::InvalidPackage(format!(
+                "training_pack plugin '{}' resources ({pack_bytes} bytes) exceed 2 MiB limit ({} bytes)",
+                manifest.id,
+                xcpc_domain::MAX_TRAINING_PACK_BYTES
+            )));
+        }
+
+        let pack: xcpc_domain::AchievementPackDef = toml::from_str(&raw).map_err(|e| {
+            PluginError::InvalidPackage(format!(
+                "achievement pack '{}' ('{}') invalid TOML: {e}",
+                ap.id, ap.entry
+            ))
+        })?;
+        xcpc_domain::validate_achievements(&pack.achievements).map_err(|e| {
+            PluginError::InvalidPackage(format!("achievement pack '{}': {e}", ap.id))
+        })?;
+        combined_achievements.extend(pack.achievements);
+    }
+
+    if !combined_achievements.is_empty() {
+        xcpc_domain::validate_achievements(&combined_achievements).map_err(|e| {
+            PluginError::InvalidPackage(format!(
+                "combined achievement packs in plugin '{}': {e}",
+                manifest.id
+            ))
+        })?;
+    }
+
+    let overlay = if merged_overlay.is_some() || !combined_achievements.is_empty() {
+        Some(LoadedTrainingPackOverlay {
+            plugin_id: manifest.id.clone(),
+            tree_overlay: merged_overlay,
+            achievements: combined_achievements,
+        })
+    } else {
+        None
+    };
+
+    Ok((presets, overlay))
+}
+
+fn is_pure_training_pack(manifest: &PluginManifest) -> bool {
+    manifest.has_capability(PluginCapability::TrainingPack)
+        && !manifest.has_capability(PluginCapability::Template)
+        && manifest.font_dirs.is_empty()
+}
+
+/// Reads a plugin-relative UTF-8 `.toml` file after rejecting path traversal and any symlinks
+/// along the path, verifying its canonical path stays strictly inside `dir`.
+fn read_plugin_toml_safe(dir: &Path, rel_path: &str, field_name: &str) -> Result<String> {
+    if rel_path.trim().is_empty() || rel_path.contains('\\') || rel_path.starts_with('/') {
+        return Err(PluginError::ZipSlip(rel_path.to_string()));
+    }
+    if !rel_path.to_ascii_lowercase().ends_with(".toml") {
+        return Err(PluginError::InvalidPackage(format!(
+            "{field_name} '{rel_path}' must be a .toml file"
+        )));
+    }
+    let rel = Path::new(rel_path);
+    if rel.is_absolute() {
+        return Err(PluginError::ZipSlip(rel_path.to_string()));
+    }
+    let canonical_dir = std::fs::canonicalize(dir).map_err(|e| {
+        PluginError::InvalidPackage(format!(
+            "failed to resolve plugin directory '{}': {e}",
+            dir.display()
+        ))
+    })?;
+    let mut current = canonical_dir.clone();
+    for comp in rel.components() {
+        match comp {
+            Component::CurDir => continue,
+            Component::Normal(part) => {
+                current.push(part);
+                let meta = std::fs::symlink_metadata(&current).map_err(|e| {
+                    PluginError::InvalidPackage(format!(
+                        "failed to read {field_name} '{rel_path}': {e}"
+                    ))
+                })?;
+                if meta.file_type().is_symlink() {
+                    return Err(PluginError::SymlinkEscape(format!(
+                        "{field_name} '{rel_path}' contains a symlink"
+                    )));
+                }
+            }
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(PluginError::ZipSlip(rel_path.to_string()));
+            }
+        }
+    }
+    let canonical_file = std::fs::canonicalize(&current).map_err(|e| {
+        PluginError::InvalidPackage(format!("failed to read {field_name} '{rel_path}': {e}"))
+    })?;
+    if !canonical_file.starts_with(&canonical_dir) {
+        return Err(PluginError::SymlinkEscape(format!(
+            "{field_name} '{rel_path}' escapes plugin directory"
+        )));
+    }
+    if !canonical_file.is_file() {
+        return Err(PluginError::InvalidPackage(format!(
+            "{field_name} '{rel_path}' is not a regular file"
+        )));
+    }
+    std::fs::read_to_string(&canonical_file).map_err(|e| {
+        PluginError::InvalidPackage(format!(
+            "failed to read UTF-8 {field_name} '{rel_path}': {e}"
+        ))
+    })
 }
 
 /// Validates that a plugin repository or download URL uses HTTPS,
@@ -1354,6 +1657,26 @@ pub fn validate_plugin_package_limits(dir: &Path, manifest: &PluginManifest) -> 
         let _ = read_plugin_file_safe(&canonical_dir, &tpl.entry, "templates[].entry")?;
     }
 
+    if !manifest.skill_trees.is_empty() || !manifest.achievement_packs.is_empty() {
+        let mut pack_bytes: usize = 0;
+        for st in &manifest.skill_trees {
+            let raw = read_plugin_toml_safe(&canonical_dir, &st.entry, "skill_trees[].entry")?;
+            pack_bytes = pack_bytes.saturating_add(raw.len());
+        }
+        for ap in &manifest.achievement_packs {
+            let raw =
+                read_plugin_toml_safe(&canonical_dir, &ap.entry, "achievement_packs[].entry")?;
+            pack_bytes = pack_bytes.saturating_add(raw.len());
+        }
+        if pack_bytes > xcpc_domain::MAX_TRAINING_PACK_BYTES {
+            return Err(PluginError::InvalidPackage(format!(
+                "training_pack plugin '{}' resources ({pack_bytes} bytes) exceed 2 MiB limit ({} bytes)",
+                manifest.id,
+                xcpc_domain::MAX_TRAINING_PACK_BYTES
+            )));
+        }
+    }
+
     for font_dir in &manifest.font_dirs {
         if font_dir.trim().is_empty() || font_dir.contains('\\') || font_dir.starts_with('/') {
             return Err(PluginError::ZipSlip(font_dir.clone()));
@@ -1383,6 +1706,14 @@ pub fn validate_plugin_package_limits(dir: &Path, manifest: &PluginManifest) -> 
 
     let mut total_bytes: u64 = 0;
     walk_dir_size_checked(&canonical_dir, &canonical_dir, &mut total_bytes)?;
+    if is_pure_training_pack(manifest) && total_bytes > xcpc_domain::MAX_TRAINING_PACK_BYTES as u64
+    {
+        return Err(PluginError::InvalidPackage(format!(
+            "training_pack plugin '{}' unpacked size ({total_bytes} bytes) exceeds 2 MiB limit ({} bytes)",
+            manifest.id,
+            xcpc_domain::MAX_TRAINING_PACK_BYTES
+        )));
+    }
     if total_bytes > MAX_PLUGIN_UNPACKED_TOTAL_BYTES {
         return Err(PluginError::InvalidPackage(format!(
             "plugin '{}' unpacked size ({total_bytes} bytes) exceeds 64 MiB limit ({MAX_PLUGIN_UNPACKED_TOTAL_BYTES} bytes)",
@@ -1613,7 +1944,8 @@ fn copy_dir_recursive(src: &Path, dest: &Path) -> Result<()> {
 // --- DX Helpers ---
 
 /// Scaffolds a new plain-JS plugin directory (or pure declarative Typst template bundle when
-/// `kind == ScaffoldKind::Template`).
+/// `kind == ScaffoldKind::Template`, or pure declarative training pack when
+/// `kind == ScaffoldKind::TrainingPack`).
 pub fn init_plugin_scaffold(dir: &Path, kind: ScaffoldKind) -> Result<()> {
     std::fs::create_dir_all(dir)?;
     let id = derive_scaffold_id(dir);
@@ -1622,9 +1954,12 @@ pub fn init_plugin_scaffold(dir: &Path, kind: ScaffoldKind) -> Result<()> {
     if kind == ScaffoldKind::Template {
         return init_template_plugin_scaffold(dir, &id, &display_name);
     }
+    if kind == ScaffoldKind::TrainingPack {
+        return init_training_pack_scaffold(dir, &id, &display_name);
+    }
 
     let (manifest, index_js, ui_html) = match kind {
-        ScaffoldKind::Template => unreachable!(),
+        ScaffoldKind::Template | ScaffoldKind::TrainingPack => unreachable!(),
         ScaffoldKind::Oj => (
             format!(
                 r#"id = "{id}"
@@ -1918,6 +2253,121 @@ description = "Starter statement template with declarative schema and bundled as
     Ok(())
 }
 
+fn init_training_pack_scaffold(dir: &Path, id: &str, display_name: &str) -> Result<()> {
+    std::fs::create_dir_all(dir.join("trees"))?;
+    std::fs::create_dir_all(dir.join("achievements"))?;
+
+    let manifest = format!(
+        r#"id = "{id}"
+name = "{display_name}"
+version = "0.1.0"
+description = "Declarative training progression pack (skill tree & achievements) for XCPC Workstation."
+capabilities = ["training_pack"]
+
+[[skill_trees]]
+id = "starter"
+name = {{ zh = "{display_name} 技能树", en = "{display_name} Skill Tree" }}
+mode = "preset"
+entry = "trees/starter.toml"
+
+[[achievement_packs]]
+id = "starter-milestones"
+name = {{ zh = "{display_name} 成就", en = "{display_name} Milestones" }}
+entry = "achievements/starter.toml"
+"#
+    );
+
+    let starter_tree = format!(
+        r#"# Declarative skill tree preset for XCPC Workstation.
+# Reference in workspace training/progression.toml as:
+#   preset = "plugin:{id}/starter"
+
+[[domains]]
+id = "fundamentals"
+name = {{ zh = "基础与思维", en = "Fundamentals" }}
+order = 0
+
+[[domains]]
+id = "ds"
+name = {{ zh = "数据结构", en = "Data Structures" }}
+order = 1
+
+[[nodes]]
+id = "greedy"
+domain = "fundamentals"
+name = {{ zh = "贪心", en = "Greedy" }}
+col = 0
+prereqs = []
+tags = ["greedy", "贪心"]
+
+[[nodes]]
+id = "bsearch"
+domain = "fundamentals"
+name = {{ zh = "二分", en = "Binary Search" }}
+col = 1
+prereqs = ["greedy"]
+tags = ["binary-search", "二分"]
+
+[[nodes]]
+id = "segtree"
+domain = "ds"
+name = {{ zh = "线段树", en = "Segment Tree" }}
+col = 1
+prereqs = []
+tags = ["segment-tree", "segtree", "线段树"]
+"#
+    );
+
+    let starter_achievements = r#"# Declarative achievement pack for XCPC Workstation.
+# Evaluated deterministically by Rust Core without any JavaScript execution.
+
+[[achievements]]
+id = "starter-ac-sprint"
+title = { zh = "阶段突破", en = "Starter Sprint" }
+description = { zh = "通过 ≥ 1600 难度题目达到目标数量", en = "Solve problems rated ≥ 1600" }
+icon = "trophy"
+kind = "tiered"
+tiers = [5, 15, 30, 60]
+unit = { zh = "题", en = "problems" }
+
+[achievements.rule]
+metric = "ac_count"
+min_rating = 1600
+"#;
+
+    let readme = format!(
+        r#"# {display_name}
+
+Pure declarative `training_pack` plugin for XCPC Workstation (no `index.js`, no trust prompt).
+
+## Verify & Pack
+
+```bash
+xcpc plugin check .
+xcpc plugin pack .
+xcpc plugin link .
+```
+
+## Activate Preset in a Workspace
+
+Add the following to `<workspace>/training/progression.toml`:
+
+```toml
+preset = "plugin:{id}/starter"
+```
+"#
+    );
+
+    write_atomic(&dir.join("manifest.toml"), manifest.as_bytes())?;
+    write_atomic(&dir.join("trees/starter.toml"), starter_tree.as_bytes())?;
+    write_atomic(
+        &dir.join("achievements/starter.toml"),
+        starter_achievements.as_bytes(),
+    )?;
+    write_atomic(&dir.join("README.md"), readme.as_bytes())?;
+    Ok(())
+}
+
 /// Runs an exported action directly against a local plugin directory without installing it.
 pub fn test_plugin_dir(
     dir: &Path,
@@ -2060,8 +2510,8 @@ fn title_case_id(id: &str) -> String {
 
 /// Scaffolds a Vite + TypeScript WebView plugin project using `@xcpc-workstation/plugin-sdk`.
 pub fn init_plugin_scaffold_vite(dir: &Path, kind: ScaffoldKind) -> Result<()> {
-    if kind == ScaffoldKind::Template {
-        return init_plugin_scaffold(dir, ScaffoldKind::Template);
+    if matches!(kind, ScaffoldKind::Template | ScaffoldKind::TrainingPack) {
+        return init_plugin_scaffold(dir, kind);
     }
     std::fs::create_dir_all(dir.join("src"))?;
     let id = derive_scaffold_id(dir);
@@ -2112,7 +2562,7 @@ export default defineConfig({
     let gitignore = "node_modules/\ndist/\n*.zip\n";
 
     let (manifest_toml, index_ts, web_files) = match kind {
-        ScaffoldKind::Template => unreachable!(),
+        ScaffoldKind::Template | ScaffoldKind::TrainingPack => unreachable!(),
         ScaffoldKind::Oj => (
             format!(
                 r#"# yaml-language-server: $schema=./node_modules/@xcpc-workstation/plugin-sdk/manifest.schema.json
@@ -2466,7 +2916,9 @@ pub fn check_plugin_dir(dir: &Path) -> PluginCheckReport {
                                         );
                                     }
                                 }
-                                PluginCapability::Credentials | PluginCapability::Template => {}
+                                PluginCapability::Credentials
+                                | PluginCapability::Template
+                                | PluginCapability::TrainingPack => {}
                             }
                         }
                     }
@@ -2488,50 +2940,57 @@ pub fn check_plugin_dir(dir: &Path) -> PluginCheckReport {
         }
     }
 
-    // Check package size limits, font directories, and Typst template compilation & schema.
+    // Check package size limits, font directories, Typst templates, and training_pack TOMLs.
     if let Err(e) = validate_plugin_package_limits(dir, &manifest) {
         push_err(&mut issues, e.code(), e.detail());
-    } else if !manifest.templates.is_empty()
-        && let Ok(canonical_dir) = std::fs::canonicalize(dir)
-    {
-        let font_dirs: Vec<PathBuf> = manifest
-            .font_dirs
-            .iter()
-            .filter_map(|rel| std::fs::canonicalize(canonical_dir.join(rel)).ok())
-            .filter(|p| p.is_dir() && p.starts_with(&canonical_dir))
-            .collect();
-        let mount = xcpc_engine::PluginMount {
-            plugin_id: manifest.id.clone(),
-            plugin_name: manifest.name.clone(),
-            version: manifest.version.clone(),
-            root: canonical_dir,
-            font_dirs,
-            templates: manifest
-                .templates
+    } else {
+        if !manifest.templates.is_empty()
+            && let Ok(canonical_dir) = std::fs::canonicalize(dir)
+        {
+            let font_dirs: Vec<PathBuf> = manifest
+                .font_dirs
                 .iter()
-                .map(|t| xcpc_engine::PluginTemplateEntry {
-                    id: t.id.clone(),
-                    entry: t.entry.clone(),
-                    kind: t.kind,
-                    name: t.name.clone(),
-                    description: t.description.clone(),
-                })
-                .collect(),
-        };
-        let mut engine = xcpc_engine::Engine::new(&xcpc_engine::FontOptions::from_env(), None);
-        engine.set_plugin_mounts(vec![mount]);
-        engine.activate_plugin_fonts(Some(&manifest.id));
-        for tpl in &manifest.templates {
-            let import_path = format!("/plugins/{}/{}", manifest.id, tpl.entry);
-            if let Err(diags) = engine.validate_template_module(&import_path) {
-                for d in diags {
-                    push_err(
-                        &mut issues,
-                        "TEMPLATE_COMPILE_ERROR",
-                        format!("template '{}': {}", tpl.id, d.message),
-                    );
+                .filter_map(|rel| std::fs::canonicalize(canonical_dir.join(rel)).ok())
+                .filter(|p| p.is_dir() && p.starts_with(&canonical_dir))
+                .collect();
+            let mount = xcpc_engine::PluginMount {
+                plugin_id: manifest.id.clone(),
+                plugin_name: manifest.name.clone(),
+                version: manifest.version.clone(),
+                root: canonical_dir,
+                font_dirs,
+                templates: manifest
+                    .templates
+                    .iter()
+                    .map(|t| xcpc_engine::PluginTemplateEntry {
+                        id: t.id.clone(),
+                        entry: t.entry.clone(),
+                        kind: t.kind,
+                        name: t.name.clone(),
+                        description: t.description.clone(),
+                    })
+                    .collect(),
+            };
+            let mut engine = xcpc_engine::Engine::new(&xcpc_engine::FontOptions::from_env(), None);
+            engine.set_plugin_mounts(vec![mount]);
+            engine.activate_plugin_fonts(Some(&manifest.id));
+            for tpl in &manifest.templates {
+                let import_path = format!("/plugins/{}/{}", manifest.id, tpl.entry);
+                if let Err(diags) = engine.validate_template_module(&import_path) {
+                    for d in diags {
+                        push_err(
+                            &mut issues,
+                            "TEMPLATE_COMPILE_ERROR",
+                            format!("template '{}': {}", tpl.id, d.message),
+                        );
+                    }
                 }
             }
+        }
+        if (!manifest.skill_trees.is_empty() || !manifest.achievement_packs.is_empty())
+            && let Err(e) = load_training_pack_from_dir(dir, &manifest)
+        {
+            push_err(&mut issues, e.code(), e.detail());
         }
     }
 
@@ -2614,6 +3073,12 @@ pub fn pack_plugin_dir(dir: &Path, out_zip: Option<&Path>) -> Result<PluginPackR
         if canonical_dir.join(optional_doc).is_file() {
             push_if_safe(optional_doc)?;
         }
+    }
+    for st in &manifest.skill_trees {
+        push_if_safe(&st.entry)?;
+    }
+    for ap in &manifest.achievement_packs {
+        push_if_safe(&ap.entry)?;
     }
     // For template plugins, recursively pack template files, companion assets, and font_dirs
     // while skipping hidden/temporary/build artifacts.

@@ -22,6 +22,31 @@ pub enum PluginCapability {
     Exporter,
     Credentials,
     Template,
+    TrainingPack,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillTreeMode {
+    #[default]
+    Preset,
+    Overlay,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillTreeSpec {
+    pub id: String,
+    pub name: xcpc_domain::LocalizedText,
+    #[serde(default)]
+    pub mode: SkillTreeMode,
+    pub entry: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AchievementPackSpec {
+    pub id: String,
+    pub name: xcpc_domain::LocalizedText,
+    pub entry: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,6 +173,10 @@ pub struct PluginManifest {
     pub templates: Vec<TemplateSpec>,
     #[serde(default)]
     pub font_dirs: Vec<String>,
+    #[serde(default)]
+    pub skill_trees: Vec<SkillTreeSpec>,
+    #[serde(default)]
+    pub achievement_packs: Vec<AchievementPackSpec>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,15 +202,18 @@ impl PluginManifest {
     }
 
     /// Returns `true` when the plugin declares any QuickJS-backed capability and therefore
-    /// requires a script `entry` file on disk. Pure `template` plugins do not need `index.js`.
+    /// requires a script `entry` file on disk. Pure declarative `template` and/or `training_pack`
+    /// plugins do not need `index.js`.
     pub fn requires_script_entry(&self) -> bool {
         if self.capabilities.is_empty() {
             return true;
         }
-        self.capabilities
-            .iter()
-            .any(|c| *c != PluginCapability::Template)
-            || !self.tools.is_empty()
+        self.capabilities.iter().any(|c| {
+            !matches!(
+                c,
+                PluginCapability::Template | PluginCapability::TrainingPack
+            )
+        }) || !self.tools.is_empty()
             || !self.commands.is_empty()
             || !self.importers.is_empty()
             || !self.exporters.is_empty()
@@ -238,6 +270,60 @@ impl PluginManifest {
         }
         for font_dir in &self.font_dirs {
             validate_relative_entry(font_dir, "font_dirs")?;
+        }
+        if self.has_capability(PluginCapability::TrainingPack)
+            && self.skill_trees.is_empty()
+            && self.achievement_packs.is_empty()
+        {
+            return Err(PluginError::ManifestInvalid(
+                "training_pack capability requires at least one [[skill_trees]] or [[achievement_packs]] entry".into(),
+            ));
+        }
+        let mut seen_tree_ids = std::collections::HashSet::new();
+        for st in &self.skill_trees {
+            validate_plugin_id(&st.id)?;
+            if !seen_tree_ids.insert(st.id.as_str()) {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "duplicate skill tree id '{}' in plugin '{}'",
+                    st.id, self.id
+                )));
+            }
+            if st.name.resolve("en").trim().is_empty() {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "skill tree '{}' name cannot be empty",
+                    st.id
+                )));
+            }
+            validate_relative_entry(&st.entry, "skill_trees[].entry")?;
+            if !st.entry.to_ascii_lowercase().ends_with(".toml") {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "skill tree '{}' entry '{}' must end with '.toml'",
+                    st.id, st.entry
+                )));
+            }
+        }
+        let mut seen_pack_ids = std::collections::HashSet::new();
+        for ap in &self.achievement_packs {
+            validate_plugin_id(&ap.id)?;
+            if !seen_pack_ids.insert(ap.id.as_str()) {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "duplicate achievement pack id '{}' in plugin '{}'",
+                    ap.id, self.id
+                )));
+            }
+            if ap.name.resolve("en").trim().is_empty() {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "achievement pack '{}' name cannot be empty",
+                    ap.id
+                )));
+            }
+            validate_relative_entry(&ap.entry, "achievement_packs[].entry")?;
+            if !ap.entry.to_ascii_lowercase().ends_with(".toml") {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "achievement pack '{}' entry '{}' must end with '.toml'",
+                    ap.id, ap.entry
+                )));
+            }
         }
         Ok(())
     }

@@ -1,6 +1,6 @@
 # 插件开发指南（Plugin Development Guide）
 
-本文档是 **XCPC Workstation 插件开发者的唯一事实源**（对应当前版本 `v0.7.0` 周期与 `@xcpc-workstation/plugin-sdk` `v0.3.0`）。
+本文档是 **XCPC Workstation 插件开发者的唯一事实源**（对应当前版本 `v0.8.0` 周期与 `@xcpc-workstation/plugin-sdk` `v0.3.1`）。
 
 > **防漂移约定**：本文档只阐述架构模型、安全边界、开发工作流与最小可运行示例，**不复制**详尽的字段表与方法签名。所有权威 API 契约与清单字段以仓内类型定义和 Schema 为准：
 > - QuickJS 宿主 API 与插件导出契约：[packages/plugin-sdk/host.d.ts](../packages/plugin-sdk/host.d.ts)
@@ -10,16 +10,17 @@
 
 ---
 
-## 1. 插件架构与四种开发模式
+## 1. 插件架构与五种开发模式
 
 无论使用免构建手写文件还是 Vite 工程化构建，宿主始终只识别单一、自包含的插件目录结构：
 
-- `manifest.toml`（必需）：插件元数据、能力声明、权限与工具/命令/模板定义。
-- `index.js`（默认入口；纯排版模板插件无需提供）：运行在 Core **QuickJS 沙箱** 中的无头逻辑，桌面端、CLI 与 MCP 共用。
+- `manifest.toml`（必需）：插件元数据、能力声明、权限与工具/命令/模板/成长包定义。
+- `index.js`（默认入口；纯声明式 `template` / `training_pack` 插件无需提供）：运行在 Core **QuickJS 沙箱** 中的无头逻辑，桌面端、CLI 与 MCP 共用。
 - `ui.html`（可选，由 `ui_entry = "ui.html"` 声明）：运行在桌面端 **纯 Web `<WebView>` 沙箱** 中的自定义界面，必须是单文件自包含 HTML（JS/CSS/资源全部内联）。
 - `templates/*.typ`、`assets/*` 与可选 `font_dirs`（排版模板插件声明）：纯声明式 Typst 模板与配套字体资源。
+- `trees/*.toml` 与 `achievements/*.toml`（训练成长包插件声明）：纯声明式算法技能树（预设或叠加）与里程碑成就包。
 
-基于上述产物，插件主要有四种形态：
+基于上述产物，插件主要有五种形态：
 
 ### 模式 A：OJ 数据源插件（`oj_source`）
 
@@ -47,7 +48,13 @@
 - 引擎将插件目录以只读虚拟路径挂载至 `/plugins/<plugin-id>/...`，模板复用标准 `#let render(doc)` 与 `#let schema` 契约，可按需加载插件内嵌字体（单字体上限 `25 MiB`、解压总包上限 `64 MiB`）。
 - 工作区通过 `plugin:<plugin-id>/<template-id>` 活引用插件模板，支持 CLI `--template plugin:<id>/<tpl>`、`xcpc template eject` 一键复制到工作区 `templates/` 脱离插件依赖，以及在冻结比赛/TRD 时自动完整快照进 `snapshot/template/`。
 
-> 除上述四种主形态外，`manifest.toml` 还支持 `commands`、`importer`、`exporter`、`credentials` 扩展点。宿主侧同时为 QuickJS 与 WebView 统一提供完整的工作区只读投影（题目、比赛、算法模板、TRD）、受控工作区写接口（`workspace_write`）、纯内存无磁盘 `renderTypst` / `renderMath` 渲染，以及 QuickJS 内存 ZIP（`host.archive.*`）、`host.crypto.sha256` 与 WebView `files.{saveBinary, pickFiles}`，详见 [`manifest.schema.json`](../packages/plugin-sdk/manifest.schema.json)、[`host.d.ts`](../packages/plugin-sdk/host.d.ts) 与 [`ui.d.ts`](../packages/plugin-sdk/ui.d.ts)。
+### 模式 E：训练成长包插件（`training_pack`）
+
+- 在 `manifest.toml` 中声明 `capabilities = ["training_pack"]`、可选 `[[skill_trees]]`（`id` / `name` / `mode = "preset" | "overlay"` / `entry`）与可选 `[[achievement_packs]]`（`id` / `name` / `entry`），**无需提供 `index.js`**，未声明敏感权限时**不触发** `pending_trust` 信任弹窗。
+- `mode = "preset"` 提供可独立切换的技能树预设（引用名 `plugin:<plugin-id>/<tree-id>`，可在工作区 `training/progression.toml` 中通过 `preset = "plugin:<plugin-id>/<tree-id>"` 或桌面端预设选择器启用）；`mode = "overlay"` 与 `[[achievement_packs]]` 按插件 ID 字典序确定性叠加到当前激活的基础图谱与成就集合上。
+- Core 在加载与 `xcpc plugin check` 阶段强制执行安全护栏：仅读取插件目录内的 UTF-8 `.toml` 文件（拒绝 `..` 路径穿越与任何符号链接），单包总文件大小 `≤ 2 MiB`，单棵技能树 `≤ 16` 领域与 `≤ 256` 节点并执行 DAG 拓扑排序环检测，单包成就 `≤ 128` 项并校验图标白名单与 24 种声明式 `metric` 原语合法性；校验失败的成长包会被记录结构化错误并安全跳过，不影响其他插件与内置图谱。
+
+> 除上述五种主形态外，`manifest.toml` 还支持 `commands`、`importer`、`exporter`、`credentials` 扩展点。宿主侧同时为 QuickJS 与 WebView 统一提供完整的工作区只读投影（题目、比赛、算法模板、TRD）、受控工作区写接口（`workspace_write`）、纯内存无磁盘 `renderTypst` / `renderMath` 渲染，以及 QuickJS 内存 ZIP（`host.archive.*`）、`host.crypto.sha256` 与 WebView `files.{saveBinary, pickFiles}`，详见 [`manifest.schema.json`](../packages/plugin-sdk/manifest.schema.json)、[`host.d.ts`](../packages/plugin-sdk/host.d.ts) 与 [`ui.d.ts`](../packages/plugin-sdk/ui.d.ts)。
 
 ---
 
@@ -62,7 +69,7 @@
   - `[permissions].workspace_read = true`（只读访问当前工作区题目、比赛、算法模板与 TRD，绝不暴露宿主机绝对路径）
   - `[permissions].workspace_write = true`（受控领域级写入：`createProblem` / `updateProblem` / `setSamples` / `upsertSnippet`；禁止删除题目/模板与比赛解冻，严格遵守 `--read-only`、原子写入与冻结保护）
   - `[[credentials]]` 非空（读取凭据）
-- 纯排版模板插件（仅声明 `capabilities = ["template"]` 且无上述敏感权限）免信任弹窗，安装即可在模板选择器中使用。
+- 纯声明式插件（仅声明 `template` 与/或 `training_pack` 且无上述敏感权限）免信任弹窗，安装即可在模板选择器或训练成长视图中使用。
 - 用户必须在桌面端确认弹窗中放行，或执行 `xcpc plugin trust <id>` 后方可执行。
 - Core 记录每个已安装插件的 `source_repo`：发生跨仓库覆写或升级时权限范围扩大，都会自动重置为 `pending_trust = true`。
 
@@ -109,6 +116,9 @@ xcpc plugin init ./my-oj --kind oj
 
 # 免构建排版模板插件（生成 manifest.toml + templates/sample.typ + assets/badge.svg）
 xcpc plugin init ./my-template --kind template
+
+# 免构建训练成长包插件（生成 manifest.toml + trees/starter.toml + achievements/starter.toml）
+xcpc plugin init ./my-training-pack --kind training-pack
 
 # 2. Vite + TypeScript 轨道（自动配置 @xcpc-workstation/plugin-sdk/vite 单文件打包）
 xcpc plugin init ./my-tool --kind tool --vite

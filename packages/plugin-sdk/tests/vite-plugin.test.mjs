@@ -29,10 +29,13 @@ test("manifest.schema.json is valid JSON Schema covering all plugin capabilities
     "exporter",
     "credentials",
     "template",
+    "training_pack",
   ]);
   assert.equal(schema.properties.permissions.properties.workspace_write.type, "boolean");
   assert.equal(schema.properties.templates.type, "array");
   assert.equal(schema.properties.font_dirs.type, "array");
+  assert.equal(schema.properties.skill_trees.type, "array");
+  assert.equal(schema.properties.achievement_packs.type, "array");
 });
 
 test("parseManifestEntries extracts id, entry, and ui_entry while ignoring section keys", () => {

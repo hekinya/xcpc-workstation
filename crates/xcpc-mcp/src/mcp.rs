@@ -164,6 +164,8 @@ impl Server {
             "import_polygon" => self.tool_import_polygon(obj),
             "export_oj_package" => self.tool_export_oj_package(obj),
             "get_training_dashboard" => self.tool_get_training_dashboard(obj),
+            "get_training_progression" => self.tool_get_training_progression(obj),
+            "set_skill_status" => self.tool_set_skill_status(obj),
             "set_training_status" => self.tool_set_training_status(obj),
             "ingest_problem" => self.tool_ingest_problem(obj),
             "log_training_record" => self.tool_log_training_record(obj),
@@ -1441,6 +1443,116 @@ impl Server {
         Ok(structured(value))
     }
 
+    fn tool_get_training_progression(
+        &mut self,
+        args: &Map<String, Value>,
+    ) -> Result<Value, ToolErr> {
+        reject_unknown_keys(args, &["preset"], "get_training_progression")
+            .map_err(|m| fail("invalid_arguments", m))?;
+        let preset = opt_str(args, "preset")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+
+        let data_dir = mcp_data_dir()?;
+        let db = xcpc_sync::SyncDb::open(&data_dir).map_err(sync_err)?;
+        let (plugin_presets, plugin_overlays) = crate::load_plugin_progression_packs(&data_dir);
+        let opts = xcpc_sync::ProgressionOptions {
+            preset_override: preset,
+            workspace_key: Some(crate::progression_workspace_key(Some(&self.ws))),
+            plugin_presets,
+            plugin_overlays,
+            tz_offset_secs: Some(crate::local_tz_offset_secs()),
+            now_unix: Some(crate::current_unix_secs()),
+            verified_snippets_override: None,
+        };
+        let progression =
+            xcpc_sync::compute_progression(&db, Some(&self.ws), &opts).map_err(sync_err)?;
+        let learning_nodes: Vec<&xcpc_sync::SkillNodeState> = progression
+            .nodes
+            .iter()
+            .filter(|n| n.level == xcpc_domain::MasteryLevel::Learning)
+            .collect();
+        let recommended_next: Vec<&xcpc_sync::SkillNodeState> = progression
+            .nodes
+            .iter()
+            .filter(|n| n.recommended_next)
+            .collect();
+
+        let mut value = serde_json::to_value(&progression).expect("serializable");
+        value["ok"] = json!(true);
+        value["learning_nodes"] = serde_json::to_value(&learning_nodes).expect("serializable");
+        value["recommended_next"] = serde_json::to_value(&recommended_next).expect("serializable");
+        Ok(structured(value))
+    }
+
+    fn tool_set_skill_status(&mut self, args: &Map<String, Value>) -> Result<Value, ToolErr> {
+        if self.ws.is_read_only() {
+            return Err(fail("read_only", "the workspace is open read-only"));
+        }
+        reject_unknown_keys(args, &["node_id", "status"], "set_skill_status")
+            .map_err(|m| fail("invalid_arguments", m))?;
+
+        let node_id = req_str(args, "node_id")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .trim()
+            .to_owned();
+        if node_id.is_empty() {
+            return Err(fail("invalid_arguments", "node_id cannot be empty"));
+        }
+        let status_raw = req_str(args, "status").map_err(|m| fail("invalid_arguments", m))?;
+        let parsed_status = status_raw
+            .trim()
+            .parse::<xcpc_domain::SkillManualStatus>()
+            .map_err(|m| fail("invalid_arguments", m))?;
+
+        let data_dir = mcp_data_dir()?;
+        let (plugin_presets, plugin_overlays) = crate::load_plugin_progression_packs(&data_dir);
+        let ws_config = xcpc_sync::read_progression_config(&self.ws).map_err(sync_err)?;
+        let resolved = xcpc_sync::resolve_progression_definitions(
+            None,
+            &plugin_presets,
+            &plugin_overlays,
+            &ws_config,
+        )
+        .map_err(sync_err)?;
+        let known_node = resolved.tree.nodes.iter().any(|n| n.id == node_id)
+            || plugin_presets
+                .iter()
+                .any(|p| p.tree.nodes.iter().any(|n| n.id == node_id));
+        if !known_node {
+            return Err(fail(
+                "not_found",
+                format!("unknown skill node '{node_id}' in active skill tree"),
+            ));
+        }
+
+        xcpc_sync::set_skill_node_manual_status(&self.ws, &node_id, parsed_status)
+            .map_err(sync_err)?;
+
+        let db = xcpc_sync::SyncDb::open(&data_dir).map_err(sync_err)?;
+        let opts = xcpc_sync::ProgressionOptions {
+            preset_override: None,
+            workspace_key: Some(crate::progression_workspace_key(Some(&self.ws))),
+            plugin_presets,
+            plugin_overlays,
+            tz_offset_secs: Some(crate::local_tz_offset_secs()),
+            now_unix: Some(crate::current_unix_secs()),
+            verified_snippets_override: None,
+        };
+        let progression =
+            xcpc_sync::compute_progression(&db, Some(&self.ws), &opts).map_err(sync_err)?;
+        let updated_node = progression.nodes.iter().find(|n| n.id == node_id).cloned();
+
+        Ok(structured(json!({
+            "ok": true,
+            "node_id": node_id,
+            "status": parsed_status.to_string(),
+            "node": updated_node,
+            "tree_summary": progression.tree_summary,
+        })))
+    }
+
     fn tool_set_training_status(&mut self, args: &Map<String, Value>) -> Result<Value, ToolErr> {
         if self.ws.is_read_only() {
             return Err(fail("read_only", "the workspace is open read-only"));
@@ -1697,6 +1809,9 @@ fn sync_err(e: xcpc_sync::SyncError) -> ToolErr {
         xcpc_sync::SyncError::Io(err) => fail("io", err.to_string()),
         xcpc_sync::SyncError::Json(err) => fail("json", err.to_string()),
         xcpc_sync::SyncError::Sqlite(err) => fail("sqlite", err.to_string()),
+        xcpc_sync::SyncError::ProgressionValidation(err) => {
+            fail("invalid_progression", err.to_string())
+        }
     }
 }
 
@@ -1732,6 +1847,8 @@ fn is_known_tool(name: &str) -> bool {
             | "import_polygon"
             | "export_oj_package"
             | "get_training_dashboard"
+            | "get_training_progression"
+            | "set_skill_status"
             | "set_training_status"
             | "ingest_problem"
             | "log_training_record"
@@ -2423,6 +2540,37 @@ fn training_tools() -> Value {
             "annotations": { "readOnlyHint": true },
         },
         {
+            "name": "get_training_progression",
+            "title": "Get training progression",
+            "description": "Read-only full-history algorithm skill tree and milestone achievements derived from `oj_sync.db`, \
+                `training/logs.jsonl`, workspace editorials, and verified snippets. Returns skill tree mastery, learning nodes, \
+                recommended next nodes, and achievement progress with historical unlock dates.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "preset": { "type": "string", "description": "Optional skill tree preset ID (e.g. \"builtin:xcpc-default\" or \"plugin:<id>/<tree>\")." },
+                },
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": true },
+        },
+        {
+            "name": "set_skill_status",
+            "title": "Set skill node status",
+            "description": "Atomically set or clear a manual status override (`auto`, `learning`, or `mastered`) for a skill tree node \
+                in `training/skill-states.toml` (never modifies `problem.toml`) and return the updated node state. Refused under `--read-only`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "node_id": { "type": "string", "description": "Skill node ID in the active skill tree (e.g. \"dsu-rb\", \"bbst\", \"dp-mono\")." },
+                    "status": { "type": "string", "enum": ["auto", "learning", "mastered"], "description": "Manual status override (`auto` clears the override)." },
+                },
+                "required": ["node_id", "status"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true },
+        },
+        {
             "name": "set_training_status",
             "title": "Set training status",
             "description": "Append a personal training status change (`todo`, `attempted`, `ac`, `upsolved`, or `clear`) to `training/logs.jsonl` \
@@ -2766,6 +2914,8 @@ mod tests {
                 "import_polygon",
                 "export_oj_package",
                 "get_training_dashboard",
+                "get_training_progression",
+                "set_skill_status",
                 "set_training_status",
                 "ingest_problem",
                 "log_training_record",

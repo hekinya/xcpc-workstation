@@ -25,6 +25,9 @@ pub enum SyncError {
 
     #[error("invalid input: {0}")]
     InvalidInput(String),
+
+    #[error("progression validation error: {0}")]
+    ProgressionValidation(#[from] xcpc_domain::ProgressionValidationError),
 }
 
 pub type Result<T> = std::result::Result<T, SyncError>;

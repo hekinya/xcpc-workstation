@@ -1,0 +1,327 @@
+//「成长 → 成就」Precision Hexagon Grid (Spec §6.4):
+// Centered 1120px single-page, 2-3 col responsive card grid, 4-segment progress bars,
+// hidden easter egg reveal, and one-shot border shimmer on newly unlocked items.
+
+import { cleanup, colorScheme, computed, effect, Scroll, signal, Text, View } from "nsh";
+import { resolveLocalized, t } from "../i18n";
+import { Segmented, TruncText } from "../kit";
+import { FilterEmpty, PageLoading } from "../layout";
+import { cardShadow, hexTierPalette, token } from "../theme";
+import {
+  colorTransition,
+  FONT_SIZE,
+  FONT_WEIGHT,
+  RADIUS,
+  shimmerHoldMs,
+  SPACE,
+  TYPE,
+} from "../tokens";
+import { HexBadge } from "./HexBadge";
+import { isEn } from "./locale";
+import {
+  filterAchievements,
+  type AchievementFilter,
+  type AchievementState,
+  type TrainingProgression,
+} from "./progressionLogic";
+
+function AchievementCard(props: {
+  item: AchievementState;
+  shimmer: boolean;
+}) {
+  const a = () => props.item;
+  const hiddenLocked = () => a().kind === "hidden" && !a().unlocked;
+  const badgeTier = () =>
+    a().unlocked ? (a().kind === "tiered" ? a().current_tier : a().display_tier) : 0;
+
+  const titleText = () =>
+    hiddenLocked()
+      ? t("training.progression.hiddenTitle")
+      : resolveLocalized(a().title) || a().id;
+
+  const descText = () =>
+    hiddenLocked()
+      ? resolveLocalized(a().hidden_hint)
+      : resolveLocalized(a().description);
+
+  const unitText = () => resolveLocalized(a().unit);
+
+  const tierColors = () => hexTierPalette(badgeTier(), a().unlocked, colorScheme() === "dark");
+
+  // Compute per-segment fill fraction (0..1) for multi-tier 4-slot progress bar
+  const segments = () => {
+    const cur = a();
+    const tiers = cur.tiers.length > 0 ? cur.tiers : [1];
+    return tiers.map((threshold, idx) => {
+      const prevThreshold = idx === 0 ? 0 : tiers[idx - 1];
+      let frac = 0;
+      if (cur.current_tier > idx) {
+        frac = 1;
+      } else if (cur.current_value > prevThreshold) {
+        const span = Math.max(1, threshold - prevThreshold);
+        frac = Math.min(1, Math.max(0, (cur.current_value - prevThreshold) / span));
+      }
+      return { idx, frac };
+    });
+  };
+
+  const progressLabel = () => {
+    const cur = a();
+    const unit = unitText();
+    const suffix = unit ? ` ${unit}` : "";
+    if (cur.next_threshold != null) {
+      return `${cur.current_value} / ${cur.next_threshold}${suffix}`;
+    }
+    if (cur.unlocked) {
+      return cur.kind === "tiered"
+        ? t("training.progression.achievementCompleted")
+        : cur.trigger_label || "";
+    }
+    return "";
+  };
+
+  return (
+    <View
+      testID={`achievement-card-${a().id}`}
+      class="bg-card"
+      style={{
+        flexGrow: 1,
+        flexShrink: 1,
+        flexBasis: 320,
+        minWidth: 280,
+        maxWidth: 540,
+        borderRadius: RADIUS.lg,
+        borderWidth: 1,
+        borderColor: props.shimmer ? token("primary") : token("border"),
+        padding: SPACE[16],
+        gap: SPACE[12],
+        boxShadow: cardShadow(),
+        ...colorTransition(),
+      }}
+    >
+      {/* Top row: 42x42 HexBadge + title/desc + optional New pill */}
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: SPACE[12] }}>
+        <HexBadge
+          testID={`achievement-hex-${a().id}`}
+          tier={badgeTier()}
+          unlocked={a().unlocked}
+          hiddenLocked={hiddenLocked()}
+          size={42}
+        />
+        <View style={{ flex: 1, minWidth: 0, gap: SPACE[4] }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+            <TruncText
+              style={[TYPE.strong, { flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }]}
+              class={a().unlocked ? "text-foreground" : "text-secondary-foreground"}
+            >
+              {titleText()}
+            </TruncText>
+            <If when={a().is_new}>
+              <View
+                testID={`achievement-new-badge-${a().id}`}
+                class="bg-muted"
+                style={{
+                  height: 18, // token-exempt: compact inline new-achievement pill height
+                  paddingLeft: SPACE[6],
+                  paddingRight: SPACE[6],
+                  borderRadius: RADIUS.xs,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+              >
+                <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold }} class="text-primary">
+                  {t("training.progression.achievementNew")}
+                </Text>
+              </View>
+            </If>
+          </View>
+          <TruncText
+            style={[TYPE.caption, { numberOfLines: 2, textOverflow: "ellipsis" }]}
+            class="text-muted-foreground"
+          >
+            {descText()}
+          </TruncText>
+        </View>
+      </View>
+
+      {/* Bottom row: 4-segment progress bar (for tiered) or trigger info + unlock date */}
+      <View style={{ gap: SPACE[6] }}>
+        <If when={a().kind === "tiered"}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
+            <Each of={segments()} key={(seg) => String(seg.idx)}>
+              {(seg) => (
+                <View
+                  class="bg-muted"
+                  style={{
+                    flex: 1,
+                    height: 4,
+                    borderRadius: RADIUS.full,
+                    overflow: "hidden",
+                  }}
+                >
+                  <If when={seg().frac > 0}>
+                    <View
+                      style={{
+                        width: `${Math.round(seg().frac * 100)}%`,
+                        height: "100%",
+                        borderRadius: RADIUS.full,
+                        backgroundColor: a().unlocked ? tierColors().stroke : token("primary"),
+                        opacity: a().unlocked ? 1 : 0.7,
+                      }}
+                    />
+                  </If>
+                </View>
+              )}
+            </Each>
+          </View>
+        </If>
+
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8] }}>
+          <TruncText
+            style={[
+              TYPE.caption,
+              { flex: 1, minWidth: 0, fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis" },
+            ]}
+            class="text-secondary-foreground"
+          >
+            {progressLabel()}
+          </TruncText>
+          <If when={a().unlocked && a().unlocked_date}>
+            <Text
+              style={[TYPE.caption, { fontVariant: ["tabular-nums"], flexShrink: 0 }]}
+              class="text-muted-foreground"
+            >
+              {a().unlocked_date!}
+            </Text>
+          </If>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+export function AchievementsPane(props: {
+  progression: TrainingProgression | undefined;
+  active: boolean;
+  onMarkSeen?: () => void;
+}) {
+  const filter = signal<AchievementFilter>("all");
+  const shimmerIds = signal<Set<string>>(new Set());
+  let shimmerTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastMarkedSig = "";
+
+  // When Achievements pane becomes active with unread items: trigger one-shot border shimmer & mark seen.
+  effect(() => {
+    const isActive = props.active;
+    const prog = props.progression;
+    if (!isActive || !prog) return;
+    const newIds = prog.achievements.filter((a) => a.is_new).map((a) => a.id);
+    if (newIds.length === 0) return;
+
+    const sig = newIds.join(",");
+    if (sig === lastMarkedSig) return;
+    lastMarkedSig = sig;
+
+    const holdMs = shimmerHoldMs();
+    if (holdMs > 0) {
+      shimmerIds.set(new Set(newIds));
+      clearTimeout(shimmerTimer);
+      shimmerTimer = setTimeout(() => {
+        shimmerIds.set(new Set());
+      }, holdMs);
+    }
+
+    props.onMarkSeen?.();
+  });
+
+  cleanup(() => {
+    clearTimeout(shimmerTimer);
+  });
+
+  const filterItems = computed(() => [
+    { value: "all" as const, label: t("training.progression.filterAll"), testID: "achievements-filter-all" },
+    { value: "unlocked" as const, label: t("training.progression.filterUnlocked"), testID: "achievements-filter-unlocked" },
+    { value: "in_progress" as const, label: t("training.progression.filterInProgress"), testID: "achievements-filter-in-progress" },
+    { value: "easter_egg" as const, label: t("training.progression.filterEasterEgg"), testID: "achievements-filter-easter-egg" },
+  ]);
+
+  const filtered = computed(() =>
+    filterAchievements(props.progression?.achievements ?? [], filter()),
+  );
+
+  const summary = () => props.progression?.achievement_summary;
+
+  return (
+    <If
+      when={props.progression !== undefined}
+      else={<PageLoading active />}
+    >
+      <Scroll
+        smoothWheel
+        testID="training-achievements-scroll"
+        style={{ flex: 1, minHeight: 0 }}
+        contentStyle={{ padding: SPACE[20], gap: SPACE[16], paddingBottom: SPACE[32] }}
+      >
+        {/* Top row: Unlocked X / Y + Filter Segmented */}
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: SPACE[12],
+          }}
+        >
+          <Text
+            testID="achievements-unlocked-summary"
+            style={[TYPE.strong, { fontVariant: ["tabular-nums"] }]}
+            class="text-foreground"
+          >
+            {t("training.progression.achievementsUnlocked", {
+              unlocked: summary()?.unlocked_count ?? 0,
+              total: summary()?.total_count ?? 0,
+            })}
+          </Text>
+
+          <Segmented
+            items={filterItems()}
+            value={filter()}
+            onChange={(next) => filter.set(next)}
+            itemWidth={isEn() ? 98 : 76}
+          />
+        </View>
+
+        {/* 2-3 column responsive card grid */}
+        <If
+          when={filtered().length > 0}
+          else={
+            <FilterEmpty
+              message={t("training.progression.achievementEmpty")}
+              onClear={filter() !== "all" ? () => filter.set("all") : undefined}
+              clearLabel={t("training.submissions.clearFilters")}
+            />
+          }
+        >
+          <View
+            testID="achievements-grid"
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              gap: SPACE[12],
+            }}
+          >
+            <Each of={filtered()} key={(a) => a.id}>
+              {(item) => (
+                <AchievementCard
+                  item={item()}
+                  shimmer={shimmerIds().has(item().id)}
+                />
+              )}
+            </Each>
+          </View>
+        </If>
+      </Scroll>
+    </If>
+  );
+}

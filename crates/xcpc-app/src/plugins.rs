@@ -10,7 +10,8 @@ use std::str::FromStr;
 
 use base64::Engine as _;
 use xcpc_domain::{
-    ProblemSource, SyncedProblemStatus, TrainingLogEntry, TrainingLogStatus, TrainingStatus,
+    ProblemSource, SkillManualStatus, SyncedProblemStatus, TrainingLogEntry, TrainingLogStatus,
+    TrainingStatus,
 };
 use xcpc_plugin::{
     CommandContext, CreateProblemInput, DraftSample, ExportContext, HostContext, ImportFileInput,
@@ -23,9 +24,11 @@ use xcpc_plugin::{
 use xcpc_storage::{CreateProblemOptions, Workspace};
 use xcpc_sync::{
     ContestsQuery, DB_FILENAME, EditorialQuery, IngestProblemRequest, ManualLogRequest,
-    SubmissionsQuery, SyncConfig, SyncDb, SyncEngine, SyncOptions, TimeWindow,
-    TrainingDashboardQuery, compute_training_dashboard, ingest_problem, log_training_record,
+    PluginProgressionOverlay, PluginSkillTreePreset, ProgressionOptions, SubmissionsQuery,
+    SyncConfig, SyncDb, SyncEngine, SyncOptions, TimeWindow, TrainingDashboardQuery,
+    compute_progression, compute_training_dashboard, ingest_problem, log_training_record,
     now_rfc3339_utc, query_contests, query_submissions, query_training_editorials,
+    read_progression_config, resolve_progression_definitions, set_skill_node_manual_status,
 };
 
 use crate::state::State;
@@ -57,7 +60,99 @@ fn capability_str(cap: PluginCapability) -> &'static str {
         PluginCapability::Exporter => "exporter",
         PluginCapability::Credentials => "credentials",
         PluginCapability::Template => "template",
+        PluginCapability::TrainingPack => "training_pack",
     }
+}
+
+fn current_unix_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn local_tz_offset_secs() -> i32 {
+    #[cfg(unix)]
+    {
+        #[repr(C)]
+        struct Tm {
+            tm_sec: i32,
+            tm_min: i32,
+            tm_hour: i32,
+            tm_mday: i32,
+            tm_mon: i32,
+            tm_year: i32,
+            tm_wday: i32,
+            tm_yday: i32,
+            tm_isdst: i32,
+            _pad: [u64; 4],
+        }
+        unsafe extern "C" {
+            fn localtime_r(timep: *const std::ffi::c_long, result: *mut Tm) -> *mut Tm;
+            fn gmtime_r(timep: *const std::ffi::c_long, result: *mut Tm) -> *mut Tm;
+        }
+        let now = current_unix_secs() as std::ffi::c_long;
+        let mut local = std::mem::MaybeUninit::<Tm>::zeroed();
+        let mut utc = std::mem::MaybeUninit::<Tm>::zeroed();
+        // SAFETY: `localtime_r` and `gmtime_r` are thread-safe POSIX functions; `Tm` matches the
+        // C89 prefix and reserves trailing padding for `tm_gmtoff`/`tm_zone`.
+        unsafe {
+            if localtime_r(&now, local.as_mut_ptr()).is_null()
+                || gmtime_r(&now, utc.as_mut_ptr()).is_null()
+            {
+                return 0;
+            }
+            let l = local.assume_init();
+            let u = utc.assume_init();
+            let mut day_diff = l.tm_yday - u.tm_yday;
+            if l.tm_year != u.tm_year {
+                day_diff = if l.tm_year > u.tm_year { 1 } else { -1 };
+            }
+            day_diff * 86_400
+                + (l.tm_hour - u.tm_hour) * 3_600
+                + (l.tm_min - u.tm_min) * 60
+                + (l.tm_sec - u.tm_sec)
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        0
+    }
+}
+
+fn progression_workspace_key(ws: Option<&Workspace>) -> String {
+    match ws {
+        Some(ws) => std::fs::canonicalize(ws.root())
+            .unwrap_or_else(|_| ws.root().to_path_buf())
+            .to_string_lossy()
+            .into_owned(),
+        None => "default".to_owned(),
+    }
+}
+
+fn load_plugin_progression_packs(
+    data_dir: &Path,
+) -> (Vec<PluginSkillTreePreset>, Vec<PluginProgressionOverlay>) {
+    let loaded = PluginManager::new(data_dir).load_training_packs();
+    let presets = loaded
+        .presets
+        .into_iter()
+        .map(|p| PluginSkillTreePreset {
+            id: p.id,
+            name: p.name,
+            tree: p.tree,
+        })
+        .collect();
+    let overlays = loaded
+        .overlays
+        .into_iter()
+        .map(|o| PluginProgressionOverlay {
+            plugin_id: o.plugin_id,
+            tree_overlay: o.tree_overlay,
+            achievements: o.achievements,
+        })
+        .collect();
+    (presets, overlays)
 }
 
 /// Batch-derives effective training status strings for indexed problems when
@@ -1008,6 +1103,169 @@ impl State {
                 Err(err) => JsonReportResultJs::err("serialize", err.to_string()),
             },
             Err(err) => JsonReportResultJs::err("sync_error", err.to_string()),
+        }
+    }
+
+    // ---- Phase 8: Training Progression (Skill Tree & Achievements) ---------------------
+
+    pub fn training_progression(&self, preset: Option<String>) -> JsonReportResultJs {
+        let dir = match self.effective_data_dir() {
+            Ok(d) => d,
+            Err(err) => return JsonReportResultJs::err("data_dir", err),
+        };
+        let db = match SyncDb::open(&dir) {
+            Ok(db) => db,
+            Err(err) => return JsonReportResultJs::err("sync_error", err.to_string()),
+        };
+        let ws = {
+            let core = self.core.lock().unwrap();
+            core.workspace.clone()
+        };
+        let (plugin_presets, plugin_overlays) = load_plugin_progression_packs(&dir);
+        let preset_override = preset
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let opts = ProgressionOptions {
+            preset_override,
+            workspace_key: Some(progression_workspace_key(ws.as_ref())),
+            plugin_presets,
+            plugin_overlays,
+            tz_offset_secs: Some(local_tz_offset_secs()),
+            now_unix: Some(current_unix_secs()),
+            verified_snippets_override: None,
+        };
+        match compute_progression(&db, ws.as_ref(), &opts) {
+            Ok(progression) => match serde_json::to_string(&progression) {
+                Ok(json) => JsonReportResultJs {
+                    ok: true,
+                    report_json: Some(json),
+                    markdown: None,
+                    error: None,
+                    code: None,
+                },
+                Err(err) => JsonReportResultJs::err("serialize", err.to_string()),
+            },
+            Err(err) => JsonReportResultJs::err("sync_error", err.to_string()),
+        }
+    }
+
+    pub fn training_skill_set(&self, node_id: &str, status: &str) -> JsonReportResultJs {
+        let node_id = node_id.trim();
+        if node_id.is_empty() {
+            return JsonReportResultJs::err("invalid", "skill node ID cannot be empty");
+        }
+        let parsed_status = match SkillManualStatus::from_str(status.trim()) {
+            Ok(s) => s,
+            Err(err) => return JsonReportResultJs::err("invalid", err),
+        };
+        let ws = {
+            let core = self.core.lock().unwrap();
+            core.workspace.clone()
+        };
+        let Some(ws) = ws else {
+            return JsonReportResultJs::err("no_workspace", "no workspace is open");
+        };
+        if ws.is_read_only() {
+            return JsonReportResultJs::err("read_only", "the workspace is open read-only");
+        }
+        let dir = match self.effective_data_dir() {
+            Ok(d) => d,
+            Err(err) => return JsonReportResultJs::err("data_dir", err),
+        };
+        let (plugin_presets, plugin_overlays) = load_plugin_progression_packs(&dir);
+        let ws_config = match read_progression_config(&ws) {
+            Ok(c) => c,
+            Err(err) => return JsonReportResultJs::err("sync_error", err.to_string()),
+        };
+        let resolved = match resolve_progression_definitions(
+            None,
+            &plugin_presets,
+            &plugin_overlays,
+            &ws_config,
+        ) {
+            Ok(r) => r,
+            Err(err) => return JsonReportResultJs::err("sync_error", err.to_string()),
+        };
+        let known_node = resolved.tree.nodes.iter().any(|n| n.id == node_id)
+            || plugin_presets
+                .iter()
+                .any(|p| p.tree.nodes.iter().any(|n| n.id == node_id));
+        if !known_node {
+            return JsonReportResultJs::err(
+                "not_found",
+                format!("unknown skill node '{node_id}' in active skill tree"),
+            );
+        }
+        if let Err(err) = set_skill_node_manual_status(&ws, node_id, parsed_status) {
+            return JsonReportResultJs::err("sync_error", err.to_string());
+        }
+        self.revision.fetch_add(1, Ordering::AcqRel);
+
+        let db = match SyncDb::open(&dir) {
+            Ok(db) => db,
+            Err(err) => return JsonReportResultJs::err("sync_error", err.to_string()),
+        };
+        let opts = ProgressionOptions {
+            preset_override: None,
+            workspace_key: Some(progression_workspace_key(Some(&ws))),
+            plugin_presets,
+            plugin_overlays,
+            tz_offset_secs: Some(local_tz_offset_secs()),
+            now_unix: Some(current_unix_secs()),
+            verified_snippets_override: None,
+        };
+        match compute_progression(&db, Some(&ws), &opts) {
+            Ok(progression) => match serde_json::to_string(&progression) {
+                Ok(json) => JsonReportResultJs {
+                    ok: true,
+                    report_json: Some(json),
+                    markdown: None,
+                    error: None,
+                    code: None,
+                },
+                Err(err) => JsonReportResultJs::err("serialize", err.to_string()),
+            },
+            Err(err) => JsonReportResultJs::err("sync_error", err.to_string()),
+        }
+    }
+
+    pub fn training_achievements_mark_seen(&self) -> ActionResult {
+        let dir = match self.effective_data_dir() {
+            Ok(d) => d,
+            Err(err) => return ActionResult::err("data_dir", err),
+        };
+        let db = match SyncDb::open(&dir) {
+            Ok(db) => db,
+            Err(err) => return ActionResult::err("sync_error", err.to_string()),
+        };
+        let ws = {
+            let core = self.core.lock().unwrap();
+            core.workspace.clone()
+        };
+        let workspace_key = progression_workspace_key(ws.as_ref());
+        let now_unix = current_unix_secs();
+        let (plugin_presets, plugin_overlays) = load_plugin_progression_packs(&dir);
+        let opts = ProgressionOptions {
+            preset_override: None,
+            workspace_key: Some(workspace_key.clone()),
+            plugin_presets,
+            plugin_overlays,
+            tz_offset_secs: Some(local_tz_offset_secs()),
+            now_unix: Some(now_unix),
+            verified_snippets_override: None,
+        };
+        let progression = match compute_progression(&db, ws.as_ref(), &opts) {
+            Ok(p) => p,
+            Err(err) => return ActionResult::err("sync_error", err.to_string()),
+        };
+        let current_tiers: Vec<(String, u8)> = progression
+            .achievements
+            .iter()
+            .map(|a| (a.id.clone(), a.current_tier))
+            .collect();
+        match db.mark_achievements_seen(&workspace_key, &current_tiers, now_unix) {
+            Ok(_) => ActionResult::ok(),
+            Err(err) => ActionResult::err("sync_error", err.to_string()),
         }
     }
 

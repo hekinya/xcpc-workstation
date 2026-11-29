@@ -2211,3 +2211,236 @@ fn plugin_cli_default_init_kind_https_guard_repo_catalog_and_install_by_id() {
 
     let _ = handle.join();
 }
+
+// ---------------------------------------------------------------------------
+// Phase 8: CLI `xcpc training progression` / `skill-set`, `xcpc plugin init
+// --kind training-pack`, and MCP `get_training_progression` / `set_skill_status`
+// ---------------------------------------------------------------------------
+
+#[test]
+fn phase8_cli_training_progression_skill_set_and_training_pack_plugin() {
+    let ws = tempfile::tempdir().unwrap();
+    xcpc_storage::init_workspace(ws.path()).unwrap();
+    let data_dir = tempfile::tempdir().unwrap();
+    let pack_parent = tempfile::tempdir().unwrap();
+    let pack_dir = pack_parent.path().join("noip-pack");
+
+    // 1. Scaffold, check, pack, and install a `training-pack` plugin.
+    let init = run_xcpc(
+        None,
+        data_dir.path(),
+        &[
+            "plugin",
+            "init",
+            pack_dir.to_str().unwrap(),
+            "--kind",
+            "training-pack",
+            "--json",
+        ],
+    );
+    assert!(
+        init.status.success(),
+        "init stderr: {}",
+        String::from_utf8_lossy(&init.stderr)
+    );
+    let init_json = parse_json_stdout(&init);
+    assert_eq!(init_json["ok"], true);
+    assert_eq!(init_json["kind"], "training-pack");
+    assert!(pack_dir.join("manifest.toml").is_file());
+    assert!(pack_dir.join("trees/starter.toml").is_file());
+    assert!(pack_dir.join("achievements/starter.toml").is_file());
+
+    let check = run_xcpc(
+        None,
+        data_dir.path(),
+        &["plugin", "check", pack_dir.to_str().unwrap(), "--json"],
+    );
+    assert!(
+        check.status.success(),
+        "check stderr: {}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+    let check_json = parse_json_stdout(&check);
+    assert_eq!(check_json["ok"], true);
+
+    let zip_out = pack_parent.path().join("noip-pack.zip");
+    let pack = run_xcpc(
+        None,
+        data_dir.path(),
+        &[
+            "plugin",
+            "pack",
+            pack_dir.to_str().unwrap(),
+            "-o",
+            zip_out.to_str().unwrap(),
+            "--json",
+        ],
+    );
+    assert!(
+        pack.status.success(),
+        "pack stderr: {}",
+        String::from_utf8_lossy(&pack.stderr)
+    );
+    assert!(zip_out.is_file());
+
+    let inst = run_xcpc(
+        None,
+        data_dir.path(),
+        &["plugin", "install", pack_dir.to_str().unwrap(), "--json"],
+    );
+    assert!(
+        inst.status.success(),
+        "install stderr: {}",
+        String::from_utf8_lossy(&inst.stderr)
+    );
+    let inst_json = parse_json_stdout(&inst);
+    assert_eq!(inst_json["ok"], true);
+    assert_eq!(inst_json["plugin"]["pending_trust"], false);
+
+    // 2. `xcpc training progression` (default & plugin preset & human output).
+    let prog = run_xcpc(
+        Some(ws.path()),
+        data_dir.path(),
+        &["training", "progression", "--json"],
+    );
+    assert!(
+        prog.status.success(),
+        "progression stderr: {}",
+        String::from_utf8_lossy(&prog.stderr)
+    );
+    let prog_json = parse_json_stdout(&prog);
+    assert_eq!(prog_json["ok"], true);
+    assert_eq!(prog_json["active_preset_id"], "builtin:xcpc-default");
+    assert_eq!(prog_json["domains"].as_array().unwrap().len(), 9);
+    assert_eq!(prog_json["tree_summary"]["total_nodes"], 109);
+    // 40 built-in achievements + 1 overlaid by the installed `noip-pack` training pack.
+    assert_eq!(prog_json["achievements"].as_array().unwrap().len(), 41);
+
+    let preset_prog = run_xcpc(
+        Some(ws.path()),
+        data_dir.path(),
+        &[
+            "training",
+            "progression",
+            "--preset",
+            "plugin:noip-pack/starter",
+            "--json",
+        ],
+    );
+    assert!(
+        preset_prog.status.success(),
+        "preset progression stderr: {}",
+        String::from_utf8_lossy(&preset_prog.stderr)
+    );
+    let preset_json = parse_json_stdout(&preset_prog);
+    assert_eq!(preset_json["active_preset_id"], "plugin:noip-pack/starter");
+    assert!(preset_json["fallback_notice"].is_null());
+
+    let human = run_xcpc(
+        Some(ws.path()),
+        data_dir.path(),
+        &["training", "progression"],
+    );
+    assert!(human.status.success());
+    let human_out = String::from_utf8_lossy(&human.stdout);
+    assert!(human_out.contains("Training Progression"));
+    assert!(human_out.contains("Skill Tree:"));
+
+    // 3. `xcpc training skill-set` (set, read-only reject, clear).
+    let set = run_xcpc(
+        Some(ws.path()),
+        data_dir.path(),
+        &["training", "skill-set", "dsu-rb", "mastered", "--json"],
+    );
+    assert!(
+        set.status.success(),
+        "skill-set stderr: {}",
+        String::from_utf8_lossy(&set.stderr)
+    );
+    let set_json = parse_json_stdout(&set);
+    assert_eq!(set_json["ok"], true);
+    assert_eq!(set_json["node_id"], "dsu-rb");
+    assert_eq!(set_json["node"]["level"], "mastered");
+    assert_eq!(set_json["node"]["self_assessed"], true);
+    assert!(ws.path().join("training/skill-states.toml").is_file());
+
+    let ro_set = run_xcpc(
+        Some(ws.path()),
+        data_dir.path(),
+        &[
+            "--read-only",
+            "training",
+            "skill-set",
+            "dsu-rb",
+            "learning",
+            "--json",
+        ],
+    );
+    assert!(
+        !ro_set.status.success(),
+        "expected --read-only to reject skill-set"
+    );
+
+    let clear = run_xcpc(
+        Some(ws.path()),
+        data_dir.path(),
+        &["training", "skill-set", "dsu-rb", "auto", "--json"],
+    );
+    assert!(clear.status.success());
+    let clear_json = parse_json_stdout(&clear);
+    assert_eq!(clear_json["node"]["level"], "untouched");
+}
+
+#[test]
+fn phase8_mcp_training_progression_and_set_skill_status() {
+    let ws = tempfile::tempdir().unwrap();
+    xcpc_storage::init_workspace(ws.path()).unwrap();
+    let data_dir = tempfile::tempdir().unwrap();
+
+    let mut client = Phase4McpClient::spawn(ws.path(), data_dir.path(), false);
+
+    let prog = client.call_tool("get_training_progression", serde_json::json!({}));
+    assert_ne!(prog["isError"], true, "{prog}");
+    let sc = &prog["structuredContent"];
+    assert_eq!(sc["ok"], true);
+    assert_eq!(sc["active_preset_id"], "builtin:xcpc-default");
+    assert_eq!(sc["domains"].as_array().unwrap().len(), 9);
+    assert_eq!(sc["tree_summary"]["total_nodes"], 109);
+    assert_eq!(sc["achievements"].as_array().unwrap().len(), 40);
+    assert!(sc["recommended_next"].is_array());
+    assert!(sc["learning_nodes"].is_array());
+
+    let set = client.call_tool(
+        "set_skill_status",
+        serde_json::json!({ "node_id": "bbst", "status": "learning" }),
+    );
+    assert_ne!(set["isError"], true, "{set}");
+    assert_eq!(set["structuredContent"]["ok"], true);
+    assert_eq!(set["structuredContent"]["node"]["level"], "learning");
+
+    let prog2 = client.call_tool("get_training_progression", serde_json::json!({}));
+    let learning = prog2["structuredContent"]["learning_nodes"]
+        .as_array()
+        .unwrap();
+    assert!(learning.iter().any(|n| n["id"] == "bbst"));
+
+    let bad = client.call_tool(
+        "set_skill_status",
+        serde_json::json!({ "node_id": "does-not-exist", "status": "mastered" }),
+    );
+    assert_eq!(mcp_err_code(&bad), "not_found");
+
+    drop(client);
+
+    // Read-only MCP client allows `get_training_progression` and blocks `set_skill_status`.
+    let mut ro = Phase4McpClient::spawn(ws.path(), data_dir.path(), true);
+    let ro_prog = ro.call_tool("get_training_progression", serde_json::json!({}));
+    assert_ne!(ro_prog["isError"], true, "{ro_prog}");
+    assert_eq!(ro_prog["structuredContent"]["ok"], true);
+
+    let ro_set = ro.call_tool(
+        "set_skill_status",
+        serde_json::json!({ "node_id": "bbst", "status": "auto" }),
+    );
+    assert_eq!(mcp_err_code(&ro_set), "read_only");
+}

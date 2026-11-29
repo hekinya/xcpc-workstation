@@ -4256,3 +4256,153 @@ workspace_write = true
     let math_val: serde_json::Value = serde_json::from_str(&math_res.data_json.unwrap()).unwrap();
     assert!(!math_val["pngBase64"].as_str().unwrap().is_empty());
 }
+
+#[test]
+fn phase8_training_progression_skill_set_mark_seen_and_training_pack() {
+    let (dir, _init_preview) = init_temp_preview("phase8-progression");
+    let data_dir = dir.0.join("_app_data");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let preview = Preview::new(Some(data_dir.display().to_string()));
+    assert!(
+        preview
+            .open_workspace(dir.0.display().to_string(), false)
+            .error
+            .is_none()
+    );
+    assert!(preview.create_problem("p1".into(), "Origin".into()).ok);
+    let problem_toml_before =
+        std::fs::read_to_string(dir.0.join("problems/p1/problem.toml")).unwrap();
+
+    // 1. Initial progression: default 9-domain / 109-node tree, 40 achievements, first-init zero-bombardment.
+    let res = preview.training_progression(None);
+    assert!(res.ok, "training_progression failed: {:?}", res.error);
+    let prog: xcpc_sync::TrainingProgression =
+        serde_json::from_str(res.report_json.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        prog.active_preset_id,
+        xcpc_domain::BUILTIN_DEFAULT_PRESET_ID
+    );
+    assert_eq!(prog.domains.len(), 9);
+    assert_eq!(prog.tree_summary.total_nodes, 109);
+    assert_eq!(prog.achievements.len(), 40);
+    assert!(prog.newly_unlocked.is_empty());
+
+    // 2. Manual skill status set & validation (never modifies problem.toml).
+    let bad_status = preview.training_skill_set("dsu-rb".into(), "invalid".into());
+    assert!(!bad_status.ok);
+    let bad_node = preview.training_skill_set("nonexistent-node".into(), "mastered".into());
+    assert!(!bad_node.ok);
+
+    let set_res = preview.training_skill_set("dsu-rb".into(), "mastered".into());
+    assert!(set_res.ok, "training_skill_set failed: {:?}", set_res.error);
+    let after_set: xcpc_sync::TrainingProgression =
+        serde_json::from_str(set_res.report_json.as_deref().unwrap()).unwrap();
+    let dsu_rb = after_set
+        .nodes
+        .iter()
+        .find(|n| n.id == "dsu-rb")
+        .expect("dsu-rb node");
+    assert_eq!(dsu_rb.level, xcpc_domain::MasteryLevel::Mastered);
+    assert!(dsu_rb.self_assessed);
+    assert!(dir.0.join("training/skill-states.toml").is_file());
+    let problem_toml_after =
+        std::fs::read_to_string(dir.0.join("problems/p1/problem.toml")).unwrap();
+    assert_eq!(problem_toml_before, problem_toml_after);
+
+    let clear_res = preview.training_skill_set("dsu-rb".into(), "auto".into());
+    assert!(clear_res.ok);
+    let after_clear: xcpc_sync::TrainingProgression =
+        serde_json::from_str(clear_res.report_json.as_deref().unwrap()).unwrap();
+    let dsu_rb = after_clear
+        .nodes
+        .iter()
+        .find(|n| n.id == "dsu-rb")
+        .expect("dsu-rb node");
+    assert_eq!(dsu_rb.level, xcpc_domain::MasteryLevel::Untouched);
+    assert!(!dsu_rb.self_assessed);
+
+    // 3. New achievement unlock after initial seed -> detected in newly_unlocked -> cleared by mark_seen.
+    let mut db = xcpc_sync::SyncDb::open(&data_dir).unwrap();
+    let sub = xcpc_plugin::OjSubmission {
+        submission_id: "9001".into(),
+        handle: "alice".into(),
+        contest_id: Some("1984".into()),
+        problem_index: Some("D".into()),
+        problem_key: "1984D".into(),
+        problem_title: "Hard Problem".into(),
+        problem_url: Some("https://codeforces.com/problemset/problem/1984/D".into()),
+        raw_rating: Some(2100.0),
+        normalized_rating: Some(2100),
+        tags: vec!["dp".into()],
+        verdict: "AC".into(),
+        language: Some("GNU C++20".into()),
+        submitted_at: 1_710_000_000,
+    };
+    db.upsert_submissions("codeforces", &[sub], "2026-11-29T00:00:00Z")
+        .unwrap();
+
+    let after_ac_res = preview.training_progression(None);
+    assert!(after_ac_res.ok);
+    let after_ac: xcpc_sync::TrainingProgression =
+        serde_json::from_str(after_ac_res.report_json.as_deref().unwrap()).unwrap();
+    assert!(
+        after_ac
+            .newly_unlocked
+            .iter()
+            .any(|a| a.id == "one-shot-2000"),
+        "expected one-shot-2000 in newly_unlocked: {:?}",
+        after_ac.newly_unlocked
+    );
+
+    let seen_res = preview.training_achievements_mark_seen();
+    assert!(seen_res.ok, "mark_seen failed: {:?}", seen_res.error);
+    let after_seen_res = preview.training_progression(None);
+    assert!(after_seen_res.ok);
+    let after_seen: xcpc_sync::TrainingProgression =
+        serde_json::from_str(after_seen_res.report_json.as_deref().unwrap()).unwrap();
+    assert!(after_seen.newly_unlocked.is_empty());
+
+    // 4. TrainingPack plugin: preset, overlay, capability reporting, and safe fallback.
+    let pack_src = dir.0.join("_pack_src").join("my-training-pack");
+    xcpc_plugin::init_plugin_scaffold(&pack_src, xcpc_plugin::ScaffoldKind::TrainingPack).unwrap();
+    let pm = xcpc_plugin::PluginManager::new(&data_dir);
+    let inst = pm.install_from_dir(&pack_src).unwrap();
+    assert!(!inst.pending_trust);
+
+    let overview = preview.get_plugins_overview();
+    let pack_summary = overview
+        .plugins
+        .iter()
+        .find(|p| p.id == "my-training-pack")
+        .expect("installed training pack");
+    assert!(
+        pack_summary
+            .capabilities
+            .contains(&"training_pack".to_owned())
+    );
+
+    let preset_id = "plugin:my-training-pack/starter".to_owned();
+    let preset_res = preview.training_progression(Some(preset_id.clone()));
+    assert!(preset_res.ok, "preset failed: {:?}", preset_res.error);
+    let preset_prog: xcpc_sync::TrainingProgression =
+        serde_json::from_str(preset_res.report_json.as_deref().unwrap()).unwrap();
+    assert_eq!(preset_prog.active_preset_id, preset_id);
+    assert!(preset_prog.fallback_notice.is_none());
+    assert!(
+        preset_prog
+            .available_presets
+            .iter()
+            .any(|p| p.id == preset_id)
+    );
+
+    // Requesting a missing/disabled preset falls back safely to builtin:xcpc-default.
+    let fallback_res = preview.training_progression(Some("plugin:missing/tree".into()));
+    assert!(fallback_res.ok);
+    let fallback_prog: xcpc_sync::TrainingProgression =
+        serde_json::from_str(fallback_res.report_json.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        fallback_prog.active_preset_id,
+        xcpc_domain::BUILTIN_DEFAULT_PRESET_ID
+    );
+    assert!(fallback_prog.fallback_notice.is_some());
+}

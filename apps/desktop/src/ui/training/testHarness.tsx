@@ -7,6 +7,11 @@ import { mount, signal, Storage, Text, View } from "nsh";
 import { languagePref } from "../i18n";
 import { TrainingView } from "../TrainingView";
 import { OverviewTab } from "./OverviewTab";
+import {
+  applyOptimisticSkillStatus,
+  type SkillManualStatus,
+  type TrainingProgression,
+} from "./progressionLogic";
 import { SubmissionsTab } from "./SubmissionsTab";
 import {
   DEFAULT_SUBMISSIONS_FILTER,
@@ -208,6 +213,227 @@ function makeEmptyDashboard(): TrainingDashboardData {
   };
 }
 
+function makeSampleProgression(): TrainingProgression {
+  return {
+    active_preset_id: "builtin:xcpc-default",
+    active_preset_name: { zh: "XCPC 标准图谱", en: "XCPC Default" },
+    available_presets: [
+      { id: "builtin:xcpc-default", name: { zh: "XCPC 标准图谱", en: "XCPC Default" } },
+      { id: "plugin:oi-noip/noip", name: { zh: "OI / NOIP 精简图谱", en: "OI / NOIP Compact" } },
+    ],
+    fallback_notice: null,
+    tree_summary: {
+      total_nodes: 4,
+      lit_nodes: 2,
+      mastered_nodes: 1,
+      proven_mastered_nodes: 1,
+      proficient_nodes: 1,
+      novice_nodes: 0,
+      learning_nodes: 0,
+      untouched_nodes: 2,
+      verified_snippets_total: 1,
+    },
+    domains: [
+      {
+        id: "ds",
+        name: { zh: "数据结构", en: "Data Structures" },
+        order: 1,
+        total_nodes: 3,
+        lit_nodes: 2,
+        mastered_nodes: 1,
+        verified_snippets: 1,
+        has_recommended_next: true,
+        unique_solves: 20,
+      },
+      {
+        id: "graph",
+        name: { zh: "图论与树", en: "Graphs & Trees" },
+        order: 2,
+        total_nodes: 1,
+        lit_nodes: 0,
+        mastered_nodes: 0,
+        verified_snippets: 0,
+        has_recommended_next: true,
+        unique_solves: 0,
+      },
+    ],
+    nodes: [
+      {
+        id: "bit",
+        domain: "ds",
+        name: { zh: "树状数组", en: "Fenwick Tree" },
+        col: 0,
+        prereqs: [],
+        tags: ["bit", "fenwick"],
+        level: "mastered",
+        proven_level: "mastered",
+        manual_status: "auto",
+        self_assessed: false,
+        recommended_next: false,
+        solves: 14,
+        effective_solves: 16,
+        max_rating: 2200,
+        verified_snippets: [{ slug: "fenwick-tree", title: "Fenwick Tree", verified_at: 1732500000 }],
+        recent_problems: [
+          {
+            platform: "codeforces",
+            problem_key: "1900A",
+            title: "Fenwick Range",
+            url: null,
+            rating: 2100,
+            solved_at: 1732500000,
+            solved_date: "2026-11-20",
+            library_problem_id: "cf-1900a",
+            has_editorial: true,
+          },
+        ],
+        next_level_gap: null,
+      },
+      {
+        id: "segtree",
+        domain: "ds",
+        name: { zh: "线段树", en: "Segment Tree" },
+        col: 1,
+        prereqs: ["bit"],
+        tags: ["data structures", "segtree"],
+        level: "proficient",
+        proven_level: "proficient",
+        manual_status: "auto",
+        self_assessed: false,
+        recommended_next: false,
+        solves: 6,
+        effective_solves: 6,
+        max_rating: 2000,
+        verified_snippets: [],
+        recent_problems: [],
+        next_level_gap: { target_level: "mastered", solves_needed: 6, rating_needed: 2100 },
+      },
+      {
+        id: "hjt",
+        domain: "ds",
+        name: { zh: "主席树", en: "Persistent Segtree" },
+        col: 2,
+        prereqs: ["segtree"],
+        tags: ["hjt", "persistent-segtree"],
+        level: "untouched",
+        proven_level: "untouched",
+        manual_status: "auto",
+        self_assessed: false,
+        recommended_next: true,
+        solves: 0,
+        effective_solves: 0,
+        max_rating: null,
+        verified_snippets: [],
+        recent_problems: [],
+        next_level_gap: { target_level: "novice", solves_needed: 1, rating_needed: null },
+      },
+      {
+        id: "graph-traversal",
+        domain: "graph",
+        name: { zh: "图的存储与拓扑排序", en: "Graph Representation & Topo" },
+        col: 0,
+        prereqs: ["bit"],
+        tags: ["graphs"],
+        level: "untouched",
+        proven_level: "untouched",
+        manual_status: "auto",
+        self_assessed: false,
+        recommended_next: true,
+        solves: 0,
+        effective_solves: 0,
+        max_rating: null,
+        verified_snippets: [],
+        recent_problems: [],
+        next_level_gap: { target_level: "novice", solves_needed: 1, rating_needed: null },
+      },
+    ],
+    recommended_next_ids: ["hjt", "graph-traversal"],
+    achievement_summary: {
+      total_count: 3,
+      unlocked_count: 1,
+      earned_tiers: 2,
+      total_tiers: 6,
+      unread_count: 1,
+      latest_unlocked_id: "ac-volume",
+    },
+    achievements: [
+      {
+        id: "ac-volume",
+        title: { zh: "千题之路", en: "Road to 1000" },
+        description: { zh: "跨平台合并去重 AC 总数", en: "Total deduplicated AC count" },
+        icon: "trophy",
+        kind: "tiered",
+        hidden_hint: "",
+        unit: { zh: "题", en: "solved" },
+        tiers: [50, 200, 500, 1000],
+        display_tier: 2,
+        current_tier: 2,
+        max_tier: 4,
+        unlocked: true,
+        is_new: true,
+        current_value: 240,
+        next_threshold: 500,
+        unlocked_at: 1732500000,
+        unlocked_date: "2026-11-20",
+        trigger_label: null,
+        tier_unlocks: [],
+      },
+      {
+        id: "one-shot-2000",
+        title: { zh: "一发入魂", en: "One-Shot 2000" },
+        description: { zh: "单发直接 AC 一道 ≥2000 题", en: "First-try AC on a ≥2000 problem" },
+        icon: "zap",
+        kind: "highlight",
+        hidden_hint: "",
+        unit: "",
+        tiers: [1],
+        display_tier: 4,
+        current_tier: 0,
+        max_tier: 1,
+        unlocked: false,
+        is_new: false,
+        current_value: 0,
+        next_threshold: 1,
+        unlocked_at: null,
+        unlocked_date: null,
+        trigger_label: null,
+        tier_unlocks: [],
+      },
+      {
+        id: "midnight-ac",
+        title: { zh: "深夜微光", en: "Midnight Glow" },
+        description: { zh: "凌晨 01:00–05:00 AC 一道 ≥1800 题", en: "AC a ≥1800 problem between 01:00 and 05:00" },
+        icon: "moon",
+        kind: "hidden",
+        hidden_hint: { zh: "在沉默的凌晨完成一次通过提交", en: "Complete an AC in the quiet hours" },
+        unit: "",
+        tiers: [1],
+        display_tier: 4,
+        current_tier: 0,
+        max_tier: 1,
+        unlocked: false,
+        is_new: false,
+        current_value: 0,
+        next_threshold: 1,
+        unlocked_at: null,
+        unlocked_date: null,
+        trigger_label: null,
+        tier_unlocks: [],
+      },
+    ],
+    newly_unlocked: [
+      {
+        id: "ac-volume",
+        title: { zh: "千题之路", en: "Road to 1000" },
+        tier: 2,
+        display_tier: 2,
+        kind: "tiered",
+        trigger_label: null,
+      },
+    ],
+  };
+}
+
 function TrainingTestHarness() {
   languagePref.set("zh-CN");
   const mode = signal("");
@@ -216,6 +442,8 @@ function TrainingTestHarness() {
   const filter = signal<SubmissionsFilter>({ ...DEFAULT_SUBMISSIONS_FILTER });
   const openedRecord = signal("");
   const submittedManualLog = signal("");
+  let liveProgression = makeSampleProgression();
+  const markedSeenCount = signal(0);
 
   return (
     <View style={{ flex: 1, height: "100%", minHeight: 0, overflow: "hidden", flexDirection: "column" }} class="bg-background">
@@ -255,20 +483,40 @@ function TrainingTestHarness() {
       </If>
 
       <If when={mode() === "shell-populated"}>
-        <TrainingView
-          active
-          fetchDashboard={(w) => ({
-            ...makeSampleDashboard(),
-            window: w,
-          })}
-          fetchOjSources={() => [
-            { id: "codeforces", name: "Codeforces", handle: "tourist" },
-            { id: "atcoder", name: "AtCoder", handle: "tourist" },
-          ]}
-          fetchContests={() => []}
-          fetchSubmissions={() => makeSampleSubmissions()}
-          fetchEditorials={filterSampleEditorials}
-        />
+        <View style={{ flex: 1, height: "100%", minHeight: 0, overflow: "hidden", flexDirection: "column" }}>
+          <Text testID="harness-marked-seen" style={{ fontSize: FONT_SIZE.micro }}>
+            {`seen:${markedSeenCount()}`}
+          </Text>
+          <TrainingView
+            active
+            fetchDashboard={(w) => ({
+              ...makeSampleDashboard(),
+              window: w,
+            })}
+            fetchProgression={() => liveProgression}
+            setSkillStatus={(nodeId: string, status: SkillManualStatus) => {
+              liveProgression = applyOptimisticSkillStatus(liveProgression, nodeId, status);
+              return { ok: true, data: liveProgression };
+            }}
+            markAchievementsSeen={() => {
+              markedSeenCount.set(markedSeenCount() + 1);
+              liveProgression = {
+                ...liveProgression,
+                achievement_summary: { ...liveProgression.achievement_summary, unread_count: 0 },
+                achievements: liveProgression.achievements.map((a) => ({ ...a, is_new: false })),
+                newly_unlocked: [],
+              };
+              return true;
+            }}
+            fetchOjSources={() => [
+              { id: "codeforces", name: "Codeforces", handle: "tourist" },
+              { id: "atcoder", name: "AtCoder", handle: "tourist" },
+            ]}
+            fetchContests={() => []}
+            fetchSubmissions={() => makeSampleSubmissions()}
+            fetchEditorials={filterSampleEditorials}
+          />
+        </View>
       </If>
 
       <If when={mode() === "overview"}>

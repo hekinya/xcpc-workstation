@@ -129,7 +129,7 @@ In `--json` mode, fatal errors that exit with code `2` emit a uniform JSON error
 | :--- | :--- |
 | `xcpc sync` | Incrementally sync configured OJ platforms and contest schedules. Supports `--platform <ID>`, `--full` |
 | `xcpc sync handle <platform> [handle]` | View, set, or clear (`--clear`) the account handle for an OJ platform |
-| `xcpc training <status\|dashboard\|contests\|submissions\|log\|editorials>` | Training dashboard queries and manual logging; see [Dashboard Views & Manual Logging](../training/dashboard.md) for full options |
+| `xcpc training <status\|dashboard\|contests\|submissions\|log\|editorials\|progression\|skill-set>` | Training dashboard queries, algorithm skill tree / achievements progression, and manual logging; see [Dashboard Views & Manual Logging](../training/dashboard.md) for full options |
 | `xcpc plugin <list\|install\|uninstall\|enable\|disable\|trust\|export>` | Full plugin lifecycle management; see [Plugin Ecosystem & Development](../plugins/index.md) |
 | `xcpc plugin <init\|link\|unlink\|check\|pack\|test>` | Plugin scaffolding, hot-reload linking, static/sandbox checks, and packaging; see [Plugin Development Guide](../plugins/development.md) |
 | `xcpc plugin repo <list\|catalog\|add\|remove>` | Manage decentralized plugin repository (`index.json`) subscriptions and browse catalogs |

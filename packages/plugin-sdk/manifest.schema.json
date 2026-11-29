@@ -52,7 +52,16 @@
       "uniqueItems": true,
       "items": {
         "type": "string",
-        "enum": ["oj_source", "tool", "commands", "importer", "exporter", "credentials", "template"]
+        "enum": [
+          "oj_source",
+          "tool",
+          "commands",
+          "importer",
+          "exporter",
+          "credentials",
+          "template",
+          "training_pack"
+        ]
       },
       "description": "Declared extension points implemented by this plugin."
     },
@@ -100,6 +109,80 @@
         }
       },
       "description": "Declarative Typst typesetting templates provided by a template plugin."
+    },
+    "skill_trees": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "entry"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "description": "Skill tree identifier referenced as plugin:<plugin-id>/<tree-id> when mode is 'preset'."
+          },
+          "name": {
+            "oneOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": { "type": "string", "minLength": 1 }
+              }
+            ],
+            "description": "Display name (plain string or locale map such as { zh = \"...\", en = \"...\" })."
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["preset", "overlay"],
+            "default": "preset",
+            "description": "'preset' provides a switchable standalone skill tree; 'overlay' merges domains, nodes, and tag aliases onto the active base tree."
+          },
+          "entry": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\.toml$",
+            "description": "Relative path to the UTF-8 TOML skill tree definition inside the plugin directory."
+          }
+        }
+      },
+      "description": "Declarative algorithm skill tree presets or overlays provided by a training_pack plugin."
+    },
+    "achievement_packs": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "entry"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "description": "Unique achievement pack identifier within this plugin."
+          },
+          "name": {
+            "oneOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": { "type": "string", "minLength": 1 }
+              }
+            ],
+            "description": "Display name (plain string or locale map such as { zh = \"...\", en = \"...\" })."
+          },
+          "entry": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\.toml$",
+            "description": "Relative path to the UTF-8 TOML achievement pack definition inside the plugin directory."
+          }
+        }
+      },
+      "description": "Declarative milestone achievement packs provided by a training_pack plugin."
     },
     "permissions": {
       "type": "object",

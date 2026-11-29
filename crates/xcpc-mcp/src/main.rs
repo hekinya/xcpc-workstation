@@ -587,7 +587,7 @@ enum PluginCommand {
     Init {
         /// Target directory to scaffold into.
         dir: PathBuf,
-        /// Plugin template kind (`tool`, `oj`, or `template`).
+        /// Plugin template kind (`tool`, `oj`, `template`, or `training-pack`).
         #[arg(long, default_value = "tool")]
         kind: PluginScaffoldKind,
         /// Generate a Vite + TypeScript/JSX project using `@xcpc-workstation/plugin-sdk`.
@@ -663,6 +663,7 @@ enum PluginScaffoldKind {
     Oj,
     Tool,
     Template,
+    TrainingPack,
 }
 
 impl PluginScaffoldKind {
@@ -671,6 +672,7 @@ impl PluginScaffoldKind {
             PluginScaffoldKind::Oj => "oj",
             PluginScaffoldKind::Tool => "tool",
             PluginScaffoldKind::Template => "template",
+            PluginScaffoldKind::TrainingPack => "training-pack",
         }
     }
 
@@ -679,6 +681,7 @@ impl PluginScaffoldKind {
             PluginScaffoldKind::Oj => xcpc_plugin::ScaffoldKind::Oj,
             PluginScaffoldKind::Tool => xcpc_plugin::ScaffoldKind::Tool,
             PluginScaffoldKind::Template => xcpc_plugin::ScaffoldKind::Template,
+            PluginScaffoldKind::TrainingPack => xcpc_plugin::ScaffoldKind::TrainingPack,
         }
     }
 }
@@ -809,6 +812,37 @@ enum TrainingCommand {
         #[arg(long)]
         max_rating: Option<i32>,
     },
+    /// Show full-history algorithm skill tree and milestone achievements progression.
+    Progression {
+        /// Optional skill tree preset ID (e.g. `builtin:xcpc-default` or `plugin:<id>/<tree>`).
+        #[arg(long)]
+        preset: Option<String>,
+    },
+    /// Set or clear a manual status override (`auto`, `learning`, or `mastered`) for a skill node.
+    #[command(name = "skill-set")]
+    SkillSet {
+        /// Skill node ID (e.g. `dsu-rb`, `bbst`, `dp-mono`).
+        node_id: String,
+        /// Manual status override (`auto`, `learning`, or `mastered`).
+        status: SkillStatusArg,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum SkillStatusArg {
+    Auto,
+    Learning,
+    Mastered,
+}
+
+impl SkillStatusArg {
+    fn into_manual_status(self) -> xcpc_domain::SkillManualStatus {
+        match self {
+            SkillStatusArg::Auto => xcpc_domain::SkillManualStatus::Auto,
+            SkillStatusArg::Learning => xcpc_domain::SkillManualStatus::Learning,
+            SkillStatusArg::Mastered => xcpc_domain::SkillManualStatus::Mastered,
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -1148,6 +1182,12 @@ impl From<xcpc_sync::SyncError> for Fatal {
             },
             xcpc_sync::SyncError::Sqlite(err) => Fatal {
                 code: "sqlite",
+                message: err.to_string(),
+                human: None,
+                exit_code: 2,
+            },
+            xcpc_sync::SyncError::ProgressionValidation(err) => Fatal {
+                code: "invalid_progression",
                 message: err.to_string(),
                 human: None,
                 exit_code: 2,
@@ -3978,6 +4018,7 @@ fn format_plugin_capability(cap: xcpc_plugin::PluginCapability) -> &'static str 
         xcpc_plugin::PluginCapability::Exporter => "exporter",
         xcpc_plugin::PluginCapability::Credentials => "credentials",
         xcpc_plugin::PluginCapability::Template => "template",
+        xcpc_plugin::PluginCapability::TrainingPack => "training_pack",
     }
 }
 
@@ -4189,7 +4230,12 @@ fn run_plugin(cli: &Cli, action: &PluginCommand) -> Result<ExitCode, Fatal> {
             Ok(ExitCode::SUCCESS)
         }
         PluginCommand::Init { dir, kind, vite } => {
-            let files: Vec<&str> = if *vite && !matches!(kind, PluginScaffoldKind::Template) {
+            let is_declarative = matches!(
+                kind,
+                PluginScaffoldKind::Template | PluginScaffoldKind::TrainingPack
+            );
+            let use_vite = *vite && !is_declarative;
+            let files: Vec<&str> = if use_vite {
                 xcpc_plugin::init_plugin_scaffold_vite(dir, kind.into_scaffold_kind())?;
                 match kind {
                     PluginScaffoldKind::Oj => vec![
@@ -4211,7 +4257,9 @@ fn run_plugin(cli: &Cli, action: &PluginCommand) -> Result<ExitCode, Fatal> {
                         "src/main.ts",
                         "src/style.css",
                     ],
-                    PluginScaffoldKind::Template => unreachable!(),
+                    PluginScaffoldKind::Template | PluginScaffoldKind::TrainingPack => {
+                        unreachable!()
+                    }
                 }
             } else {
                 xcpc_plugin::init_plugin_scaffold(dir, kind.into_scaffold_kind())?;
@@ -4221,6 +4269,11 @@ fn run_plugin(cli: &Cli, action: &PluginCommand) -> Result<ExitCode, Fatal> {
                     PluginScaffoldKind::Template => {
                         vec!["manifest.toml", "templates/sample.typ", "assets/badge.svg"]
                     }
+                    PluginScaffoldKind::TrainingPack => vec![
+                        "manifest.toml",
+                        "trees/starter.toml",
+                        "achievements/starter.toml",
+                    ],
                 }
             };
             if cli.json {
@@ -4230,7 +4283,7 @@ fn run_plugin(cli: &Cli, action: &PluginCommand) -> Result<ExitCode, Fatal> {
                         "ok": true,
                         "dir": dir.display().to_string(),
                         "kind": kind.as_str(),
-                        "vite": vite,
+                        "vite": use_vite,
                         "files": files,
                     }))
                     .expect("serializable")
@@ -4239,13 +4292,13 @@ fn run_plugin(cli: &Cli, action: &PluginCommand) -> Result<ExitCode, Fatal> {
                 println!(
                     "scaffolded {} plugin{} in {}",
                     kind.as_str(),
-                    if *vite { " (vite)" } else { "" },
+                    if use_vite { " (vite)" } else { "" },
                     dir.display()
                 );
                 for f in files {
                     println!("  {f}");
                 }
-                if *vite {
+                if use_vite {
                     println!("\nNext steps:");
                     println!("  cd {}", dir.display());
                     println!("  npm install");
@@ -4936,6 +4989,279 @@ fn run_training(cli: &Cli, action: &TrainingCommand) -> Result<ExitCode, Fatal> 
                 print_training_editorials(&res);
             }
             Ok(ExitCode::SUCCESS)
+        }
+        TrainingCommand::Progression { preset } => {
+            let data_dir = resolve_data_dir()?;
+            let db = xcpc_sync::SyncDb::open(&data_dir)?;
+            let ws = open_workspace_optional(cli)?;
+            let (plugin_presets, plugin_overlays) = load_plugin_progression_packs(&data_dir);
+            let opts = xcpc_sync::ProgressionOptions {
+                preset_override: preset
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned),
+                workspace_key: Some(progression_workspace_key(ws.as_ref())),
+                plugin_presets,
+                plugin_overlays,
+                tz_offset_secs: Some(local_tz_offset_secs()),
+                now_unix: Some(current_unix_secs()),
+                verified_snippets_override: None,
+            };
+            let progression = xcpc_sync::compute_progression(&db, ws.as_ref(), &opts)?;
+
+            if cli.json {
+                let mut value = serde_json::to_value(&progression).expect("serializable");
+                value["ok"] = json!(true);
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&value).expect("serializable")
+                );
+            } else {
+                print_training_progression(&progression);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        TrainingCommand::SkillSet { node_id, status } => {
+            let ws = open_workspace(cli)?;
+            if ws.is_read_only() {
+                return Err(xcpc_storage::Error::ReadOnly.into());
+            }
+            let node_id = node_id.trim();
+            if node_id.is_empty() {
+                return Err(Fatal {
+                    code: "invalid",
+                    message: "skill node ID cannot be empty".to_owned(),
+                    human: None,
+                    exit_code: 2,
+                });
+            }
+            let data_dir = resolve_data_dir()?;
+            let (plugin_presets, plugin_overlays) = load_plugin_progression_packs(&data_dir);
+            let ws_config = xcpc_sync::read_progression_config(&ws)?;
+            let resolved = xcpc_sync::resolve_progression_definitions(
+                None,
+                &plugin_presets,
+                &plugin_overlays,
+                &ws_config,
+            )?;
+            let known_node = resolved.tree.nodes.iter().any(|n| n.id == node_id)
+                || plugin_presets
+                    .iter()
+                    .any(|p| p.tree.nodes.iter().any(|n| n.id == node_id));
+            if !known_node {
+                return Err(Fatal {
+                    code: "not_found",
+                    message: format!("unknown skill node '{node_id}' in active skill tree"),
+                    human: None,
+                    exit_code: 2,
+                });
+            }
+            let manual_status = status.into_manual_status();
+            xcpc_sync::set_skill_node_manual_status(&ws, node_id, manual_status)?;
+
+            let db = xcpc_sync::SyncDb::open(&data_dir)?;
+            let opts = xcpc_sync::ProgressionOptions {
+                preset_override: None,
+                workspace_key: Some(progression_workspace_key(Some(&ws))),
+                plugin_presets,
+                plugin_overlays,
+                tz_offset_secs: Some(local_tz_offset_secs()),
+                now_unix: Some(current_unix_secs()),
+                verified_snippets_override: None,
+            };
+            let progression = xcpc_sync::compute_progression(&db, Some(&ws), &opts)?;
+            let updated_node = progression.nodes.iter().find(|n| n.id == node_id).cloned();
+
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "ok": true,
+                        "node_id": node_id,
+                        "status": manual_status.to_string(),
+                        "node": updated_node,
+                        "progression": progression,
+                    }))
+                    .expect("serializable")
+                );
+            } else if let Some(node) = updated_node {
+                let suffix = if node.self_assessed {
+                    " (self-assessed)"
+                } else {
+                    ""
+                };
+                println!(
+                    "{}\tmanual={}\tlevel={}{}",
+                    node.id, manual_status, node.level, suffix
+                );
+            } else {
+                println!("{node_id}\tmanual={manual_status}");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+    }
+}
+
+pub(crate) fn current_unix_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+pub(crate) fn local_tz_offset_secs() -> i32 {
+    #[cfg(unix)]
+    {
+        #[repr(C)]
+        struct Tm {
+            tm_sec: i32,
+            tm_min: i32,
+            tm_hour: i32,
+            tm_mday: i32,
+            tm_mon: i32,
+            tm_year: i32,
+            tm_wday: i32,
+            tm_yday: i32,
+            tm_isdst: i32,
+            _pad: [u64; 4],
+        }
+        unsafe extern "C" {
+            fn localtime_r(timep: *const std::ffi::c_long, result: *mut Tm) -> *mut Tm;
+            fn gmtime_r(timep: *const std::ffi::c_long, result: *mut Tm) -> *mut Tm;
+        }
+        let now = current_unix_secs() as std::ffi::c_long;
+        let mut local = std::mem::MaybeUninit::<Tm>::zeroed();
+        let mut utc = std::mem::MaybeUninit::<Tm>::zeroed();
+        // SAFETY: `localtime_r` and `gmtime_r` are thread-safe POSIX functions; `Tm` matches the
+        // C89 prefix and reserves trailing padding for `tm_gmtoff`/`tm_zone`.
+        unsafe {
+            if localtime_r(&now, local.as_mut_ptr()).is_null()
+                || gmtime_r(&now, utc.as_mut_ptr()).is_null()
+            {
+                return 0;
+            }
+            let l = local.assume_init();
+            let u = utc.assume_init();
+            let mut day_diff = l.tm_yday - u.tm_yday;
+            if l.tm_year != u.tm_year {
+                day_diff = if l.tm_year > u.tm_year { 1 } else { -1 };
+            }
+            day_diff * 86_400
+                + (l.tm_hour - u.tm_hour) * 3_600
+                + (l.tm_min - u.tm_min) * 60
+                + (l.tm_sec - u.tm_sec)
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        0
+    }
+}
+
+pub(crate) fn progression_workspace_key(ws: Option<&Workspace>) -> String {
+    match ws {
+        Some(ws) => std::fs::canonicalize(ws.root())
+            .unwrap_or_else(|_| ws.root().to_path_buf())
+            .to_string_lossy()
+            .into_owned(),
+        None => "default".to_owned(),
+    }
+}
+
+pub(crate) fn load_plugin_progression_packs(
+    data_dir: &std::path::Path,
+) -> (
+    Vec<xcpc_sync::PluginSkillTreePreset>,
+    Vec<xcpc_sync::PluginProgressionOverlay>,
+) {
+    let loaded = xcpc_plugin::PluginManager::new(data_dir).load_training_packs();
+    let presets = loaded
+        .presets
+        .into_iter()
+        .map(|p| xcpc_sync::PluginSkillTreePreset {
+            id: p.id,
+            name: p.name,
+            tree: p.tree,
+        })
+        .collect();
+    let overlays = loaded
+        .overlays
+        .into_iter()
+        .map(|o| xcpc_sync::PluginProgressionOverlay {
+            plugin_id: o.plugin_id,
+            tree_overlay: o.tree_overlay,
+            achievements: o.achievements,
+        })
+        .collect();
+    (presets, overlays)
+}
+
+fn print_training_progression(p: &xcpc_sync::TrainingProgression) {
+    println!(
+        "Training Progression (preset={}: {})",
+        p.active_preset_id,
+        p.active_preset_name.resolve("en")
+    );
+    if let Some(notice) = &p.fallback_notice {
+        println!("Notice: {}", notice.resolve("en"));
+    }
+    let s = &p.tree_summary;
+    println!(
+        "\nSkill Tree: {}/{} lit (mastered={}, proficient={}, novice={}, learning={}, snippets={})",
+        s.lit_nodes,
+        s.total_nodes,
+        s.mastered_nodes,
+        s.proficient_nodes,
+        s.novice_nodes,
+        s.learning_nodes,
+        s.verified_snippets_total,
+    );
+    for d in &p.domains {
+        println!(
+            "  {:<10} {:<24} {}/{} lit (mastered={}, solves={}, snippets={})",
+            d.id,
+            d.name.resolve("en"),
+            d.lit_nodes,
+            d.total_nodes,
+            d.mastered_nodes,
+            d.unique_solves,
+            d.verified_snippets,
+        );
+    }
+    if !p.recommended_next_ids.is_empty() {
+        println!(
+            "\nRecommended Next: {}",
+            p.recommended_next_ids
+                .iter()
+                .take(8)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+    let a = &p.achievement_summary;
+    println!(
+        "\nAchievements: {}/{} unlocked (tiers {}/{}, unread={})",
+        a.unlocked_count, a.total_count, a.earned_tiers, a.total_tiers, a.unread_count,
+    );
+    for ach in &p.achievements {
+        if ach.unlocked {
+            let date = ach.unlocked_date.as_deref().unwrap_or("-");
+            let trigger = ach
+                .trigger_label
+                .as_deref()
+                .map(|t| format!(" [{t}]"))
+                .unwrap_or_default();
+            println!(
+                "  [T{}/{}] {:<20} {} ({}){}",
+                ach.current_tier,
+                ach.max_tier,
+                ach.id,
+                ach.title.resolve("en"),
+                date,
+                trigger
+            );
         }
     }
 }

@@ -341,7 +341,7 @@ export function RatingBadge(props: { rating: number | null | undefined }) {
 }
 
 /** A tag chip. */
-export function Chip(props: { label: string; active?: boolean; onPress?: () => void; maxWidth?: ViewStyle["maxWidth"]; tooltip?: JSX.Element }) {
+export function Chip(props: { label: string; active?: boolean; onPress?: () => void; maxWidth?: ViewStyle["maxWidth"]; tooltip?: JSX.Element; testID?: string }) {
   const interactive = !!props.onPress;
   const cls = props.active
     ? interactive
@@ -352,6 +352,7 @@ export function Chip(props: { label: string; active?: boolean; onPress?: () => v
       : "bg-muted";
   return (
     <View
+      testID={props.testID}
       onPress={props.onPress ? () => props.onPress!() : undefined}
       tooltip={props.tooltip}
       class={cls}
@@ -395,7 +396,7 @@ export function Lock(props: { closed: boolean; size?: IconSize }) {
  * the active item changes in the frame of the press.
  */
 export function Segmented<T extends string>(props: {
-  items: readonly { value: T; label: string; keys?: string; testID?: string }[];
+  items: readonly { value: T; label: string; keys?: string; testID?: string; dot?: boolean }[];
   value: T;
   onChange: (value: T) => void;
   itemWidth?: number;
@@ -461,16 +462,32 @@ export function Segmented<T extends string>(props: {
                 ...colorTransition(),
               }}
             >
-              <Text
-                style={{
-                  fontSize: FONT_SIZE.body,
-                  numberOfLines: 1,
-                  ...colorTransition(),
-                }}
-                class={active() ? "text-foreground" : props.disabled ? "text-secondary-foreground" : "text-secondary-foreground hover:text-foreground"}
-              >
-                {item().label}
-              </Text>
+              <View style={{ position: "relative", alignItems: "center", justifyContent: "center" }}>
+                <Text
+                  style={{
+                    fontSize: FONT_SIZE.body,
+                    numberOfLines: 1,
+                    ...colorTransition(),
+                  }}
+                  class={active() ? "text-foreground" : props.disabled ? "text-secondary-foreground" : "text-secondary-foreground hover:text-foreground"}
+                >
+                  {item().label}
+                </Text>
+                <If when={item().dot}>
+                  <View
+                    testID={item().testID ? `${item().testID}-dot` : undefined}
+                    style={{
+                      position: "absolute",
+                      right: -8,
+                      top: 0,
+                      width: 5,
+                      height: 5,
+                      borderRadius: RADIUS.full,
+                    }}
+                    class="bg-primary"
+                  />
+                </If>
+              </View>
             </View>
           );
         }}

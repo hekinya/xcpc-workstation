@@ -58,6 +58,8 @@ fn minimal_manifest(id: &str, domains: &[&str], workspace_read: bool) -> PluginM
         exporters: Vec::new(),
         templates: Vec::new(),
         font_dirs: Vec::new(),
+        skill_trees: Vec::new(),
+        achievement_packs: Vec::new(),
     }
 }
 
@@ -3106,4 +3108,545 @@ fn phase7c_render_typst_math_archive_and_crypto_host_apis() {
     let symlink_zip = base64::engine::general_purpose::STANDARD.encode(cursor.into_inner());
     let sym_err = crate::read_zip(&symlink_zip, None, true).unwrap_err();
     assert_eq!(sym_err.code(), "ZIP_SLIP");
+}
+
+#[test]
+fn phase8c_training_pack_scaffold_check_pack_install_and_load_roundtrip() {
+    let tmp = tempfile::tempdir().unwrap();
+    let plugin_dir = tmp.path().join("oi-noip-pack");
+    crate::init_plugin_scaffold(&plugin_dir, crate::ScaffoldKind::TrainingPack).unwrap();
+
+    // Pure training_pack plugin has no index.js and does not trigger pending_trust.
+    assert!(!plugin_dir.join("index.js").exists());
+    assert!(plugin_dir.join("manifest.toml").is_file());
+    assert!(plugin_dir.join("trees/starter.toml").is_file());
+    assert!(plugin_dir.join("achievements/starter.toml").is_file());
+
+    let manifest = PluginManifest::from_file(&plugin_dir.join("manifest.toml")).unwrap();
+    assert!(manifest.has_capability(PluginCapability::TrainingPack));
+    assert!(!manifest.requires_script_entry());
+    assert!(!manifest.requires_trust());
+    assert_eq!(manifest.skill_trees.len(), 1);
+    assert_eq!(manifest.skill_trees[0].mode, crate::SkillTreeMode::Preset);
+    assert_eq!(manifest.achievement_packs.len(), 1);
+
+    // `init_plugin_scaffold_vite` with TrainingPack delegates to declarative scaffold.
+    let vite_dir = tmp.path().join("oi-vite-pack");
+    crate::init_plugin_scaffold_vite(&vite_dir, crate::ScaffoldKind::TrainingPack).unwrap();
+    assert!(!vite_dir.join("package.json").exists());
+    assert!(vite_dir.join("trees/starter.toml").is_file());
+
+    // `check_plugin_dir` passes with 0 issues.
+    let check = crate::check_plugin_dir(&plugin_dir);
+    assert!(check.ok, "unexpected check issues: {:?}", check.issues);
+    assert!(check.exports.is_empty());
+    assert!(!check.has_ui);
+
+    // `pack_plugin_dir` creates a clean zip containing manifest + tree + achievement TOMLs.
+    let zip_path = tmp.path().join("oi-noip-pack.zip");
+    let pack = crate::pack_plugin_dir(&plugin_dir, Some(&zip_path)).unwrap();
+    assert!(pack.files.contains(&"manifest.toml".to_string()));
+    assert!(pack.files.contains(&"trees/starter.toml".to_string()));
+    assert!(
+        pack.files
+            .contains(&"achievements/starter.toml".to_string())
+    );
+
+    // Install from zip into PluginManager -> no pending_trust, loads preset & achievements.
+    let data_dir = tmp.path().join("data");
+    let pm = PluginManager::new(&data_dir);
+    let installed = pm.install_from_zip(&zip_path).unwrap();
+    assert_eq!(installed.manifest.id, "oi-noip-pack");
+    assert!(!installed.pending_trust);
+    assert!(installed.enabled);
+
+    let loaded = pm.load_training_packs();
+    assert!(loaded.errors.is_empty(), "errors: {:?}", loaded.errors);
+    assert_eq!(loaded.presets.len(), 1);
+    assert_eq!(loaded.presets[0].id, "plugin:oi-noip-pack/starter");
+    assert_eq!(loaded.presets[0].plugin_id, "oi-noip-pack");
+    assert_eq!(loaded.presets[0].tree.nodes.len(), 3);
+    assert_eq!(loaded.overlays.len(), 1);
+    assert_eq!(loaded.overlays[0].plugin_id, "oi-noip-pack");
+    assert!(loaded.overlays[0].tree_overlay.is_none());
+    assert_eq!(loaded.overlays[0].achievements.len(), 1);
+
+    // Disabling the plugin removes its presets and overlays cleanly.
+    pm.set_enabled("oi-noip-pack", false).unwrap();
+    let after_disable = pm.load_training_packs();
+    assert!(after_disable.presets.is_empty());
+    assert!(after_disable.overlays.is_empty());
+}
+
+#[test]
+fn phase8c_training_pack_overlay_sorting_and_template_combo_no_js() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let pm = PluginManager::new(&data_dir);
+
+    // Helper to write an overlay training_pack plugin directly into `<dataDir>/plugins/<id>`.
+    let write_overlay_plugin = |id: &str, node_id: &str| {
+        let dir = data_dir.join("plugins").join(id);
+        std::fs::create_dir_all(dir.join("trees")).unwrap();
+        std::fs::write(
+            dir.join("manifest.toml"),
+            format!(
+                r#"id = "{id}"
+name = "Pack {id}"
+version = "0.1.0"
+capabilities = ["training_pack"]
+
+[[skill_trees]]
+id = "extra"
+name = "Extra {id}"
+mode = "overlay"
+entry = "trees/extra.toml"
+"#
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("trees/extra.toml"),
+            format!(
+                r#"[[nodes]]
+id = "{node_id}"
+domain = "graph"
+name = "Custom {node_id}"
+col = 3
+prereqs = ["flow"]
+tags = ["{node_id}"]
+"#
+            ),
+        )
+        .unwrap();
+    };
+
+    write_overlay_plugin("zeta-pack", "zeta-node");
+    write_overlay_plugin("alpha-pack", "alpha-node");
+
+    let loaded = pm.load_training_packs();
+    assert!(loaded.errors.is_empty());
+    assert_eq!(loaded.overlays.len(), 2);
+    // Deterministic lexicographical sort by plugin_id.
+    assert_eq!(loaded.overlays[0].plugin_id, "alpha-pack");
+    assert_eq!(loaded.overlays[1].plugin_id, "zeta-pack");
+    assert_eq!(
+        loaded.overlays[0].tree_overlay.as_ref().unwrap().nodes[0].id,
+        "alpha-node"
+    );
+
+    // Combined template + training_pack manifest still requires no index.js and no trust gate.
+    let combo = PluginManifest::from_toml_str(
+        r#"id = "combo-pack"
+name = "Combo Pack"
+version = "0.1.0"
+capabilities = ["template", "training_pack"]
+
+[[templates]]
+id = "custom"
+entry = "templates/custom.typ"
+
+[[skill_trees]]
+id = "extra"
+name = "Extra"
+mode = "overlay"
+entry = "trees/extra.toml"
+"#,
+    )
+    .unwrap();
+    assert!(!combo.requires_script_entry());
+    assert!(!combo.requires_trust());
+}
+
+#[test]
+fn phase8c_training_pack_rejects_cycles_traversal_symlinks_limits_and_invalid_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+
+    // 1. Path traversal in manifest.toml is rejected at manifest parse time.
+    let traversal_err = PluginManifest::from_toml_str(
+        r#"id = "evil-traversal"
+name = "Evil"
+version = "0.1.0"
+capabilities = ["training_pack"]
+
+[[skill_trees]]
+id = "bad"
+name = "Bad"
+mode = "preset"
+entry = "../escape.toml"
+"#,
+    )
+    .unwrap_err();
+    assert_eq!(traversal_err.code(), "INVALID_MANIFEST");
+
+    // 2. Empty training_pack (no skill_trees and no achievement_packs) is rejected.
+    let empty_err = PluginManifest::from_toml_str(
+        r#"id = "empty-pack"
+name = "Empty"
+version = "0.1.0"
+capabilities = ["training_pack"]
+"#,
+    )
+    .unwrap_err();
+    assert_eq!(empty_err.code(), "INVALID_MANIFEST");
+
+    // 3. Cycle in preset skill tree is rejected by check_plugin_dir and skipped by load_training_packs.
+    let data_dir = tmp.path().join("data");
+    let pm = PluginManager::new(&data_dir);
+
+    let cycle_dir = data_dir.join("plugins/cycle-pack");
+    std::fs::create_dir_all(cycle_dir.join("trees")).unwrap();
+    std::fs::write(
+        cycle_dir.join("manifest.toml"),
+        r#"id = "cycle-pack"
+name = "Cycle Pack"
+version = "0.1.0"
+capabilities = ["training_pack"]
+
+[[skill_trees]]
+id = "cyclic"
+name = "Cyclic"
+mode = "preset"
+entry = "trees/cyclic.toml"
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        cycle_dir.join("trees/cyclic.toml"),
+        r#"[[domains]]
+id = "d"
+name = "D"
+
+[[nodes]]
+id = "a"
+domain = "d"
+name = "A"
+col = 0
+prereqs = ["b"]
+
+[[nodes]]
+id = "b"
+domain = "d"
+name = "B"
+col = 1
+prereqs = ["a"]
+"#,
+    )
+    .unwrap();
+    let cycle_check = crate::check_plugin_dir(&cycle_dir);
+    assert!(!cycle_check.ok);
+    assert!(
+        cycle_check
+            .issues
+            .iter()
+            .any(|i| i.message.contains("cycle")),
+        "expected cycle error, got: {:?}",
+        cycle_check.issues
+    );
+
+    // 4. Symlink escape inside trees/ is rejected.
+    #[cfg(unix)]
+    {
+        let outside_toml = tmp.path().join("outside.toml");
+        std::fs::write(&outside_toml, "domains = []\nnodes = []\n").unwrap();
+        let sym_dir = data_dir.join("plugins/symlink-pack");
+        std::fs::create_dir_all(sym_dir.join("trees")).unwrap();
+        std::fs::write(
+            sym_dir.join("manifest.toml"),
+            r#"id = "symlink-pack"
+name = "Symlink Pack"
+version = "0.1.0"
+capabilities = ["training_pack"]
+
+[[skill_trees]]
+id = "sym"
+name = "Sym"
+mode = "preset"
+entry = "trees/sym.toml"
+"#,
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(&outside_toml, sym_dir.join("trees/sym.toml")).unwrap();
+        let sym_check = crate::check_plugin_dir(&sym_dir);
+        assert!(!sym_check.ok);
+        assert!(
+            sym_check.issues.iter().any(|i| i.code == "SYMLINK_ESCAPE"),
+            "expected SYMLINK_ESCAPE, got: {:?}",
+            sym_check.issues
+        );
+    }
+
+    // 5. Invalid achievement icon (outside host whitelist) is rejected.
+    let bad_icon_dir = data_dir.join("plugins/bad-icon-pack");
+    std::fs::create_dir_all(bad_icon_dir.join("achievements")).unwrap();
+    std::fs::write(
+        bad_icon_dir.join("manifest.toml"),
+        r#"id = "bad-icon-pack"
+name = "Bad Icon"
+version = "0.1.0"
+capabilities = ["training_pack"]
+
+[[achievement_packs]]
+id = "p"
+name = "P"
+entry = "achievements/p.toml"
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        bad_icon_dir.join("achievements/p.toml"),
+        r#"[[achievements]]
+id = "a1"
+title = "Bad Icon"
+icon = "not-a-whitelisted-icon"
+kind = "tiered"
+tiers = [1, 2]
+[achievements.rule]
+metric = "ac_count"
+"#,
+    )
+    .unwrap();
+    let bad_icon_check = crate::check_plugin_dir(&bad_icon_dir);
+    assert!(!bad_icon_check.ok);
+    assert!(
+        bad_icon_check
+            .issues
+            .iter()
+            .any(|i| i.message.contains("unsupported icon")),
+        "expected unsupported icon error, got: {:?}",
+        bad_icon_check.issues
+    );
+
+    // 6. Invalid achievement metric is rejected.
+    let bad_metric_dir = data_dir.join("plugins/bad-metric-pack");
+    std::fs::create_dir_all(bad_metric_dir.join("achievements")).unwrap();
+    std::fs::write(
+        bad_metric_dir.join("manifest.toml"),
+        r#"id = "bad-metric-pack"
+name = "Bad Metric"
+version = "0.1.0"
+capabilities = ["training_pack"]
+
+[[achievement_packs]]
+id = "p"
+name = "P"
+entry = "achievements/p.toml"
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        bad_metric_dir.join("achievements/p.toml"),
+        r#"[[achievements]]
+id = "a1"
+title = "Bad Metric"
+icon = "trophy"
+kind = "tiered"
+tiers = [1, 2]
+[achievements.rule]
+metric = "arbitrary_js_eval"
+"#,
+    )
+    .unwrap();
+    let bad_metric_check = crate::check_plugin_dir(&bad_metric_dir);
+    assert!(!bad_metric_check.ok);
+
+    // 7. Node count > 256 is rejected.
+    let too_many_nodes_dir = tmp.path().join("too-many-nodes");
+    std::fs::create_dir_all(too_many_nodes_dir.join("trees")).unwrap();
+    std::fs::write(
+        too_many_nodes_dir.join("manifest.toml"),
+        r#"id = "too-many-nodes"
+name = "Too Many Nodes"
+version = "0.1.0"
+capabilities = ["training_pack"]
+
+[[skill_trees]]
+id = "huge"
+name = "Huge"
+mode = "preset"
+entry = "trees/huge.toml"
+"#,
+    )
+    .unwrap();
+    let mut huge_toml = String::from("[[domains]]\nid = \"d\"\nname = \"D\"\n");
+    for i in 0..=xcpc_domain::MAX_SKILL_TREE_NODES {
+        huge_toml.push_str(&format!(
+            "[[nodes]]\nid = \"n{i}\"\ndomain = \"d\"\nname = \"N{i}\"\ncol = 0\n"
+        ));
+    }
+    std::fs::write(too_many_nodes_dir.join("trees/huge.toml"), huge_toml).unwrap();
+    let huge_check = crate::check_plugin_dir(&too_many_nodes_dir);
+    assert!(!huge_check.ok);
+    assert!(
+        huge_check
+            .issues
+            .iter()
+            .any(|i| i.message.contains("maximum is 256")),
+        "expected node limit error, got: {:?}",
+        huge_check.issues
+    );
+
+    // 8. Total pack size > 2 MiB is rejected.
+    let oversize_dir = tmp.path().join("oversize-pack");
+    std::fs::create_dir_all(oversize_dir.join("trees")).unwrap();
+    std::fs::write(
+        oversize_dir.join("manifest.toml"),
+        r#"id = "oversize-pack"
+name = "Oversize"
+version = "0.1.0"
+capabilities = ["training_pack"]
+
+[[skill_trees]]
+id = "big"
+name = "Big"
+mode = "preset"
+entry = "trees/big.toml"
+"#,
+    )
+    .unwrap();
+    let mut big_toml = String::from("[[domains]]\nid = \"d\"\nname = \"D\"\n# ");
+    big_toml.push_str(&"x".repeat(xcpc_domain::MAX_TRAINING_PACK_BYTES + 1024));
+    std::fs::write(oversize_dir.join("trees/big.toml"), big_toml).unwrap();
+    let oversize_check = crate::check_plugin_dir(&oversize_dir);
+    assert!(!oversize_check.ok);
+    assert!(
+        oversize_check
+            .issues
+            .iter()
+            .any(|i| i.message.contains("2 MiB")),
+        "expected 2 MiB size limit error, got: {:?}",
+        oversize_check.issues
+    );
+
+    // 9. Add one valid pack alongside the broken ones in data_dir: load_training_packs skips
+    // broken packs with structured errors and still loads the valid pack cleanly.
+    let good_dir = data_dir.join("plugins/good-pack");
+    crate::init_plugin_scaffold(&good_dir, crate::ScaffoldKind::TrainingPack).unwrap();
+
+    let loaded = pm.load_training_packs();
+    assert_eq!(loaded.presets.len(), 1);
+    assert_eq!(loaded.presets[0].plugin_id, "good-pack");
+    assert!(
+        loaded.errors.iter().any(|e| e.plugin_id == "cycle-pack"),
+        "expected cycle-pack error in {:?}",
+        loaded.errors
+    );
+    assert!(
+        loaded.errors.iter().any(|e| e.plugin_id == "bad-icon-pack"),
+        "expected bad-icon-pack error in {:?}",
+        loaded.errors
+    );
+    assert!(
+        loaded
+            .errors
+            .iter()
+            .any(|e| e.plugin_id == "bad-metric-pack"),
+        "expected bad-metric-pack error in {:?}",
+        loaded.errors
+    );
+}
+
+#[test]
+fn phase8c_training_pack_accepts_extended_24_achievement_metrics() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pack_dir = tmp.path().join("extended-metrics-pack");
+    std::fs::create_dir_all(pack_dir.join("achievements")).unwrap();
+    std::fs::write(
+        pack_dir.join("manifest.toml"),
+        r#"id = "extended-metrics-pack"
+name = "Extended Metrics Pack"
+version = "0.1.0"
+capabilities = ["training_pack"]
+
+[[achievement_packs]]
+id = "ext"
+name = "Extended Metrics"
+entry = "achievements/ext.toml"
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        pack_dir.join("achievements/ext.toml"),
+        r#"[[achievements]]
+id = "m1"
+title = "Contest Rating"
+icon = "trending-up"
+kind = "tiered"
+tiers = [1400, 1600, 1900, 2100]
+[achievements.rule]
+metric = "max_contest_rating"
+
+[[achievements]]
+id = "m2"
+title = "Big Jump"
+icon = "rocket"
+kind = "highlight"
+tiers = [100]
+display_tier = 3
+[achievements.rule]
+metric = "max_rating_gain"
+
+[[achievements]]
+id = "m3"
+title = "Win Streak"
+icon = "flame"
+kind = "tiered"
+tiers = [3, 5, 8, 12]
+[achievements.rule]
+metric = "longest_rating_gain_streak"
+
+[[achievements]]
+id = "m4"
+title = "In Contest"
+icon = "swords"
+kind = "highlight"
+tiers = [1]
+display_tier = 4
+[achievements.rule]
+metric = "in_contest_ac"
+min_rating = 2000
+
+[[achievements]]
+id = "m5"
+title = "All Domains Lit"
+icon = "compass"
+kind = "highlight"
+tiers = [1]
+display_tier = 4
+[achievements.rule]
+metric = "all_domains_lit"
+
+[[achievements]]
+id = "m6"
+title = "Domain Mastered"
+icon = "crown"
+kind = "highlight"
+tiers = [1]
+display_tier = 4
+[achievements.rule]
+metric = "domain_fully_mastered"
+
+[[achievements]]
+id = "m7"
+title = "Clean Streak"
+icon = "check-circle"
+kind = "tiered"
+tiers = [5, 10, 20, 35]
+[achievements.rule]
+metric = "longest_clean_ac_streak"
+
+[[achievements]]
+id = "m8"
+title = "Monthly Active"
+icon = "calendar"
+kind = "tiered"
+tiers = [15, 22, 27, 30]
+[achievements.rule]
+metric = "max_monthly_active_days"
+"#,
+    )
+    .unwrap();
+
+    let check = crate::check_plugin_dir(&pack_dir);
+    assert!(check.ok, "unexpected check issues: {:?}", check.issues);
 }
