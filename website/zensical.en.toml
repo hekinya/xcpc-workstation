@@ -50,8 +50,12 @@ nav = [
   ] },
   { "Plugins" = [
     "plugins/index.md",
+    { "Development Workflow & CLI" = "plugins/development.md" },
+    { "Tool Plugins (Headless & WebView)" = "plugins/tool-plugins.md" },
+    { "Template Plugins" = "plugins/template-plugins.md" },
+    { "Training Pack Plugins" = "plugins/training-packs.md" },
+    { "OJ Sources & Extensions" = "plugins/oj-and-extensions.md" },
     { "Security & Trust Gate" = "plugins/security.md" },
-    { "Plugin Development" = "plugins/development.md" },
   ] },
   { "Reference" = [
     { "Configuration Files" = "reference/workspace-files.md" },

@@ -20,7 +20,8 @@ XCPC Workstation 采用**开放目录作为单一事实源**，所有工作区�
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- | :--- |
-| `template` | `string` | 否 | — | 工作区默认题面模板名（如 `"olymp-classic"`、`"cnoi-classic"` 或自定义 `templates/<name>.typ`）。 |
+| `template` | `string` | 否 | — | 工作区默认题面模板名（如 `"olymp-classic"`、`"cnoi-classic"`、自定义 `templates/<name>.typ`，或插件模板 `"plugin:<plugin-id>/<template-id>"`）。 |
+| `editorial-template` | `string` | 否 | — | 工作区默认独立题解模板名（支持 `templates/<name>.typ` 或 `"plugin:<plugin-id>/<template-id>"`）；省略时题解沿用题面模板。 |
 | `groups` | `string[]` | 否 | `[]` | 声明的持久化题目分组列表（按声明顺序展示）。 |
 | `training` | `bool` | 否 | `true` | 是否在桌面端启用「训练」空间。 |
 | `snippets` | `bool` | 否 | `true` | 是否在桌面端启用「模板」空间（算法模板与团队参考手册）。 |
@@ -65,6 +66,8 @@ body-size = "11pt"
 | `[[subtask]]` | `table[]` | OI 子任务：`id`（必填）、`score`（非负整数，必填）、`depends`（依赖子任务 ID 列表）、`scoring`（`"min"` 捆绑计分或 `"sum"` 均分，默认 `"min"`）。 |
 | `[[test]]` | `table[]` | 测试点声明：手工文件 `file`（如 `"tests/hand-01.in"`）或生成器 `gen`（对应 `generators/<gen>.cpp`）+ `args`（支持 `{i}` 展开为 `1..=repeat`）、`repeat`、`tag`、`name`、`sample`（`true` 时写回 `samples/`）、`subtask`。 |
 | `[solutions.<name>]` | `table` | 解法声明（对应 `solutions/<name>.cpp`）：`main`（是否为主标程）、`expect`（期望结论，如 `"AC"` 或 `["WA", "TLE"]`）、`tags`（仅在匹配标签的测试点上运行）、`score`（期望总分，整数或 `[min, max]`）、`subtasks`（按子任务 ID 映射期望结论）。 |
+
+> **函数式交互题 `grader/` 目录约定**：在 `problems/<slug>/grader/` 下放置 `grader.cpp`（评测链接用交互库）与头文件 `*.h` / `*.hpp` 即自动启用函数式交互评测（可与 `interactor.cpp` 组合为双进程模式）；可选提供 `grader/sample_grader.cpp` 作为下发给选手的本地调试交互库，构建与验题时会自动校验其与主标程的编译链接兼容性。
 
 ### 最小示例
 
@@ -119,7 +122,8 @@ expect = ["TLE", "WA"]
 | `show-metadata` | `bool` | 否 | `true` | 是否显示题目限制表（单题可覆写）。 |
 | `cover` | `bool` | 否 | 题目数 `>= 2` 时为 `true` | 是否生成带试题列表的封面页。 |
 | `blank-pages` | `bool` | 否 | `false` | 是否强制每道题从奇数页开始（双面打印留白页）。 |
-| `template` | `string` | 否 | 继承工作区默认 | 本场比赛使用的模板名（如存在 `contests/<id>/template.typ` 则优先使用专属模板）。 |
+| `template` | `string` | 否 | 继承工作区默认 | 本场比赛使用的题面模板名，支持工作区 `templates/<name>.typ` 或插件模板 `"plugin:<plugin-id>/<template-id>"`（若存在 `contests/<id>/template.typ` 则优先使用专属模板）。 |
+| `editorial-template` | `string` | 否 | 继承工作区默认或题面模板 | 本场比赛独立使用的题解模板名，同样支持 `"plugin:<plugin-id>/<template-id>"`；显式设置后优先于 `contests/<id>/template.typ` 与题面 `template`。 |
 | `[template-options.<tpl>]` | `table` | 否 | `{}` | 比赛级模板参数覆写。 |
 | `frozen` | `bool` | 否 | `false` | 是否已定稿冻结；为 `true` 时只读并从 `snapshot/` 渲染。 |
 | `archived` | `bool` | 否 | `false` | 是否已归档（与 `frozen` 正交；归档后只读并收入侧栏「已归档」区）。 |
@@ -226,4 +230,108 @@ items = ["modint", "ntt"]
 [[chapter]]
 title = "数据结构"
 items = ["dsu", "segtree"]
+```
+
+---
+
+## 6. `training/progression.toml`（技能树与成就定制）
+
+位于 `training/progression.toml`（可选）。用于切换激活的算法技能树预设（内置预设或 `training_pack` 插件提供的图谱），并在其上叠加自定义标签别名、领域、技能节点或声明式成就。完整字段规则与 24 种声明式成就指标详见 [训练内容包插件](../plugins/training-packs.md)。
+
+### 字段说明
+
+| 字段 | 类型 | 必填 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- | :--- |
+| `preset` | `string` | 否 | `"builtin:xcpc-default"` | 基底技能树预设 ID（如 `"builtin:xcpc-default"` 或插件预设 `"plugin:<plugin-id>/<tree-id>"`）。 |
+| `[tag_aliases]` | `table` | 否 | `{}` | 按节点 ID 追加的标签别名映射（`<node_id> = ["tag1", "tag2"]`），与预设原有标签合并生效。 |
+| `[[domains]]` | `table[]` | 否 | `[]` | 新增或覆写算法领域：`id`（必填）、`name`（字符串或 `{ zh, en }`，必填）、`order`（排序权重，可选）。 |
+| `[[nodes]]` | `table[]` | 否 | `[]` | 新增或覆写技能节点：`id`、`domain`、`name`（均为必填）、`col`（横向层级列 `0..=3`，默认 `0`）、`prereqs`（前置节点 ID 列表）、`tags`（匹配标签列表）、`thresholds`（可选单节点熟练度阈值覆写）。 |
+| `[[achievements]]` | `table[]` | 否 | `[]` | 新增或覆写声明式成就：`id`、`title`、`icon`（宿主白名单图标名）、`rule`（含 `metric` 及可选过滤条件）为必填；可选 `description`、`kind`（`"tiered"` / `"highlight"` / `"hidden"`）、`tiers`、`display_tier`、`unit`、`hidden_hint`。 |
+
+### 最小示例
+
+```toml
+preset = "builtin:xcpc-default"
+
+[tag_aliases]
+segtree = ["segment-tree", "zkw-segtree"]
+dsu = ["union-find"]
+
+[[domains]]
+id = "icpc-special"
+name = { zh = "校队专题", en = "Team Topics" }
+order = 10
+
+[[nodes]]
+id = "slope-trick"
+domain = "icpc-special"
+name = { zh = "斜率维护（Slope Trick）", en = "Slope Trick" }
+col = 2
+prereqs = ["dp-opt"]
+tags = ["slope-trick"]
+
+[[achievements]]
+id = "team-dp-sprint"
+title = { zh = "动态规划专项突破", en = "DP Specialist" }
+description = { zh = "通过指定数量的 1900+ 难度 DP 题目", en = "Solve 1900+ rated DP problems" }
+icon = "flame"
+kind = "tiered"
+tiers = [5, 15, 30, 50]
+unit = { zh = "题", en = "problems" }
+
+[achievements.rule]
+metric = "ac_count"
+min_rating = 1900
+tags = ["dp"]
+```
+
+---
+
+## 7. `training/skill-states.toml`（技能节点手动状态覆写）
+
+位于 `training/skill-states.toml`（可选）。记录用户在桌面端技能树检查器或 `xcpc training skill-set` 中设置的手动状态覆写，以原子写入持久化，绝不修改 `problem.toml`。仅保存非 `auto` 条目；将节点恢复为 `auto` 时会自动移除对应键。
+
+### 字段说明
+
+| 字段 | 类型 | 必填 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `[states]` | `table` | 否 | `<node_id> = "learning" \| "mastered"` 映射表。`"learning"` 将未触及节点标记为「攻克中」；`"mastered"` 表示手动自评「已掌握」。`auto` 状态不写入本文件。 |
+
+### 最小示例
+
+```toml
+# Manual skill node overrides (learning | mastered). Auto nodes are omitted.
+[states]
+bbst = "learning"
+dsu-rb = "mastered"
+```
+
+---
+
+## 8. `training/logs.jsonl`（手动训练日志）
+
+位于 `training/logs.jsonl`（可选）。采用只追加（append-only）的 JSON Lines 格式，每行是一条独立的 JSON 对象，记录工作区题目的手动状态变更或独立的外站/线下训练条目；运行时与全局 `<dataDir>/oj_sync.db` 合并派生每道题的最终训练状态。
+
+### 字段说明
+
+每条记录必须至少包含 `problem_id`、有效 `source`（非空 `platform` 与 `id`）或 `title` 之一。
+
+| 字段 | 类型 | 必填 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `at` | `string` | 是 | RFC 3339 格式的 UTC 时间戳（如 `"2026-11-20T14:30:00Z"`）。 |
+| `status` | `string` | 是 | 训练状态：`"todo"`、`"attempted"`、`"ac"`、`"upsolved"` 或 `"clear"`（清除手动覆盖）。 |
+| `problem_id` | `string` | 否 | 关联的工作区题目目录 slug ID。 |
+| `source` | `object` | 否 | 外部 OJ 标识对象：`{ "platform": "...", "id": "...", "url": "..." }`（`url` 可选）。 |
+| `title` | `string` | 否 | 题目标题（独立外站/线下记录使用）。 |
+| `platform` | `string` | 否 | 平台标识（如 `"codeforces"`、`"luogu"`、`"local"`）。 |
+| `url` | `string` | 否 | 外部题目链接。 |
+| `rating` | `integer` | 否 | 统一难度 Rating。 |
+| `tags` | `string[]` | 否 | 算法标签列表（省略时默认为空数组）。 |
+| `note` | `string` | 否 | 简短备注或复盘要点。 |
+
+### 示例
+
+```json
+{"at":"2026-11-20T14:30:00Z","problem_id":"cf-1999a","status":"upsolved","note":"赛后补题完成"}
+{"at":"2026-11-21T09:15:00Z","status":"ac","title":"P3805 manacher","platform":"luogu","rating":1800,"tags":["string","manacher"],"url":"https://www.luogu.com.cn/problem/P3805","note":"注意哨兵边界"}
 ```

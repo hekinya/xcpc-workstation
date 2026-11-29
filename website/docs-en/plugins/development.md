@@ -4,7 +4,15 @@ title: Plugin Development Guide
 
 # Plugin Development Guide
 
-This guide covers developing, locally debugging, validating, packaging, and publishing XCPC Workstation plugins with `@xcpc-workstation/plugin-sdk` (current version `v0.3.1`) and the `xcpc plugin` CLI.
+This page is the **workflow and CLI hub** for developing XCPC Workstation plugins with `@xcpc-workstation/plugin-sdk` and `xcpc plugin`. Jump directly to the per-type guide for complete examples and API reference tables:
+
+| Topic Guide | Scope |
+| :--- | :--- |
+| [Tool Plugins](./tool-plugins.md) | Headless form tools, pure-Web `<WebView>` tools, `[[tools.inputs]]`, `ToolOutputBlock`, the `window.xcpc` bridge, and `--xcpc-*` theme variables. |
+| [Typesetting Template Plugins](./template-plugins.md) | `template` capability, `[[templates]]` (statement / editorial / Team Reference Document (TRD)), bundled `font_dirs`, and `#let render(doc)` / `#let schema`. |
+| [Training Packs](./training-packs.md) | Zero-JS declarative `training_pack` capability, `[[skill_trees]]` (`preset` / `overlay`), and `[[achievement_packs]]`. |
+| [OJ Sources & Extensions](./oj-and-extensions.md) | `oj_source` hooks and credential injection, `commands` / `importer` / `exporter` extension points, `host.workspace.*`, `host.render`, `host.archive`, and `host.crypto`. |
+| [Security Boundaries & Trust Gate](./security.md) | `pending_trust` permission model, QuickJS sandbox limits, three-layer WebView isolation, and path-escape checks. |
 
 > **Authoritative API contracts** (TypeScript definitions and JSON Schema in the repository are the single source of truth):
 > - QuickJS host global `host` and plugin export contracts: [`packages/plugin-sdk/host.d.ts`](https://github.com/lihaoze123/xcpc-workstation/blob/main/packages/plugin-sdk/host.d.ts)
@@ -16,7 +24,7 @@ This guide covers developing, locally debugging, validating, packaging, and publ
 
 ## 1. Installing `@xcpc-workstation/plugin-sdk`
 
-`@xcpc-workstation/plugin-sdk` is published on npm and can be installed directly as a dev dependency:
+`@xcpc-workstation/plugin-sdk` (current version `v0.3.1`) is published on npm and can be installed directly as a dev dependency:
 
 ```bash
 npm install -D @xcpc-workstation/plugin-sdk
@@ -35,41 +43,41 @@ When scaffolding a project with `xcpc plugin init <dir> --vite`, this dependency
 
 ---
 
-## 2. Dual-Track Scaffolding (`xcpc plugin init`)
+## 2. Scaffolding (`xcpc plugin init`)
 
-`xcpc plugin init` supports both a **zero-build (no Node.js)** track and a **Vite + TypeScript** track:
+`xcpc plugin init` covers all five plugin modes across a **zero-build (no Node.js)** track and a **Vite + TypeScript** track (`--kind` accepts `tool`, `oj`, `template`, and `training-pack`; `tool` covers both headless form tools and pure-Web `<WebView>` tools):
 
 ```bash
-# Track 1: Zero-build tool plugin (default --kind tool; generates manifest.toml + index.js + ui.html)
+# 1. Zero-build tool plugin (default --kind tool; generates manifest.toml + index.js + ui.html;
+#    remove ui_entry and ui.html to build a headless form tool)
 xcpc plugin init ./my-tool
 
-# Zero-build OJ source plugin (generates manifest.toml + index.js)
-xcpc plugin init ./my-oj --kind oj
+# 2. Vite + TypeScript tool plugin (pre-configured with @xcpc-workstation/plugin-sdk/vite)
+xcpc plugin init ./my-tool --kind tool --vite
+cd ./my-tool && npm install && npm run build
 
-# Zero-build typesetting template plugin (generates manifest.toml + templates/sample.typ + assets/badge.svg)
+# 3. OJ source plugin (zero-build: manifest.toml + index.js; add --vite for TypeScript)
+xcpc plugin init ./my-oj --kind oj
+xcpc plugin init ./my-oj-ts --kind oj --vite
+
+# 4. Typesetting template plugin (declarative, zero JS; generates manifest.toml + templates/sample.typ + assets/badge.svg)
 xcpc plugin init ./my-template --kind template
 
-# Zero-build training pack plugin (generates manifest.toml + trees/starter.toml + achievements/starter.toml)
+# 5. Training pack plugin (declarative, zero JS; generates manifest.toml + trees/starter.toml + achievements/starter.toml)
 xcpc plugin init ./my-training-pack --kind training-pack
-
-# Track 2: Vite + TypeScript tool plugin (pre-configured with @xcpc-workstation/plugin-sdk/vite)
-xcpc plugin init ./my-tool --kind tool --vite
-cd ./my-tool
-npm install
-npm run build
 ```
 
 > Keep `# yaml-language-server: $schema=./node_modules/@xcpc-workstation/plugin-sdk/manifest.schema.json` on the first line of `manifest.toml` (or configure Taplo) to enable editor autocompletion and static checks.
 
 ---
 
-## 3. Local Development, Per-Plugin Hot Reload & Unit Testing
+## 3. Local Development, Per-Plugin Hot Reload & Testing
 
 The desktop app includes **per-plugin ID file watching**: editing or rebuilding a plugin reloads only that plugin without resetting other open tool views.
 
 ### Zero-Build Plugins
 
-Link the source directory directly; saving `manifest.toml`, `index.js`, or `ui.html` takes effect immediately:
+Link the source directory directly; saving `manifest.toml`, `index.js`, `ui.html`, `.typ`, or `.toml` takes effect immediately:
 
 ```bash
 xcpc plugin link ./my-tool
@@ -85,9 +93,9 @@ xcpc plugin link ./dist
 npm run dev   # equivalent to vite build --watch; updates dist/ on save and triggers desktop hot reload
 ```
 
-### Approving Sensitive Permissions
+### Approving Sensitive Permissions (`xcpc plugin trust`)
 
-If the plugin declares `domains`, `credentials`, `workspace_read = true`, or `workspace_write = true`, trust it once after linking (pure declarative `template` and `training_pack` plugins require neither `index.js` nor a trust prompt; see [Security Boundaries & Trust Gate](./security.md)):
+If a plugin declares `domains`, `credentials`, `workspace_read = true`, or `workspace_write = true`, it enters `pending_trust` after linking or installation and must be trusted once (declarative `template` and `training_pack` plugins require neither `index.js` nor a trust prompt; see [Security Boundaries & Trust Gate](./security.md)):
 
 ```bash
 xcpc plugin trust my-tool
@@ -103,6 +111,9 @@ xcpc plugin test ./dist runTool --args '["hello", {"text":"XCPC"}]'
 
 # OJ source plugins default to invoking verify
 xcpc plugin test ./my-oj verify --args '{"handle":"tourist"}'
+
+# Pass -w to expose a workspace when testing workspace_read / workspace_write hooks
+xcpc -w ./my-workspace plugin test ./my-ext runCommand --args '["stats", {}]'
 ```
 
 ### Removing a Development Link
@@ -120,8 +131,9 @@ xcpc plugin unlink my-tool
 Before distribution, run `xcpc plugin check` and `xcpc plugin pack` to verify integrity and security rules:
 
 ```bash
-# Validate manifest.toml, path sandbox, QuickJS export contracts, and ui_entry (supports --json)
-# Note: For Vite projects, check the built dist/ directory rather than the source root
+# Validate manifest.toml, path sandbox, QuickJS export contracts, ui_entry, templates,
+# and training packs (supports --json).
+# Note: For Vite projects, check the built dist/ directory rather than the source root.
 xcpc plugin check ./dist
 
 # Validate and package into a clean distribution .zip (outputs <id>-<version>.zip in the parent
@@ -134,220 +146,7 @@ xcpc plugin pack ./dist -o ./release/my-tool-0.1.0.zip
 
 ---
 
-## 5. Minimal Working Examples
-
-### Example A: Headless Form Tool (Zero-Build)
-
-Directory layout: `my-calc/{manifest.toml, index.js}`.
-
-`manifest.toml`:
-
-```toml
-id = "my-calc"
-name = "Modular Arithmetic"
-version = "0.1.0"
-description = "Fast computation of (a^b) mod m"
-entry = "index.js"
-capabilities = ["tool"]
-
-[permissions]
-domains = []
-workspace_read = false
-
-[[tools]]
-id = "powmod"
-name = "Modular Exponentiation"
-
-[[tools.inputs]]
-name = "a"
-label = "Base a"
-kind = "number"
-default = 2
-required = true
-
-[[tools.inputs]]
-name = "b"
-label = "Exponent b"
-kind = "number"
-default = 10
-required = true
-
-[[tools.inputs]]
-name = "m"
-label = "Modulus m"
-kind = "number"
-default = 998244353
-required = true
-```
-
-`index.js` (zero-build plugins are loaded by QuickJS as CommonJS modules via `module.exports`):
-
-```js
-function runTool(toolId, inputs) {
-  if (toolId !== "powmod") {
-    throw new Error(`Unknown tool: ${toolId}`);
-  }
-  let base = BigInt(inputs.a ?? 0);
-  let exp = BigInt(inputs.b ?? 0);
-  const mod = BigInt(inputs.m ?? 1);
-  if (mod <= 0n || exp < 0n) {
-    throw new Error("Requires m > 0 and b >= 0");
-  }
-  let ans = 1n % mod;
-  base = ((base % mod) + mod) % mod;
-  while (exp > 0n) {
-    if (exp & 1n) ans = (ans * base) % mod;
-    base = (base * base) % mod;
-    exp >>= 1n;
-  }
-  return {
-    summary: `Result = ${ans}`,
-    blocks: [
-      { type: "text", title: "Modular Power", content: ans.toString(), monospace: true },
-    ],
-  };
-}
-
-module.exports = { runTool };
-```
-
-Validate and test:
-
-```bash
-xcpc plugin check ./my-calc
-xcpc plugin test ./my-calc runTool --args '["powmod", {"a":2,"b":10,"m":998244353}]'
-```
-
-### Example B: Pure-Web `<WebView>` Tool (Vite + `@xcpc-workstation/plugin-sdk`)
-
-This example demonstrates plugin-scoped persistent storage (`storage`), automatic host theme synchronization (`--xcpc-*` CSS variables and `onThemeChange`), file export (`files.saveText`), and toast notifications (`toast`) via `getXcpc()`.
-
-`vite.config.ts`:
-
-```ts
-import { defineConfig } from "vite";
-import { xcpcPlugin } from "@xcpc-workstation/plugin-sdk/vite";
-
-export default defineConfig({
-  plugins: [xcpcPlugin()],
-});
-```
-
-`manifest.toml`:
-
-```toml
-id = "scratchpad"
-name = "Scratchpad"
-version = "0.1.0"
-entry = "index.js"
-ui_entry = "ui.html"
-capabilities = ["tool"]
-
-[permissions]
-domains = []
-workspace_read = false
-
-[[tools]]
-id = "stats"
-name = "Character Count"
-```
-
-`src/index.ts` (required when declaring `capabilities = ["tool"]`; compiled to `dist/index.js` by `@xcpc-workstation/plugin-sdk/vite`):
-
-```ts
-import type { ToolExecutionResult } from "@xcpc-workstation/plugin-sdk/host";
-
-export function runTool(
-  toolId: string,
-  inputs: Record<string, unknown>,
-): ToolExecutionResult {
-  if (toolId !== "stats") {
-    throw new Error(`Unknown tool: ${toolId}`);
-  }
-  const text = String(inputs?.text ?? "");
-  return {
-    summary: `${text.length} characters`,
-    blocks: [{ type: "text", content: `Character count: ${text.length}` }],
-  };
-}
-```
-
-`index.html`:
-
-```html
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Scratchpad</title>
-  </head>
-  <body>
-    <div id="app"></div>
-    <script type="module" src="/src/main.ts"></script>
-  </body>
-</html>
-```
-
-`src/main.ts`:
-
-```ts
-import { getXcpc } from "@xcpc-workstation/plugin-sdk/ui";
-
-const xcpc = getXcpc();
-const root = document.getElementById("app")!;
-
-root.innerHTML = `
-  <main style="padding:16px;font-family:var(--xcpc-font-sans);color:var(--xcpc-fg);background:var(--xcpc-bg);min-height:100vh;">
-    <textarea id="note" rows="8" style="width:100%;background:var(--xcpc-card);color:var(--xcpc-card-fg);border:1px solid var(--xcpc-border);border-radius:8px;padding:8px;"></textarea>
-    <div style="margin-top:8px;display:flex;gap:8px;align-items:center;">
-      <button id="export">Export Text</button>
-      <span id="theme-badge"></span>
-    </div>
-  </main>
-`;
-
-const textarea = document.getElementById("note") as HTMLTextAreaElement;
-const badge = document.getElementById("theme-badge")!;
-
-// 1. Load and save plugin-scoped persistent draft
-void xcpc.storage.get<string>("draft").then((saved) => {
-  if (saved) textarea.value = saved;
-});
-textarea.addEventListener("input", () => {
-  void xcpc.storage.set("draft", textarea.value);
-});
-
-// 2. React to host light/dark theme changes (--xcpc-* CSS variables sync automatically)
-const renderTheme = (scheme: string) => {
-  badge.textContent = `Theme: ${scheme}`;
-};
-renderTheme(xcpc.theme.scheme);
-xcpc.onThemeChange((next) => renderTheme(next.scheme));
-
-// 3. Export text via the host file dialog and show a toast notification
-document.getElementById("export")!.addEventListener("click", async () => {
-  const savedPath = await xcpc.files.saveText("note.txt", textarea.value);
-  if (savedPath) {
-    xcpc.toast("Draft exported", "success");
-  }
-});
-```
-
-> If you do not need Vite, you can author a standalone `ui.html` directly and access `window.xcpc` inside a `<script>` tag.
-
-### Pure-Web `<WebView>` Host Environment Conventions
-
-When running a `ui_entry = "ui.html"` tool, the desktop host automatically provides the following guarantees so plugins behave consistently across Linux (WebKitGTK) and Windows (WebView2):
-
-- **Embedded fonts & theme variables**: Automatically injects `--xcpc-*` theme variables (`data-theme="light|dark"`) along with inline `Inter` and `JetBrains Mono` `@font-face` declarations (`font-src data:`). If your plugin renders host fonts in Canvas2D or SVG, trigger a redraw after `document.fonts.ready`.
-- **Low-specificity base CSS (`:where(...)`)**: Injects zero-specificity `:where(...)` rules for thin `6px` scrollbars, light/dark-aware `<select>` dropdown arrows, and button font inheritance / `white-space: nowrap`, preventing jarring native controls on Windows WebView2 while remaining effortless to override with any custom CSS selector.
-- **Full-height canvas layout**: No redundant host header bar is stacked above pure-Web plugins—the plugin's own toolbar acts directly as the primary top bar, and users can collapse the left plugin rail for a wider canvas.
-- **Cross-platform clipboard & idle reclamation**: `xcpc.clipboard.writeImage(pngBase64)` writes both native `CF_DIB` bitmap and `"PNG"` formats on Windows so pasting works across editors, chat apps, and drawing tools. To keep resident memory low, idle `<WebView>` instances are automatically unmounted ~15 seconds after leaving the **Tools** space—always persist state you want to keep via `xcpc.storage`.
-
----
-
-## 6. Publishing to `xcpc-plugins`
+## 5. Publishing to `xcpc-plugins`
 
 1. Run `xcpc plugin pack ./dist` and record the generated `.zip` archive and the SHA-256 checksum printed to the terminal;
 2. Upload the `.zip` archive to a GitHub Release (or any static host served over HTTPS);

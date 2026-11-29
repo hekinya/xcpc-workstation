@@ -14,13 +14,13 @@ XCPC Workstation 采用**混合沙箱插件架构**：核心逻辑运行于 Rust
 
 无论使用免构建手写文件还是 Vite 工程化构建，宿主只识别统一的自包含插件目录结构（`manifest.toml` + 可选 `index.js` / `ui.html` / `templates/*.typ` / `trees/*.toml` / `achievements/*.toml`）。基于能力声明，插件分为五种主要模式：
 
-| 模式 | 关键声明 | 运行环境 | 适用场景与官方示例 |
+| 模式 | 关键声明 | 运行环境 | 适用场景与开发文档 |
 | :--- | :--- | :--- | :--- |
-| **OJ 数据源插件** (`oj_source`) | `capabilities = ["oj_source"]` + `[permissions].domains` | Core QuickJS 沙箱 | 同步 OJ 账号、提交记录、Rating 历史与比赛列表。主仓库内置 `codeforces`、`atcoder`。 |
-| **无头表单工具** (Headless `tool`) | `capabilities = ["tool"]` + `[[tools]]`（无 `ui_entry`） | Core QuickJS 沙箱 | 输入表单由桌面端 `HeadlessToolRunner` 自动渲染，同时支持 CLI（`xcpc tool`）调用。官方示例：`complexity-mem`、`string-lab`。 |
-| **纯 Web 自定义界面工具** (`<WebView>` `tool`) | `capabilities = ["tool"]` + `ui_entry = "ui.html"` | 桌面端隔离 `<WebView>`（可搭配 `index.js` 后端） | 需要 Canvas2D、SVG 或高频交互的工具界面，通过 `window.xcpc` 桥接宿主能力与主题变量。官方示例：`graph-editor`、`math-bitwise`。 |
-| **排版模板插件** (`template`) | `capabilities = ["template"]` + `[[templates]]`（可选 `font_dirs`） | 引擎只读虚拟挂载 `/plugins/<id>/...` | 分发题面、题解（`kind = "editorial"`）或团队参考手册（TRD）Typst 排版模板与配套字体，支持 `plugin:<id>/<tpl>` 活引用、一键复制到工作区与冻结快照归档。 |
-| **训练成长包插件** (`training_pack`) | `capabilities = ["training_pack"]` + `[[skill_trees]]` / `[[achievement_packs]]` | Core 声明式校验与求值（零 JS、免信任弹窗） | 分发自定义算法技能树预设（`preset`）、叠加节点（`overlay`）与声明式里程碑成就包。 |
+| **OJ 数据源插件** (`oj_source`) | `capabilities = ["oj_source"]` + `[permissions].domains` | Core QuickJS 沙箱 | 同步 OJ 账号、提交记录、Rating 历史与比赛列表。主仓库内置 `codeforces`、`atcoder`。详见 [OJ 数据源与扩展点](./oj-and-extensions.md)。 |
+| **无头表单工具** (Headless `tool`) | `capabilities = ["tool"]` + `[[tools]]`（无 `ui_entry`） | Core QuickJS 沙箱 | 输入表单由桌面端 `HeadlessToolRunner` 自动渲染，同时支持 CLI（`xcpc tool`）调用。官方示例：`complexity-mem`、`string-lab`。详见 [工具插件开发](./tool-plugins.md)。 |
+| **纯 Web 自定义界面工具** (`<WebView>` `tool`) | `capabilities = ["tool"]` + `ui_entry = "ui.html"` | 桌面端隔离 `<WebView>`（可搭配 `index.js` 后端） | 需要 Canvas2D、SVG 或高频交互的工具界面，通过 `window.xcpc` 桥接宿主能力与主题变量。官方示例：`graph-editor`、`math-bitwise`。详见 [工具插件开发](./tool-plugins.md)。 |
+| **排版模板插件** (`template`) | `capabilities = ["template"]` + `[[templates]]`（可选 `font_dirs`） | 引擎只读虚拟挂载 `/plugins/<id>/...` | 分发题面、题解（`kind = "editorial"`）或团队参考手册（TRD）Typst 排版模板与配套字体，支持 `plugin:<id>/<tpl>` 活引用、一键复制到工作区与冻结快照归档。详见 [排版模板插件开发](./template-plugins.md)。 |
+| **训练成长包插件** (`training_pack`) | `capabilities = ["training_pack"]` + `[[skill_trees]]` / `[[achievement_packs]]` | Core 声明式校验与求值（零 JS、免信任弹窗） | 分发自定义算法技能树预设（`preset`）、叠加节点（`overlay`）与声明式里程碑成就包。详见 [训练成长包开发](./training-packs.md)。 |
 
 除上述五种主形态外，`manifest.toml` 还支持 `commands`（命令面板入口）、`importer`（自定义导入器）、`exporter`（自定义导出器）与 `credentials`（系统凭据托管）扩展点。完整字段定义见仓库内的 [`manifest.schema.json`](https://github.com/lihaoze123/xcpc-workstation/blob/main/packages/plugin-sdk/manifest.schema.json) 与 [`host.d.ts`](https://github.com/lihaoze123/xcpc-workstation/blob/main/packages/plugin-sdk/host.d.ts)。
 
@@ -109,4 +109,8 @@ xcpc tool run my-calc:powmod --input-json '{"a":2,"b":10,"m":998244353}' --json
 ## 延伸阅读
 
 - [安全边界与信任门控](./security.md)：了解 `pending_trust` 信任门、QuickJS 沙箱、三层 WebView 隔离与防逃逸校验。
-- [插件开发指南](./development.md)：使用 `@xcpc-workstation/plugin-sdk`、`xcpc plugin init` 与热重载工作流开发并发布自己的插件。
+- [插件开发指南](./development.md)：`@xcpc-workstation/plugin-sdk` 安装、`xcpc plugin init` 脚手架、热重载联调、校验打包与社区上架流程。
+- [工具插件开发](./tool-plugins.md)：无头表单工具与纯 Web `<WebView>` 工具完整示例、输入输出块、桥接 API 与主题变量。
+- [排版模板插件开发](./template-plugins.md)：分发自定义题面、题解与团队参考手册（TRD）Typst 排版模板与字体包。
+- [训练成长包开发](./training-packs.md)：编写零 JS 声明式算法技能树预设、叠加节点与里程碑成就包。
+- [OJ 数据源与扩展点](./oj-and-extensions.md)：接入自定义 OJ 平台，以及编写命令面板、导入导出器与工作区读写插件。

@@ -14,13 +14,13 @@ XCPC Workstation uses a **hybrid sandbox plugin architecture**: core logic runs 
 
 Whether authored as zero-build plain files or built with Vite, the host recognizes a single self-contained plugin directory layout (`manifest.toml` + optional `index.js` / `ui.html` / `templates/*.typ` / `trees/*.toml` / `achievements/*.toml`). Based on declared capabilities, plugins fall into five primary modes:
 
-| Mode | Key Declarations | Runtime Environment | Use Cases & Official Examples |
+| Mode | Key Declarations | Runtime Environment | Use Cases & Developer Guides |
 | :--- | :--- | :--- | :--- |
-| **OJ Source Plugin** (`oj_source`) | `capabilities = ["oj_source"]` + `[permissions].domains` | Core QuickJS sandbox | Sync OJ accounts, submissions, rating history, and contest schedules. Built-in to the main repo: `codeforces`, `atcoder`. |
-| **Headless Form Tool** (Headless `tool`) | `capabilities = ["tool"]` + `[[tools]]` (no `ui_entry`) | Core QuickJS sandbox | Input forms are automatically rendered by the desktop `HeadlessToolRunner` and can also be invoked via CLI (`xcpc tool`). Official examples: `complexity-mem`, `string-lab`. |
-| **Pure-Web Custom UI Tool** (`<WebView>` `tool`) | `capabilities = ["tool"]` + `ui_entry = "ui.html"` | Isolated desktop `<WebView>` (optionally backed by `index.js`) | Interactive canvases (Canvas2D, SVG) or high-frequency UI tools bridging host capabilities and theme tokens via `window.xcpc`. Official examples: `graph-editor`, `math-bitwise`. |
-| **Typesetting Template Plugin** (`template`) | `capabilities = ["template"]` + `[[templates]]` (optional `font_dirs`) | Read-only virtual mount `/plugins/<id>/...` | Distribute statement, editorial (`kind = "editorial"`), or Team Reference Document (TRD) Typst templates and bundled fonts with `plugin:<id>/<tpl>` live references, one-click eject to workspace, and offline frozen snapshots. |
-| **Training Pack Plugin** (`training_pack`) | `capabilities = ["training_pack"]` + `[[skill_trees]]` / `[[achievement_packs]]` | Core declarative validation & evaluation (zero JS, no trust gate) | Distribute custom algorithm skill tree presets (`preset`), additive overlays (`overlay`), and declarative milestone achievement packs. |
+| **OJ Source Plugin** (`oj_source`) | `capabilities = ["oj_source"]` + `[permissions].domains` | Core QuickJS sandbox | Sync OJ accounts, submissions, rating history, and contest schedules. Built-in to the main repo: `codeforces`, `atcoder`. See [OJ Sources & Extensions](./oj-and-extensions.md). |
+| **Headless Form Tool** (Headless `tool`) | `capabilities = ["tool"]` + `[[tools]]` (no `ui_entry`) | Core QuickJS sandbox | Input forms are automatically rendered by the desktop `HeadlessToolRunner` and can also be invoked via CLI (`xcpc tool`). Official examples: `complexity-mem`, `string-lab`. See [Tool Plugins](./tool-plugins.md). |
+| **Pure-Web Custom UI Tool** (`<WebView>` `tool`) | `capabilities = ["tool"]` + `ui_entry = "ui.html"` | Isolated desktop `<WebView>` (optionally backed by `index.js`) | Interactive canvases (Canvas2D, SVG) or high-frequency UI tools bridging host capabilities and theme tokens via `window.xcpc`. Official examples: `graph-editor`, `math-bitwise`. See [Tool Plugins](./tool-plugins.md). |
+| **Typesetting Template Plugin** (`template`) | `capabilities = ["template"]` + `[[templates]]` (optional `font_dirs`) | Read-only virtual mount `/plugins/<id>/...` | Distribute statement, editorial (`kind = "editorial"`), or Team Reference Document (TRD) Typst templates and bundled fonts with `plugin:<id>/<tpl>` live references, one-click eject to workspace, and offline frozen snapshots. See [Typesetting Template Plugins](./template-plugins.md). |
+| **Training Pack Plugin** (`training_pack`) | `capabilities = ["training_pack"]` + `[[skill_trees]]` / `[[achievement_packs]]` | Core declarative validation & evaluation (zero JS, no trust gate) | Distribute custom algorithm skill tree presets (`preset`), additive overlays (`overlay`), and declarative milestone achievement packs. See [Training Packs](./training-packs.md). |
 
 In addition to these five primary modes, `manifest.toml` supports `commands` (Command Palette entries), `importer` (custom importers), `exporter` (custom exporters), and `credentials` (OS-managed credentials). See [`manifest.schema.json`](https://github.com/lihaoze123/xcpc-workstation/blob/main/packages/plugin-sdk/manifest.schema.json) and [`host.d.ts`](https://github.com/lihaoze123/xcpc-workstation/blob/main/packages/plugin-sdk/host.d.ts) in the repository for the complete schema.
 
@@ -109,4 +109,8 @@ xcpc tool run my-calc:powmod --input-json '{"a":2,"b":10,"m":998244353}' --json
 ## Further Reading
 
 - [Security Boundaries & Trust Gate](./security.md): Details on `pending_trust`, the QuickJS sandbox, three-layer WebView isolation, and path-escape protection.
-- [Plugin Development Guide](./development.md): Build, hot-reload, test, package, and publish plugins with `@xcpc-workstation/plugin-sdk` and `xcpc plugin init`.
+- [Plugin Development Guide](./development.md): SDK installation, `xcpc plugin init` scaffolding, per-plugin hot reload, validation, packaging, and publishing workflow.
+- [Tool Plugins](./tool-plugins.md): End-to-end headless form tools and pure-Web `<WebView>` tools, input/output schemas, `window.xcpc` bridge methods, and `--xcpc-*` theme variables.
+- [Typesetting Template Plugins](./template-plugins.md): Distributing custom statement, editorial, and Team Reference Document (TRD) Typst templates and font bundles.
+- [Training Packs](./training-packs.md): Authoring zero-JS declarative skill tree presets, additive overlays, and milestone achievement packs.
+- [OJ Sources & Extensions](./oj-and-extensions.md): Integrating custom OJ platforms, Command Palette actions, importers/exporters, and workspace read/write utilities.

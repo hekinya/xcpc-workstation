@@ -39,6 +39,30 @@ Derived from full-history training data (independent of the Overview time-window
 - **Algorithm Skill Tree**: Ships with the built-in `builtin:xcpc-default` 9-domain, 109-node horizontal DAG covering competitive programming topics (with 3-tier mastery thresholds T1/T2/T3). Automatically computes 5 mastery levels (`untouched` / `learning` / `novice` / `proficient` / `mastered`) from `oj_sync.db` solves, `training/logs.jsonl`, fine-grained `problems/*/problem.toml` tags, and verified workspace **Algorithm Snippets** (`snippets/`, providing a `+2` effective solves bonus), while highlighting **Recommended Next** nodes whose prerequisites are satisfied. Manual status overrides (`auto` / `learning` / `mastered`) are written atomically to `training/skill-states.toml` without touching `problem.toml`. Workspaces can also switch presets or overlay custom nodes via `training/progression.toml` and declarative `training_pack` plugins.
 - **Milestone Achievements**: Ships with 40 built-in declarative achievements (18 four-tier badges, 14 highlight milestones, and 8 hidden achievements, powered by 24 declarative metric primitives) with deterministic ascending-timestamp backtracking for exact unlock dates and trigger problems. Custom declarative achievements can be added via `training/progression.toml` or `training_pack` plugins.
 
+#### Customizing the Skill Tree & Achievements (`training/progression.toml`)
+
+Without writing a plugin, you can create `training/progression.toml` in your workspace to switch to a plugin-provided preset, add custom tag aliases, or overlay custom nodes onto the base graph:
+
+```toml
+# Switch to a preset provided by an installed training_pack plugin (defaults to "builtin:xcpc-default")
+preset = "plugin:my-training-pack/icpc-sprint"
+
+# Add custom tag aliases to existing nodes to match fine-grained library or OJ tags
+[tag_aliases]
+segtree = ["segment-tree", "zkw-segtree"]
+
+# Overlay a custom node onto the base skill tree
+[[nodes]]
+id = "slope-trick"
+domain = "dp"
+name = { zh = "斜率维护（Slope Trick）", en = "Slope Trick" }
+col = 3
+prereqs = ["dp-opt"]
+tags = ["slope-trick"]
+```
+
+For the complete configuration schema and all 24 declarative achievement metrics, see [Training Pack Plugins](../plugins/training-packs.md) and [Configuration File Reference](../reference/workspace-files.md).
+
 ### 3. Contests
 
 Aggregates schedules synced from all enabled `oj_source` plugins and groups them by local time into **Today**, **This Week**, and **Later** (enabling the **Show finished** toggle appends a **Finished** group):

@@ -10,11 +10,14 @@ XCPC Workstation 的所有出版模板都是工作区或比赛目录中可直接
 | **`cnoi-classic`** | CCF CSP-J/S 与 NOI 官方风格 | 2.4cm 页边距、带源程序文件名表/编译选项表/注意事项的官方封面、`【章节】` 标题、中文加粗着重号、带行号蓝色描边样例框、三线表数据范围、`第 N 页 共 M 页` 页脚。 | `cover`、`logo`、`compile-opts`、`show-submit-table`、`show-compile-table`、`notices`、`sample-border-color`、`sample-line-numbers`、`dotted-emphasis`、`blank-pages`；单题 `prob-type`、`source-file`。 |
 | **`minimal`** | 极简空白起点模板 | 约 90 行精简源码，保留最小页面、字体与题目循环骨架，便于从零编写学校或组织专属版式。 | `body-size`、`margin`、`show-cover`。 |
 
-!!! note "模板解析优先级"
-    编译一场比赛时，引擎按以下顺序寻找生效模板：
-    1. **比赛专属模板**：`contests/<id>/template.typ`（若存在，直接覆盖 `contest.toml` 中的 `template` 字段）。
-    2. **工作区模板**：`templates/<name>.typ`（取自 `contest.toml` 的 `template`，缺省沿用 `workspace.toml` 的 `template`）。
-    3. 如果目标文件不存在，编译直接报错提示缺失模板，不会静默回退到隐藏内置版本。
+!!! note "模板解析优先级与独立题解模板"
+    - **题面编译**：
+      1. **比赛专属模板**：`contests/<id>/template.typ`（若存在且未通过命令行 `--template` 临时覆盖，直接生效，命名空间为 `local`）。
+      2. **配置模板**：依次读取 `contest.toml` 的 `template` → `workspace.toml` 的 `template` → 默认 `"olymp-classic"`。
+    - **独立题解模板（`editorial-template`）**：编译题解（`--editorial`）时，引擎优先读取 `contest.toml` 的 `editorial-template`，缺省读取 `workspace.toml` 的 `editorial-template`；只要配置了独立题解模板，就会覆盖比赛专属 `template.typ` 与题面 `template`（例如题面用 `olymp-classic`，题解用插件提供的幻灯片模板）。若两处均未设置，则沿用该比赛生效的题面模板。
+    - **目标路径解析**：模板标识符若以 `plugin:<plugin-id>/<template-id>` 开头，则从已启用的 `template` 插件中加载（挂载为 `/plugins/<plugin-id>/<entry>`）；否则解析为工作区内的 `templates/<name>.typ`。若目标文件缺失或插件未启用，编译直接报错，不会静默回退到隐藏内置版本。
+
+    如需将模板连同专属字体与静态资源打包分发，请参阅 [模板插件开发](../plugins/template-plugins.md)。
 
 ## 声明式 `#let schema` 与单入口契约
 
@@ -64,6 +67,89 @@ XCPC Workstation 的所有出版模板都是工作区或比赛目录中可直接
 2. **比赛级覆写**：`contest.toml` 中的 `[template-options.<template>]`（`scope: "book"`）
 3. **单题级参数**：`problem.toml` 中的 `[template-options.<template>]`，以及 `contest.toml` 中 `[[problem]]` 下的 `[problem.options.<template>]`（`scope: "problem"`）
 
+## `#let render(doc)` 数据结构速查
+
+引擎在编译前自动导入 `/xcpc/defaults.typ`（提供 `section`、`samples`、`subsection`、`runin` 的默认实现，模板导出同名函数即可覆写）与 `templates/preamble.typ`，随后向模板的 `#let render(doc)` 传入结构化字典 `doc`。
+
+### 题面与题解（`kind: "statement"` / `"editorial"`）
+
+| 顶层字段 | Typst 类型 | 说明 |
+| :--- | :--- | :--- |
+| `name` | `str` | 比赛名称或文档标题。 |
+| `location` / `date` / `author` | `str \| none` | 举办地点、日期、命题者信息。 |
+| `language` | `str` | `"chinese"` 或 `"english"`。 |
+| `book` | `str` | `"statements"`（试题册）或 `"editorial"`（题解册）。 |
+| `single` | `bool` | 单题预览/导出时为 `true`，整场比赛或合并导出时为 `false`。 |
+| `pdf-title` / `pdf-author` | `str \| none` | 预格式化的 PDF 元数据标题与作者。 |
+| `options` | `dictionary` | 合并后的整册级模板参数（`workspace.toml` + `contest.toml`）。 |
+| `problems` | `array` | 按序排列的题目字典数组，每项结构如下。 |
+
+`doc.problems` 中每道题目的字段：
+
+| 字段 | Typst 类型 | 说明 |
+| :--- | :--- | :--- |
+| `id` | `str` | 题目目录 slug ID。 |
+| `label` | `str \| none` | 比赛题号（如 `"A"`）；单题题面模式下默认为 `"A"`，仅单题题解模式下为 `none`。 |
+| `title` | `str` | 生效题目标题（已应用比赛级覆写）。 |
+| `author` | `str \| none` | 出题人。 |
+| `rating` | `int \| none` | 题目难度分。 |
+| `tags` | `array<str>` | 算法标签列表。 |
+| `sources` | `array<dictionary>` | 外部 OJ 来源数组，每项为 `(platform: str, id: str, url: str \| none)`。 |
+| `input` / `output` | `str \| none` | 输入输出文件名（`none` 表示标准输入输出）。 |
+| `time-limit` / `memory-limit` | `str \| none` | 按语言格式化后的限值文本（如 `"1 秒"`、`"256 MB"`）。 |
+| `samples` | `array<(str, str)>` | 样例 `(输入, 输出)` 二元组数组。 |
+| `options` | `dictionary` | 合并后的单题级模板参数（`problem.toml` + `contest.toml` 覆写）。 |
+| `meta` | `array<str>` | 预组装的元数据摘要项（作者、标签、外部来源，不含难度分），常用于题解页眉。 |
+| `body` | `content` | 转换后的题面或题解正文内容。 |
+
+### 团队参考手册（`kind: "trd"`）
+
+| 顶层字段 | Typst 类型 | 说明 |
+| :--- | :--- | :--- |
+| `name` | `str` | 手册名称。 |
+| `author` / `date` | `str \| none` | 队伍/作者与日期文本。 |
+| `language` | `str` | `"chinese"` 或 `"english"`。 |
+| `single` | `bool` | 单条算法模板预览时为 `true`，整本手册为 `false`。 |
+| `pdf-title` / `pdf-author` | `str \| none` | PDF 元数据标题与作者。 |
+| `verify-cmd` | `str` | 赛场命令行哈希校验脚本片段。 |
+| `options` | `dictionary` | 合并后的手册级模板参数（`[template-options.<tpl>]`）。 |
+| `snippet-titles` | `dictionary` | `slug -> 标题` 映射表，用于渲染依赖关系交叉引用。 |
+| `chapters` | `array` | 有序章节数组，每项为 `(title: str, items: array)`。 |
+
+`chapter.items` 中每条算法模板的字段：`slug`（`str`）、`title`（`str`）、`tags`（`array<str>`）、`time-complexity`（`str | none`）、`space-complexity`（`str | none`）、`description`（`str | none`）、`deps`（`array<str>`）、`has-code`（`bool`）、`code-lang`（`str`，`"cpp"`）、`code`（`str`，经注释裁剪与预处理后的源码）、`hash-blocks`（`array<(line: int, hash: str, is-final: bool)>`）、`total-hash`（`str`）、`notes`（`content | none`）。
+
+### 最小自定义模板骨架
+
+将以下约 25 行代码保存为 `templates/my-simple.typ`，即可在工作区中直接选用：
+
+```typst
+#import "/xcpc/fonts.typ": cjk-hei, cjk-song
+#let with-cjk(latin, cjk) = ((name: latin, covers: "latin-in-cjk"), cjk)
+
+#let render(doc) = {
+  let editorial = doc.at("book", default: "statements") == "editorial"
+  set document(title: if doc.pdf-title != none { doc.pdf-title } else { doc.name })
+  set page(paper: "a4", margin: 2cm, numbering: "1 / 1")
+  set text(
+    font: with-cjk("Latin Modern Roman 12", cjk-song),
+    size: 11pt,
+    lang: if doc.language == "english" { "en" } else { "zh" },
+  )
+  show strong: set text(font: with-cjk("Latin Modern Roman 12", cjk-hei))
+  show math.equation: set text(font: "Latin Modern Math")
+
+  for (idx, p) in doc.problems.enumerate() {
+    if idx > 0 { pagebreak(weak: true) }
+    let lbl = if doc.single { none } else { p.label }
+    let heading = if lbl == none { p.title } else { [#lbl. #p.title] }
+    if editorial { [#metadata((label: lbl, title: p.title)) <xcpc-tutorial>] }
+    else { [#metadata((label: lbl, title: p.title)) <xcpc-problem>] }
+    block(sticky: true, below: 0.6em, text(size: 16pt, weight: "bold", heading))
+    p.body
+  }
+}
+```
+
 ## `templates/preamble.typ` 与离线内置 Typst 包
 
 ### 自定义公共宏（`templates/preamble.typ`）
@@ -80,13 +166,16 @@ XCPC Workstation 的所有出版模板都是工作区或比赛目录中可直接
 
 ### 离线内置包与 Typst Universe
 
-引擎内置了以下 5 个高频 `@preview` 绘图与标注包的离线镜像，即使在完全断网的赛场或内网环境也能零延迟编译：
+引擎内置了以下 8 个高频 `@preview` 绘图、标注与演示包的离线镜像，即使在完全断网的赛场或内网环境也能零延迟编译：
 
 - `@preview/cetz:0.5.3`（矢量绘图）
 - `@preview/oxifmt:1.0.0`（字符串格式化，`cetz` 依赖）
 - `@preview/pinit:0.2.2`（相对定位标注）
 - `@preview/mannot:0.4.0`（数学公式高亮与标注）
 - `@preview/tiptoe:0.4.0`（箭头样式）
+- `@preview/touying:0.8.0`（幻灯片排版，常用于插件化题解模板）
+- `@preview/uniwarn:0.1.1`（诊断提示，`touying` 依赖）
+- `@preview/meander:0.4.4`（图文绕排，`touying` 依赖）
 
 其他 `@preview` 包会按标准 Typst 路径（`TYPST_PACKAGE_PATH`、`TYPST_PACKAGE_CACHE_PATH`）查找并在联网时按需下载缓存；设置环境变量 `XCPC_OFFLINE=1` 可完全禁止网络下载。
 

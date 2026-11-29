@@ -14,7 +14,15 @@ REQUIRED_DOCS = (
     "docs/plugin-development.md",
     "packages/plugin-sdk/README.md",
     "website/docs/plugins/development.md",
+    "website/docs/plugins/tool-plugins.md",
+    "website/docs/plugins/template-plugins.md",
+    "website/docs/plugins/training-packs.md",
+    "website/docs/plugins/oj-and-extensions.md",
     "website/docs-en/plugins/development.md",
+    "website/docs-en/plugins/tool-plugins.md",
+    "website/docs-en/plugins/template-plugins.md",
+    "website/docs-en/plugins/training-packs.md",
+    "website/docs-en/plugins/oj-and-extensions.md",
 )
 
 LINK_CHECK_FILES = (

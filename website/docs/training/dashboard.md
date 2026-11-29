@@ -39,6 +39,30 @@ title: 数据视图与手动记录
 - **算法技能树**：内置面向 XCPC 竞赛体系的 `builtin:xcpc-default` 9 大领域 109 节点横向 DAG 图谱（含入门/核心/进阶三档熟练度阈值 T1/T2/T3），自动依据 `oj_sync.db` 过题、`training/logs.jsonl`、`problems/*/problem.toml` 细粒度标签与工作区已验证**算法模板**（`snippets/`，提供 `+2` 等效题数加分）计算 5 档熟练度（未触及 / 攻克中 / 入门 / 熟练 / 精通），并标注前置已就绪的**推荐下一步**节点。支持在检查器中手动覆盖节点状态（`auto` / `learning` / `mastered`，原子写入 `training/skill-states.toml`，绝不修改 `problem.toml`），也支持通过 `training/progression.toml` 与纯声明式 `training_pack` 插件切换预设图谱或叠加自定义节点。
 - **里程碑成就**：内置 40 项声明式成就（18 项 4 阶实绩勋章、14 项显式高光与 8 项隐藏彩蛋，基于 24 种声明式指标原语），按全量提交与工作区产物时间戳确定性回溯真实达成日期与触发题目；支持通过 `training/progression.toml` 或 `training_pack` 插件追加自定义声明式成就。
 
+#### 自定义技能树与成就（`training/progression.toml`）
+
+无需编写插件，在工作区新建 `training/progression.toml` 即可切换至插件预设、补充个人常用标签别名，或在内置图谱上叠加自定义节点：
+
+```toml
+# 切换至已安装 training_pack 插件提供的预设（省略时默认 "builtin:xcpc-default"）
+preset = "plugin:my-training-pack/icpc-sprint"
+
+# 为已有节点追加自定义标签别名，匹配题库或外部 OJ 的细粒度标签
+[tag_aliases]
+segtree = ["segment-tree", "zkw-segtree"]
+
+# 在基底图谱上叠加自定义节点
+[[nodes]]
+id = "slope-trick"
+domain = "dp"
+name = { zh = "斜率维护（Slope Trick）", en = "Slope Trick" }
+col = 3
+prereqs = ["dp-opt"]
+tags = ["slope-trick"]
+```
+
+完整配置字段与 24 种声明式成就指标说明，请参阅 [训练成长包插件](../plugins/training-packs.md) 与 [配置文件速查](../reference/workspace-files.md)。
+
 ### 3. 比赛日历（Contests）
 
 聚合所有已启用 `oj_source` 插件同步到的赛程，按本地时间自动分组为**今天**、**本周**、**以后**（开启「显示已结束」开关后追加**已结束**分组）：

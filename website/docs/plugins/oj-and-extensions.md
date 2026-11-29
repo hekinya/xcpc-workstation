@@ -1,0 +1,418 @@
+---
+title: OJ 数据源与扩展点
+---
+
+# OJ 数据源与扩展点
+
+除工具、排版模板与训练成长包外，XCPC Workstation 还支持在 QuickJS 沙箱中编写 **OJ 数据源插件**（`oj_source`）以及**工作流扩展点**（`commands`、`importer`、`exporter`），并可按需申请工作区读写权限与通用宿主能力（`host.render`、`host.archive`、`host.crypto` 等）。
+
+脚手架、热重载、打包与上架流程见 [插件开发指南](./development.md)。
+
+---
+
+## 1. OJ 数据源插件（`oj_source`）
+
+使用 `xcpc plugin init ./my-oj --kind oj`（或加 `--vite` 使用 TypeScript）初始化最小目录结构：`my-oj/{manifest.toml, index.js}`。
+
+### 完整可运行示例
+
+#### `manifest.toml`
+
+`oj_source` 插件必须通过 `[permissions].domains` 显式声明允许访问的 HTTPS 域名白名单（禁止使用 `*`）；若平台接口需要 API Token，可同时声明 `credentials` 能力与 `[[credentials]]` 表单项，由操作系统安全凭据库托管：
+
+```toml
+id = "example-oj"
+name = "Example OJ"
+version = "0.1.0"
+description = "接入 Example OJ 账号、提交记录、Rating 历史与赛程"
+entry = "index.js"
+capabilities = ["oj_source", "credentials"]
+
+[permissions]
+domains = ["api.example-oj.org", "example-oj.org"]
+workspace_read = false
+
+[[credentials]]
+key = "api_token"
+label = "API Token"
+description = "可选：用于读取私有提交或提升接口限额"
+secret = true
+required = false
+placeholder = "输入平台个人设置中的 Token"
+```
+
+#### `index.js`
+
+以下示例实现全部核心 `oj_source` 钩子，演示 `host.http.fetch`（通过 `credentialHeader` 自动注入凭据请求头）与 `host.credentials.get` 的用法：
+
+```js
+function apiGet(path) {
+  const hasToken = Boolean(host.credentials.get("api_token"));
+  const res = host.http.fetch({
+    url: "https://api.example-oj.org" + path,
+    method: "GET",
+    headers: { Accept: "application/json" },
+    ...(hasToken
+      ? { credentialHeader: { header: "Authorization", key: "api_token", prefix: "Bearer " } }
+      : {}),
+  });
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`Example OJ HTTP ${res.status} for ${path}`);
+  }
+  return JSON.parse(res.body);
+}
+
+function normalizeRating(raw) {
+  if (raw == null || typeof raw !== "number" || !Number.isFinite(raw)) {
+    return null;
+  }
+  return Math.round(raw);
+}
+
+function verify(ctx) {
+  const handle = String((ctx && ctx.handle) || "").trim();
+  if (!handle) {
+    return { ok: false, message: "handle 不能为空" };
+  }
+  try {
+    const user = apiGet("/users/" + encodeURIComponent(handle));
+    return { ok: true, handle: user.handle || handle };
+  } catch (e) {
+    return { ok: false, message: String(e && e.message ? e.message : e) };
+  }
+}
+
+function syncAccount(ctx) {
+  const handle = String((ctx && ctx.handle) || "").trim();
+  const user = apiGet("/users/" + encodeURIComponent(handle));
+  const ratings = apiGet("/users/" + encodeURIComponent(handle) + "/ratings");
+
+  return {
+    handle: user.handle || handle,
+    rating: user.rating != null ? Number(user.rating) : null,
+    max_rating: user.maxRating != null ? Number(user.maxRating) : null,
+    rank: user.rank ? String(user.rank) : null,
+    rating_history: ratings.map((row) => ({
+      contest_id: String(row.contestId),
+      contest_name: String(row.contestName || ""),
+      rating_before: Number(row.oldRating || 0),
+      rating_after: Number(row.newRating || 0),
+      rank: row.rank != null ? Number(row.rank) : null,
+      at: Number(row.updatedAtSec || 0),
+    })),
+  };
+}
+
+function syncSummary(ctx) {
+  const handle = String((ctx && ctx.handle) || "").trim();
+  const user = apiGet("/users/" + encodeURIComponent(handle));
+  return {
+    handle: user.handle || handle,
+    solved_count: Number(user.solvedCount || 0),
+    submission_count: user.submissionCount != null ? Number(user.submissionCount) : null,
+    rating: user.rating != null ? Number(user.rating) : null,
+    max_rating: user.maxRating != null ? Number(user.maxRating) : null,
+    rank: user.rank ? String(user.rank) : null,
+    solved_problem_keys: Array.isArray(user.solvedKeys) ? user.solvedKeys.map(String) : [],
+  };
+}
+
+function syncSubmissions(ctx, cursor) {
+  const handle = String((ctx && ctx.handle) || "").trim();
+  const query = cursor ? "?after=" + encodeURIComponent(cursor) : "";
+  const page = apiGet("/users/" + encodeURIComponent(handle) + "/submissions" + query);
+
+  const submissions = (page.items || []).map((row) => {
+    const rawRating = row.rating != null ? Number(row.rating) : null;
+    return {
+      submission_id: String(row.id),
+      handle,
+      contest_id: row.contestId != null ? String(row.contestId) : null,
+      problem_index: row.problemIndex ? String(row.problemIndex) : null,
+      problem_key: String(row.problemKey),
+      problem_title: String(row.problemTitle || row.problemKey),
+      problem_url: row.problemUrl ? String(row.problemUrl) : null,
+      raw_rating: rawRating,
+      normalized_rating: normalizeRating(rawRating),
+      tags: Array.isArray(row.tags) ? row.tags.map(String) : [],
+      verdict: row.verdict === "OK" ? "AC" : String(row.verdict || "OTHER"),
+      language: row.language ? String(row.language) : null,
+      submitted_at: Number(row.submittedAtSec || 0),
+    };
+  });
+
+  return {
+    submissions,
+    next_cursor: page.nextCursor != null ? String(page.nextCursor) : cursor || null,
+  };
+}
+
+function fetchContests(_ctx) {
+  const rows = apiGet("/contests?upcoming=1");
+  return rows.map((row) => ({
+    contest_id: String(row.id),
+    name: String(row.name || ""),
+    start_time: Number(row.startTimeSec || 0),
+    duration_sec: Number(row.durationSec || 0),
+    format: row.format ? String(row.format) : null,
+    url: "https://example-oj.org/contests/" + row.id,
+  }));
+}
+
+function parseProblemUrl(rawUrl) {
+  if (typeof rawUrl !== "string") return null;
+  const trimmed = rawUrl.trim();
+  const m = trimmed.match(/^https?:\/\/example-oj\.org\/problems\/([A-Za-z0-9_-]+)(?:[/?#].*)?$/i);
+  if (!m) return null;
+  return {
+    platform: "example-oj",
+    problem_id: m[1],
+    url: trimmed,
+  };
+}
+
+module.exports = {
+  verify,
+  syncAccount,
+  syncSummary,
+  syncSubmissions,
+  fetchContests,
+  normalizeRating,
+  parseProblemUrl,
+};
+```
+
+> 参考仓库内置的 `crates/xcpc-plugin/plugins/codeforces/index.js` 与 `atcoder/index.js` 可查看生产级分页重试、评测中（`TESTING`）游标保护与 HTML 解析范例。
+
+### `oj_source` 钩子契约速查
+
+`xcpc plugin check` 强制要求 `oj_source` 插件至少导出 `normalizeRating`，以及 `syncSummary` 或 `syncAccount` 之一；其余钩子按需导出，宿主运行时通过反射检测是否支持：
+
+| 导出函数 | 入参 | 返回结构 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `verify` | `ctx: { handle: string }` | `{ ok: boolean, handle?: string, message?: string }` | 校验账号是否存在或凭据是否有效。 |
+| `syncAccount` | `ctx: { handle: string }` | `{ handle, rating?, max_rating?, rank?, rating_history: OjRatingChange[] }` | 同步账号段位与完整 Rating 历史；`OjRatingChange = { contest_id, contest_name, rating_before, rating_after, rank?, at }`（`at` 为 Unix 秒级时间戳）。 |
+| `syncSummary` | `ctx: { handle: string }` | `{ handle, solved_count, submission_count?, rating?, max_rating?, rank?, solved_problem_keys? }` | 轻量汇总同步（适合无分页提交 API 的平台）。 |
+| `syncSubmissions` | `ctx: { handle: string }, cursor: string \| null` | `{ submissions: OjSubmission[], next_cursor?: string \| null }` | 增量拉取提交记录；`OjSubmission` 包含 `submission_id`、`handle`、`contest_id?`、`problem_index?`、`problem_key`、`problem_title`、`problem_url?`、`raw_rating?`、`normalized_rating?`、`tags?`、`verdict`（归一化为 `"AC" \| "WA" \| "TLE" \| "MLE" \| "RE" \| "CE" \| "PE" \| "OTHER"`）、`language?`、`submitted_at`（Unix 秒）。 |
+| `fetchContests` | `ctx: { handle: string }` | `OjContest[]` | 返回即将开始或进行中的比赛列表；`OjContest = { contest_id, name, start_time, duration_sec, format?, url? }`（时间戳单位为秒）。 |
+| `normalizeRating` | `raw: number` | `number \| null` | 将平台原始难度/积分映射到统一标准分制（无法映射返回 `null`）。 |
+| `parseProblemUrl` | `url: string` | `{ platform, problem_id, contest_id?, problem_index?, url } \| null` | 从剪贴板或题目来源链接中识别平台与题号。 |
+| `fetchProblem` | `ctx: { handle: string }, id: string` | `{ problem_id, title, url?, raw_rating?, normalized_rating?, tags?, statement_md?, samples? } \| null` | 可选：按题号抓取题面元数据与样例。 |
+
+### 联调与信任授权
+
+```bash
+# 1. 静态检查导出契约与域名白名单
+xcpc plugin check ./my-oj
+
+# 2. 直接在沙箱中单测各钩子（无需安装）
+xcpc plugin test ./my-oj verify --args '{"handle":"alice"}'
+xcpc plugin test ./my-oj syncSubmissions --args '[{"handle":"alice"}, null]'
+xcpc plugin test ./my-oj parseProblemUrl --args '"https://example-oj.org/problems/P1001"'
+
+# 3. 链接到本地插件目录并执行一次信任授权（因声明了 domains / credentials）
+xcpc plugin link ./my-oj
+xcpc plugin trust example-oj
+```
+
+---
+
+## 2. 扩展点：`commands`、`importer`、`exporter`
+
+单个插件可在 `capabilities` 中同时声明多种扩展点，并在同一份 `index.js` 中导出对应处理函数。
+
+### 命令面板（`commands`）
+
+在 `manifest.toml` 中声明 `capabilities = ["commands"]` 与 `[[commands]]`（`context` 支持 `"global"`、`"problem"`、`"contest"`，默认 `"global"`）：
+
+```toml
+capabilities = ["commands"]
+
+[[commands]]
+id = "count-problems"
+title = "统计当前工作区题量"
+context = "global"
+```
+
+在 `index.js` 中导出 `runCommand(commandId, ctx?)`，返回 `PluginCommandAction`：
+
+```js
+function runCommand(commandId, _ctx) {
+  if (commandId === "count-problems") {
+    const problems = host.workspace.listProblems();
+    return {
+      type: "message",
+      text: `当前工作区共有 ${problems.length} 道题目`,
+    };
+  }
+  return { type: "none" };
+}
+
+module.exports = { runCommand };
+```
+
+`PluginCommandAction` 支持四种返回动作：
+
+| `type` | 附加字段 | 行为 |
+| :--- | :--- | :--- |
+| `"message"` | `text: string` | 在桌面端弹出确认提示消息。 |
+| `"open_tool"` | `plugin_id: string`, `tool_id?: string`, `initial_inputs?: unknown` | 打开指定工具插件并传入初始参数。 |
+| `"tool_result"` | `result: ToolExecutionResult` | 直接以结构化输出块展示执行结果。 |
+| `"none"` | — | 静默结束。 |
+
+### 自定义导入器（`importer`）
+
+在 `manifest.toml` 中声明 `capabilities = ["importer"]` 与 `[[importers]]`（必填 `id`、`name`，可选 `extensions` 扩展名数组）：
+
+```toml
+capabilities = ["importer"]
+
+[[importers]]
+id = "simple-json"
+name = "Simple JSON Problem"
+extensions = ["json"]
+```
+
+导出 `importPackage(files, importerId?)`，其中每个 `files[i]` 为 `{ name: string, content_base64: string, text?: string }`，返回 `ImportDraft`（`kind: "problem"` 或 `kind: "contest"`）：
+
+```js
+function importPackage(files) {
+  const first = files[0];
+  if (!first || !first.text) {
+    throw new Error("缺少 UTF-8 JSON 文件");
+  }
+  const data = JSON.parse(first.text);
+  return {
+    kind: "problem",
+    id: data.id,
+    title: data.title,
+    statement_md: data.statement_md,
+    editorial_md: data.editorial_md,
+    tags: data.tags || [],
+    time_limit: data.time_limit || "1000ms",
+    memory_limit: data.memory_limit || "256MiB",
+    samples: data.samples || [],
+  };
+}
+
+module.exports = { importPackage };
+```
+
+### 自定义导出器（`exporter`）
+
+在 `manifest.toml` 中声明 `capabilities = ["exporter"]` 与 `[[exporters]]`（必填 `id`、`name`、`extension`）：
+
+```toml
+capabilities = ["exporter"]
+
+[[exporters]]
+id = "markdown-bundle"
+name = "Markdown 归档包"
+extension = "zip"
+```
+
+导出 `exportPackage(ctx, exporterId?)`（`ctx: ExportContext` 包含 `kind: "problem" | "contest"`、`id`、`title`、`metadata`、`statement_md?`、`editorial_md?`、`samples?`、`pdf_base64?`、`problems?`），返回 `ExportOutput`（`{ files: [{ path, text?, content_base64? }], summary? }`）：
+
+```js
+function exportPackage(ctx) {
+  const zipBase64 = host.archive.createZip([
+    { path: `${ctx.id}/statement.md`, text: ctx.statement_md || "" },
+    { path: `${ctx.id}/meta.json`, text: JSON.stringify(ctx.metadata, null, 2) },
+  ]);
+  return {
+    summary: `已打包 ${ctx.id}.zip`,
+    files: [{ path: `${ctx.id}.zip`, content_base64: zipBase64 }],
+  };
+}
+
+module.exports = { exportPackage };
+```
+
+---
+
+## 3. 工作区读写与通用宿主 API
+
+### 工作区访问（`workspace_read` / `workspace_write`）
+
+在 `manifest.toml` 中按最小权限原则声明：
+
+```toml
+[permissions]
+workspace_read = true
+workspace_write = false
+```
+
+声明任一工作区权限都会触发 `pending_trust` 信任确认。**安全边界**：插件永远无法删除题目/比赛/算法模板，也无法解冻已冻结的比赛；对已冻结比赛的写入会被 Core 层直接拒绝。
+
+| 权限要求 | `host.workspace.*`（QuickJS 同步） / `xcpc.workspace.*`（WebView 异步） | 说明 |
+| :--- | :--- | :--- |
+| `workspace_read` | `listProblems()` / `getProblem(id)` | 列出题目摘要或读取完整题面、题解与样例。 |
+| `workspace_read` | `listContests()` / `getContest(id)` | 列出比赛摘要或读取赛题列表与冻结状态。 |
+| `workspace_read` | `listSnippets()` / `getSnippet(id)` | 列出或读取算法模板库条目。 |
+| `workspace_read` | `listTrds()` / `getTrd(id)` | 列出或读取团队参考手册（TRD）配置与章节。 |
+| `workspace_write` | `createProblem(input)` | 创建新题目（支持 `id`、`title`、`tags`、`difficulty`、`rating`、`time_limit`、`memory_limit`、`statement_md`、`editorial_md`、`samples`）。 |
+| `workspace_write` | `updateProblem(id, patch)` | 局部更新题目元数据、题面或题解。 |
+| `workspace_write` | `setSamples(problemId, samples)` | 替换题目样例列表，返回 `{ count }`。 |
+| `workspace_write` | `upsertSnippet(input)` | 新增或更新算法模板条目（`id`、`title`、`category?`、`tags?`、`language?`、`code?`、`notes?`、`time_complexity?`、`space_complexity?`、`description?`）。 |
+
+### 内置 Typst / 数学渲染（`host.render`）
+
+QuickJS 沙箱通过 `host.render`、WebView 侧通过 `xcpc.render` 复用内置 Typst 与 LaTeX 数学引擎（沙箱化执行，禁止读取本地文件）：
+
+```js
+// 1. 渲染 Typst 源码为 SVG 或 PNG Base64
+const typstOut = host.render.renderTypst("= 推导\n$a^2 + b^2 = c^2$", {
+  format: "svg",   // "svg" | "png"
+  scale: 2,        // PNG 缩放倍率
+  widthPt: 360,    // 可选版心宽度（pt）
+  theme: "light",  // "light" | "dark"
+});
+// 返回：{ svg?, pngBase64?, width, height }
+
+// 2. 渲染 LaTeX 数学公式
+const mathOut = host.render.renderMath("\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}", {
+  display: true,
+  format: "png",
+  scale: 2,
+  theme: "dark",
+});
+
+// 3. 将 SVG 字符串栅格化为 PNG Base64 或 RGBA 像素缓冲（仅 QuickJS）
+const pngBase64 = host.render.svgToPng("<svg .../>", 2);
+const rgba = host.render.svgToRgba("<svg .../>", 2); // { width, height, rgba_base64 }
+```
+
+### ZIP 归档与哈希（`host.archive` / `host.crypto`）
+
+适用于导入导出器与题包校验，内建 Zip Slip 路径逃逸拦截（包含 `..` 或绝对路径的条目会被拒绝）：
+
+```js
+// 创建内存 ZIP 并返回 Base64
+const zipB64 = host.archive.createZip([
+  { path: "problem.toml", text: 'title = "A + B"\n' },
+  { path: "assets/fig.png", content_base64: pngBase64 },
+]);
+
+// 列出与读取 ZIP 条目
+const entries = host.archive.listZip(zipB64); // [{ path, size, is_dir }]
+const files = host.archive.readZip(zipB64, { paths: ["problem.toml"], asText: true });
+
+// 计算 SHA-256（支持 "utf8" 默认或 "base64"）
+const digestUtf8 = host.crypto.sha256("hello");
+const digestBin = host.crypto.sha256(zipB64, "base64");
+```
+
+### 其他 QuickJS 宿主工具
+
+- `host.html.select(html, cssSelector)`：使用 CSS 选择器解析 HTML 页面，返回 `[{ text, html, attrs }]`。
+- `host.kv.get<T>(key)` / `host.kv.set(key, value)` / `host.kv.delete(key)`：插件作用域轻量键值缓存。
+- `host.highlight(code, lang?)`：调用内置词法高亮器，返回 `{ language, lines: [{ tokens: [{ kind, text }] }] }`。
+- `host.log(level, msg)`：按 `"debug" | "info" | "warn" | "error"` 输出沙箱诊断日志。
+
+---
+
+## 延伸阅读
+
+- [插件开发指南](./development.md)：安装 SDK、脚手架初始化、热重载联调、校验打包与上架。
+- [工具插件开发](./tool-plugins.md)：无头表单工具与纯 Web `<WebView>` 工具开发指南。
+- [安全边界与信任门控](./security.md)：域名白名单、凭据托管、`pending_trust` 与沙箱资源配额。

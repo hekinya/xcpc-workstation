@@ -354,10 +354,169 @@ document.getElementById("export")!.addEventListener("click", async () => {
 
 > 若不需要 Vite 构建，也可以直接手写单文件 `ui.html`，在 `<script>` 中直接访问全局 `window.xcpc`。
 
+### 4.3 排版模板插件（`template`，零 JS）
+
+目录结构：`my-template/{manifest.toml, templates/sample.typ}`，无需 `index.js`，免信任弹窗。
+
+`manifest.toml`：
+
+```toml
+id = "my-template"
+name = "极简题面模板"
+version = "0.1.0"
+capabilities = ["template"]
+# 如需携带自定义字体，创建 fonts/ 目录并取消下行注释：
+# font_dirs = ["fonts"]
+
+[[templates]]
+id = "clean"
+name = "极简风格"
+entry = "templates/sample.typ"
+kind = "statement"   # statement | editorial | trd
+```
+
+`templates/sample.typ`：
+
+```typst
+#let schema = (
+  name: (zh: "极简风格", en: "Clean"),
+  fields: (
+    (key: "body-size", label: "正文字号", type: "length", scope: "book", default: "11pt"),
+  ),
+)
+
+#let render(doc) = {
+  set page(paper: "a4", margin: 2cm)
+  set text(size: eval(doc.options.at("body-size", default: "11pt")))
+  for p in doc.problems [
+    = #p.label. #p.title
+    #p.body
+    #pagebreak(weak: true)
+  ]
+}
+```
+
+> 完整字段表（`doc` 结构、`#let schema` 全部 9 种类型、`/plugins/<id>/` 虚拟路径与字体限制）见 [`website/docs/plugins/template-plugins.md`](../website/docs/plugins/template-plugins.md)。
+
+### 4.4 训练成长包插件（`training_pack`，零 JS）
+
+目录结构：`my-training-pack/{manifest.toml, trees/starter.toml, achievements/starter.toml}`，无需 `index.js`，免信任弹窗。
+
+`manifest.toml`：
+
+```toml
+id = "my-training-pack"
+name = "入门训练成长包"
+version = "0.1.0"
+capabilities = ["training_pack"]
+
+[[skill_trees]]
+id = "starter"
+name = { zh = "入门路线", en = "Starter Track" }
+mode = "preset"       # preset（独立预设）或 overlay（叠加到当前预设）
+entry = "trees/starter.toml"
+
+[[achievement_packs]]
+id = "milestones"
+name = { zh = "入门里程碑", en = "Starter Milestones" }
+entry = "achievements/starter.toml"
+```
+
+`trees/starter.toml`：
+
+```toml
+[[domains]]
+id = "core"
+name = { zh = "基础", en = "Core" }
+order = 0
+
+[[nodes]]
+id = "prefix-sum"
+domain = "core"
+name = { zh = "前缀和与差分", en = "Prefix Sums & Difference" }
+col = 0
+prereqs = []
+tags = ["prefix-sum", "前缀和"]
+
+[[nodes]]
+id = "bsearch"
+domain = "core"
+name = { zh = "二分答案", en = "Binary Search" }
+col = 1
+prereqs = ["prefix-sum"]
+tags = ["binary-search", "二分"]
+```
+
+`achievements/starter.toml`：
+
+```toml
+[[achievements]]
+id = "first-ten"
+title = { zh = "初出茅庐", en = "First Ten" }
+description = { zh = "累计去重 AC 题目数", en = "Deduplicated AC problems" }
+icon = "trophy"
+kind = "tiered"
+tiers = [1, 5, 10, 25]
+unit = { zh = "题", en = "solved" }
+
+[achievements.rule]
+metric = "ac_count"
+```
+
+> 完整 Schema（`overlay`、`[tag_aliases]`、`[nodes.thresholds]`、全部 **24 个 `metric` 原语**及支持的过滤字段、全部 **34 个白名单图标**）见 [`website/docs/plugins/training-packs.md`](../website/docs/plugins/training-packs.md)。
+
+### 4.5 OJ 数据源插件（`oj_source`）
+
+目录结构：`my-oj/{manifest.toml, index.js}`；声明了 `[permissions].domains` 后需执行 `xcpc plugin trust my-oj`。
+
+`manifest.toml`：
+
+```toml
+id = "my-oj"
+name = "Example OJ"
+version = "0.1.0"
+entry = "index.js"
+capabilities = ["oj_source"]
+
+[permissions]
+domains = ["api.example.org"]
+workspace_read = false
+```
+
+`index.js`：
+
+```js
+function verify(ctx) {
+  const res = host.http.fetch({
+    url: `https://api.example.org/user/${encodeURIComponent(ctx.handle)}`,
+  });
+  if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+  return { ok: true, handle: ctx.handle };
+}
+
+function syncSummary(ctx) {
+  return { handle: ctx.handle, solved_count: 0, submission_count: 0, solved_problem_keys: [] };
+}
+
+function normalizeRating(raw) {
+  return typeof raw === "number" ? Math.round(raw) : null;
+}
+
+module.exports = { verify, syncSummary, normalizeRating };
+```
+
+> 完整 OJ 导出钩子（`verify` / `syncAccount` / `syncSubmissions` / `fetchContests` / `normalizeRating` / `parseProblemUrl` / `fetchProblem`）与 `commands`、`importer`、`exporter`、`workspace_read`/`workspace_write`、`host.render`、`host.archive` 参考见 [`website/docs/plugins/oj-and-extensions.md`](../website/docs/plugins/oj-and-extensions.md)。
+
 ---
 
-## 5. 权威 API 参考
+## 5. 按类型专题指南与权威 API 参考
 
+- **分类型专题指南（文档站源码，中英双语）**：
+  - 开发工作流与 CLI：[`website/docs/plugins/development.md`](../website/docs/plugins/development.md)
+  - 工具插件（无头与 WebView）：[`website/docs/plugins/tool-plugins.md`](../website/docs/plugins/tool-plugins.md)
+  - 排版模板插件：[`website/docs/plugins/template-plugins.md`](../website/docs/plugins/template-plugins.md)
+  - 训练成长包插件：[`website/docs/plugins/training-packs.md`](../website/docs/plugins/training-packs.md)
+  - OJ 数据源与扩展点：[`website/docs/plugins/oj-and-extensions.md`](../website/docs/plugins/oj-and-extensions.md)
 - QuickJS 宿主全局对象 `host` 与各能力模块导出契约：[`packages/plugin-sdk/host.d.ts`](../packages/plugin-sdk/host.d.ts)
 - WebView 桥接对象 `window.xcpc` 与 `getXcpc()`：[`packages/plugin-sdk/ui.d.ts`](../packages/plugin-sdk/ui.d.ts)
 - Vite 单文件打包插件 `xcpcPlugin(options?)`：[`packages/plugin-sdk/vite.d.ts`](../packages/plugin-sdk/vite.d.ts)
