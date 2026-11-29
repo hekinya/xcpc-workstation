@@ -981,6 +981,8 @@ fn ops_crud_and_init_package_with_options_preserve_comments() {
         "crud",
         &InitPackageOptions {
             interactive: true,
+            grader: false,
+            sample_grader: false,
             runs: Some(2),
             subtasks: true,
         },

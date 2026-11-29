@@ -17,8 +17,9 @@ use xcpc_domain::{ContestItem, Language, Problem, ProblemMeta, SubtaskScoring, S
 use xcpc_engine::{Engine, FontOptions};
 use xcpc_judge::{
     CheckerSpec, PackageFreshness, RunLimits, TESTLIB_H, build_dir_for, check_package_freshness,
-    find_interactor_source, has_explicit_checker, load_latest_report, load_verified_report,
-    resolve_checker_spec, standard_checker_source,
+    find_grader_headers, find_grader_source, find_interactor_source, find_sample_grader_source,
+    has_explicit_checker, load_latest_report, load_verified_report, resolve_checker_spec,
+    standard_checker_source,
 };
 use xcpc_storage::Workspace;
 
@@ -329,7 +330,7 @@ fn export_batch_single_item(
     };
 
     // Pure publishing problem (no local Polygon package): always Skipped with `not_a_package`.
-    if !problem.meta.has_package_in_dir(&prob_dir) {
+    if !problem.meta.has_package_in_dir(&prob_dir) && find_grader_source(&prob_dir).is_none() {
         return BatchExportItemResult {
             problem_id: slug.to_owned(),
             status: BatchExportItemStatus::Skipped,
@@ -457,6 +458,9 @@ struct PreparedExport {
     prob_dir: PathBuf,
     checker_spec: CheckerSpec,
     interactor_path: Option<PathBuf>,
+    grader_path: Option<PathBuf>,
+    sample_grader_path: Option<PathBuf>,
+    grader_headers: Vec<(PathBuf, String)>,
     subtasks: Vec<SubtaskSpec>,
     limits: RunLimits,
     tests: Vec<PreparedTest>,
@@ -535,6 +539,15 @@ fn prepare_export_item(
     }
 
     let interactor_path = find_interactor_source(&prob_dir).map(|(p, _, _)| p);
+    let grader_path = find_grader_source(&prob_dir).map(|(p, _, _)| p);
+    let sample_grader_path = find_sample_grader_source(&prob_dir).map(|(p, _, _)| p);
+    let grader_headers: Vec<(PathBuf, String)> = find_grader_headers(&prob_dir)
+        .into_iter()
+        .filter_map(|(abs, _)| {
+            let fname = abs.file_name()?.to_str()?.to_owned();
+            Some((abs, fname))
+        })
+        .collect();
     let explicit_checker = has_explicit_checker(&prob_dir, &effective_meta);
     let runs = effective_meta.run_count();
     let subtasks = effective_meta.subtask.clone();
@@ -595,6 +608,15 @@ fn prepare_export_item(
                     problem.dir.clone(),
                 ));
             }
+            if grader_path.is_some() {
+                warnings.push(PackageWarning::with_path(
+                    "domjudge_functional_grader_unsupported",
+                    format!(
+                        "DOMjudge follows ICPC standards and does not natively support C++ functional grader.cpp linked compilation for `{slug}`; testdata was packaged without grader.cpp — manual adaptation (or converting to stdio interactive) is required"
+                    ),
+                    problem.dir.clone(),
+                ));
+            }
         }
         OjFormat::Hydro => {
             if interactor_path.is_some() && explicit_checker {
@@ -611,6 +633,15 @@ fn prepare_export_item(
                     "hydro_multi_run_unsupported",
                     format!(
                         "Hydro OJ does not natively support Polygon multi-run communication (runs={runs}) for `{slug}`; exported package may require manual adaptation"
+                    ),
+                    problem.dir.clone(),
+                ));
+            }
+            if grader_path.is_some() {
+                warnings.push(PackageWarning::with_path(
+                    "hydro_functional_grader_compile_hint",
+                    format!(
+                        "Hydro deployments vary in how they link multi-file C++ functional graders for `{slug}`; `grader.cpp` and headers were packaged into `testdata/` (`user_extra_files`) and headers/sample grader into `additional_file/` — verify C++ link flags on the target Hydro instance"
                     ),
                     problem.dir.clone(),
                 ));
@@ -634,6 +665,9 @@ fn prepare_export_item(
         prob_dir,
         checker_spec,
         interactor_path,
+        grader_path,
+        sample_grader_path,
+        grader_headers,
         subtasks,
         limits,
         tests,
@@ -1011,6 +1045,32 @@ fn write_hydro_zip(
                     .map_err(|e| io_err(format!("read custom checker {}", path.display()), e))?;
                 zip.add_file("testdata/checker.cpp", &bytes)?;
             }
+        }
+    }
+
+    // 3b. Optional functional grader files (`testdata/grader.cpp`, `testdata/*.{h,hpp}`,
+    // `user_extra_files` in `config.yaml`, and contestant downloads in `additional_file/`).
+    if let Some(ref grader_path) = prep.grader_path {
+        let grader_bytes = fs::read(grader_path)
+            .map_err(|e| io_err(format!("read grader {}", grader_path.display()), e))?;
+        zip.add_file("testdata/grader.cpp", &grader_bytes)?;
+
+        cfg.push_str("user_extra_files:\n  - grader.cpp\n");
+        for (hdr_path, hdr_name) in &prep.grader_headers {
+            let hdr_bytes = fs::read(hdr_path)
+                .map_err(|e| io_err(format!("read grader header {}", hdr_path.display()), e))?;
+            zip.add_file(&format!("testdata/{hdr_name}"), &hdr_bytes)?;
+            zip.add_file(&format!("additional_file/{hdr_name}"), &hdr_bytes)?;
+            cfg.push_str(&format!("  - {}\n", yaml_scalar(hdr_name)));
+        }
+        if let Some(ref sample_grader_path) = prep.sample_grader_path {
+            let sg_bytes = fs::read(sample_grader_path).map_err(|e| {
+                io_err(
+                    format!("read sample grader {}", sample_grader_path.display()),
+                    e,
+                )
+            })?;
+            zip.add_file("additional_file/sample_grader.cpp", &sg_bytes)?;
         }
     }
 

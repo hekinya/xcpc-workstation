@@ -10,6 +10,7 @@ export interface GateResultData {
   title: string;
   status: GateStatusKind;
   message: string;
+  file?: string | null;
 }
 
 export interface SafetyMarginData {
@@ -153,6 +154,9 @@ export interface BuildReportData {
   built_at_epoch_secs: number;
   checker: string;
   interactive?: boolean;
+  grader?: string | null;
+  sample_grader?: string | null;
+  grader_headers?: string[];
   runs?: number;
   subtasks?: SubtaskSummaryData[];
   total_score?: number | null;
@@ -173,6 +177,9 @@ export interface PackageFilesData {
   validator?: string | null;
   interactor?: string | null;
   custom_checker?: string | null;
+  grader?: string | null;
+  sample_grader?: string | null;
+  grader_headers?: string[];
   generators?: string[];
   solutions?: string[];
   samples?: string[];
@@ -216,6 +223,9 @@ export interface PackageInspectionData {
   freshness: { status: string; summary?: string };
   checker: string;
   interactive?: boolean;
+  grader?: string | null;
+  sample_grader?: string | null;
+  grader_headers?: string[];
   runs?: number;
   subtasks?: SubtaskSummaryData[];
   total_score?: number | null;
@@ -251,6 +261,46 @@ export function parseBuildReport(json: string | null | undefined): BuildReportDa
   } catch {
     return undefined;
   }
+}
+
+/** Returns true when functional grader mode (`grader/grader.*`) is enabled on this package. */
+export function hasGraderEnabled(inspection: PackageInspectionData | undefined): boolean {
+  return Boolean(inspection?.files?.grader || inspection?.grader);
+}
+
+export interface GraderFileTab {
+  relPath: string;
+  fileName: string;
+  role: "judge_grader" | "header" | "sample_grader";
+}
+
+/** Builds the ordered lightweight file tabs for the 「交互库」 view: judge grader, headers, optional sample grader. */
+export function listGraderFileTabs(inspection: PackageInspectionData | undefined): GraderFileTab[] {
+  const tabs: GraderFileTab[] = [];
+  const grader = inspection?.files?.grader ?? inspection?.grader ?? null;
+  const headers = inspection?.files?.grader_headers ?? inspection?.grader_headers ?? [];
+  const sampleGrader = inspection?.files?.sample_grader ?? inspection?.sample_grader ?? null;
+  const basename = (rel: string) => rel.split("/").pop() ?? rel;
+
+  if (grader) {
+    tabs.push({ relPath: grader, fileName: basename(grader), role: "judge_grader" });
+  }
+  for (const h of headers) {
+    tabs.push({ relPath: h, fileName: basename(h), role: "header" });
+  }
+  if (sampleGrader) {
+    tabs.push({ relPath: sampleGrader, fileName: basename(sampleGrader), role: "sample_grader" });
+  }
+  return tabs;
+}
+
+/** Resolves the active grader file tab path, falling back to the first available tab when `preferred` is absent. */
+export function resolveActiveGraderFile(
+  tabs: readonly GraderFileTab[],
+  preferred?: string,
+): string | undefined {
+  if (preferred && tabs.some((tab) => tab.relPath === preferred)) return preferred;
+  return tabs[0]?.relPath;
 }
 
 /** The 4th "Build" tab is shown only for single problems that already have a package. */
@@ -595,13 +645,49 @@ export type CheckAction =
   | { kind: "open_subtasks" }
   | { kind: "open_programs" };
 
+/** Resolves the best package-relative jump target for a compile failure (preferring diagnostic file in `grader/` or `solutions/`). */
+export function compileFailureJumpTarget(
+  cf: Pick<CompileFailureData, "source_path" | "diagnostics">,
+): string {
+  const normalize = (raw: string | null | undefined): string | undefined => {
+    if (!raw) return undefined;
+    const cleaned = raw.trim().replace(/^\.\//, "");
+    if (!cleaned || cleaned.startsWith("/") || cleaned.includes("..")) return undefined;
+    if (
+      cleaned.startsWith("grader/") ||
+      cleaned.startsWith("solutions/") ||
+      cleaned.startsWith("generators/") ||
+      /^(validator|checker|interactor)(\.(17|20|23))?\.(cpp|cc|cxx)$/.test(cleaned)
+    ) {
+      return cleaned;
+    }
+    return undefined;
+  };
+  const diags = cf.diagnostics ?? [];
+  const errDiag = diags.find((d) => d.severity.toLowerCase() === "error" && normalize(d.file));
+  if (errDiag) return normalize(errDiag.file)!;
+  const anyDiag = diags.find((d) => normalize(d.file));
+  if (anyDiag) return normalize(anyDiag.file)!;
+  return cf.source_path;
+}
+
 /** Computes the most helpful one-click next-step action for a failed/warning check item. */
 export function nextActionForCheck(
   gate: GateResultData,
   report: BuildReportData | undefined,
   files: PackageFilesData | undefined,
 ): CheckAction | undefined {
+  const explicitFile = gate.file?.trim();
+  if (explicitFile) {
+    return { kind: "open_file", relPath: explicitFile };
+  }
   const id = gate.id.toLowerCase();
+  if (id.includes("sample_grader")) {
+    return { kind: "open_file", relPath: files?.sample_grader ?? "grader/sample_grader.cpp" };
+  }
+  if (id.includes("grader")) {
+    return { kind: "open_file", relPath: files?.grader ?? "grader/grader.cpp" };
+  }
   if (id.includes("subtask")) {
     return { kind: "open_subtasks" };
   }

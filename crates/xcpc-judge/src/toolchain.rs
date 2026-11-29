@@ -60,7 +60,7 @@ pub struct InstallCommand {
 }
 
 /// Supported C++ language standards, selected by file suffix (default C++20).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CppStd {
     Cpp17,
@@ -155,6 +155,15 @@ impl SourceLanguage {
                 #[cfg(windows)]
                 flags.push("-DFOR_LINUX".to_owned());
                 flags
+            }
+        }
+    }
+
+    /// Negotiates the C++ standard when linking two C++ translation units (`max(a, b)`).
+    pub fn negotiate(self, other: Self) -> Self {
+        match (self, other) {
+            (SourceLanguage::Cpp { std: a }, SourceLanguage::Cpp { std: b }) => {
+                SourceLanguage::Cpp { std: a.max(b) }
             }
         }
     }
@@ -876,6 +885,316 @@ fn compile_cached_inner(
             return Err(CompileFailure {
                 target: target_label.to_owned(),
                 source_path: source_path_for_display.to_owned(),
+                stderr: format!("cache binary rename failed: {e}"),
+                diagnostics: vec![],
+            });
+        }
+        let _ = fs::remove_file(&tmp_out);
+    }
+
+    Ok(CompileResult {
+        binary_path: bin_path,
+        binary_hash: key,
+        cache_hit: false,
+        stderr,
+    })
+}
+
+/// Specification of a functional grader translation unit and its header directory
+/// (`<problem>/grader/`) for multi-source linked compilation.
+#[derive(Debug, Clone)]
+pub struct GraderLinkSpec {
+    pub problem_dir: PathBuf,
+    pub grader_dir: PathBuf,
+    pub grader_path: PathBuf,
+    pub grader_rel: String,
+    pub grader_language: SourceLanguage,
+    pub grader_bytes: Vec<u8>,
+    /// Lexicographically sorted `(rel_path, bytes)` for all `grader/*.{h,hpp}` headers.
+    pub headers: Vec<(String, Vec<u8>)>,
+}
+
+impl GraderLinkSpec {
+    /// Loads the formal judge grader (`grader/grader.{cpp,20.cpp,23.cpp,17.cpp}`) and all
+    /// `grader/*.{h,hpp}` headers from `prob_dir`, returning `Ok(None)` if no grader exists.
+    pub fn from_problem_dir(prob_dir: &Path) -> Result<Option<Self>> {
+        let Some((grader_path, grader_rel, grader_language)) =
+            crate::package::find_grader_source(prob_dir)
+        else {
+            return Ok(None);
+        };
+        Self::load(prob_dir, grader_path, grader_rel, grader_language).map(Some)
+    }
+
+    /// Loads the optional sample grader (`grader/sample_grader.{cpp,20.cpp,23.cpp,17.cpp}`)
+    /// and all `grader/*.{h,hpp}` headers from `prob_dir`, returning `Ok(None)` if absent.
+    pub fn from_sample_grader(prob_dir: &Path) -> Result<Option<Self>> {
+        let Some((grader_path, grader_rel, grader_language)) =
+            crate::package::find_sample_grader_source(prob_dir)
+        else {
+            return Ok(None);
+        };
+        Self::load(prob_dir, grader_path, grader_rel, grader_language).map(Some)
+    }
+
+    fn load(
+        prob_dir: &Path,
+        grader_path: PathBuf,
+        grader_rel: String,
+        grader_language: SourceLanguage,
+    ) -> Result<Self> {
+        let grader_bytes = fs::read(&grader_path)
+            .map_err(|e| io_err(format!("read {}", grader_path.display()), e))?;
+        let mut headers = Vec::new();
+        for (abs, rel) in crate::package::find_grader_headers(prob_dir) {
+            let bytes = fs::read(&abs).map_err(|e| io_err(format!("read {}", abs.display()), e))?;
+            headers.push((rel, bytes));
+        }
+        Ok(Self {
+            problem_dir: prob_dir.to_path_buf(),
+            grader_dir: prob_dir.join("grader"),
+            grader_path,
+            grader_rel,
+            grader_language,
+            grader_bytes,
+            headers,
+        })
+    }
+}
+
+/// Compiles `grader` + `solution` as two separate translation units linked into one binary
+/// using the Level 1 content-hash cache.
+///
+/// Only `-I <problem>/grader` is passed as an include directory (never the problem root,
+/// solution directory, or `testlib.h` directory). Uses `max(grader_std, solution_std)`.
+#[allow(clippy::too_many_arguments)]
+pub fn compile_linked_cached(
+    cache: &JudgeCache,
+    compiler: &DetectedCompiler,
+    grader: &GraderLinkSpec,
+    solution_language: SourceLanguage,
+    target_label: &str,
+    solution_display_path: &str,
+    solution_bytes: &[u8],
+    solution_disk_path: &Path,
+) -> std::result::Result<CompileResult, CompileFailure> {
+    let negotiated = grader.grader_language.negotiate(solution_language);
+    let flags = negotiated.compile_flags();
+    compile_linked_cached_inner(
+        cache,
+        compiler,
+        &flags,
+        b"xcpc-judge-linked-v1\0",
+        false,
+        grader,
+        target_label,
+        solution_display_path,
+        solution_bytes,
+        solution_disk_path,
+    )
+}
+
+/// Compiles `grader` + `solution` with ASan + UBSan into the isolated sanitizer cache
+/// namespace (`<cache>/sanitize/bin/`).
+#[allow(clippy::too_many_arguments)]
+pub fn compile_linked_cached_sanitized(
+    cache: &JudgeCache,
+    compiler: &DetectedCompiler,
+    grader: &GraderLinkSpec,
+    solution_language: SourceLanguage,
+    target_label: &str,
+    solution_display_path: &str,
+    solution_bytes: &[u8],
+    solution_disk_path: &Path,
+) -> std::result::Result<CompileResult, CompileFailure> {
+    let negotiated = grader.grader_language.negotiate(solution_language);
+    let flags = negotiated.sanitizer_compile_flags();
+    compile_linked_cached_inner(
+        cache,
+        compiler,
+        &flags,
+        b"xcpc-judge-linked-sanitize-v1\0",
+        true,
+        grader,
+        target_label,
+        solution_display_path,
+        solution_bytes,
+        solution_disk_path,
+    )
+}
+
+/// Compiles `grader` + an external `solution_disk_path` directly into `output_binary_path`
+/// without touching the shared judge cache (zero-pollution external tester runs).
+///
+/// Only `-I <problem>/grader` is passed as an include directory.
+#[allow(clippy::too_many_arguments)]
+pub fn compile_linked_to_path(
+    compiler: &DetectedCompiler,
+    grader: &GraderLinkSpec,
+    solution_language: SourceLanguage,
+    target_label: &str,
+    solution_disk_path: &Path,
+    output_binary_path: &Path,
+) -> std::result::Result<String, CompileFailure> {
+    let negotiated = grader.grader_language.negotiate(solution_language);
+    let flags = negotiated.compile_flags();
+    let display = solution_disk_path.to_string_lossy().into_owned();
+
+    let grader_dir_arg = xcpc_storage::strip_verbatim_prefix(&grader.grader_dir);
+    let grader_src_arg = xcpc_storage::strip_verbatim_prefix(&grader.grader_path);
+    let sol_src_arg = xcpc_storage::strip_verbatim_prefix(solution_disk_path);
+    let out_arg = xcpc_storage::strip_verbatim_prefix(output_binary_path);
+
+    let mut cmd = Command::new(&compiler.path);
+    crate::runner::configure_no_window(&mut cmd);
+    for f in &flags {
+        cmd.arg(f);
+    }
+    cmd.arg("-I")
+        .arg(&grader_dir_arg)
+        .arg(&grader_src_arg)
+        .arg(&sol_src_arg)
+        .arg("-o")
+        .arg(&out_arg);
+
+    let output = cmd.output().map_err(|e| CompileFailure {
+        target: target_label.to_owned(),
+        source_path: display.clone(),
+        stderr: io_err(format!("spawn compiler {}", compiler.path), e).to_string(),
+        diagnostics: vec![],
+    })?;
+
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    if !output.status.success() {
+        let diagnostics = parse_compiler_diagnostics(&stderr);
+        return Err(CompileFailure {
+            target: target_label.to_owned(),
+            source_path: display,
+            stderr,
+            diagnostics,
+        });
+    }
+    Ok(stderr)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compile_linked_cached_inner(
+    cache: &JudgeCache,
+    compiler: &DetectedCompiler,
+    flags: &[String],
+    namespace: &[u8],
+    use_sanitizer_dir: bool,
+    grader: &GraderLinkSpec,
+    target_label: &str,
+    solution_display_path: &str,
+    solution_bytes: &[u8],
+    solution_disk_path: &Path,
+) -> std::result::Result<CompileResult, CompileFailure> {
+    let mut hasher = Sha256::new();
+    hasher.update(namespace);
+    hasher.update(compiler.path.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(compiler.version.as_bytes());
+    hasher.update(b"\0");
+    for f in flags {
+        hasher.update(f.as_bytes());
+        hasher.update(b"\0");
+    }
+    hasher.update(grader.grader_rel.as_bytes());
+    hasher.update(b"\0");
+    hasher.update((grader.grader_bytes.len() as u64).to_le_bytes());
+    hasher.update(&grader.grader_bytes);
+    hasher.update(b"\0");
+    for (hdr_rel, hdr_bytes) in &grader.headers {
+        hasher.update(hdr_rel.as_bytes());
+        hasher.update(b"\0");
+        hasher.update((hdr_bytes.len() as u64).to_le_bytes());
+        hasher.update(hdr_bytes);
+        hasher.update(b"\0");
+    }
+    hasher.update((solution_bytes.len() as u64).to_le_bytes());
+    hasher.update(solution_bytes);
+    let key = format!("{:x}", hasher.finalize());
+
+    let bin_path = if use_sanitizer_dir {
+        cache.sanitizer_binary_path(&key)
+    } else {
+        cache.binary_path(&key)
+    };
+    if bin_path.is_file() {
+        return Ok(CompileResult {
+            binary_path: bin_path,
+            binary_hash: key,
+            cache_hit: true,
+            stderr: String::new(),
+        });
+    }
+
+    let tmp_ext = if cfg!(windows) {
+        format!("{}.tmp.exe", std::process::id())
+    } else {
+        format!("{}.tmp", std::process::id())
+    };
+    let tmp_out = xcpc_storage::strip_verbatim_prefix(&bin_path.with_extension(tmp_ext));
+
+    let mut cmd = Command::new(&compiler.path);
+    crate::runner::configure_no_window(&mut cmd);
+    for f in flags {
+        cmd.arg(f);
+    }
+
+    // Run inside `problem_dir` with relative source paths whenever `solution_disk_path` is
+    // inside `problem_dir`, so compiler diagnostics preserve clean relative paths like
+    // `grader/grader.cpp`, `grader/<name>.h`, and `solutions/<name>.cpp`.
+    let rel_sol = solution_disk_path
+        .strip_prefix(&grader.problem_dir)
+        .ok()
+        .map(|p| p.to_path_buf());
+    if let Some(rel_sol) = rel_sol {
+        cmd.current_dir(xcpc_storage::strip_verbatim_prefix(&grader.problem_dir));
+        cmd.arg("-I")
+            .arg("grader")
+            .arg(&grader.grader_rel)
+            .arg(&rel_sol)
+            .arg("-o")
+            .arg(&tmp_out);
+    } else {
+        let grader_dir_arg = xcpc_storage::strip_verbatim_prefix(&grader.grader_dir);
+        let grader_src_arg = xcpc_storage::strip_verbatim_prefix(&grader.grader_path);
+        let sol_src_arg = xcpc_storage::strip_verbatim_prefix(solution_disk_path);
+        cmd.arg("-I")
+            .arg(&grader_dir_arg)
+            .arg(&grader_src_arg)
+            .arg(&sol_src_arg)
+            .arg("-o")
+            .arg(&tmp_out);
+    }
+
+    let output = cmd.output().map_err(|e| CompileFailure {
+        target: target_label.to_owned(),
+        source_path: solution_display_path.to_owned(),
+        stderr: io_err(format!("spawn compiler {}", compiler.path), e).to_string(),
+        diagnostics: vec![],
+    })?;
+
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    if !output.status.success() {
+        let _ = fs::remove_file(&tmp_out);
+        let diagnostics = parse_compiler_diagnostics(&stderr);
+        return Err(CompileFailure {
+            target: target_label.to_owned(),
+            source_path: solution_display_path.to_owned(),
+            stderr,
+            diagnostics,
+        });
+    }
+
+    if let Err(e) = fs::rename(&tmp_out, &bin_path) {
+        if !bin_path.is_file() {
+            let _ = fs::remove_file(&tmp_out);
+            return Err(CompileFailure {
+                target: target_label.to_owned(),
+                source_path: solution_display_path.to_owned(),
                 stderr: format!("cache binary rename failed: {e}"),
                 diagnostics: vec![],
             });

@@ -33,7 +33,8 @@ use crate::runner::{
 };
 use crate::subtask::validate_subtask_config;
 use crate::toolchain::{
-    CppStd, SourceLanguage, compile_cached, compile_to_path, resolve_active_compiler,
+    CppStd, GraderLinkSpec, SourceLanguage, compile_cached, compile_linked_to_path,
+    compile_to_path, resolve_active_compiler,
 };
 
 /// Options controlling external tester trial runs.
@@ -701,6 +702,8 @@ fn run_external_batch_for_problem(
         None
     };
 
+    let grader_spec = GraderLinkSpec::from_problem_dir(&prob_dir)?;
+
     let std_max_time_ms = load_verified_report(ws, slug)
         .or_else(|| load_latest_report(ws, slug))
         .map(|r| r.safety_margin.std_max_time_ms)
@@ -758,9 +761,14 @@ fn run_external_batch_for_problem(
             format!("ext_{idx}")
         };
         let bin_path = tmp_dir.path().join(bin_name);
-        if let Err(fail) = compile_to_path(
-            &cache, &compiler, lang, &file_name, src_path, &bin_path, &testlib,
-        ) {
+        let compile_res = if let Some(ref grader) = grader_spec {
+            compile_linked_to_path(&compiler, grader, lang, &file_name, src_path, &bin_path)
+        } else {
+            compile_to_path(
+                &cache, &compiler, lang, &file_name, src_path, &bin_path, &testlib,
+            )
+        };
+        if let Err(fail) = compile_res {
             results.push(ExternalSubmissionResult {
                 tester: tester.clone(),
                 problem_id: slug.to_owned(),

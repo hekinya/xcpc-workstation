@@ -949,11 +949,30 @@ impl Server {
         }
         reject_unknown_keys(
             args,
-            &["id", "interactive", "runs", "subtasks"],
+            &[
+                "id",
+                "grader",
+                "sample_grader",
+                "interactive",
+                "runs",
+                "subtasks",
+            ],
             "init_package",
         )
         .map_err(|m| fail("invalid_arguments", m))?;
         let id = req_str(args, "id").map_err(|m| fail("invalid_arguments", m))?;
+        let grader = opt_bool(args, "grader")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .unwrap_or(false);
+        let sample_grader = opt_bool(args, "sample_grader")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .unwrap_or(false);
+        if sample_grader && !grader {
+            return Err(fail(
+                "invalid_arguments",
+                "`sample_grader` requires `grader: true`",
+            ));
+        }
         let interactive = opt_bool(args, "interactive")
             .map_err(|m| fail("invalid_arguments", m))?
             .unwrap_or(false);
@@ -963,6 +982,8 @@ impl Server {
             .unwrap_or(false);
         let opts = xcpc_judge::InitPackageOptions {
             interactive,
+            grader,
+            sample_grader,
             runs,
             subtasks,
         };
@@ -2198,7 +2219,9 @@ fn tools() -> Value {
             "name": "write_problem",
             "title": "Write problem files",
             "description": "Atomically create or update whitelisted files inside problems/<id>/ (problem.toml, statement*.md, \
-                editorial.md, samples/*, solutions/*, generators/*, tests/*, checker.cpp, validator.cpp, interactor.cpp). \
+                editorial.md, samples/*, solutions/*, generators/*, tests/*, checker.{cpp,17.cpp,20.cpp,23.cpp}, \
+                validator.{cpp,17.cpp,20.cpp,23.cpp}, interactor.{cpp,17.cpp,20.cpp,23.cpp}, \
+                grader/grader.{cpp,17.cpp,20.cpp,23.cpp}, grader/sample_grader.{cpp,17.cpp,20.cpp,23.cpp}, grader/<name>.{h,hpp}). \
                 Validates problem.toml syntax and optionally checks expected_hash (SHA-256) to detect concurrent edits.",
             "inputSchema": {
                 "type": "object",
@@ -2488,11 +2511,11 @@ fn package_tools() -> Value {
         {
             "name": "inspect_package",
             "title": "Inspect problem package",
-            "description": "Read-only overview of a problem's local Polygon package: file inventory (including interactor.cpp), \
-                interactive/multi-run flags (`interactive`, `runs`), OI `subtasks` summary & `total_score`, per-solution expectations \
-                (`score`, `subtasks`), statically expanded tests, package content hash, static freshness status \
-                (not_a_package / verified_fresh / stale / unverified / failed), dirty-input issues, latest build report, \
-                per-gate status, and dynamic next_steps. Never compiles or executes code.",
+            "description": "Read-only overview of a problem's local package: file inventory (including interactor.cpp, \
+                `grader`, `sample_grader`, and `grader_headers`), interactive/multi-run flags (`interactive`, `runs`), \
+                OI `subtasks` summary & `total_score`, per-solution expectations (`score`, `subtasks`), statically expanded tests, \
+                package content hash, static freshness status (not_a_package / verified_fresh / stale / unverified / failed), \
+                dirty-input issues, latest build report, per-gate status, and dynamic next_steps. Never compiles or executes code.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -2524,15 +2547,18 @@ fn package_tools() -> Value {
         {
             "name": "init_package",
             "title": "Initialize problem package scaffold",
-            "description": "Scaffold a local Polygon package inside problems/<id>/ (validator.cpp, generators/gen_random.cpp, \
+            "description": "Scaffold a problem package inside problems/<id>/ (validator.cpp, generators/gen_random.cpp, \
                 solutions/std.cpp, validator self-tests, and initial [[test]] / [solutions.std] in problem.toml) without overwriting existing files. \
-                Supports optional `interactive` (generates interactor.cpp with flush/deadlock best practices), `runs` (multi-run pass count >= 2), \
-                and `subtasks` (OI [[subtask]] scaffold).",
+                Supports optional `grader` (functional interactive grader scaffold under `grader/`), `sample_grader` (generates `grader/sample_grader.cpp`; \
+                requires `grader: true`), `interactive` (generates interactor.cpp with flush/deadlock best practices; combinable with `grader` for dual-process), \
+                `runs` (multi-run pass count >= 2), and `subtasks` (OI [[subtask]] scaffold).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "id": { "type": "string", "description": "Problem ID (slug under problems/)." },
-                    "interactive": { "type": "boolean", "description": "Generate interactive problem scaffold (`interactor.cpp` + interactive `std.cpp`)." },
+                    "grader": { "type": "boolean", "description": "Generate functional grader scaffold (`grader/grader.cpp`, `grader/<slug_ident>.h`, functional `std.cpp` and `wa.cpp`)." },
+                    "sample_grader": { "type": "boolean", "description": "Also generate `grader/sample_grader.cpp` (requires `grader: true`)." },
+                    "interactive": { "type": "boolean", "description": "Generate interactive problem scaffold (`interactor.cpp` + interactive `std.cpp`, or dual-process stub when combined with `grader: true`)." },
                     "runs": { "type": "integer", "minimum": 1, "description": "Optional multi-run communication pass count (`>= 2` writes `[package].runs = N`)." },
                     "subtasks": { "type": "boolean", "description": "Generate OI `[[subtask]]` scaffold in `problem.toml`." },
                 },
@@ -2544,11 +2570,12 @@ fn package_tools() -> Value {
         {
             "name": "build_package",
             "title": "Build and verify problem package",
-            "description": "Compile validator/interactor/checker/generators/solutions, run self-tests, generate and validate tests, and execute the \
-                tests × solutions matrix (including interactive dual-pipe proxy with bounded `transcript`, multi-run `runs`, and OI `subtasks` / per-solution \
-                `total_score` & `subtask_scores`). Supports mode \"debug\" (default, allows subset filtering via tests/solutions, never issues verified=true), \
-                mode \"verify\" (full strict acceptance; issues verified=true only when all hard gates pass), and mode \"sanitize\" (isolated ASan/UBSan \
-                undefined-behavior check with relaxed time limits that writes only sanitizer-report.json and never overwrites report.json or verified status).",
+            "description": "Compile validator/interactor/checker/generators/solutions (auto-linking with `grader/grader.*` and `-I grader/` when present), \
+                run self-tests, generate and validate tests, and execute the tests × solutions matrix (including interactive dual-pipe proxy with bounded `transcript`, \
+                multi-run `runs`, and OI `subtasks` / per-solution `total_score` & `subtask_scores`). Supports mode \"debug\" (default, allows subset filtering via tests/solutions, \
+                never issues verified=true), mode \"verify\" (full strict acceptance including `sample_grader_compile` gate when `grader/sample_grader.*` exists; issues verified=true \
+                only when all hard gates pass), and mode \"sanitize\" (isolated ASan/UBSan undefined-behavior check with relaxed time limits that writes only sanitizer-report.json \
+                and never overwrites report.json or verified status).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -2567,9 +2594,9 @@ fn package_tools() -> Value {
         {
             "name": "stress_package",
             "title": "Stress test problem package",
-            "description": "Run bounded differential stress testing (supporting traditional, interactive, and multi-run packages) with a generator against std \
+            "description": "Run bounded differential stress testing (supporting traditional, interactive, functional `grader/` linked, and multi-run packages) with a generator against std \
                 and one or more target solutions. Saves the first counterexample to tests/stress-<n>.in without modifying problem.toml, and returns seed, \
-                gen_cmd, truncated input/outputs, checker diagnostic, and bounded interactive `transcript` when applicable.",
+                gen_cmd, truncated input/outputs, checker diagnostic, `grader`/`sample_grader`/`grader_headers`, and bounded interactive `transcript` when applicable.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

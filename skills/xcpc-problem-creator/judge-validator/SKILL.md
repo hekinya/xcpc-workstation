@@ -1,9 +1,9 @@
 ---
 name: xcpc-judge-validator
-description: 编写严格的 testlib.h validator.cpp（含 --group 子任务分组校验）、checker.cpp（含 quitp 部分分与二段复判）、interactor.cpp（stdio 交互协议、防死锁 ILE、防信息泄露）、runs = N 多轮通信以及构建强制自测用例的指南。
+description: 编写严格的 testlib.h validator.cpp（含 --group 子任务分组校验）、checker.cpp（含 quitp 部分分与二段复判）、interactor.cpp（stdio 交互协议、防死锁 ILE、防信息泄露）、函数式交互库 grader/（单/双进程选型、头文件规范、sample_grader.cpp 同步与防 stdout 污染）、runs = N 多轮通信以及构建强制自测用例的指南。
 ---
 
-# Validator、Checker 与 Interactor 编写指南
+# Validator、Checker、Interactor 与 Grader 编写指南
 
 本子 Skill 隶属 [`xcpc-problem-creator`](../SKILL.md)，负责把关题目包的输入合法性校验、输出判定、交互协议与多轮通信执行。
 
@@ -255,7 +255,66 @@ int main(int argc, char* argv[]) {
 
 ---
 
-## 5. stdio 多轮通信题（`runs = N`）
+## 5. 函数式交互题（`grader/` 交互库）
+
+当题目目录下存在 `grader/grader.cpp`（或 `grader/grader.{17,20,23}.cpp`）时，引擎自动启用函数式联编模式，零新增 `problem.toml` 必填字段：
+
+- 编译解法时将 `grader/grader.cpp` 与 `solutions/<name>.cpp` 作为**两个独立翻译单元**联合编译，仅传入 `-I <problem>/grader`（不暴露题目根目录或 `testlib.h`），采用 `max(grader_std, solution_std)` 协商 C++ 标准；
+- 对拍（`stress_package`）、内存检查（`sanitize`）与外部验题人代码（`run_external_solution`）均自动联编 `grader/grader.cpp`；
+- 与 `interactor.cpp`、`runs >= 2`、`[[subtask]]` 完全正交；存在 `grader/grader.cpp` 时同样默认不将 `samples/*.in` 自动纳入前序测试点。
+
+### 5.1 单进程 vs 双进程选型指南
+
+| 维度 | 单进程模式（仅 `grader/grader.cpp`） | 双进程模式（`grader/grader.cpp` + `interactor.cpp`） |
+| :--- | :--- | :--- |
+| **适用场景** | 常规 IOI / NOI 函数式题（如查询次数极高、传递大数组/结构体、性能敏感的 `Batch + grader`）；隐藏数据在可信环境或常规训练题库中可与选手同进程 | 严格进程隔离需求：隐藏答案绝不可留在选手内存空间（防读内存/扫描栈）、多轮通信（`runs >= 2` 需独立进程编解码）、或需要双向交互日志与 `ILE` 检测 |
+| **执行与判定** | `grader.cpp` 直接从 `stdin` 读隐藏输入、调用选手函数、将结果写到 `stdout`，由 `[package].checker`（默认 `wcmp` 或自定义 `checker.cpp`）判定 | `grader.cpp` 充当协议代理（stub）通过 `stdin`/`stdout` 与独立 `interactor.cpp` 进程通信；`interactor.cpp` 保管隐藏数据并判定（可选 `checker` 二段复判） |
+| **性能开销** | 函数调用纳秒级，适合 $10^6$ 以上高频询问 | 每次询问经过进程间管道，适合询问次数 $\le 10^5$ 级或按批传输的通信题 |
+
+- **单进程零自定义 Checker 简便写法**：`grader.cpp` 完成全部计数与校验后，合法时输出固定成功标记（如 `OK` 或带固定密钥的字符串），非法时输出错误原因并退出；标程产出 `OK`，默认 `wcmp` 即可准确区分 AC 与 WA。需要按比例给分（`quitp`）时，`grader.cpp` 输出校验密钥 + 得分参数，由自定义 `checker.cpp` 解析并调用 `quitp(ratio, ...)`。
+
+### 5.2 头文件设计规范（`grader/<name>.h`）
+
+1. **命名与包含保护**：推荐以题目 slug（`-` 转为 `_`）命名头文件，如 `grader/guess_number.h`；文件首行必须使用 `#pragma once` 或标准 `#ifndef ... #define ... #endif` 宏保护。
+2. **只包含最小标准库头**：按签名所需显式 `#include <vector>` / `<string>` / `<cstdint>` 等，**严禁**在头文件中写 `using namespace std;`（避免污染选手命名空间或引发符号冲突），也**不要** `#include "testlib.h"`（选手联编路径不包含 `testlib.h`）。
+3. **只放声明，不放非 `inline` 定义**：头文件中仅声明选手需实现的函数与交互库提供的函数；交互库内部状态（秘密值、计数器、辅助函数）一律放在 `grader/grader.cpp` 的匿名命名空间 `namespace { ... }` 中，防止与选手全局变量重名（ODR 冲突）。
+4. **文档同步**：`grader/*.h` 不会自动注入 `statement.md`；头文件签名每次变更，必须同步更新 `statement.md` 的 `## 实现细节`（或 `## 交互方式`）章节。
+
+### 5.3 样例交互库同步原则（`grader/sample_grader.cpp`）
+
+- `grader/sample_grader.cpp`（支持 `.{17,20,23}.cpp`）**不参与**正式测试点评测，用于随 Hydro `additional_file/` 下发给选手本地编译调试；
+- **`sample_grader_compile` 硬门禁**：只要存在 `grader/sample_grader.cpp`，`build_package(mode: "verify")` 就会将其与主标程 `std` 以 `-I <problem>/grader` 做联合编译检查（仅编译链接，不执行），编译失败直接阻断 `verified`；
+- **同步原则**：每次修改 `grader/*.h` 的函数签名、参数类型或新增头文件时，必须同步更新 `grader/sample_grader.cpp`；`sample_grader.cpp` 应保持实现清晰、依赖纯标准库、使用人类可读的简单输入格式，不含评测密钥或反作弊逻辑。
+
+### 5.4 双进程模式防误输出（stdout 污染）技巧
+
+在双进程模式（`grader/grader.cpp` + `interactor.cpp`）下，`grader.cpp` 通过标准输入输出与 `interactor.cpp` 通信。若选手在函数实现里遗留了 `std::cout << "debug\n"` 或 `printf(...)`，输出会直接混入协议流导致 `WA` / `PE` 甚至 `ILE`：
+
+1. **每次协议发送后必须 `fflush(stdout)`**（或对协议 `FILE*` 调用 `fflush`）：双进程模式下同样受 `ILE` 死锁检测约束，漏刷缓冲会立刻卡死。
+2. **用 `dup` / `dup2` 隔离协议流（推荐做法）**：在 `grader.cpp` 的 `main()` 入口处先复制原始标准输出描述符作为专用协议流，再将 `stdout` 重定向到 `stderr`（或 `/dev/null`），使选手的调试输出完全无法破坏协议流：
+
+```cpp
+// 双进程 grader/grader.cpp 防 stdout 污染示例（POSIX）
+#include <cstdio>
+#include <unistd.h>
+
+namespace {
+FILE* proto_out = nullptr;
+}
+
+int main() {
+    int proto_fd = dup(STDOUT_FILENO);
+    proto_out = fdopen(proto_fd, "w");
+    dup2(STDERR_FILENO, STDOUT_FILENO); // 选手误写的 cout/printf 改走 stderr，不污染协议
+    // 后续所有发给 interactor 的协议消息都写入 proto_out 并 fflush(proto_out)
+}
+```
+
+3. **在题面明确声明**：即使评测交互库做了流隔离，也应在 `## 实现细节` 中明确要求选手不得向标准输入输出读写，避免跨平台/不同 OJ 环境差异。
+
+---
+
+## 6. stdio 多轮通信题（`runs = N`）
 
 对齐 Polygon `run-twice`（`<judging run-count="N">`）模型，在 `problem.toml` 中配置：
 
@@ -284,7 +343,7 @@ runs = 2                          # 可选，默认 1；>= 2 启用多轮通信�
 
 ---
 
-## 6. 强制自测目录约定
+## 7. 强制自测目录约定
 
 在 `verify` 模式下，引擎按目录约定自动编译并运行全部自测，缺失或失败直接阻断验收：
 

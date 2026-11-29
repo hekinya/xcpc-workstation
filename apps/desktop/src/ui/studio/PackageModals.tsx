@@ -384,6 +384,9 @@ export type PendingDeleteTarget =
   | { kind: "sample"; sampleIndex: number }
   | { kind: "selfTest"; relPath: string }
   | { kind: "interactor" }
+  | { kind: "graderDir" }
+  | { kind: "sampleGrader"; relPath: string }
+  | { kind: "graderHeader"; relPath: string; fileName: string }
   | { kind: "subtask"; id: string };
 
 export function ConfirmPackageDeleteModal(props: {
@@ -398,6 +401,9 @@ export function ConfirmPackageDeleteModal(props: {
     if (cur.kind === "generator") return t("build.delete.generatorTitle", { name: cur.stem });
     if (cur.kind === "sample") return t("build.delete.sampleTitle", { index: cur.sampleIndex });
     if (cur.kind === "interactor") return t("build.delete.interactorTitle");
+    if (cur.kind === "graderDir") return t("build.delete.graderDirTitle");
+    if (cur.kind === "sampleGrader") return t("build.delete.sampleGraderTitle");
+    if (cur.kind === "graderHeader") return t("build.delete.graderHeaderTitle", { name: cur.fileName });
     if (cur.kind === "subtask") return t("build.delete.subtaskTitle", { id: cur.id });
     return t("build.delete.selfTestTitle", { name: cur.relPath.split("/").slice(-2).join("/") });
   };
@@ -413,9 +419,15 @@ export function ConfirmPackageDeleteModal(props: {
     }
     if (cur.kind === "sample") return t("build.delete.sampleDesc");
     if (cur.kind === "interactor") return t("build.delete.interactorDesc");
+    if (cur.kind === "graderDir") return t("build.delete.graderDirDesc");
+    if (cur.kind === "sampleGrader") return t("build.delete.sampleGraderDesc");
+    if (cur.kind === "graderHeader") return t("build.delete.graderHeaderDesc");
     if (cur.kind === "subtask") return t("build.delete.subtaskDesc");
     return t("build.delete.selfTestDesc");
   };
+
+  const confirmLabel = () =>
+    props.target?.kind === "graderDir" ? t("build.delete.graderDirConfirm") : t("common.delete");
 
   return (
     <Modal open={props.target !== undefined} onClose={props.onClose} width={400} testID="confirm-package-delete-modal">
@@ -425,11 +437,109 @@ export function ConfirmPackageDeleteModal(props: {
           <Btn label={t("common.cancel")} onPress={props.onClose} />
           <Btn
             testID="confirm-package-delete-btn"
-            label={t("common.delete")}
+            label={confirmLabel()}
             variant="danger"
             onPress={() => {
               if (props.target) props.onConfirm(props.target);
             }}
+          />
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const SAFE_HEADER_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}(\.(h|hpp))?$/i;
+
+export function GraderHeaderModal(props: {
+  open: boolean;
+  mode: "create" | "rename";
+  problemId: string;
+  oldRelPath?: string;
+  initialName?: string;
+  onClose: () => void;
+  onDone: (relPath: string) => void;
+}) {
+  const name = signal("");
+  const inlineError = signal<string | undefined>(undefined);
+
+  effect(() => {
+    if (props.open) {
+      untracked(() => {
+        name.set(props.mode === "rename" ? (props.initialName ?? "") : "");
+        inlineError.set(undefined);
+      });
+    }
+  });
+
+  function submit() {
+    const cleaned = name().trim();
+    if (!cleaned) return;
+    if (!SAFE_HEADER_RE.test(cleaned) || cleaned.includes("..")) {
+      inlineError.set(t("build.grader.headerNameHint"));
+      return;
+    }
+    const res =
+      props.mode === "rename" && props.oldRelPath
+        ? preview.renameGraderHeader(props.problemId, props.oldRelPath, cleaned)
+        : preview.createPackageSource(props.problemId, "grader_header", cleaned);
+    if (!res.ok) {
+      inlineError.set(res.error ?? t("build.grader.headerNameHint"));
+      return;
+    }
+    props.onClose();
+    props.onDone(res.relPath);
+  }
+
+  return (
+    <Modal open={props.open} onClose={props.onClose} width={412} testID="grader-header-modal">
+      <View style={{ padding: SPACE[16], gap: SPACE[12] }}>
+        <ModalHeader
+          icon="fileCode2"
+          title={
+            props.mode === "rename"
+              ? t("build.grader.renameHeaderTitle", { name: props.initialName ?? "" })
+              : t("build.grader.addHeaderTitle")
+          }
+          subtitle={props.mode === "create" ? t("build.grader.addHeaderSubtitle") : undefined}
+        />
+
+        <View style={{ gap: SPACE[6] }}>
+          <FieldLabel label={t("build.programs.nameLabel")} />
+          <Input
+            testID="grader-header-name-input"
+            value={name()}
+            autoFocus
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder={t("build.grader.headerNamePlaceholder")}
+            onChange={(e) => {
+              name.set(e.value);
+              if (inlineError()) inlineError.set(undefined);
+            }}
+            onSubmit={submit}
+            class={
+              inlineError()
+                ? "h-8 px-2.5 rounded-md border border-destructive bg-card text-[13px] placeholder:text-muted-foreground focus:border-destructive focus:ring-1 focus:ring-inset focus:ring-destructive"
+                : "h-8 px-2.5 rounded-md border border-border bg-card text-[13px] placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
+            }
+          />
+          <TruncText
+            style={{ fontSize: FONT_SIZE.caption, numberOfLines: 1, textOverflow: "ellipsis" }}
+            class={inlineError() ? "text-destructive" : "text-secondary-foreground"}
+          >
+            {inlineError() ?? t("build.grader.headerNameHint")}
+          </TruncText>
+        </View>
+
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: SPACE[8] }}>
+          <Btn label={t("common.cancel")} onPress={props.onClose} />
+          <Btn
+            testID="grader-header-submit"
+            label={props.mode === "rename" ? t("common.save") : t("common.create")}
+            variant="primary"
+            disabled={!name().trim()}
+            onPress={submit}
           />
         </View>
       </View>

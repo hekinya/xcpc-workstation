@@ -29,12 +29,13 @@ import { MatrixCellView } from "./MatrixCell";
 import { createMatrixCellStore, stepMatrixSelection } from "./matrixStore";
 import { StatusSlot, type StatusModel } from "./StatusSlot";
 import { testerResults } from "./contestCheck";
-import { judgeModeOf, problemStatusModel, sanitizerTargetName, stdRatioWords, verdictWords, problemTypeSummary, runsLabel, solutionExpectLabel, type JudgeMode } from "./statusLogic";
+import { judgeModeOf, problemStatusModel, sanitizerTargetName, stdRatioWords, verdictWords, problemTypeSummary, runsLabel, solutionExpectLabel, type JudgeMode, type SubmissionMode } from "./statusLogic";
 import {
   BUILTIN_CHECKERS,
   canInlineEditTest,
   cellTimeMs,
   cellVisualStyle,
+  compileFailureJumpTarget,
   countTestsInRule,
   EXPECT_PRESETS,
   formatAcVsTleMargin,
@@ -46,16 +47,19 @@ import {
   formatStdTimeRatio,
   groupMatrixRowsBySubtask,
   groupTestRows,
+  hasGraderEnabled,
   humanizeCheckText,
   isCellVerdictAnomaly,
   isMatrixCellAnomaly,
   isRowAnomalous,
+  listGraderFileTabs,
   logicalSolutionName,
   matchSelfTestResult,
   matrixCellKey,
   mergeLiveMatrixCells,
   nextActionForCheck,
   partitionGates,
+  resolveActiveGraderFile,
   resolveEffectiveSafetyMargin,
   resolveSingleStatusBadge,
   resolveSolutionHeaderSpecs,
@@ -83,6 +87,7 @@ import {
   ConfirmDeleteRuleModal,
   ConfirmPackageDeleteModal,
   CreateSourceModal,
+  GraderHeaderModal,
   SolutionScoringModal,
   SubtaskModal,
   type PendingDeleteTarget,
@@ -244,6 +249,7 @@ type TreeSelection =
   | { kind: "selfTests"; relPath?: string }
   | { kind: "validator" }
   | { kind: "interactor" }
+  | { kind: "grader"; activeFile?: string }
   | { kind: "checker" }
   | { kind: "subtasks" }
   | { kind: "generator"; file: string }
@@ -296,6 +302,9 @@ export function BuildConsole(props: {
 
   // Modals & transient feedback
   const createModalKind = signal<"solution" | "generator" | undefined>(undefined);
+  const graderHeaderModal = signal<
+    { mode: "create" } | { mode: "rename"; oldRelPath: string; initialName: string } | undefined
+  >(undefined);
   const addGenModalOpen = signal(false);
   const addGenInitial = signal<string | undefined>(undefined);
   const deleteRuleIndex = signal<number | undefined>(undefined);
@@ -364,6 +373,7 @@ export function BuildConsole(props: {
         subtaskModalOpen.set(false);
         editingSubtask.set(undefined);
         scoringModalSolution.set(undefined);
+        graderHeaderModal.set(undefined);
         externalReport.set(undefined);
         externalMarkdown.set(undefined);
         externalRunning.set(false);
@@ -671,11 +681,17 @@ export function BuildConsole(props: {
 
   // Problem type (§5.2): drives which objects the sidebar shows.
   const isInteractive = computed(() => Boolean(inspection()?.files?.interactor));
+  const hasGrader = computed(() => hasGraderEnabled(inspection()));
+  const graderTabs = computed(() => listGraderFileTabs(inspection()));
+  const hasSampleGrader = computed(() =>
+    Boolean(inspection()?.files?.sample_grader || inspection()?.sample_grader),
+  );
   const isSubtaskProblem = computed(() => subtasks().length > 0);
   const judgeMode = computed(() => judgeModeOf(isInteractive(), inspection()?.checker));
   const typeSummary = computed(() =>
     problemTypeSummary({
       interactive: isInteractive(),
+      grader: hasGrader(),
       runs: inspection()?.runs ?? 1,
       subtaskScore: isSubtaskProblem() ? totalSubtaskScore() : null,
     }),
@@ -973,6 +989,10 @@ export function BuildConsole(props: {
       selection.set({ kind: "checker" });
       return;
     }
+    if (relPath.startsWith("grader/")) {
+      selection.set({ kind: "grader", activeFile: relPath });
+      return;
+    }
     if (relPath.startsWith("generators/")) {
       selection.set({ kind: "generator", file: relPath.slice("generators/".length) });
       return;
@@ -1135,6 +1155,36 @@ export function BuildConsole(props: {
     handleSetChecker(mode === "custom" ? "checker.cpp" : "wcmp");
   }
 
+  function handleSetSubmissionMode(mode: SubmissionMode) {
+    if (props.readOnly) return;
+    if (mode === "function") {
+      if (hasGrader()) return;
+      const res = preview.enableGraderMode(props.problemId);
+      if (!res.ok) {
+        notice.set({ code: res.code, error: res.error, context: t("ctx.updatePackage") });
+        return;
+      }
+      finishedReport.set(undefined);
+      props.onRefreshPackage();
+      return;
+    }
+    if (hasGrader()) {
+      pendingDelete.set({ kind: "graderDir" });
+    }
+  }
+
+  function handleCreateSampleGrader() {
+    if (props.readOnly) return;
+    const res = preview.createPackageSource(props.problemId, "sample_grader", "sample_grader");
+    if (!res.ok) {
+      notice.set({ code: res.code, error: res.error, context: t("ctx.updatePackage") });
+      return;
+    }
+    finishedReport.set(undefined);
+    props.onRefreshPackage();
+    selection.set({ kind: "grader", activeFile: res.relPath });
+  }
+
   function handleSetScoring(bySubtask: boolean) {
     if (props.readOnly || bySubtask === isSubtaskProblem()) return;
     if (bySubtask) {
@@ -1252,6 +1302,27 @@ export function BuildConsole(props: {
       const next = pendingJudgeMode;
       pendingJudgeMode = undefined;
       if (next === "custom" || next === "standard") handleSetChecker(next === "custom" ? "checker.cpp" : "wcmp");
+      props.onRefreshPackage();
+    } else if (target.kind === "graderDir") {
+      const res = preview.deleteGraderDir(props.problemId);
+      if (!res.ok) {
+        notice.set({ code: res.code, error: res.error, context: t("ctx.updatePackage") });
+        return;
+      }
+      finishedReport.set(undefined);
+      if (selection().kind === "grader") {
+        selection.set({ kind: "problemType" });
+      }
+      props.onRefreshPackage();
+    } else if (target.kind === "sampleGrader" || target.kind === "graderHeader") {
+      const res = preview.deletePackageSource(props.problemId, target.relPath);
+      if (!res.ok) {
+        notice.set({ code: res.code, error: res.error, context: t("ctx.updatePackage") });
+        return;
+      }
+      finishedReport.set(undefined);
+      const remaining = graderTabs().find((tab) => tab.relPath !== target.relPath)?.relPath;
+      selection.set({ kind: "grader", activeFile: remaining });
       props.onRefreshPackage();
     } else if (target.kind === "subtask") {
       const res = preview.deleteSubtask(props.problemId, target.id, true);
@@ -1410,6 +1481,37 @@ export function BuildConsole(props: {
                                 label: t("build.interactor.deleteTooltip"),
                                 destructive: true,
                                 onSelect: () => pendingDelete.set({ kind: "interactor" }),
+                              },
+                            ]
+                          : []),
+                      ],
+                      e.pagePosition,
+                    );
+                  }}
+                />
+              </If>
+              <If when={hasGrader()}>
+                <TreeRow
+                  testID="tree-item-grader"
+                  icon="fileCode2"
+                  label={t("build.tree.grader")}
+                  active={selection().kind === "grader"}
+                  onPress={() => selection.set({ kind: "grader", activeFile: graderTabs()[0]?.relPath })}
+                  onContextMenu={(e) => {
+                    void DesktopMenu.popup(
+                      [
+                        {
+                          label: t("build.menu.openEdit"),
+                          onSelect: () => selection.set({ kind: "grader", activeFile: graderTabs()[0]?.relPath }),
+                        },
+                        { label: t("build.grader.openFolder"), onSelect: () => openExternal("grader") },
+                        ...(!props.readOnly
+                          ? [
+                              { type: "separator" as const },
+                              {
+                                label: t("build.grader.deleteGraderTooltip"),
+                                destructive: true,
+                                onSelect: () => pendingDelete.set({ kind: "graderDir" }),
                               },
                             ]
                           : []),
@@ -1729,6 +1831,21 @@ export function BuildConsole(props: {
                     />
                   </TypeSetting>
                   <TypeSetting
+                    label={t("build.type.submission")}
+                    hint={hasGrader() ? t("build.type.submissionHintFunction") : t("build.type.submissionHintStandalone")}
+                  >
+                    <Segmented
+                      items={[
+                        { value: "standalone", label: t("build.type.submissionStandalone"), testID: "submission-mode-standalone" },
+                        { value: "function", label: t("build.type.submissionFunction"), testID: "submission-mode-function" },
+                      ]}
+                      value={hasGrader() ? "function" : "standalone"}
+                      onChange={(m) => handleSetSubmissionMode(m as SubmissionMode)}
+                      itemWidth={isZh() ? 96 : 112}
+                      disabled={props.readOnly}
+                    />
+                  </TypeSetting>
+                  <TypeSetting
                     label={t("build.type.runsLabel")}
                     hint={(inspection()?.runs ?? 1) >= 2 ? t("build.type.runsHint") : undefined}
                   >
@@ -1837,10 +1954,10 @@ export function BuildConsole(props: {
                           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
                             <Icon name="circleAlert" size="sm" tone="destructive" />
                             <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-destructive">
-                              {t("build.compileError.title", { target: cf().source_path })}
+                              {t("build.compileError.title", { target: compileFailureJumpTarget(cf()) })}
                             </Text>
                             <Text
-                              onPress={() => openFileInTree(cf().source_path)}
+                              onPress={() => openFileInTree(compileFailureJumpTarget(cf()))}
                               style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }}
                               class={`text-primary ${FOCUS_RING}`}
                             >
@@ -2950,6 +3067,167 @@ export function BuildConsole(props: {
               })()}
             </If>
 
+            {/* D2b. Functional Grader Detail View (lightweight file tabs: grader.cpp, headers, optional sample_grader.cpp) */}
+            <If when={selection().kind === "grader"}>
+              {(() => {
+                const activeRel = () => {
+                  const sel = selection();
+                  const preferred = sel.kind === "grader" ? sel.activeFile : undefined;
+                  return resolveActiveGraderFile(graderTabs(), preferred);
+                };
+                const activeTab = () => graderTabs().find((tab) => tab.relPath === activeRel());
+                const roleLabel = () => {
+                  const role = activeTab()?.role;
+                  if (role === "judge_grader") return t("build.grader.judgeGrader");
+                  if (role === "sample_grader") return t("build.grader.sampleGrader");
+                  return t("build.grader.headers");
+                };
+
+                return (
+                  <View testID="grader-detail-view" style={{ flex: 1, minHeight: 0 }}>
+                    {/* Lightweight file tabs bar */}
+                    <View
+                      style={{
+                        minHeight: ROW.table,
+                        paddingLeft: SPACE[16],
+                        paddingRight: SPACE[12],
+                        paddingTop: SPACE[6],
+                        paddingBottom: SPACE[6],
+                        borderBottomWidth: 1,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: SPACE[8],
+                      }}
+                      class="border-border bg-background/30"
+                    >
+                      <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: SPACE[4] }}>
+                        <Each of={graderTabs()} key={(tab) => tab.relPath}>
+                          {(tab) => {
+                            const isActive = () => tab().relPath === activeRel();
+                            return (
+                              <View
+                                testID={`grader-tab-${tab().fileName}`}
+                                onPress={() => selection.set({ kind: "grader", activeFile: tab().relPath })}
+                                class={isActive() ? `bg-accent ${FOCUS_RING}` : `hover:bg-muted ${FOCUS_RING}`}
+                                style={{
+                                  height: CONTROL.sm,
+                                  paddingLeft: SPACE[8],
+                                  paddingRight: SPACE[8],
+                                  borderRadius: RADIUS.sm,
+                                  flexDirection: "row",
+                                  alignItems: "center",
+                                  gap: SPACE[4],
+                                }}
+                              >
+                                <Text
+                                  style={{ fontSize: FONT_SIZE.caption, fontWeight: isActive() ? FONT_WEIGHT.semibold : FONT_WEIGHT.regular, fontFamily: MONO }}
+                                  class={isActive() ? "text-foreground" : "text-secondary-foreground"}
+                                >
+                                  {tab().fileName}
+                                </Text>
+                              </View>
+                            );
+                          }}
+                        </Each>
+                      </View>
+
+                      <If when={!props.readOnly}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], flexShrink: 0 }}>
+                          <Btn
+                            testID="grader-add-header-btn"
+                            label={t("build.grader.addHeader")}
+                            icon="plus"
+                            variant="ghost"
+                            onPress={() => graderHeaderModal.set({ mode: "create" })}
+                          />
+                          <If when={!hasSampleGrader()}>
+                            <Btn
+                              testID="grader-create-sample-btn"
+                              label={t("build.grader.createSample")}
+                              icon="plus"
+                              variant="outline"
+                              onPress={handleCreateSampleGrader}
+                            />
+                          </If>
+                        </View>
+                      </If>
+                    </View>
+
+                    <If when={activeRel()}>
+                      {(rel) => (
+                        <InlineFileEditor
+                          problemId={props.problemId}
+                          relPath={rel()}
+                          readOnly={props.readOnly}
+                          refreshKey={fileRefreshKey()}
+                          title={activeTab()?.fileName ?? rel()}
+                          badge={roleLabel()}
+                          icon="fileCode2"
+                          extraActions={
+                            !props.readOnly && activeTab() ? (
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
+                                <If when={activeTab()!.role === "header"}>
+                                  <IconBtn
+                                    testID="grader-rename-header-btn"
+                                    icon="pencil"
+                                    tone="muted-foreground"
+                                    tooltip={tip(t("build.grader.renameHeader"))}
+                                    onPress={() => {
+                                      const tab = activeTab();
+                                      if (!tab) return;
+                                      graderHeaderModal.set({
+                                        mode: "rename",
+                                        oldRelPath: tab.relPath,
+                                        initialName: tab.fileName,
+                                      });
+                                    }}
+                                  />
+                                  <IconBtn
+                                    testID="grader-delete-header-btn"
+                                    icon="trash"
+                                    tone="muted-foreground"
+                                    tooltip={tip(t("build.grader.deleteHeaderTooltip"))}
+                                    onPress={() => {
+                                      const tab = activeTab();
+                                      if (!tab) return;
+                                      pendingDelete.set({
+                                        kind: "graderHeader",
+                                        relPath: tab.relPath,
+                                        fileName: tab.fileName,
+                                      });
+                                    }}
+                                  />
+                                </If>
+                                <If when={activeTab()!.role === "sample_grader"}>
+                                  <IconBtn
+                                    testID="grader-delete-sample-btn"
+                                    icon="trash"
+                                    tone="muted-foreground"
+                                    tooltip={tip(t("build.grader.deleteSampleTooltip"))}
+                                    onPress={() => {
+                                      const tab = activeTab();
+                                      if (!tab) return;
+                                      pendingDelete.set({ kind: "sampleGrader", relPath: tab.relPath });
+                                    }}
+                                  />
+                                </If>
+                              </View>
+                            ) : undefined
+                          }
+                          onSaved={() => {
+                            finishedReport.set(undefined);
+                            props.onRefreshPackage();
+                          }}
+                          onOpenExternal={openExternal}
+                        />
+                      )}
+                    </If>
+                  </View>
+                );
+              })()}
+            </If>
+
             {/* D3. OI Subtasks Management View */}
             <If when={selection().kind === "subtasks"}>
               <View style={{ flex: 1, minHeight: 0 }}>
@@ -3608,6 +3886,19 @@ export function BuildConsole(props: {
           target={pendingDelete()}
           onClose={() => pendingDelete.set(undefined)}
           onConfirm={handleConfirmPackageDelete}
+        />
+        <GraderHeaderModal
+          open={graderHeaderModal() !== undefined}
+          mode={graderHeaderModal()?.mode ?? "create"}
+          problemId={props.problemId}
+          oldRelPath={graderHeaderModal()?.mode === "rename" ? (graderHeaderModal() as { mode: "rename"; oldRelPath: string }).oldRelPath : undefined}
+          initialName={graderHeaderModal()?.mode === "rename" ? (graderHeaderModal() as { mode: "rename"; initialName: string }).initialName : undefined}
+          onClose={() => graderHeaderModal.set(undefined)}
+          onDone={(relPath) => {
+            finishedReport.set(undefined);
+            props.onRefreshPackage();
+            selection.set({ kind: "grader", activeFile: relPath });
+          }}
         />
       </If>
     </View>

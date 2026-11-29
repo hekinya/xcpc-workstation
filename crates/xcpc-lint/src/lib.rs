@@ -40,6 +40,7 @@ pub mod code {
     pub const PACKAGE_UNVERIFIED: &str = "package_unverified";
     pub const PACKAGE_STALE: &str = "package_stale";
     pub const PACKAGE_FAILED: &str = "package_failed";
+    pub const MISSING_GRADER_HEADER: &str = "missing_grader_header";
 }
 
 /// Diagnostic severity for a lint [`Finding`].
@@ -270,18 +271,34 @@ fn lint_problem_dir(
     // 1. Samples: unpaired files and non-contiguous numbering.
     lint_samples(ws, dir, findings)?;
 
-    // Detect Phase 3C package features (`interactor.cpp` and `[[subtask]]`) for non-blocking
-    // statement section hints.
-    let has_interactor = !is_snapshot
-        && ws
-            .resolve(dir)
-            .ok()
-            .is_some_and(|p| xcpc_judge::find_interactor_source(&p).is_some());
+    // Detect Phase 3C / functional grader package features (`interactor.cpp`, `grader/grader.*`,
+    // and `[[subtask]]`) for non-blocking statement section & header hints.
+    let resolved_dir = (!is_snapshot).then(|| ws.resolve(dir).ok()).flatten();
+    let has_interactor = resolved_dir
+        .as_ref()
+        .is_some_and(|p| xcpc_judge::find_interactor_source(p).is_some());
+    let has_grader = resolved_dir
+        .as_ref()
+        .is_some_and(|p| xcpc_judge::find_grader_source(p).is_some());
+    let has_grader_headers = resolved_dir
+        .as_ref()
+        .is_some_and(|p| !xcpc_judge::find_grader_headers(p).is_empty());
     let has_subtasks = !is_snapshot && has_subtasks;
+
+    if has_grader && !has_grader_headers {
+        findings.push(Finding {
+            severity: Severity::Warning,
+            code: code::MISSING_GRADER_HEADER.to_owned(),
+            message: "functional grader (grader/grader.cpp) has no header files (*.h / *.hpp) in grader/ for contestants to #include".to_owned(),
+            file: Some(format!("{dir}/grader")),
+            line: None,
+            column: None,
+        });
+    }
 
     // 2. Statements (`statement.md`, `statement.zh.md`, `statement.en.md`):
     //    check images (`missing_image`), I/O sections (`missing_io_section`),
-    //    interactive protocol section (`missing_interaction_section`), and subtasks section
+    //    interactive/implementation section (`missing_interaction_section`), and subtasks section
     //    (`missing_subtasks_section`).
     for name in ["statement.md", "statement.zh.md", "statement.en.md"] {
         let rel = format!("{dir}/{name}");
@@ -293,6 +310,7 @@ fn lint_problem_dir(
                 &text,
                 true,
                 has_interactor,
+                has_grader,
                 has_subtasks,
                 findings,
             )?;
@@ -310,6 +328,7 @@ fn lint_problem_dir(
                 dir,
                 &editorial_rel,
                 &text,
+                false,
                 false,
                 false,
                 false,
@@ -486,6 +505,27 @@ fn markdown_options() -> Options {
 }
 
 #[allow(clippy::too_many_arguments)]
+fn is_implementation_or_interaction_heading(title: &str) -> bool {
+    if recognize_section(title) == Some(SectionKind::Known("interaction")) {
+        return true;
+    }
+    let norm = title.trim().to_ascii_lowercase();
+    matches!(
+        norm.as_str(),
+        "实现细节"
+            | "交互方式"
+            | "交互协议"
+            | "函数接口"
+            | "接口说明"
+            | "implementation details"
+            | "implementation"
+            | "interaction"
+            | "interaction protocol"
+            | "function interface"
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 fn lint_markdown_file(
     ws: &Workspace,
     problem_dir: &str,
@@ -493,6 +533,7 @@ fn lint_markdown_file(
     text: &str,
     check_io_sections: bool,
     has_interactor: bool,
+    has_grader: bool,
     has_subtasks: bool,
     findings: &mut Vec<Finding>,
 ) -> Result<(), Error> {
@@ -511,6 +552,9 @@ fn lint_markdown_file(
             }
             Event::End(TagEnd::Heading(_)) => {
                 if let Some(title) = active_heading.take() {
+                    if is_implementation_or_interaction_heading(&title) {
+                        has_interaction = true;
+                    }
                     match recognize_section(&title) {
                         Some(SectionKind::Known("input")) => has_input = true,
                         Some(SectionKind::Known("output")) => has_output = true,
@@ -547,7 +591,25 @@ fn lint_markdown_file(
 
     if check_io_sections {
         if !has_interaction {
-            if has_interactor {
+            if has_interactor && has_grader {
+                findings.push(Finding {
+                    severity: Severity::Warning,
+                    code: code::MISSING_INTERACTION_SECTION.to_owned(),
+                    message: "functional interactive problem (grader/ + interactor.cpp) is missing an implementation or interaction section (e.g. ## 实现细节 / ## 交互方式 / ## Implementation Details / ## Interaction)".to_owned(),
+                    file: Some(file_rel.to_owned()),
+                    line: None,
+                    column: None,
+                });
+            } else if has_grader {
+                findings.push(Finding {
+                    severity: Severity::Warning,
+                    code: code::MISSING_INTERACTION_SECTION.to_owned(),
+                    message: "functional interactive problem (grader/grader.cpp) is missing an implementation or interaction section (e.g. ## 实现细节 / ## 函数接口 / ## Implementation Details)".to_owned(),
+                    file: Some(file_rel.to_owned()),
+                    line: None,
+                    column: None,
+                });
+            } else if has_interactor {
                 findings.push(Finding {
                     severity: Severity::Warning,
                     code: code::MISSING_INTERACTION_SECTION.to_owned(),
@@ -1121,6 +1183,9 @@ mod tests {
             compiler: None,
             checker: "wcmp".to_owned(),
             interactive: false,
+            grader: None,
+            sample_grader: None,
+            grader_headers: Vec::new(),
             runs: 1,
             subtasks: Vec::new(),
             total_score: None,
@@ -1320,6 +1385,87 @@ mod tests {
         assert!(
             without_pkg.is_empty(),
             "skip_package_freshness should omit package_* findings: {without_pkg:#?}"
+        );
+    }
+
+    #[test]
+    fn functional_grader_section_and_header_warnings() {
+        let (dir, ws) = scratch_ws();
+
+        // 1. Functional grader without headers and without implementation section ->
+        //    emits both `missing_grader_header` and `missing_interaction_section` (non-blocking),
+        //    and does NOT emit `missing_io_section`.
+        write_problem(dir.path(), "func", "实现一个函数。\n", None);
+        fs::create_dir_all(dir.path().join("problems/func/grader")).unwrap();
+        fs::write(
+            dir.path().join("problems/func/grader/grader.cpp"),
+            "int main() { return 0; }\n",
+        )
+        .unwrap();
+
+        let f1 = lint_problem(&ws, "func", &LintOptions::default()).unwrap();
+        assert!(
+            f1.iter()
+                .any(|f| !f.is_error() && f.code == code::MISSING_GRADER_HEADER),
+            "{f1:#?}"
+        );
+        assert!(
+            f1.iter()
+                .any(|f| !f.is_error() && f.code == code::MISSING_INTERACTION_SECTION),
+            "{f1:#?}"
+        );
+        assert!(
+            !f1.iter().any(|f| f.code == code::MISSING_IO_SECTION),
+            "{f1:#?}"
+        );
+
+        // 2. Dual-process (`grader/grader.cpp` + `interactor.cpp`) missing section ->
+        //    emits EXACTLY ONE merged `missing_interaction_section` warning (no duplicates).
+        fs::write(
+            dir.path().join("problems/func/interactor.cpp"),
+            "int main() { return 0; }\n",
+        )
+        .unwrap();
+        let f_dual = lint_problem(&ws, "func", &LintOptions::default()).unwrap();
+        let inter_count = f_dual
+            .iter()
+            .filter(|f| f.code == code::MISSING_INTERACTION_SECTION)
+            .count();
+        assert_eq!(
+            inter_count, 1,
+            "expected exactly 1 merged warning: {f_dual:#?}"
+        );
+
+        // 3. Adding `grader/func.h` and `## 实现细节` clears both warnings.
+        fs::write(
+            dir.path().join("problems/func/grader/func.h"),
+            "#pragma once\nint solve();\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("problems/func/statement.md"),
+            "描述。\n\n## 实现细节\n\n实现 `solve()`。\n",
+        )
+        .unwrap();
+        let f_clean = lint_problem(&ws, "func", &LintOptions::default()).unwrap();
+        assert!(
+            !f_clean.iter().any(|f| f.code == code::MISSING_GRADER_HEADER
+                || f.code == code::MISSING_INTERACTION_SECTION),
+            "{f_clean:#?}"
+        );
+
+        // 4. English `## Implementation Details` also clears the warning.
+        fs::write(
+            dir.path().join("problems/func/statement.md"),
+            "Statement.\n\n## Implementation Details\n\nImplement `solve()`.\n",
+        )
+        .unwrap();
+        let f_en = lint_problem(&ws, "func", &LintOptions::default()).unwrap();
+        assert!(
+            !f_en
+                .iter()
+                .any(|f| f.code == code::MISSING_INTERACTION_SECTION),
+            "{f_en:#?}"
         );
     }
 }

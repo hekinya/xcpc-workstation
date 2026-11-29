@@ -996,6 +996,9 @@ fn seed_verified_report(ws_root: &std::path::Path, slug: &str) {
         compiler: None,
         checker: "wcmp".to_owned(),
         interactive: false,
+        grader: None,
+        sample_grader: None,
+        grader_headers: Vec::new(),
         runs: 1,
         subtasks: Vec::new(),
         total_score: None,
@@ -1877,4 +1880,144 @@ fn mcp_manual_training_log_and_list_editorials() {
     let ro_eds = ro.call_tool("list_training_editorials", json!({}));
     assert_ne!(ro_eds["isError"], true, "{ro_eds}");
     assert_eq!(ro_eds["structuredContent"]["total"], 2);
+}
+
+#[test]
+fn mcp_functional_grader_init_inspect_build_and_write_problem() {
+    let dir = tempfile::tempdir().unwrap();
+    xcpc_storage::init_workspace(dir.path()).unwrap();
+
+    let prob = dir.path().join("problems/guess-fn");
+    fs::create_dir_all(&prob).unwrap();
+    fs::write(
+        prob.join("problem.toml"),
+        "title = \"Guess Function\"\n\n[limits]\ntime = \"2s\"\nmemory = \"256MB\"\n",
+    )
+    .unwrap();
+    fs::write(
+        prob.join("statement.md"),
+        "函数式交互。\n\n## 实现细节\n\n实现接口函数。\n",
+    )
+    .unwrap();
+
+    let mut client = McpClient::spawn(dir.path(), false);
+
+    // 1. `sample_grader: true` without `grader: true` is rejected cleanly.
+    let bad_init = client.call_tool(
+        "init_package",
+        json!({ "id": "guess-fn", "sample_grader": true }),
+    );
+    assert_eq!(err_code(&bad_init), "invalid_arguments");
+
+    // 2. `init_package` with `grader: true, sample_grader: true` scaffolds `grader/` files.
+    let init = client.call_tool(
+        "init_package",
+        json!({ "id": "guess-fn", "grader": true, "sample_grader": true }),
+    );
+    assert_ne!(init["isError"], true, "{init}");
+    let init_sc = &init["structuredContent"];
+    assert_eq!(init_sc["ok"], true);
+    let created: Vec<&str> = init_sc["created_files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(created.contains(&"grader/grader.cpp"), "{created:?}");
+    assert!(created.contains(&"grader/sample_grader.cpp"), "{created:?}");
+    assert!(created.contains(&"grader/guess_fn.h"), "{created:?}");
+
+    // 3. `inspect_package` surfaces `grader`, `sample_grader`, `grader_headers`.
+    let insp = client.call_tool("inspect_package", json!({ "id": "guess-fn" }));
+    assert_ne!(insp["isError"], true, "{insp}");
+    let insp_sc = &insp["structuredContent"];
+    assert_eq!(insp_sc["grader"], "grader/grader.cpp");
+    assert_eq!(insp_sc["sample_grader"], "grader/sample_grader.cpp");
+    assert_eq!(insp_sc["grader_headers"], json!(["grader/guess_fn.h"]));
+
+    // 4. `build_package` in `verify` mode succeeds and includes `sample_grader_compile` gate.
+    let build = client.call_tool(
+        "build_package",
+        json!({ "id": "guess-fn", "mode": "verify" }),
+    );
+    assert_ne!(build["isError"], true, "{build}");
+    let bsc = &build["structuredContent"];
+    assert_eq!(bsc["ok"], true, "{bsc}");
+    assert_eq!(bsc["verified"], true, "{bsc}");
+    assert_eq!(bsc["grader"], "grader/grader.cpp");
+    assert_eq!(bsc["sample_grader"], "grader/sample_grader.cpp");
+    assert_eq!(bsc["grader_headers"], json!(["grader/guess_fn.h"]));
+    assert!(
+        bsc["gates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|g| g["id"] == "sample_grader_compile" && g["status"] == "pass"),
+        "expected passing sample_grader_compile gate: {bsc}"
+    );
+
+    // 5. `write_problem` allows writing whitelisted `grader/` files (`grader.cpp`, `sample_grader.cpp`, `*.h`/`*.hpp`).
+    let write_ok = client.call_tool(
+        "write_problem",
+        json!({
+            "id": "guess-fn",
+            "files": {
+                "grader/extra.hpp": "#pragma once\ninline int extra_helper() { return 42; }\n",
+            },
+        }),
+    );
+    assert_ne!(write_ok["isError"], true, "{write_ok}");
+    assert!(prob.join("grader/extra.hpp").is_file());
+
+    let insp2 = client.call_tool("inspect_package", json!({ "id": "guess-fn" }));
+    assert_eq!(
+        insp2["structuredContent"]["grader_headers"],
+        json!(["grader/extra.hpp", "grader/guess_fn.h"])
+    );
+
+    // 6. `write_problem` rejects path traversal and disallowed files under `grader/`.
+    for bad_path in [
+        "grader/../escape.h",
+        "grader/nested/sub.h",
+        "grader/evil.sh",
+        "grader/arbitrary.cpp",
+        "grader/.hidden.h",
+    ] {
+        let res = client.call_tool(
+            "write_problem",
+            json!({
+                "id": "guess-fn",
+                "files": { bad_path: "// bad\n" },
+            }),
+        );
+        assert_eq!(
+            res["isError"], true,
+            "expected write_problem to reject {bad_path:?}: {res}"
+        );
+    }
+
+    // 7. `--read-only` rejects `init_package`, `build_package`, and `write_problem` on `grader/`,
+    //    while still allowing `inspect_package`.
+    let mut ro = McpClient::spawn(dir.path(), true);
+    let ro_insp = ro.call_tool("inspect_package", json!({ "id": "guess-fn" }));
+    assert_ne!(ro_insp["isError"], true, "{ro_insp}");
+    assert_eq!(ro_insp["structuredContent"]["grader"], "grader/grader.cpp");
+
+    let ro_init = ro.call_tool("init_package", json!({ "id": "guess-fn", "grader": true }));
+    assert_eq!(err_code(&ro_init), "read_only");
+
+    let ro_build = ro.call_tool(
+        "build_package",
+        json!({ "id": "guess-fn", "mode": "verify" }),
+    );
+    assert_eq!(err_code(&ro_build), "read_only");
+
+    let ro_write = ro.call_tool(
+        "write_problem",
+        json!({
+            "id": "guess-fn",
+            "files": { "grader/extra.hpp": "// blocked\n" },
+        }),
+    );
+    assert_eq!(err_code(&ro_write), "read_only");
 }

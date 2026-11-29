@@ -74,7 +74,7 @@ title: MCP 服务接入
    - 比赛或 TRD 一旦冻结即进入只读状态，解冻必须由人工在桌面端 GUI 或终端 `xcpc contest unfreeze` / `xcpc trd unfreeze` 中二次确认执行。
 2. **工作区路径沙箱与写入白名单**：
    - 所有写入操作均采用「临时文件 + 原子重命名（atomic rename）」，防止半写入损坏文件。
-   - 严禁路径穿越（`..` 或越出工作区根目录的符号链接）；`write_problem` 与 `write_snippet` 仅允许写入白名单内的相对路径（如 `problem.toml`、`statement*.md`、`editorial.md`、`samples/*`、`solutions/*`、`generators/*`、`tests/*`、`checker.cpp`、`validator.cpp`、`interactor.cpp` 等）。
+   - 严禁路径穿越（`..` 或越出工作区根目录的符号链接）；`write_problem` 与 `write_snippet` 仅允许写入白名单内的相对路径（如 `problem.toml`、`statement*.md`、`editorial.md`、`samples/*`、`solutions/*`、`generators/*`、`tests/*`、`checker.cpp`、`validator.cpp`、`interactor.cpp`、`grader/grader.{cpp,17.cpp,20.cpp,23.cpp}`、`grader/sample_grader.{cpp,17.cpp,20.cpp,23.cpp}`、`grader/<name>.{h,hpp}` 等）。
    - `bundle_code` 严格限制在工作区内部路径或算法模板 slug 内展开，不可读取宿主机任意文件。
    - `import_polygon` 强制检查 `.zip` 扩展名、Zip Slip 与解压体量上限，并拒绝覆盖已有题目 slug。
 3. **并发写冲突检测与引用保护**：
@@ -125,11 +125,11 @@ title: MCP 服务接入
 
 | 工具名 | 只读 | 说明与核心参数 |
 | :--- | :---: | :--- |
-| `inspect_package` | 是 | 只读查看题目构建包全景：文件清单、交互/多轮通信/OI 子任务配置、展开测试点、验收新鲜度、门禁状态与下一步建议（`id`） |
+| `inspect_package` | 是 | 只读查看题目构建包全景：文件清单（含 `grader`、`sample_grader`、`grader_headers`）、交互/多轮通信/OI 子任务配置、展开测试点、验收新鲜度、门禁状态与下一步建议（`id`） |
 | `inspect_test_case` | 是 | 安全查看指定测试点的生成命令、文件大小、行数与有界首尾预览（`id`, `test`, 可选 `head_lines`, `tail_lines`），避免撑爆上下文 |
-| `init_package` | 否 | 生成题目构建脚手架，不覆盖已有文件（`id`, 可选 `interactive`, `runs`, `subtasks`） |
-| `build_package` | 否 | 编译组件并执行测试矩阵（`id`, `mode: "debug" \| "verify" \| "sanitize"`, 可选 `tests`, `solutions`, `jobs`, `contest`） |
-| `stress_package` | 否 | 有界随机对拍（支持传统题、交互题与多轮通信），首个反例落盘 `tests/stress-<n>.in`（`id`, `gen`, 可选 `args`, `solutions`, `max_iter`, `timeout`） |
+| `init_package` | 否 | 生成题目构建脚手架，不覆盖已有文件（`id`, 可选 `grader`, `sample_grader`, `interactive`, `runs`, `subtasks`） |
+| `build_package` | 否 | 编译组件并执行测试矩阵（自动联编 `grader/grader.cpp`，`verify` 含 `sample_grader_compile` 门禁；`id`, `mode: "debug" \| "verify" \| "sanitize"`, 可选 `tests`, `solutions`, `jobs`, `contest`） |
+| `stress_package` | 否 | 有界随机对拍（支持传统题、交互题、函数式 `grader/` 联编与多轮通信），首个反例落盘 `tests/stress-<n>.in`（`id`, `gen`, 可选 `args`, `solutions`, `max_iter`, `timeout`） |
 | `audit_contest` | 是 | 只读执行整场比赛验题体检，聚合验收新鲜度、时限余量、数据体量、解法覆盖与 `xcpc-lint` 风险标记（`id`） |
 | `run_external_solution` | 是 | 在临时目录零污染试跑外部 `.cpp` 或验题人目录（`target: "problem" \| "contest"`, `id`, `path`/`paths`, 可选 `auto_build`, `jobs`）；`auto_build: true` 在 `--read-only` 下被拒绝 |
 | `import_polygon` | 否 | 导入 Polygon 题目或比赛 `.zip` 归档（`zip_path`, 可选 `id`, `group`, `no_auto_group`） |

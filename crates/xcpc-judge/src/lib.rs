@@ -39,19 +39,22 @@ pub use external::{
 pub use ops::{
     AddedTestInfo, InitPackageOptions, InitPackageResult, PackageFiles, PackageInspection,
     PackageSolutionInfo, PackageSourceKind, StressOptions, StressResult, TestCasePreview,
-    add_generator_test, add_hand_test, create_package_source, delete_generator, delete_interactor,
-    delete_self_test, delete_solution, delete_subtask, init_package, init_package_with_options,
-    inspect_package, inspect_package_in, inspect_test_case, normalize_dirty_inputs,
-    remove_test_rule, set_package_checker, set_package_runs, set_solution_config,
-    set_solution_scoring, set_test_subtask, stress_package, update_generator_test, upsert_subtask,
+    add_generator_test, add_hand_test, create_package_source, delete_generator, delete_grader_dir,
+    delete_interactor, delete_package_source, delete_self_test, delete_solution, delete_subtask,
+    enable_grader_mode, init_package, init_package_with_options, inspect_package,
+    inspect_package_in, inspect_test_case, normalize_dirty_inputs, read_package_source,
+    remove_test_rule, rename_grader_header, set_package_checker, set_package_runs,
+    set_solution_config, set_solution_scoring, set_test_subtask, slug_to_c_ident, stress_package,
+    update_generator_test, upsert_subtask, validate_package_source_rel_path, write_package_source,
 };
 pub use package::{
     CheckerSpec, DiscoveredSolution, ExpandedTest, PackageFreshness, TestSource, build_dir_for,
     check_dirty_inputs, check_package_freshness, check_package_freshness_in, compute_package_hash,
     compute_package_hash_in, contest_limits_key, discover_solutions, effective_run_limits,
-    expand_tests, find_interactor_source, has_explicit_checker, load_latest_report,
-    load_verified_report, load_verified_report_in, report_path_for, resolve_checker_spec,
-    sanitizer_report_path_for, verified_report_path_for, verified_report_path_in,
+    expand_tests, find_grader_headers, find_grader_source, find_interactor_source,
+    find_sample_grader_source, has_explicit_checker, load_latest_report, load_verified_report,
+    load_verified_report_in, report_path_for, resolve_checker_spec, sanitizer_report_path_for,
+    verified_report_path_for, verified_report_path_in,
 };
 pub use report::{
     BuildMode, BuildReport, DirtyInputIssue, GateResult, GateStatus, InteractionTranscript,
@@ -77,8 +80,9 @@ pub use snippet_verify::{
 };
 pub use subtask::{SubtaskValidation, validate_subtask_config};
 pub use toolchain::{
-    CompileDiagnostic, CompileFailure, CompilerKind, CppStd, DetectedCompiler, InstallCommand,
-    SourceLanguage, ToolchainStatus, detect_toolchain, linux_install_commands,
-    parse_compiler_diagnostics, probe_sanitizer_support, resolve_active_compiler,
-    validate_compiler_path,
+    CompileDiagnostic, CompileFailure, CompilerKind, CppStd, DetectedCompiler, GraderLinkSpec,
+    InstallCommand, SourceLanguage, ToolchainStatus, compile_linked_cached,
+    compile_linked_cached_sanitized, compile_linked_to_path, detect_toolchain,
+    linux_install_commands, parse_compiler_diagnostics, probe_sanitizer_support,
+    resolve_active_compiler, validate_compiler_path,
 };

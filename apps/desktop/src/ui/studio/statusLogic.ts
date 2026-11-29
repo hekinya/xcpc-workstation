@@ -5,8 +5,8 @@
 import { locale, t } from "../i18n";
 import { errorCopy, errorDetails } from "../logic";
 import type { UiError } from "../store";
-import type { GateResultData, SingleStatusKind } from "./buildLogic";
-import { humanizeCheckText, isMissingCompilerError } from "./buildLogic";
+import type { CompileFailureData, GateResultData, SingleStatusKind } from "./buildLogic";
+import { compileFailureJumpTarget, humanizeCheckText, isMissingCompilerError } from "./buildLogic";
 import type { StatusItem, StatusMarkKind, StatusModel } from "./StatusSlot";
 import type { ContestAuditReportData, ExternalSubmissionResultData, ProblemAuditRowData } from "./readinessLogic";
 
@@ -20,7 +20,7 @@ export interface ProblemStatusInput {
   status: { kind: SingleStatusKind; issueCount: number };
   failedGates: readonly GateResultData[];
   warnGates: readonly GateResultData[];
-  compileFailures: readonly { source_path: string }[];
+  compileFailures: readonly Pick<CompileFailureData, "source_path" | "target" | "diagnostics">[];
   /** The last action's error (a failed start, a failed file write…). */
   error?: UiError;
   isZh: boolean;
@@ -87,12 +87,18 @@ export function problemStatusModel(input: ProblemStatusInput, actions: ProblemSt
     case "ready":
       return { mark: "passed", label: t("status.passed"), items: [], reminders };
     case "issues": {
+      const hasSampleGraderGate = input.failedGates.some((g) => g.id === "sample_grader_compile");
       const items: StatusItem[] = [
-        ...input.compileFailures.map((cf) => ({
-          id: `compile:${cf.source_path}`,
-          text: t("status.compileFailed", { file: cf.source_path }),
-          onGo: actions.openFile ? () => actions.openFile!(cf.source_path) : undefined,
-        })),
+        ...input.compileFailures
+          .filter((cf) => !(hasSampleGraderGate && cf.target === "sample_grader"))
+          .map((cf) => {
+            const jumpFile = compileFailureJumpTarget(cf);
+            return {
+              id: `compile:${jumpFile}`,
+              text: t("status.compileFailed", { file: jumpFile }),
+              onGo: actions.openFile ? () => actions.openFile!(jumpFile) : undefined,
+            };
+          }),
         ...input.failedGates.filter((g) => g.id !== "compile" || input.compileFailures.length === 0).map(gateItem),
       ];
       return {
@@ -130,6 +136,7 @@ export function markForPackageStatus(status: string | null | undefined): StatusM
 }
 
 export type JudgeMode = "standard" | "custom" | "interactive";
+export type SubmissionMode = "standalone" | "function";
 
 /** How answers are judged: built-in comparison, a custom checker, or an interactor. */
 export function judgeModeOf(interactive: boolean, checker: string | null | undefined): JudgeMode {
@@ -137,9 +144,20 @@ export function judgeModeOf(interactive: boolean, checker: string | null | undef
   return checker === "checker.cpp" ? "custom" : "standard";
 }
 
-/** The 题型 summary next to the sidebar entry: 「传统」「交互　两轮　子任务 100 分」 (spaced, no separators; design-system §1.4). */
-export function problemTypeSummary(input: { interactive: boolean; runs: number; subtaskScore: number | null }): string {
-  const parts = [input.interactive ? t("build.type.interactive") : t("build.type.standard")];
+/** The 题型 summary next to the sidebar entry: 「传统」「函数实现」「函数实现　交互　两轮　子任务 100 分」 (spaced, no separators; design-system §1.4). */
+export function problemTypeSummary(input: {
+  interactive: boolean;
+  grader?: boolean;
+  runs: number;
+  subtaskScore: number | null;
+}): string {
+  const parts: string[] = [];
+  if (input.grader) {
+    parts.push(t("build.type.function"));
+    if (input.interactive) parts.push(t("build.type.interactive"));
+  } else {
+    parts.push(input.interactive ? t("build.type.interactive") : t("build.type.standard"));
+  }
   if (input.runs >= 2) parts.push(runsLabel(input.runs));
   if (input.subtaskScore != null) parts.push(t("build.type.subtasksScore", { score: input.subtaskScore }));
   return parts.join(locale() === "zh-CN" ? "　" : "  ");
@@ -243,6 +261,7 @@ export function sanitizerTargetName(target: string, mainSolution?: string): stri
   if (target.startsWith("validator")) return t("build.tree.validator");
   if (target.startsWith("checker")) return t("build.tree.checker");
   if (target.startsWith("interactor")) return t("build.tree.interactor");
+  if (target.startsWith("grader")) return t("build.tree.grader");
   return target;
 }
 

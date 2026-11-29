@@ -1645,3 +1645,173 @@ int main() {
     assert!(dj_entries.contains_key("data/secret/01.in"));
     assert!(dj_entries.contains_key("data/secret/02.in"));
 }
+
+#[test]
+fn export_hydro_and_domjudge_functional_grader_single_and_dual_process() {
+    if xcpc_judge::detect_toolchain(None).active.is_none() {
+        return;
+    }
+    let tmp = TempDir::new().unwrap();
+    let ws = init_workspace(tmp.path()).unwrap();
+
+    // 1. Single-process functional grader with sample_grader.cpp -> Hydro + DOMjudge.
+    let slug = "func-single";
+    let meta = ProblemMeta {
+        title: "Functional Single".into(),
+        ..Default::default()
+    };
+    ws.save_problem_meta(slug, &meta).unwrap();
+    ws.write(
+        &format!("problems/{slug}/statement.zh.md"),
+        "函数式交互题。\n\n## 实现细节\n\n实现 `guess(int n)`。\n".as_bytes(),
+    )
+    .unwrap();
+    xcpc_judge::init_package_with_options(
+        &ws,
+        slug,
+        &xcpc_judge::InitPackageOptions {
+            interactive: false,
+            grader: true,
+            sample_grader: true,
+            runs: None,
+            subtasks: false,
+        },
+    )
+    .unwrap();
+
+    let build_res = xcpc_judge::build_package(
+        &ws,
+        slug,
+        &BuildOptions {
+            mode: BuildMode::Verify,
+            ..Default::default()
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(build_res.verified, "gates={:?}", build_res.gates);
+
+    let hydro_zip = tmp.path().join("func-single-hydro.zip");
+    let hydro_res = export_oj_package(
+        &ws,
+        &ExportTarget::Problem(slug.to_owned()),
+        &ExportOjOptions {
+            format: OjFormat::Hydro,
+            output_path: hydro_zip.clone(),
+            force: false,
+            language: None,
+        },
+    )
+    .unwrap();
+    let hydro_warns: Vec<&str> = hydro_res.warnings.iter().map(|w| w.code.as_str()).collect();
+    assert!(
+        hydro_warns.contains(&"hydro_functional_grader_compile_hint"),
+        "{hydro_warns:?}"
+    );
+    let hydro_entries = read_zip_entries(&hydro_zip);
+    assert!(hydro_entries.contains_key("testdata/grader.cpp"));
+    assert!(hydro_entries.contains_key("testdata/func_single.h"));
+    assert!(hydro_entries.contains_key("additional_file/func_single.h"));
+    assert!(hydro_entries.contains_key("additional_file/sample_grader.cpp"));
+    let cfg = String::from_utf8(hydro_entries["testdata/config.yaml"].0.clone()).unwrap();
+    assert!(cfg.contains("type: default\n"), "{cfg}");
+    assert!(
+        cfg.contains("user_extra_files:\n  - grader.cpp\n  - func_single.h\n"),
+        "{cfg}"
+    );
+
+    // DOMjudge export does not block packaging, emits `domjudge_functional_grader_unsupported`.
+    let dj_zip = tmp.path().join("func-single-dj.zip");
+    let dj_res = export_oj_package(
+        &ws,
+        &ExportTarget::Problem(slug.to_owned()),
+        &ExportOjOptions {
+            format: OjFormat::Domjudge,
+            output_path: dj_zip.clone(),
+            force: false,
+            language: None,
+        },
+    )
+    .unwrap();
+    let dj_warns: Vec<&str> = dj_res.warnings.iter().map(|w| w.code.as_str()).collect();
+    assert!(
+        dj_warns.contains(&"domjudge_functional_grader_unsupported"),
+        "{dj_warns:?}"
+    );
+    let dj_entries = read_zip_entries(&dj_zip);
+    assert!(dj_entries.contains_key("data/secret/01.in"));
+
+    // 2. Dual-process (`grader/grader.cpp` + `interactor.cpp`) -> Hydro preserves `type: interactive`.
+    let dual_slug = "func-dual";
+    let dual_meta = ProblemMeta {
+        title: "Functional Dual".into(),
+        ..Default::default()
+    };
+    ws.save_problem_meta(dual_slug, &dual_meta).unwrap();
+    ws.write(
+        &format!("problems/{dual_slug}/statement.zh.md"),
+        "双进程函数式交互题。\n\n## 实现细节\n\n实现 `guess(int n)`。\n".as_bytes(),
+    )
+    .unwrap();
+    xcpc_judge::init_package_with_options(
+        &ws,
+        dual_slug,
+        &xcpc_judge::InitPackageOptions {
+            interactive: true,
+            grader: true,
+            sample_grader: true,
+            runs: None,
+            subtasks: false,
+        },
+    )
+    .unwrap();
+    let dual_build = xcpc_judge::build_package(
+        &ws,
+        dual_slug,
+        &BuildOptions {
+            mode: BuildMode::Verify,
+            ..Default::default()
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(dual_build.verified, "gates={:?}", dual_build.gates);
+
+    let dual_hydro_zip = tmp.path().join("func-dual-hydro.zip");
+    let dual_hydro_res = export_oj_package(
+        &ws,
+        &ExportTarget::Problem(dual_slug.to_owned()),
+        &ExportOjOptions {
+            format: OjFormat::Hydro,
+            output_path: dual_hydro_zip.clone(),
+            force: false,
+            language: None,
+        },
+    )
+    .unwrap();
+    assert!(
+        dual_hydro_res
+            .warnings
+            .iter()
+            .any(|w| w.code == "hydro_functional_grader_compile_hint")
+    );
+    let dual_entries = read_zip_entries(&dual_hydro_zip);
+    assert!(dual_entries.contains_key("testdata/interactor.cpp"));
+    assert!(dual_entries.contains_key("testdata/testlib.h"));
+    assert!(dual_entries.contains_key("testdata/grader.cpp"));
+    assert!(dual_entries.contains_key("testdata/func_dual.h"));
+    assert!(dual_entries.contains_key("additional_file/func_dual.h"));
+    assert!(dual_entries.contains_key("additional_file/sample_grader.cpp"));
+    let dual_cfg = String::from_utf8(dual_entries["testdata/config.yaml"].0.clone()).unwrap();
+    assert!(dual_cfg.contains("type: interactive\n"), "{dual_cfg}");
+    assert!(
+        dual_cfg.contains("interactor: interactor.cpp\n"),
+        "{dual_cfg}"
+    );
+    assert!(
+        dual_cfg.contains("user_extra_files:\n  - grader.cpp\n  - func_dual.h\n"),
+        "{dual_cfg}"
+    );
+}

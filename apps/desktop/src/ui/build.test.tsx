@@ -5,6 +5,7 @@ import {
   canInlineEditTest,
   cellTimeMs,
   cellVisualStyle,
+  compileFailureJumpTarget,
   computeOnboardingChecklist,
   countTestsInRule,
   customOverrideInputValue,
@@ -21,12 +22,14 @@ import {
   formatStdTimeRatio,
   groupMatrixRowsBySubtask,
   groupTestRows,
+  hasGraderEnabled,
   hasInvalidCxxOverride,
   humanizeCheckText,
   isCellVerdictAnomaly,
   isMissingCompilerError,
   isPackageIncomplete,
   isRowAnomalous,
+  listGraderFileTabs,
   matchSelfTestResult,
   matrixCellKey,
   mergeLiveMatrixCells,
@@ -36,6 +39,7 @@ import {
   parseScoreExpectInput,
   partitionGates,
   problemSlugFromDiagnosticFile,
+  resolveActiveGraderFile,
   resolveEffectiveSafetyMargin,
   resolveSingleStatusBadge,
   resolveSolutionHeaderSpecs,
@@ -722,5 +726,95 @@ describe("Phase 3C interactive, multi-run, and OI subtask helpers", () => {
         { interactor: "interactor.cpp" },
       ),
     ).toEqual({ kind: "open_file", relPath: "interactor.cpp" });
+  });
+
+  test("grader file tabs, visibility, and jump-to-file for sample_grader_compile and linked compile failures", () => {
+    expect(hasGraderEnabled(undefined)).toBe(false);
+    expect(
+      hasGraderEnabled({
+        problem_id: "a",
+        has_package: true,
+        package_hash: "h",
+        freshness: { status: "unverified" },
+        checker: "wcmp",
+        files: { validator: "validator.cpp" },
+        expanded_tests: [],
+      }),
+    ).toBe(false);
+
+    const ins = {
+      problem_id: "guess",
+      has_package: true,
+      package_hash: "h",
+      freshness: { status: "unverified" },
+      checker: "wcmp",
+      grader: "grader/grader.cpp",
+      sample_grader: "grader/sample_grader.cpp",
+      grader_headers: ["grader/guess.h", "grader/util.hpp"],
+      files: {
+        validator: "validator.cpp",
+        grader: "grader/grader.cpp",
+        sample_grader: "grader/sample_grader.cpp",
+        grader_headers: ["grader/guess.h", "grader/util.hpp"],
+      },
+      expanded_tests: [],
+    };
+    expect(hasGraderEnabled(ins)).toBe(true);
+    const tabs = listGraderFileTabs(ins);
+    expect(tabs).toEqual([
+      { relPath: "grader/grader.cpp", fileName: "grader.cpp", role: "judge_grader" },
+      { relPath: "grader/guess.h", fileName: "guess.h", role: "header" },
+      { relPath: "grader/util.hpp", fileName: "util.hpp", role: "header" },
+      { relPath: "grader/sample_grader.cpp", fileName: "sample_grader.cpp", role: "sample_grader" },
+    ]);
+    expect(resolveActiveGraderFile(tabs, "grader/guess.h")).toBe("grader/guess.h");
+    expect(resolveActiveGraderFile(tabs, "grader/missing.h")).toBe("grader/grader.cpp");
+
+    expect(
+      nextActionForCheck(
+        {
+          id: "sample_grader_compile",
+          title: "样例交互库编译",
+          status: "fail",
+          message: "编译失败",
+          file: "grader/sample_grader.cpp",
+        },
+        undefined,
+        ins.files,
+      ),
+    ).toEqual({ kind: "open_file", relPath: "grader/sample_grader.cpp" });
+
+    expect(
+      nextActionForCheck(
+        {
+          id: "sample_grader_compile",
+          title: "样例交互库编译",
+          status: "fail",
+          message: "编译失败",
+          file: "grader/guess.h",
+        },
+        undefined,
+        ins.files,
+      ),
+    ).toEqual({ kind: "open_file", relPath: "grader/guess.h" });
+
+    expect(
+      compileFailureJumpTarget({
+        source_path: "solutions/std.cpp",
+        diagnostics: [{ file: "grader/grader.cpp", line: 12, column: 5, severity: "error", message: "bad" }],
+      }),
+    ).toBe("grader/grader.cpp");
+    expect(
+      compileFailureJumpTarget({
+        source_path: "solutions/std.cpp",
+        diagnostics: [{ file: "grader/guess.h", line: 3, column: 1, severity: "error", message: "bad" }],
+      }),
+    ).toBe("grader/guess.h");
+    expect(
+      compileFailureJumpTarget({
+        source_path: "solutions/std.cpp",
+        diagnostics: [],
+      }),
+    ).toBe("solutions/std.cpp");
   });
 });

@@ -106,6 +106,8 @@
 | 非法询问（越界下标、重复元素、非法操作符）未及时终止或误放行 | 在 `interactor.cpp` 中严格用 `ouf.readInt(L, R)` + `ensuref`/`quitf(_wa, ...)` 校验，并写错解验证 |
 | 选手假设非自适应（用固定随机化/探测顺序偷鸡），或自适应交互器自相矛盾 | 自适应题写 `wa_non_adaptive.cpp` 验证被反杀；同时用对拍验证交互器结束时仍存在合法隐藏解 |
 | 多组交互未读完上一组确认信号或漏清空状态 | 多测交互中安排相邻两组规模与答案差异极大的用例 |
+| 函数式双进程交互中选手向 `stdout` 打印调试信息污染协议流 | 在 `grader/grader.cpp` 中用 `dup`/`dup2` 隔离协议流，并写错解或调试输出用例验证协议鲁棒性 |
+| 函数式交互修改 `grader/*.h` 后漏同步 `grader/sample_grader.cpp` 或引发 ODR/命名空间冲突 | 依托 `--strict` 的 `sample_grader_compile` 硬门禁；禁止在 `grader/*.h` 中使用 `using namespace std;`，交互库内部状态置于匿名命名空间 |
 
 ---
 

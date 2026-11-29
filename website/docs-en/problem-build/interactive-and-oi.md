@@ -4,7 +4,7 @@ title: Interactive, Multi-Run & OI Subtasks
 
 # Interactive, Multi-Run & OI Subtasks
 
-Beyond traditional batch problems, XCPC Workstation natively supports stdio interactive problems, multi-run communication problems (`runs = N`), and OI subtask scoring with dependency DAGs and partial scores. All of these run directly in the local native process runner out of the box.
+Beyond traditional batch problems, XCPC Workstation natively supports stdio interactive problems, functional interactive problems using `grader/` (single-process and dual-process modes), multi-run communication problems (`runs = N`), and OI subtask scoring with dependency DAGs and partial scores. All of these run directly in the local native process runner out of the box.
 
 ## stdio Interactive Problems
 
@@ -33,6 +33,73 @@ Instead of connecting the interactor and solution processes directly via raw OS 
 2. **Bidirectional Interaction Transcript**:
    - The proxy threads record exchanged lines in real time with direction (`→` / `←`) and run index, using a bounded head/tail window (keeping up to 30 leading and 30 trailing lines, capped at 512 characters per line) while tracking omitted line counts and total bytes in each direction so heavy interactions never exhaust memory.
    - On `WA`, `ILE`, or `RE`, you can inspect the **Interaction Transcript** directly in the desktop **Diagnostics** panel or CLI JSON report to pinpoint protocol mismatches or deadlocks.
+
+## Functional Interactive Problems (`grader/`)
+
+In functional interactive problems, contestants do not write `main()`. Instead, they `#include` problem headers and implement the specified C++ functions, while the build engine compiles and links the judge grader with each solution. This mode follows **convention over configuration** and requires no new mandatory fields in `problem.toml`.
+
+### `grader/` Directory Layout and Automatic Detection
+
+```text
+problems/<slug>/
+├── problem.toml
+├── statement.md
+├── validator.cpp
+├── checker.cpp                 # Optional; custom checker for single-process or two-stage verification
+├── interactor.cpp              # Optional; combined with grader/ to form dual-process functional interaction
+├── grader/                     # Presence of grader.cpp automatically enables linked functional mode
+│   ├── grader.cpp              # Judge grader (supports grader.{17,20,23}.cpp), linked in judging
+│   ├── <name>.h                # 1..N Headers (*.h / *.hpp), automatically exposed via -I grader/
+│   └── sample_grader.cpp       # Optional; Sample grader (supports sample_grader.{17,20,23}.cpp)
+└── solutions/
+    └── std.cpp                 # No main(); implements the interface declared in Headers
+```
+
+- **Discovery priority**: The engine looks for the judge grader in the fixed order `grader/grader.cpp`, `grader/grader.20.cpp`, `grader/grader.23.cpp`, `grader/grader.17.cpp` (same priority for `sample_grader`), and collects all top-level `.h` / `.hpp` files under `grader/` in lexicographical order as **Headers**.
+- **`samples/` auto-include skipped**: Whenever a judge grader exists, `samples/*.in` files are not automatically added as leading test cases (matching `interactor.cpp`). Declare any runnable sample input explicitly via `[[test]]`.
+- **Zero-config scaffolding**:
+
+```bash
+# Single-process functional interactive scaffold (grader/<slug_ident>.h, grader/grader.cpp, functional std.cpp & wa.cpp)
+xcpc package init guess-fn --grader
+
+# Also generate grader/sample_grader.cpp for contestant local debugging
+xcpc package init guess-fn --grader --sample-grader
+
+# Dual-process functional interactive scaffold (interactor.cpp + protocol-proxy grader/grader.cpp)
+xcpc package init guess-dual --grader --interactive --sample-grader
+```
+
+In the desktop authoring panel's **Problem Type** settings, use the orthogonal **Submission** control to switch between **Standalone** and **Function**. When **Function** is enabled, the sidebar displays the **Grader** entry for managing the **Judge grader** (`grader.cpp`), **Headers** (`*.h` / `*.hpp`), and optional **Sample grader** (`sample_grader.cpp`).
+
+### Orthogonal Single-Process vs. Dual-Process Matrix
+
+`grader/grader.cpp` composes orthogonally with `interactor.cpp`, `[package].runs`, and `[[subtask]]`:
+
+| Judge grader (`grader/grader.cpp`) | Interactor (`interactor.cpp`) | Problem Semantics | Linked Contestant Binary | Judging Pipeline |
+| :---: | :---: | :--- | :--- | :--- |
+| Absent | Absent | Traditional batch (`runs >= 2`: chained multi-run) | `solution.cpp` | `[package].checker` (default `wcmp`) |
+| Absent | Present | stdio interactive (`runs >= 2`: stdio multi-run communication) | `solution.cpp` | `interactor.cpp` (optional two-stage `checker`) |
+| **Present** | **Absent** | **Single-process functional interactive** | `grader/grader.cpp` + `solution.cpp` | `[package].checker` (default `wcmp` or custom `checker.cpp`) |
+| **Present** | **Present** | **Dual-process functional interactive** (`runs >= 2`: dual-process functional communication) | `grader/grader.cpp` + `solution.cpp` | `interactor.cpp` (optional two-stage `checker`), reusing dual-pipe proxy, `ILE` detection, and bidirectional transcript |
+
+Both functional modes combine freely with `[[subtask]]` and `quitp` partial scoring.
+
+### Linked Compilation, Header Isolation, and Strict Verification Gate
+
+1. **Separate translation units and header isolation**:
+   - The engine compiles the judge grader and solution as two separate translation units: `<cxx> <flags> -I <problem>/grader <grader_cpp> <solution_cpp> -o <bin>`.
+   - Solution compilation passes **only** `-I <problem>/grader` — never the problem root or `testlib.h` — keeping judge components isolated from contestant code.
+   - When the judge grader and solution specify different C++ standard suffixes, the engine negotiates `max(grader_std, solution_std)`.
+2. **Caching and end-to-end integration**:
+   - Level 1 compilation cache keys include the judge grader, all `grader/*.{h,hpp}` paths and contents, and the solution source. Modifying any header or grader immediately invalidates the cache and updates `package_hash`.
+   - Bounded stress testing (`xcpc package stress`), ASan/UBSan checks (`--sanitize`), and external tester trial runs (`verify-external`) automatically link against `grader/grader.cpp` with `-I grader/`.
+3. **Sample grader compile gate (`sample_grader_compile`)**:
+   - When `grader/sample_grader.cpp` exists, it is **never** executed on test cases. Under strict verification (`--strict`), the engine links `grader/sample_grader.cpp` with the primary `std` solution using `-I <problem>/grader` (compile-only).
+   - If a header signature changes without updating the sample grader, `sample_grader_compile` fails and blocks `verified`.
+4. **Statement lint and external OJ export**:
+   - `xcpc-lint` emits non-blocking warnings when a judge grader is present but `statement.md` lacks an implementation/interaction section (merged into a single warning if `interactor.cpp` is also present) or when `grader/` contains no `.h`/`.hpp` headers.
+   - **Hydro** export copies the judge grader and headers into `testdata/` (writing `user_extra_files` in `testdata/config.yaml`), places headers and the optional sample grader into `additional_file/` for contestant download, and emits `hydro_functional_grader_compile_hint`. **DOMjudge** export does not block packaging and emits `domjudge_functional_grader_unsupported`.
 
 ## Multi-Run Communication Problems (`runs = N`)
 

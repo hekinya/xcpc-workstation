@@ -1461,6 +1461,28 @@ impl Preview {
             .into()
     }
 
+    /// Scaffolds a problem package with full options (`interactive`, `grader`, `sample_grader`, `runs`, `subtasks`).
+    pub fn init_package_with_full_options(
+        &self,
+        slug: String,
+        interactive: bool,
+        grader: bool,
+        sample_grader: bool,
+        runs: Option<u32>,
+        subtasks: bool,
+    ) -> PackageInitResultJs {
+        self.app
+            .init_package_with_full_options(
+                slug,
+                interactive,
+                grader,
+                sample_grader,
+                runs,
+                subtasks,
+            )
+            .into()
+    }
+
     /// Spawns a background thread to run `xcpc_judge::build_package` (`"debug"` or
     /// `"verify"`) with optional test/solution subset filters.
     pub fn start_package_build(
@@ -1546,7 +1568,8 @@ impl Preview {
     }
 
     /// Creates a new boilerplate package source file (`solution`, `generator`, `validator`,
-    /// `custom_checker`, `validator_self_test_valid`, `validator_self_test_invalid`).
+    /// `custom_checker`, `interactor`, `grader`, `sample_grader`, `grader_header`,
+    /// `validator_self_test_valid`, `validator_self_test_invalid`).
     pub fn create_package_source(
         &self,
         slug: String,
@@ -1629,6 +1652,51 @@ impl Preview {
     /// Deletes `interactor.cpp` (or versioned C++ variants) from `problems/<slug>/`.
     pub fn delete_interactor(&self, slug: String) -> ActionResult {
         self.app.delete_interactor(slug).into()
+    }
+
+    /// Enables functional grader mode for `slug`, creating `grader/grader.cpp` (stub if
+    /// `interactor.cpp` exists) and `grader/<slug_ident>.h` if absent.
+    pub fn enable_grader_mode(&self, slug: String) -> PackageInitResultJs {
+        self.app.enable_grader_mode(slug).into()
+    }
+
+    /// Safely removes the entire `grader/` directory inside `problems/<slug>/`.
+    pub fn delete_grader_dir(&self, slug: String) -> ActionResult {
+        self.app.delete_grader_dir(slug).into()
+    }
+
+    /// Reads a validated package source file inside `problems/<slug>/` (including `grader/`).
+    pub fn read_package_source(&self, slug: String, rel_path: String) -> PackageFileContentJs {
+        self.app.read_package_source(slug, rel_path).into()
+    }
+
+    /// Atomically writes a validated package source file inside `problems/<slug>/` (including `grader/`).
+    pub fn write_package_source(
+        &self,
+        slug: String,
+        rel_path: String,
+        content: String,
+    ) -> ActionResult {
+        self.app
+            .write_package_source(slug, rel_path, content)
+            .into()
+    }
+
+    /// Safely deletes a validated package source file inside `problems/<slug>/` (including `grader/`).
+    pub fn delete_package_source(&self, slug: String, rel_path: String) -> ActionResult {
+        self.app.delete_package_source(slug, rel_path).into()
+    }
+
+    /// Safely renames a grader header (`grader/<old>.{h,hpp}`) to `grader/<new_name>`.
+    pub fn rename_grader_header(
+        &self,
+        slug: String,
+        old_rel_path: String,
+        new_name: String,
+    ) -> PackageCreateResultJs {
+        self.app
+            .rename_grader_header(slug, old_rel_path, new_name)
+            .into()
     }
 
     /// Updates `[package].runs` in `problem.toml` (`null` or `1` returns to single-run default).

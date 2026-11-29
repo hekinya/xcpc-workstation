@@ -27,8 +27,9 @@ use crate::cache::{JudgeCache, write_atomic};
 use crate::error::{JudgeError, Result, io_err};
 use crate::package::{
     CheckerSpec, DiscoveredSolution, ExpandedTest, TestSource, compute_package_hash,
-    discover_solutions, expand_tests, find_generator_source, find_interactor_source,
-    find_validator_source, has_explicit_checker, resolve_checker_spec, sanitizer_report_path_for,
+    discover_solutions, expand_tests, find_generator_source, find_grader_source,
+    find_interactor_source, find_validator_source, has_explicit_checker, resolve_checker_spec,
+    sanitizer_report_path_for,
 };
 use crate::report::ProgressEvent;
 use crate::runner::{
@@ -36,8 +37,9 @@ use crate::runner::{
     run_multi_run_process, run_process, run_validator_with_group_and_limits,
 };
 use crate::toolchain::{
-    CompileFailure, CompileResult, CppStd, DetectedCompiler, SourceLanguage,
-    compile_cached_sanitized, probe_sanitizer_support, resolve_active_compiler,
+    CompileFailure, CompileResult, CppStd, DetectedCompiler, GraderLinkSpec, SourceLanguage,
+    compile_cached_sanitized, compile_linked_cached_sanitized, probe_sanitizer_support,
+    resolve_active_compiler,
 };
 
 /// Options controlling `sanitize_package`.
@@ -228,6 +230,7 @@ struct SanCompileTarget {
     language: SourceLanguage,
     source_bytes: Vec<u8>,
     disk_path: Option<PathBuf>,
+    is_solution: bool,
 }
 
 /// Runs ASan + UBSan UB check on a problem package.
@@ -379,6 +382,8 @@ pub fn sanitize_package(
     let mut compile_targets: Vec<SanCompileTarget> = Vec::new();
     let mut target_meta: HashMap<String, (SanitizerTargetKind, String)> = HashMap::new();
 
+    let grader_spec = GraderLinkSpec::from_problem_dir(&prob_dir)?;
+
     if let Some((ref p, ref rel, lang)) = validator_src {
         let bytes = fs::read(p).map_err(|e| io_err(format!("read {}", p.display()), e))?;
         compile_targets.push(SanCompileTarget {
@@ -387,6 +392,7 @@ pub fn sanitize_package(
             language: lang,
             source_bytes: bytes,
             disk_path: Some(p.clone()),
+            is_solution: false,
         });
         target_meta.insert(
             "validator".to_owned(),
@@ -402,6 +408,7 @@ pub fn sanitize_package(
             language: lang,
             source_bytes: bytes,
             disk_path: Some(p.clone()),
+            is_solution: false,
         });
         target_meta.insert(
             "interactor".to_owned(),
@@ -421,6 +428,7 @@ pub fn sanitize_package(
                     language: SourceLanguage::Cpp { std: CppStd::Cpp20 },
                     source_bytes: src.as_bytes().to_vec(),
                     disk_path: None,
+                    is_solution: false,
                 });
             }
             CheckerSpec::Custom { path, display_name } => {
@@ -434,6 +442,7 @@ pub fn sanitize_package(
                     language: lang,
                     source_bytes: bytes,
                     disk_path: Some(path.clone()),
+                    is_solution: false,
                 });
                 target_meta.insert(
                     "checker".to_owned(),
@@ -458,6 +467,7 @@ pub fn sanitize_package(
                 language: lang,
                 source_bytes: bytes,
                 disk_path: Some(p),
+                is_solution: false,
             });
             target_meta.insert(id, (SanitizerTargetKind::Generator, rel));
         }
@@ -476,6 +486,7 @@ pub fn sanitize_package(
                 language: s.language,
                 source_bytes: bytes,
                 disk_path: Some(s.source_path.clone()),
+                is_solution: true,
             });
             target_meta.insert(id, (SanitizerTargetKind::Solution, s.source_rel.clone()));
         }
@@ -491,16 +502,32 @@ pub fn sanitize_package(
             compile_targets
                 .par_iter()
                 .map(|t| {
-                    let res = compile_cached_sanitized(
-                        &cache,
-                        &compiler,
-                        t.language,
-                        &t.id,
-                        &t.display_path,
-                        &t.source_bytes,
-                        t.disk_path.as_deref(),
-                        &testlib,
-                    );
+                    let res = if t.is_solution
+                        && let Some(ref grader) = grader_spec
+                        && let Some(sol_disk_path) = t.disk_path.as_deref()
+                    {
+                        compile_linked_cached_sanitized(
+                            &cache,
+                            &compiler,
+                            grader,
+                            t.language,
+                            &t.id,
+                            &t.display_path,
+                            &t.source_bytes,
+                            sol_disk_path,
+                        )
+                    } else {
+                        compile_cached_sanitized(
+                            &cache,
+                            &compiler,
+                            t.language,
+                            &t.id,
+                            &t.display_path,
+                            &t.source_bytes,
+                            t.disk_path.as_deref(),
+                            &testlib,
+                        )
+                    };
                     let completed = done_compile.fetch_add(1, Ordering::Relaxed) + 1;
                     emit(ProgressEvent::Compiling {
                         target: t.id.clone(),
@@ -1179,7 +1206,7 @@ pub fn sanitize_packages_batch(
                 continue;
             }
         };
-        if !problem.meta.has_package_in_dir(&prob_dir) {
+        if !problem.meta.has_package_in_dir(&prob_dir) && find_grader_source(&prob_dir).is_none() {
             let item = BatchBuildItemResult {
                 problem_id: slug.clone(),
                 status: BatchBuildItemStatus::Skipped,

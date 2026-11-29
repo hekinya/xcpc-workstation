@@ -18,9 +18,9 @@ use crate::error::{JudgeError, Result, io_err};
 use crate::package::{
     CheckerSpec, DiscoveredSolution, ExpandedTest, TestSource, build_dir_for, check_dirty_inputs,
     compute_package_hash_in, contest_limits_key, discover_solutions, effective_run_limits,
-    expand_tests, find_generator_source, find_interactor_source, find_validator_source,
-    has_explicit_checker, load_latest_report, report_path_for, resolve_checker_spec,
-    verified_report_path_in,
+    expand_tests, find_generator_source, find_grader_headers, find_grader_source,
+    find_interactor_source, find_validator_source, has_explicit_checker, load_latest_report,
+    report_path_for, resolve_checker_spec, verified_report_path_in,
 };
 use crate::report::{
     BuildMode, BuildReport, GateResult, GateStatus, InteractionTranscript, MatrixCell,
@@ -32,7 +32,8 @@ use crate::runner::{
 };
 use crate::subtask::{evaluate_solution_subtasks, validate_subtask_config};
 use crate::toolchain::{
-    CompileFailure, CompileResult, CppStd, SourceLanguage, compile_cached, resolve_active_compiler,
+    CompileFailure, CompileResult, CppStd, GraderLinkSpec, SourceLanguage, compile_cached,
+    compile_linked_cached, resolve_active_compiler,
 };
 
 /// Options controlling `build_package`.
@@ -241,7 +242,7 @@ pub fn build_packages_batch(
             }
         };
 
-        if !problem.meta.has_package_in_dir(&prob_dir) {
+        if !problem.meta.has_package_in_dir(&prob_dir) && find_grader_source(&prob_dir).is_none() {
             let item = BatchBuildItemResult {
                 problem_id: slug.clone(),
                 status: BatchBuildItemStatus::Skipped,
@@ -420,6 +421,7 @@ struct CompileTarget {
     language: SourceLanguage,
     source_bytes: Vec<u8>,
     disk_path: Option<PathBuf>,
+    is_solution: bool,
 }
 
 /// Builds and/or strictly verifies a problem package.
@@ -474,6 +476,14 @@ pub fn build_package(
 
     let interactor_src = find_interactor_source(&prob_dir);
     let is_interactive = interactor_src.is_some();
+    let grader_spec = GraderLinkSpec::from_problem_dir(&prob_dir)?;
+    let sample_grader_spec = GraderLinkSpec::from_sample_grader(&prob_dir)?;
+    let grader_rel = grader_spec.as_ref().map(|g| g.grader_rel.clone());
+    let sample_grader_rel = sample_grader_spec.as_ref().map(|g| g.grader_rel.clone());
+    let grader_headers: Vec<String> = find_grader_headers(&prob_dir)
+        .into_iter()
+        .map(|(_, rel)| rel)
+        .collect();
     let runs = problem.meta.run_count();
     let use_checker = !is_interactive || has_explicit_checker(&prob_dir, &problem.meta);
     let checker_spec = resolve_checker_spec(&prob_dir, &problem.meta)?;
@@ -557,6 +567,7 @@ pub fn build_package(
             language: lang,
             source_bytes: bytes,
             disk_path: Some(p.clone()),
+            is_solution: false,
         });
     }
 
@@ -568,6 +579,7 @@ pub fn build_package(
             language: lang,
             source_bytes: bytes,
             disk_path: Some(p.clone()),
+            is_solution: false,
         });
     }
 
@@ -582,6 +594,7 @@ pub fn build_package(
                     language: SourceLanguage::Cpp { std: CppStd::Cpp20 },
                     source_bytes: src.as_bytes().to_vec(),
                     disk_path: None,
+                    is_solution: false,
                 });
             }
             CheckerSpec::Custom { path, display_name } => {
@@ -595,6 +608,7 @@ pub fn build_package(
                     language: lang,
                     source_bytes: bytes,
                     disk_path: Some(path.clone()),
+                    is_solution: false,
                 });
             }
         }
@@ -614,22 +628,28 @@ pub fn build_package(
                 language: lang,
                 source_bytes: bytes,
                 disk_path: Some(p),
+                is_solution: false,
             });
         }
     }
 
     // Solutions to compile: always include main_sol (needed to produce .ans) plus selected solutions.
     let mut sol_ids_seen = HashSet::new();
+    let mut main_sol_bytes = Vec::new();
     for s in std::iter::once(&main_sol).chain(selected_solutions.iter()) {
         if sol_ids_seen.insert(s.name.clone()) {
             let bytes = fs::read(&s.source_path)
                 .map_err(|e| io_err(format!("read {}", s.source_path.display()), e))?;
+            if s.name == main_sol.name {
+                main_sol_bytes = bytes.clone();
+            }
             compile_targets.push(CompileTarget {
                 id: format!("sol:{}", s.name),
                 display_path: s.source_rel.clone(),
                 language: s.language,
                 source_bytes: bytes,
                 disk_path: Some(s.source_path.clone()),
+                is_solution: true,
             });
         }
     }
@@ -644,16 +664,32 @@ pub fn build_package(
             compile_targets
                 .par_iter()
                 .map(|t| {
-                    let res = compile_cached(
-                        &cache,
-                        &compiler,
-                        t.language,
-                        &t.id,
-                        &t.display_path,
-                        &t.source_bytes,
-                        t.disk_path.as_deref(),
-                        &testlib,
-                    );
+                    let res = if t.is_solution
+                        && let Some(ref grader) = grader_spec
+                        && let Some(sol_disk_path) = t.disk_path.as_deref()
+                    {
+                        compile_linked_cached(
+                            &cache,
+                            &compiler,
+                            grader,
+                            t.language,
+                            &t.id,
+                            &t.display_path,
+                            &t.source_bytes,
+                            sol_disk_path,
+                        )
+                    } else {
+                        compile_cached(
+                            &cache,
+                            &compiler,
+                            t.language,
+                            &t.id,
+                            &t.display_path,
+                            &t.source_bytes,
+                            t.disk_path.as_deref(),
+                            &testlib,
+                        )
+                    };
                     let completed = done_compile.fetch_add(1, Ordering::Relaxed) + 1;
                     emit(ProgressEvent::Compiling {
                         target: t.id.clone(),
@@ -683,11 +719,18 @@ pub fn build_package(
         for f in &compile_failures {
             diagnostics.push(format!("compile error in {} ({})", f.target, f.source_path));
         }
+        let first_file = compile_failures.first().map(|f| {
+            f.diagnostics
+                .iter()
+                .find_map(|d| d.file.clone())
+                .unwrap_or_else(|| f.source_path.clone())
+        });
         let gates = vec![GateResult {
             id: "compile".to_owned(),
             title: "编译通过".to_owned(),
             status: GateStatus::Fail,
             message: format!("{} 个目标编译失败", compile_failures.len()),
+            file: first_file,
         }];
         let report = BuildReport {
             problem_id: slug.to_owned(),
@@ -700,6 +743,9 @@ pub fn build_package(
             compiler: Some(compiler),
             checker: checker_display,
             interactive: is_interactive,
+            grader: grader_rel,
+            sample_grader: sample_grader_rel,
+            grader_headers,
             runs,
             subtasks: subtask_val.summaries,
             total_score: has_subtasks.then_some(subtask_val.total_score),
@@ -726,6 +772,24 @@ pub fn build_package(
         });
         return Ok(report);
     }
+
+    // Optional sample grader compile check (compile-only, never executed).
+    let sample_grader_compile_result: Option<std::result::Result<(), CompileFailure>> =
+        if let Some(ref sample_grader) = sample_grader_spec {
+            let res = compile_linked_cached(
+                &cache,
+                &compiler,
+                sample_grader,
+                main_sol.language,
+                "sample_grader",
+                &sample_grader.grader_rel,
+                &main_sol_bytes,
+                &main_sol.source_path,
+            );
+            Some(res.map(|_| ()))
+        } else {
+            None
+        };
 
     check_cancel()?;
 
@@ -1484,7 +1548,62 @@ pub fn build_package(
         title: "编译通过".to_owned(),
         status: GateStatus::Pass,
         message: format!("{} 个目标全部编译通过", compiled.len()),
+        file: None,
     });
+
+    // 1b. Optional sample grader compile gate (hard error blocking `verified`).
+    if let Some(sg_res) = sample_grader_compile_result {
+        let sg_rel = sample_grader_rel
+            .clone()
+            .unwrap_or_else(|| "grader/sample_grader.cpp".to_owned());
+        match sg_res {
+            Ok(()) => {
+                gates.push(GateResult {
+                    id: "sample_grader_compile".to_owned(),
+                    title: "样例交互库编译".to_owned(),
+                    status: GateStatus::Pass,
+                    message: format!("{} 与标程 {} 联合编译通过", sg_rel, main_sol.name),
+                    file: Some(sg_rel),
+                });
+            }
+            Err(fail) => {
+                let jump_file = fail
+                    .diagnostics
+                    .iter()
+                    .find_map(|d| d.file.clone())
+                    .unwrap_or_else(|| sg_rel.clone());
+                let first_msg = fail
+                    .diagnostics
+                    .iter()
+                    .find(|d| d.severity == "error" || d.severity == "fatal error")
+                    .map(|d| d.message.clone())
+                    .or_else(|| {
+                        fail.stderr
+                            .lines()
+                            .find(|l| !l.trim().is_empty())
+                            .map(|l| l.trim().to_owned())
+                    })
+                    .unwrap_or_else(|| "联合编译失败".to_owned());
+                diagnostics.push(format!(
+                    "sample_grader compile error ({jump_file}): {first_msg}"
+                ));
+                compile_failures.push(fail);
+                gates.push(GateResult {
+                    id: "sample_grader_compile".to_owned(),
+                    title: "样例交互库编译".to_owned(),
+                    status: GateStatus::Fail,
+                    message: format!(
+                        "样例交互库 {} 与标程 {} 联合编译失败：{}",
+                        sg_rel, main_sol.name, first_msg
+                    ),
+                    file: Some(jump_file),
+                });
+                next_steps.push(format!(
+                    "同步更新 {sg_rel} 以匹配头文件与标程接口，确保下发给选手的样例交互库可正常编译。"
+                ));
+            }
+        }
+    }
 
     // 2. Validator exists + self-tests.
     let val_valid_tests: Vec<&SelfTestResult> = self_tests
@@ -1509,6 +1628,7 @@ pub fn build_package(
             title: "校验器与自测".to_owned(),
             status,
             message: "缺少 validator.cpp".to_owned(),
+            file: None,
         });
         next_steps.push(
             "编写 validator.cpp 并添加 tests/validator/{valid,invalid}/ 自测用例。".to_owned(),
@@ -1519,6 +1639,7 @@ pub fn build_package(
             title: "校验器与自测".to_owned(),
             status: GateStatus::Fail,
             message: "部分 validator 自测用例未通过".to_owned(),
+            file: None,
         });
         next_steps.push("修复失败的 validator 或 tests/validator/ 自测用例。".to_owned());
     } else if val_valid_tests.is_empty() || val_invalid_tests.is_empty() {
@@ -1532,6 +1653,7 @@ pub fn build_package(
             title: "校验器与自测".to_owned(),
             status,
             message: "校验器缺少自测用例（需要至少 1 组有效和 1 组无效用例）".to_owned(),
+            file: None,
         });
         next_steps
             .push("在 tests/validator/valid/ 与 invalid/ 各添加至少 1 组自测用例。".to_owned());
@@ -1545,6 +1667,7 @@ pub fn build_package(
                 val_valid_tests.len(),
                 val_invalid_tests.len()
             ),
+            file: None,
         });
     }
 
@@ -1571,6 +1694,7 @@ pub fn build_package(
                 title: "评测器自测".to_owned(),
                 status: GateStatus::Fail,
                 message: "部分自定义 checker 自测未通过".to_owned(),
+                file: None,
             });
             next_steps.push("修复自定义 checker.cpp 或 tests/checker/ 自测用例。".to_owned());
         } else if chk_ok.is_empty() || chk_wa.is_empty() {
@@ -1585,6 +1709,7 @@ pub fn build_package(
                 status,
                 message: "自定义评测器缺少自测用例（需要至少 1 组通过和 1 组不通过用例）"
                     .to_owned(),
+                file: None,
             });
             next_steps.push("在 tests/checker/ 添加至少 1 组 ok-* 与 1 组 wa-* 自测。".to_owned());
         } else {
@@ -1597,6 +1722,7 @@ pub fn build_package(
                     chk_ok.len(),
                     chk_wa.len()
                 ),
+                file: None,
             });
         }
     } else if !use_checker {
@@ -1605,6 +1731,7 @@ pub fn build_package(
             title: "交互器判定".to_owned(),
             status: GateStatus::Skip,
             message: "交互题由 interactor.cpp 直接判定（通过标程与错解验证）".to_owned(),
+            file: None,
         });
     } else {
         gates.push(GateResult {
@@ -1612,6 +1739,7 @@ pub fn build_package(
             title: "内置评测器".to_owned(),
             status: GateStatus::Skip,
             message: format!("使用内置标准校验器 {}", checker_spec.display_name()),
+            file: None,
         });
     }
 
@@ -1626,6 +1754,7 @@ pub fn build_package(
                 title: "子任务配置".to_owned(),
                 status: GateStatus::Fail,
                 message: subtask_val.errors.join("；"),
+                file: None,
             });
             next_steps.push(
                 "修复 [[subtask]] 配置（检查依赖环、未知 ID、空子任务与未归属测试点）。".to_owned(),
@@ -1636,6 +1765,7 @@ pub fn build_package(
                 title: "子任务配置".to_owned(),
                 status: GateStatus::Warn,
                 message: subtask_val.warnings.join("；"),
+                file: None,
             });
         } else {
             gates.push(GateResult {
@@ -1647,6 +1777,7 @@ pub fn build_package(
                     subtask_val.summaries.len(),
                     subtask_val.total_score
                 ),
+                file: None,
             });
         }
     }
@@ -1658,6 +1789,7 @@ pub fn build_package(
             title: "手写数据格式".to_owned(),
             status: GateStatus::Pass,
             message: "未发现 CRLF、BOM 或缺少末尾换行".to_owned(),
+            file: None,
         });
     } else {
         gates.push(GateResult {
@@ -1668,6 +1800,7 @@ pub fn build_package(
                 "{} 个手写输入文件存在格式问题（CRLF、BOM 或缺少末尾换行）",
                 dirty_inputs.len()
             ),
+            file: None,
         });
         next_steps.push("清理手写数据文件中的 CRLF、UTF-8 BOM 或补全末尾换行符。".to_owned());
     }
@@ -1687,6 +1820,7 @@ pub fn build_package(
             } else {
                 "存在未通过 validator 的测试数据".to_owned()
             },
+            file: None,
         });
     }
 
@@ -1704,6 +1838,7 @@ pub fn build_package(
         } else {
             "存在判定与 expect 不符的解法".to_owned()
         },
+        file: None,
     });
 
     // 7. Std slowest time <= 50% of time limit.
@@ -1723,6 +1858,7 @@ pub fn build_package(
             "标程最慢 {}ms / {}ms（{margin_pct:.0}%）",
             safety_margin.std_max_time_ms, safety_margin.time_limit_ms
         ),
+        file: None,
     });
     if !std_within_margin {
         next_steps.push("优化标程或评估时限设置，使标程最慢耗时不超过时限的 50%。".to_owned());
@@ -1751,6 +1887,7 @@ pub fn build_package(
             title: "参考解与错解".to_owned(),
             status: GateStatus::Warn,
             message: format!("建议补充：{}", missing.join("、")),
+            file: None,
         });
     } else {
         gates.push(GateResult {
@@ -1758,6 +1895,7 @@ pub fn build_package(
             title: "参考解与错解".to_owned(),
             status: GateStatus::Pass,
             message: "已包含独立参考解与错解".to_owned(),
+            file: None,
         });
     }
 
@@ -1811,6 +1949,9 @@ pub fn build_package(
         compiler: Some(compiler),
         checker: checker_display,
         interactive: is_interactive,
+        grader: grader_rel,
+        sample_grader: sample_grader_rel,
+        grader_headers,
         runs,
         subtasks: subtask_val.summaries,
         total_score: has_subtasks.then_some(subtask_val.total_score),

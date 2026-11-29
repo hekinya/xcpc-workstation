@@ -3332,7 +3332,9 @@ impl State {
         };
         ws.resolve(&format!("problems/{slug}"))
             .ok()
-            .is_some_and(|dir| meta.has_package_in_dir(&dir))
+            .is_some_and(|dir| {
+                meta.has_package_in_dir(&dir) || xcpc_judge::find_grader_source(&dir).is_some()
+            })
     }
 
     #[cfg(test)]
@@ -3414,13 +3416,25 @@ impl State {
     }
 
     pub fn init_package(&self, slug: &str) -> PackageInitResultJs {
-        self.init_package_with_options(slug, false, None, false)
+        self.init_package_with_full_options(slug, false, false, false, None, false)
     }
 
     pub fn init_package_with_options(
         &self,
         slug: &str,
         interactive: bool,
+        runs: Option<u32>,
+        subtasks: bool,
+    ) -> PackageInitResultJs {
+        self.init_package_with_full_options(slug, interactive, false, false, runs, subtasks)
+    }
+
+    pub fn init_package_with_full_options(
+        &self,
+        slug: &str,
+        interactive: bool,
+        grader: bool,
+        sample_grader: bool,
         runs: Option<u32>,
         subtasks: bool,
     ) -> PackageInitResultJs {
@@ -3443,6 +3457,8 @@ impl State {
         }
         let opts = xcpc_judge::InitPackageOptions {
             interactive,
+            grader,
+            sample_grader,
             runs,
             subtasks,
         };
@@ -3933,6 +3949,9 @@ impl State {
             "validator_self_test_invalid" => {
                 xcpc_judge::PackageSourceKind::ValidatorSelfTestInvalid
             }
+            "grader" => xcpc_judge::PackageSourceKind::Grader,
+            "sample_grader" => xcpc_judge::PackageSourceKind::SampleGrader,
+            "grader_header" => xcpc_judge::PackageSourceKind::GraderHeader,
             other => {
                 return PackageCreateResultJs {
                     ok: false,
@@ -4208,6 +4227,188 @@ impl State {
                 ActionResult::ok()
             }
             Err(e) => ActionResult::err(e.code(), e.human_message()),
+        }
+    }
+
+    pub fn enable_grader_mode(&self, slug: &str) -> PackageInitResultJs {
+        let Some(ws) = self.core.lock().unwrap().workspace.clone() else {
+            return PackageInitResultJs {
+                ok: false,
+                code: Some("no_workspace".into()),
+                error: Some("no workspace open".into()),
+                ..Default::default()
+            };
+        };
+        if ws.is_read_only() {
+            return PackageInitResultJs {
+                ok: false,
+                code: Some("read_only".into()),
+                error: Some("workspace is read-only".into()),
+                ..Default::default()
+            };
+        }
+        match xcpc_judge::enable_grader_mode(&ws, slug) {
+            Ok(created_files) => {
+                {
+                    let mut core = self.core.lock().unwrap();
+                    let _ = core.index.refresh_problem(&ws, slug);
+                }
+                self.invalidate_cache();
+                let inspection_json = xcpc_judge::inspect_package(&ws, slug)
+                    .ok()
+                    .and_then(|insp| serde_json::to_string(&insp).ok());
+                PackageInitResultJs {
+                    ok: true,
+                    created_files,
+                    skipped_files: Vec::new(),
+                    updated_problem_toml: false,
+                    inspection_json,
+                    error: None,
+                    code: None,
+                }
+            }
+            Err(e) => PackageInitResultJs {
+                ok: false,
+                code: Some(e.code().into()),
+                error: Some(e.human_message()),
+                ..Default::default()
+            },
+        }
+    }
+
+    pub fn delete_grader_dir(&self, slug: &str) -> ActionResult {
+        let Some(ws) = self.core.lock().unwrap().workspace.clone() else {
+            return ActionResult::err("no_workspace", "no workspace open");
+        };
+        if ws.is_read_only() {
+            return ActionResult::err("read_only", "workspace is read-only");
+        }
+        match xcpc_judge::delete_grader_dir(&ws, slug) {
+            Ok(_) => {
+                {
+                    let mut core = self.core.lock().unwrap();
+                    let _ = core.index.refresh_problem(&ws, slug);
+                }
+                self.invalidate_cache();
+                ActionResult::ok()
+            }
+            Err(e) => ActionResult::err(e.code(), e.human_message()),
+        }
+    }
+
+    pub fn read_package_source(&self, slug: &str, rel_path: &str) -> PackageFileContentJs {
+        let Some(ws) = self.core.lock().unwrap().workspace.clone() else {
+            return PackageFileContentJs {
+                ok: false,
+                code: Some("no_workspace".into()),
+                error: Some("no workspace open".into()),
+                ..Default::default()
+            };
+        };
+        match xcpc_judge::read_package_source(&ws, slug, rel_path) {
+            Ok(content) => {
+                let bytes = content.as_bytes();
+                PackageFileContentJs {
+                    ok: true,
+                    content_hash: content_hash(bytes),
+                    size_bytes: bytes.len() as f64,
+                    content,
+                    too_large: false,
+                    error: None,
+                    code: None,
+                }
+            }
+            Err(e) => PackageFileContentJs {
+                ok: false,
+                code: Some(e.code().into()),
+                error: Some(e.human_message()),
+                ..Default::default()
+            },
+        }
+    }
+
+    pub fn write_package_source(&self, slug: &str, rel_path: &str, content: &str) -> ActionResult {
+        let Some(ws) = self.core.lock().unwrap().workspace.clone() else {
+            return ActionResult::err("no_workspace", "no workspace open");
+        };
+        if ws.is_read_only() {
+            return ActionResult::err("read_only", "workspace is read-only");
+        }
+        match xcpc_judge::write_package_source(&ws, slug, rel_path, content) {
+            Ok(()) => {
+                {
+                    let mut core = self.core.lock().unwrap();
+                    let _ = core.index.refresh_problem(&ws, slug);
+                }
+                self.invalidate_cache();
+                ActionResult::ok()
+            }
+            Err(e) => ActionResult::err(e.code(), e.human_message()),
+        }
+    }
+
+    pub fn delete_package_source(&self, slug: &str, rel_path: &str) -> ActionResult {
+        let Some(ws) = self.core.lock().unwrap().workspace.clone() else {
+            return ActionResult::err("no_workspace", "no workspace open");
+        };
+        if ws.is_read_only() {
+            return ActionResult::err("read_only", "workspace is read-only");
+        }
+        match xcpc_judge::delete_package_source(&ws, slug, rel_path) {
+            Ok(_) => {
+                {
+                    let mut core = self.core.lock().unwrap();
+                    let _ = core.index.refresh_problem(&ws, slug);
+                }
+                self.invalidate_cache();
+                ActionResult::ok()
+            }
+            Err(e) => ActionResult::err(e.code(), e.human_message()),
+        }
+    }
+
+    pub fn rename_grader_header(
+        &self,
+        slug: &str,
+        old_rel_path: &str,
+        new_name: &str,
+    ) -> PackageCreateResultJs {
+        let Some(ws) = self.core.lock().unwrap().workspace.clone() else {
+            return PackageCreateResultJs {
+                ok: false,
+                code: Some("no_workspace".into()),
+                error: Some("no workspace open".into()),
+                ..Default::default()
+            };
+        };
+        if ws.is_read_only() {
+            return PackageCreateResultJs {
+                ok: false,
+                code: Some("read_only".into()),
+                error: Some("workspace is read-only".into()),
+                ..Default::default()
+            };
+        }
+        match xcpc_judge::rename_grader_header(&ws, slug, old_rel_path, new_name) {
+            Ok(rel_path) => {
+                {
+                    let mut core = self.core.lock().unwrap();
+                    let _ = core.index.refresh_problem(&ws, slug);
+                }
+                self.invalidate_cache();
+                PackageCreateResultJs {
+                    ok: true,
+                    rel_path,
+                    error: None,
+                    code: None,
+                }
+            }
+            Err(e) => PackageCreateResultJs {
+                ok: false,
+                code: Some(e.code().into()),
+                error: Some(e.human_message()),
+                ..Default::default()
+            },
         }
     }
 

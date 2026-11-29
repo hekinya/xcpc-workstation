@@ -9,7 +9,7 @@
 
 ### 明确不做（Out of Scope）
 
-- **函数式 Grader 通信题 / 函数式交互题**（`grader.cpp` + `<problem>.h` 头文件链接模式）；
+- **函数式 Grader 通信题 / 函数式交互题**（`grader.cpp` + `<problem>.h` 头文件链接模式；原不在 Phase 3C 范围内，后续已在 [functional-grader-interactive.md](./functional-grader-interactive.md) 中独立规格化并落地）；
 - **提交答案题（Output-only）** 与 **自定义 Judger**；
 - **将 `[[subtask]]` 自动注入题面正文**：`statement.md` 仍为题面单一事实源，不由构建配置篡改题面排版（仅通过 `xcpc-lint` 给出非阻断提示）。
 

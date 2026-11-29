@@ -3260,6 +3260,108 @@ fn phase3c_interactive_runs_subtasks_and_scoring_bridge() {
     assert_eq!(after_del_sub3["subtasks"].as_array().unwrap().len(), 2);
 }
 
+#[test]
+fn functional_grader_app_bridge_crud_and_options() {
+    let dir = TempDir::new("func-grader-app");
+    let preview = Preview::new(None);
+    let info = preview.init_workspace(dir.0.display().to_string(), None);
+    assert!(info.error.is_none());
+    assert!(
+        preview
+            .create_problem("guess-fn".into(), "Guess Function".into())
+            .ok
+    );
+
+    // 1. init_package_with_full_options (grader + sample_grader)
+    let init =
+        preview.init_package_with_full_options("guess-fn".into(), false, true, true, None, false);
+    assert!(init.ok, "init failed: {:?}", init.error);
+    assert!(init.created_files.iter().any(|f| f == "grader/grader.cpp"));
+    assert!(init.created_files.iter().any(|f| f == "grader/guess_fn.h"));
+    assert!(
+        init.created_files
+            .iter()
+            .any(|f| f == "grader/sample_grader.cpp")
+    );
+
+    let insp: JsonValue = preview
+        .inspect_package("guess-fn".into(), None)
+        .inspection_json
+        .parse()
+        .unwrap();
+    assert_eq!(insp["grader"], "grader/grader.cpp");
+    assert_eq!(insp["sample_grader"], "grader/sample_grader.cpp");
+    assert_eq!(
+        insp["grader_headers"],
+        serde_json::json!(["grader/guess_fn.h"])
+    );
+
+    // 2. CRUD: create extra header, read, write, rename, delete, and path escape rejection.
+    let extra =
+        preview.create_package_source("guess-fn".into(), "grader_header".into(), "aux.hpp".into());
+    assert!(extra.ok, "{:?}", extra.error);
+    assert_eq!(extra.rel_path, "grader/aux.hpp");
+
+    let read = preview.read_package_source("guess-fn".into(), "grader/aux.hpp".into());
+    assert!(read.ok && read.content.contains("#pragma once"));
+
+    let wrote = preview.write_package_source(
+        "guess-fn".into(),
+        "grader/aux.hpp".into(),
+        "#pragma once\nint aux_fn();\n".into(),
+    );
+    assert!(wrote.ok, "{:?}", wrote.error);
+    assert!(
+        preview
+            .read_package_source("guess-fn".into(), "grader/aux.hpp".into())
+            .content
+            .contains("aux_fn")
+    );
+
+    let renamed = preview.rename_grader_header(
+        "guess-fn".into(),
+        "grader/aux.hpp".into(),
+        "helper.h".into(),
+    );
+    assert!(renamed.ok, "{:?}", renamed.error);
+    assert_eq!(renamed.rel_path, "grader/helper.h");
+
+    assert!(
+        preview
+            .delete_package_source("guess-fn".into(), "grader/helper.h".into())
+            .ok
+    );
+    assert!(
+        !preview
+            .read_package_source("guess-fn".into(), "../escape.cpp".into())
+            .ok
+    );
+
+    // 3. Disable grader mode (delete_grader_dir) and re-enable (enable_grader_mode).
+    assert!(preview.delete_grader_dir("guess-fn".into()).ok);
+    let insp_off: JsonValue = preview
+        .inspect_package("guess-fn".into(), None)
+        .inspection_json
+        .parse()
+        .unwrap();
+    assert!(insp_off["grader"].is_null());
+
+    let enabled = preview.enable_grader_mode("guess-fn".into());
+    assert!(enabled.ok, "{:?}", enabled.error);
+    assert!(
+        enabled
+            .created_files
+            .iter()
+            .any(|f| f == "grader/grader.cpp")
+    );
+    assert!(
+        enabled
+            .created_files
+            .iter()
+            .any(|f| f == "grader/guess_fn.h")
+    );
+}
+
 // ---- Phase 4A: Training status, URL resolution, Plugins & Sync bridge tests ------------
 
 #[test]

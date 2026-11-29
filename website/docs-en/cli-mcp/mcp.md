@@ -74,7 +74,7 @@ All security boundaries are enforced inside the Rust Core rather than relying on
    - Once finalized, a contest or TRD is strictly read-only. Reopening requires explicit human confirmation in the desktop UI or via `xcpc contest unfreeze` / `xcpc trd unfreeze` in a terminal.
 2. **Workspace Path Sandbox & Write Allowlist**:
    - All file writes use temporary files followed by atomic rename to prevent partial-write corruption.
-   - Path traversal (`..` or symlinks escaping the workspace root) is rejected. `write_problem` and `write_snippet` accept only allowlisted relative paths (such as `problem.toml`, `statement*.md`, `editorial.md`, `samples/*`, `solutions/*`, `generators/*`, `tests/*`, `checker.cpp`, `validator.cpp`, `interactor.cpp`, etc.).
+   - Path traversal (`..` or symlinks escaping the workspace root) is rejected. `write_problem` and `write_snippet` accept only allowlisted relative paths (such as `problem.toml`, `statement*.md`, `editorial.md`, `samples/*`, `solutions/*`, `generators/*`, `tests/*`, `checker.cpp`, `validator.cpp`, `interactor.cpp`, `grader/grader.{cpp,17.cpp,20.cpp,23.cpp}`, `grader/sample_grader.{cpp,17.cpp,20.cpp,23.cpp}`, `grader/<name>.{h,hpp}`, etc.).
    - `bundle_code` is strictly sandboxed to paths inside the workspace or snippet slugs and cannot read arbitrary host files.
    - `import_polygon` enforces `.zip` extensions, Zip Slip checks, and uncompressed size limits, and refuses to overwrite an existing problem slug.
 3. **Concurrent Write Conflict Detection & Reference Protection**:
@@ -125,11 +125,11 @@ The tables below list all 41 tools exposed by `xcpc mcp`, grouped by functional 
 
 | Tool Name | Read-Only | Description & Core Parameters |
 | :--- | :---: | :--- |
-| `inspect_package` | Yes | Read-only package overview: file inventory, interactive/multi-run/OI subtask config, expanded tests, verification freshness, gate status, and next-step guidance (`id`) |
+| `inspect_package` | Yes | Read-only package overview: file inventory (including `grader`, `sample_grader`, `grader_headers`), interactive/multi-run/OI subtask config, expanded tests, verification freshness, gate status, and next-step guidance (`id`) |
 | `inspect_test_case` | Yes | Safely inspect a test case's generator command, byte size, line count, and bounded head/tail preview (`id`, `test`, optional `head_lines`, `tail_lines`) without flooding context |
-| `init_package` | No | Generate problem authoring scaffolding without overwriting existing files (`id`, optional `interactive`, `runs`, `subtasks`) |
-| `build_package` | No | Compile components and run the test matrix (`id`, `mode: "debug" \| "verify" \| "sanitize"`, optional `tests`, `solutions`, `jobs`, `contest`) |
-| `stress_package` | No | Bounded randomized stress testing (supports standard, interactive, and multi-run problems); writes the first counterexample to `tests/stress-<n>.in` (`id`, `gen`, optional `args`, `solutions`, `max_iter`, `timeout`) |
+| `init_package` | No | Generate problem authoring scaffolding without overwriting existing files (`id`, optional `grader`, `sample_grader`, `interactive`, `runs`, `subtasks`) |
+| `build_package` | No | Compile components and run the test matrix (automatically links `grader/grader.cpp`; `verify` includes `sample_grader_compile` gate; `id`, `mode: "debug" \| "verify" \| "sanitize"`, optional `tests`, `solutions`, `jobs`, `contest`) |
+| `stress_package` | No | Bounded randomized stress testing (supports traditional, interactive, functional `grader/`, and multi-run problems); writes the first counterexample to `tests/stress-<n>.in` (`id`, `gen`, optional `args`, `solutions`, `max_iter`, `timeout`) |
 | `audit_contest` | Yes | Read-only contest readiness audit aggregating verification freshness, time-limit margins, data volume, solution coverage, and `xcpc-lint` risk flags (`id`) |
 | `run_external_solution` | Yes | Trial-run external `.cpp` files or a tester directory in a temporary folder without polluting the workspace (`target: "problem" \| "contest"`, `id`, `path`/`paths`, optional `auto_build`, `jobs`); `auto_build: true` is rejected under `--read-only` |
 | `import_polygon` | No | Import a Polygon problem or contest `.zip` archive (`zip_path`, optional `id`, `group`, `no_auto_group`) |

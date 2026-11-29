@@ -52,7 +52,7 @@ XCPC Workstation 内置完整的题目构建、数据校验与多平台导出管
 XCPC Workstation 严格区分**静态检查/出版/导出**与**动态编译/执行**：
 
 - **静态操作零执行**：`xcpc check`、`xcpc package inspect`、比赛定稿（`freeze`）以及 OJ 数据包导出（`xcpc export`）**绝不**编译或执行任何 C++ 代码。
-- **基于内容哈希的新鲜度判定**：系统对 `problem.toml`、校验器、评测器、交互器、`generators/`、`solutions/`、`samples/`、`tests/` 及自定义 `testlib.h` 计算确定性 SHA-256 哈希（`package_hash`），并与 `verified_report.json` 比对，即时得出五种状态：
+- **基于内容哈希的新鲜度判定**：系统对 `problem.toml`、校验器、评测器、交互器、交互库 `grader/`（含头文件与样例交互库）、`generators/`、`solutions/`、`samples/`、`tests/` 及自定义 `testlib.h` 计算确定性 SHA-256 哈希（`package_hash`），并与 `verified_report.json` 比对，即时得出五种状态：
   - `not_a_package`：纯题面条目（无构建包内容）
   - `verified_fresh`：最新严格验收通过，且与当前文件哈希完全一致
   - `stale`：曾通过严格验收，但此后包内文件发生变更
@@ -71,6 +71,9 @@ xcpc package init a-plus-b
 
 # 交互题脚手架（生成 interactor.cpp 与交互版 std.cpp）
 xcpc package init guess-number --interactive
+
+# 函数式交互题脚手架（生成 grader/<slug_ident>.h、grader/grader.cpp 与可选 sample_grader.cpp）
+xcpc package init guess-fn --grader --sample-grader
 
 # 多轮通信题脚手架（在 [package] 中写入 runs = 2）
 xcpc package init encode-decode --interactive --runs 2

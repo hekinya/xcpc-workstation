@@ -4,7 +4,7 @@ title: 交互、通信与 OI 子任务
 
 # 交互、通信与 OI 子任务
 
-除传统题外，XCPC Workstation 原生支持基于标准输入输出（stdio）的交互题、多轮通信题（`runs = N`）以及带依赖 DAG 与部分分的 OI 子任务评判体系。所有能力均在本地原生进程运行器中实现，开箱即用。
+除传统题外，XCPC Workstation 原生支持基于标准输入输出（stdio）的交互题、基于 `grader/` 交互库的函数式交互题（单进程与双进程分离模式）、多轮通信题（`runs = N`）以及带依赖 DAG 与部分分的 OI 子任务评判体系。所有能力均在本地原生进程运行器中实现，开箱即用。
 
 ## stdio 交互题
 
@@ -33,6 +33,73 @@ xcpc package init guess-number --interactive
 2. **双向交互日志（Transcript）**：
    - 代理线程实时按行记录交互双方收发的消息内容、方向（`→` / `←`）与多轮轮次编号，采用有界首尾窗口（保留首尾各最多 30 行、单行最多 512 字符）并统计省略条数及双向总字节数，确保极端大交互量下也不会耗尽内存。
    - 发生 `WA`、`ILE` 或 `RE` 时，可在桌面端诊断面板或 CLI JSON 报告中直接回放双向交互记录，快速定位协议偏差或死锁位置。
+
+## 函数式交互题（交互库 `grader/`）
+
+函数式交互题中，选手不编写 `main()`，而是 `#include` 题目提供的头文件并实现约定的 C++ 接口函数，由构建引擎将评测交互库与选手源码联合编译。该能力采用**约定优于配置**设计，无需在 `problem.toml` 中新增必填字段。
+
+### `grader/` 目录约定与自动识别
+
+```text
+problems/<slug>/
+├── problem.toml
+├── statement.md
+├── validator.cpp
+├── checker.cpp                 # 可选；单进程自定义评测器，或双进程两阶段复判
+├── interactor.cpp              # 可选；与 grader/ 共存即构成双进程函数式交互
+├── grader/                     # 存在 grader.cpp 即自动启用函数式联编模式
+│   ├── grader.cpp              # 评测交互库（支持 grader.{17,20,23}.cpp），参与正式联编
+│   ├── <name>.h                # 1..N 个头文件（*.h / *.hpp），自动加入 -I grader/
+│   └── sample_grader.cpp       # 可选；样例交互库（支持 sample_grader.{17,20,23}.cpp）
+└── solutions/
+    └── std.cpp                 # 不含 main()，实现头文件声明的接口函数
+```
+
+- **自动识别优先级**：按 `grader/grader.cpp` → `grader/grader.20.cpp` → `grader/grader.23.cpp` → `grader/grader.17.cpp` 依次查找评测交互库（`sample_grader` 同理）；扫描 `grader/` 顶层所有 `.h` / `.hpp` 作为头文件列表。
+- **不自动纳入 `samples/`**：只要存在评测交互库，引擎默认跳过 `samples/*.in` 自动加入前序测试点（与 `interactor.cpp` 一致）；如需将可执行的样例输入纳入评测，在 `[[test]]` 中显式声明。
+- **零配置脚手架**：
+
+```bash
+# 单进程函数式交互脚手架（生成 grader/<slug_ident>.h、grader/grader.cpp 及函数版 std.cpp / wa.cpp）
+xcpc package init guess-fn --grader
+
+# 同时生成下发给选手本地调试的样例交互库 grader/sample_grader.cpp
+xcpc package init guess-fn --grader --sample-grader
+
+# 双进程分离式函数交互脚手架（同时生成 interactor.cpp 与充当协议代理的 grader/grader.cpp）
+xcpc package init guess-dual --grader --interactive --sample-grader
+```
+
+在桌面端「出题」面板的侧栏「题型」设置中，可通过正交控件**「提交方式」**在「完整程序」与「函数实现」间切换；启用「函数实现」后，侧栏会显示**「交互库」**入口，集中管理**评测交互库**（`grader.cpp`）、**头文件**（`*.h` / `*.hpp`）与可选的**样例交互库**（`sample_grader.cpp`）。
+
+### 单进程与双进程正交组合
+
+`grader/grader.cpp` 与 `interactor.cpp`、`[package].runs`、`[[subtask]]` 完全正交：
+
+| 评测交互库（`grader/grader.cpp`） | 交互器（`interactor.cpp`） | 题型语义 | 选手进程编译产物 | 判定方式 |
+| :---: | :---: | :--- | :--- | :--- |
+| 无 | 无 | 传统题（`runs >= 2` 时为纯多轮串联） | `solution.cpp` | `[package].checker`（默认 `wcmp`） |
+| 无 | 有 | stdio 交互题（`runs >= 2` 时为 stdio 多轮通信） | `solution.cpp` | `interactor.cpp`（可选 `checker` 二段复判） |
+| **有** | **无** | **单进程函数式交互题** | `grader/grader.cpp` + `solution.cpp` | `[package].checker`（默认 `wcmp` 或自定义 `checker.cpp`） |
+| **有** | **有** | **双进程分离式函数式交互题**（`runs >= 2` 时为双进程函数式通信题） | `grader/grader.cpp` + `solution.cpp` | `interactor.cpp`（可选 `checker` 二段复判），全量复用双管道代理、`ILE` 检测与双向交互日志 |
+
+两种函数式模式均可自由叠加 `[[subtask]]` 与 `quitp` 部分分。
+
+### 多源文件联编、头文件隔离与严格门禁
+
+1. **独立翻译单元与头文件隔离**：
+   - 引擎将评测交互库与解法作为两个独立翻译单元联合编译：`<cxx> <flags> -I <problem>/grader <grader_cpp> <solution_cpp> -o <bin>`。
+   - 解法编译**仅**包含 `-I <problem>/grader`，不暴露题目根目录或内置 `testlib.h`，确保选手代码无法越权包含评测组件。
+   - 若评测交互库与解法使用不同 C++ 标准后缀，联编自动取两者较高标准 `max(grader_std, solution_std)`。
+2. **缓存与全链路联动**：
+   - Level 1 编译缓存键纳入评测交互库、`grader/` 下全部头文件（路径与内容）与解法源码；任意头文件或交互库改动均即时失效缓存并更新 `package_hash`。
+   - 有界对拍（`xcpc package stress`）、ASan/UBSan 内存检查（`--sanitize`）与外部验题人代码试跑（`verify-external`）均自动与 `grader/grader.cpp` 及 `-I grader/` 联合编译。
+3. **样例交互库编译门禁（`sample_grader_compile`）**：
+   - 当存在 `grader/sample_grader.cpp` 时，它**不参与**任何测试点的正式评测；但在严格验收（`--strict`）下，引擎会强制使用 `-I <problem>/grader` 将 `grader/sample_grader.cpp` 与主标程 `std` 做联合编译检查（仅校验编译链接，不执行）。
+   - 若头文件接口变更后遗漏同步样例交互库，门禁将报错并阻断签发 `verified`。
+4. **题面静态检查与外部 OJ 导出**：
+   - `xcpc-lint` 在存在评测交互库时会发出两条非阻断提示：题面缺少实现细节/交互说明章节（若同时存在 `interactor.cpp` 则合并为一条），或 `grader/` 下缺少 `.h`/`.hpp` 头文件。
+   - 导出 **Hydro** 数据包时，引擎自动将评测交互库与头文件写入 `testdata/`（并在 `testdata/config.yaml` 中生成 `user_extra_files`），同时将头文件与可选样例交互库放入 `additional_file/` 供选手下载，并附带 `hydro_functional_grader_compile_hint` 提示；导出 **DOMjudge** 数据包时不阻断打包，附带 `domjudge_functional_grader_unsupported` 结构化警告。
 
 ## 多轮通信题（`runs = N`）
 

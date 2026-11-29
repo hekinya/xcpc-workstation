@@ -103,6 +103,9 @@ pub struct GateResult {
     pub title: String,
     pub status: GateStatus,
     pub message: String,
+    /// Optional relative file path inside `problems/<slug>/` for jump-to-file diagnostics.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
 }
 
 /// Summary of safety margins for the problem package.
@@ -241,6 +244,15 @@ pub struct BuildReport {
     /// `true` when `interactor.cpp` is present in the problem directory.
     #[serde(default)]
     pub interactive: bool,
+    /// Relative path to `grader/grader.*` when functional grader mode is active.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grader: Option<String>,
+    /// Relative path to `grader/sample_grader.*` when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_grader: Option<String>,
+    /// Sorted relative paths of `grader/*.{h,hpp}` headers when present.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grader_headers: Vec<String>,
     /// Effective multi-run pass count (`[package].runs`, default 1).
     #[serde(default = "default_runs")]
     pub runs: u32,

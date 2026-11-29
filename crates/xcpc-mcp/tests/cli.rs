@@ -929,6 +929,9 @@ fn seed_verified_report(ws_root: &std::path::Path, slug: &str) {
         compiler: None,
         checker: "wcmp".to_owned(),
         interactive: false,
+        grader: None,
+        sample_grader: None,
+        grader_headers: Vec::new(),
         runs: 1,
         subtasks: Vec::new(),
         total_score: None,
@@ -2263,4 +2266,260 @@ fn cli_phase_3d_sanitize_audit_external_and_adopt() {
     );
     let toml_text = fs::read_to_string(dir.path().join("problems/sum/problem.toml")).unwrap();
     assert!(toml_text.contains("[solutions.alice_ac]"), "{toml_text}");
+}
+
+#[test]
+fn package_init_inspect_and_build_functional_grader_cli() {
+    let dir = tempfile::tempdir().unwrap();
+    xcpc_storage::init_workspace(dir.path()).unwrap();
+
+    for (slug, title) in [
+        ("func-single", "Functional Single"),
+        ("func-sample", "Functional Sample"),
+        ("func-dual", "Functional Dual"),
+    ] {
+        let p = dir.path().join("problems").join(slug);
+        fs::create_dir_all(&p).unwrap();
+        fs::write(
+            p.join("problem.toml"),
+            format!("title = \"{title}\"\n\n[limits]\ntime = \"2s\"\nmemory = \"256MB\"\n"),
+        )
+        .unwrap();
+        fs::write(
+            p.join("statement.md"),
+            "函数式交互题。\n\n## 实现细节\n\n请实现头文件中的函数。\n",
+        )
+        .unwrap();
+    }
+
+    // 1. `--sample-grader` without `--grader` is rejected cleanly with exit code 2.
+    let bad_flags = run_xcpc(
+        Some(dir.path()),
+        &[
+            "--json",
+            "package",
+            "init",
+            "func-single",
+            "--sample-grader",
+        ],
+        None,
+    );
+    assert_eq!(bad_flags.status.code(), Some(2));
+    assert_eq!(
+        parse_json_stdout(&bad_flags)["error"]["code"],
+        "invalid_arguments"
+    );
+
+    // 2. Single-process `--grader` scaffold, inspect (JSON + human), and strict build.
+    let init_single = run_xcpc(
+        Some(dir.path()),
+        &["--json", "package", "init", "func-single", "--grader"],
+        None,
+    );
+    assert_eq!(
+        init_single.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&init_single.stdout),
+        String::from_utf8_lossy(&init_single.stderr)
+    );
+    assert!(
+        dir.path()
+            .join("problems/func-single/grader/grader.cpp")
+            .is_file()
+    );
+    assert!(
+        dir.path()
+            .join("problems/func-single/grader/func_single.h")
+            .is_file()
+    );
+    assert!(
+        !dir.path()
+            .join("problems/func-single/grader/sample_grader.cpp")
+            .exists()
+    );
+
+    let insp_single = run_xcpc(
+        Some(dir.path()),
+        &["--json", "package", "inspect", "func-single"],
+        None,
+    );
+    assert_eq!(insp_single.status.code(), Some(0));
+    let insp_j = parse_json_stdout(&insp_single);
+    assert_eq!(insp_j["grader"], "grader/grader.cpp");
+    assert!(insp_j.get("sample_grader").is_none() || insp_j["sample_grader"].is_null());
+    assert_eq!(
+        insp_j["grader_headers"],
+        serde_json::json!(["grader/func_single.h"])
+    );
+    assert_eq!(insp_j["interactive"], false);
+
+    let insp_human = run_xcpc(
+        Some(dir.path()),
+        &["package", "inspect", "func-single"],
+        None,
+    );
+    assert_eq!(insp_human.status.code(), Some(0));
+    let insp_human_out = String::from_utf8(insp_human.stdout).unwrap();
+    assert!(insp_human_out.contains("函数实现"), "{insp_human_out}");
+    assert!(
+        insp_human_out.contains("评测交互库：grader/grader.cpp"),
+        "{insp_human_out}"
+    );
+    assert!(
+        insp_human_out.contains("头文件：grader/func_single.h"),
+        "{insp_human_out}"
+    );
+
+    let build_single = run_xcpc(
+        Some(dir.path()),
+        &["--json", "package", "build", "func-single", "--strict"],
+        None,
+    );
+    assert_eq!(
+        build_single.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&build_single.stdout),
+        String::from_utf8_lossy(&build_single.stderr)
+    );
+    let bs_j = parse_json_stdout(&build_single);
+    assert_eq!(bs_j["ok"], true);
+    assert_eq!(bs_j["verified"], true);
+    assert_eq!(bs_j["grader"], "grader/grader.cpp");
+    assert_eq!(
+        bs_j["grader_headers"],
+        serde_json::json!(["grader/func_single.h"])
+    );
+
+    // 3. `--grader --sample-grader`: passes strict build, then fails `sample_grader_compile` when broken.
+    let init_sample = run_xcpc(
+        Some(dir.path()),
+        &[
+            "--json",
+            "package",
+            "init",
+            "func-sample",
+            "--grader",
+            "--sample-grader",
+        ],
+        None,
+    );
+    assert_eq!(init_sample.status.code(), Some(0));
+    assert!(
+        dir.path()
+            .join("problems/func-sample/grader/sample_grader.cpp")
+            .is_file()
+    );
+
+    let build_sample = run_xcpc(
+        Some(dir.path()),
+        &["--json", "package", "build", "func-sample", "--strict"],
+        None,
+    );
+    assert_eq!(
+        build_sample.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&build_sample.stdout),
+        String::from_utf8_lossy(&build_sample.stderr)
+    );
+    let bsm_j = parse_json_stdout(&build_sample);
+    assert_eq!(bsm_j["ok"], true);
+    assert_eq!(bsm_j["verified"], true);
+    assert_eq!(bsm_j["sample_grader"], "grader/sample_grader.cpp");
+    assert!(
+        bsm_j["gates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|g| g["id"] == "sample_grader_compile" && g["status"] == "pass"),
+        "expected passing sample_grader_compile gate: {bsm_j}"
+    );
+
+    // Break sample_grader.cpp -> strict build must fail with `sample_grader_compile`.
+    fs::write(
+        dir.path()
+            .join("problems/func-sample/grader/sample_grader.cpp"),
+        "int main() { return undeclared_symbol; }\n",
+    )
+    .unwrap();
+    let broken_sample = run_xcpc(
+        Some(dir.path()),
+        &["--json", "package", "build", "func-sample", "--strict"],
+        None,
+    );
+    assert_eq!(broken_sample.status.code(), Some(1));
+    let brk_j = parse_json_stdout(&broken_sample);
+    assert_eq!(brk_j["ok"], false);
+    assert_eq!(brk_j["verified"], false);
+    assert!(
+        brk_j["gates"].as_array().unwrap().iter().any(|g| {
+            g["id"] == "sample_grader_compile"
+                && g["status"] == "fail"
+                && g["file"] == "grader/sample_grader.cpp"
+        }),
+        "expected failing sample_grader_compile gate: {brk_j}"
+    );
+
+    // 4. Dual-process `--grader --interactive --sample-grader` scaffold & strict build.
+    let init_dual = run_xcpc(
+        Some(dir.path()),
+        &[
+            "--json",
+            "package",
+            "init",
+            "func-dual",
+            "--grader",
+            "--interactive",
+            "--sample-grader",
+        ],
+        None,
+    );
+    assert_eq!(
+        init_dual.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&init_dual.stdout),
+        String::from_utf8_lossy(&init_dual.stderr)
+    );
+    assert!(
+        dir.path()
+            .join("problems/func-dual/interactor.cpp")
+            .is_file()
+    );
+    assert!(
+        dir.path()
+            .join("problems/func-dual/grader/grader.cpp")
+            .is_file()
+    );
+
+    let insp_dual = run_xcpc(
+        Some(dir.path()),
+        &["--json", "package", "inspect", "func-dual"],
+        None,
+    );
+    assert_eq!(insp_dual.status.code(), Some(0));
+    let id_j = parse_json_stdout(&insp_dual);
+    assert_eq!(id_j["interactive"], true);
+    assert_eq!(id_j["grader"], "grader/grader.cpp");
+    assert_eq!(id_j["sample_grader"], "grader/sample_grader.cpp");
+
+    let build_dual = run_xcpc(
+        Some(dir.path()),
+        &["--json", "package", "build", "func-dual", "--strict"],
+        None,
+    );
+    assert_eq!(
+        build_dual.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&build_dual.stdout),
+        String::from_utf8_lossy(&build_dual.stderr)
+    );
+    let bd_j = parse_json_stdout(&build_dual);
+    assert_eq!(bd_j["ok"], true);
+    assert_eq!(bd_j["verified"], true);
+    assert_eq!(bd_j["interactive"], true);
+    assert_eq!(bd_j["grader"], "grader/grader.cpp");
 }

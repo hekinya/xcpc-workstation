@@ -40,6 +40,9 @@ const ALLOWED_PROBLEM_ROOT_FILES: &[&str] = &[
     "validator.20.cpp",
     "validator.23.cpp",
     "interactor.cpp",
+    "interactor.17.cpp",
+    "interactor.20.cpp",
+    "interactor.23.cpp",
 ];
 
 /// Allowed single-level subdirectories for [`Workspace::write_problem_files`].
@@ -1975,6 +1978,35 @@ fn is_safe_single_filename(name: &str) -> bool {
         && !name.chars().any(char::is_control)
 }
 
+fn is_allowed_grader_file(file: &str) -> bool {
+    if matches!(
+        file,
+        "grader.cpp"
+            | "grader.17.cpp"
+            | "grader.20.cpp"
+            | "grader.23.cpp"
+            | "sample_grader.cpp"
+            | "sample_grader.17.cpp"
+            | "sample_grader.20.cpp"
+            | "sample_grader.23.cpp"
+    ) {
+        return true;
+    }
+    if let Some(stem) = file
+        .strip_suffix(".hpp")
+        .or_else(|| file.strip_suffix(".h"))
+    {
+        return !stem.is_empty()
+            && stem.len() <= 64
+            && !stem.starts_with('.')
+            && !stem.contains("..")
+            && stem
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.');
+    }
+    false
+}
+
 fn is_allowed_problem_file(rel: &str) -> bool {
     if rel.is_empty() || rel.contains(['\\', '\0']) || rel.starts_with('/') || rel.ends_with('/') {
         return false;
@@ -1982,6 +2014,7 @@ fn is_allowed_problem_file(rel: &str) -> bool {
     let parts: Vec<&str> = rel.split('/').collect();
     match parts.as_slice() {
         [file] => ALLOWED_PROBLEM_ROOT_FILES.contains(file),
+        ["grader", file] => is_allowed_grader_file(file),
         [dir, file] => ALLOWED_PROBLEM_SUBDIRS.contains(dir) && is_safe_single_filename(file),
         ["tests", rest @ ..] if !rest.is_empty() && rest.len() <= 3 => {
             rest.iter().all(|part| is_safe_single_filename(part))

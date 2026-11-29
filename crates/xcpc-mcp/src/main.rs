@@ -379,6 +379,12 @@ enum PackageCommand {
     Init {
         /// Problem ID (slug under problems/).
         id: String,
+        /// Generate functional grader scaffold (`grader/grader.cpp`, `grader/<slug_ident>.h`, functional `std.cpp` and `wa.cpp`).
+        #[arg(long)]
+        grader: bool,
+        /// Also generate `grader/sample_grader.cpp` (requires `--grader`).
+        #[arg(long)]
+        sample_grader: bool,
         /// Generate interactive problem scaffold (`interactor.cpp` and interactive `std.cpp`).
         #[arg(long)]
         interactive: bool,
@@ -2522,15 +2528,27 @@ fn run_package(cli: &Cli, action: &PackageCommand) -> Result<ExitCode, Fatal> {
         }
         PackageCommand::Init {
             id,
+            grader,
+            sample_grader,
             interactive,
             runs,
             subtasks,
         } => {
+            if *sample_grader && !*grader {
+                return Err(Fatal {
+                    code: "invalid_arguments",
+                    message: "`--sample-grader` requires `--grader`".to_owned(),
+                    human: Some("`--sample-grader` 必须与 `--grader` 配合使用。".to_owned()),
+                    exit_code: 2,
+                });
+            }
             if ws.is_read_only() {
                 return Err(xcpc_storage::Error::ReadOnly.into());
             }
             let opts = xcpc_judge::InitPackageOptions {
                 interactive: *interactive,
+                grader: *grader,
+                sample_grader: *sample_grader,
                 runs: *runs,
                 subtasks: *subtasks,
             };
@@ -2841,6 +2859,9 @@ fn print_package_inspection(insp: &xcpc_judge::PackageInspection) {
         xcpc_judge::PackageFreshness::Failed { .. } => "有问题",
     };
     let mut modes = Vec::new();
+    if insp.grader.is_some() {
+        modes.push("函数实现".to_owned());
+    }
     if insp.interactive {
         modes.push("交互题".to_owned());
     }
@@ -2863,6 +2884,15 @@ fn print_package_inspection(insp: &xcpc_judge::PackageInspection) {
         "题目「{}」：{freshness_str}（评测器：{}{}）",
         insp.problem_id, insp.checker, mode_suffix
     );
+    if let Some(ref grader) = insp.files.grader {
+        println!("  评测交互库：{grader}");
+    }
+    if let Some(ref sample_grader) = insp.files.sample_grader {
+        println!("  样例交互库：{sample_grader}");
+    }
+    if !insp.files.grader_headers.is_empty() {
+        println!("  头文件：{}", insp.files.grader_headers.join("、"));
+    }
     if let Some(ref inter) = insp.files.interactor {
         println!("  交互器：{inter}");
     }
@@ -2959,6 +2989,9 @@ fn print_build_report(report: &xcpc_judge::BuildReport) {
         "有问题"
     };
     let mut mode_tags = Vec::new();
+    if report.grader.is_some() {
+        mode_tags.push("函数实现".to_owned());
+    }
     if report.interactive {
         mode_tags.push("交互题".to_owned());
     }
@@ -2986,6 +3019,15 @@ fn print_build_report(report: &xcpc_judge::BuildReport) {
         report.checker,
         extra_tags,
     );
+    if let Some(ref grader) = report.grader {
+        println!("  评测交互库：{grader}");
+    }
+    if let Some(ref sample_grader) = report.sample_grader {
+        println!("  样例交互库：{sample_grader}");
+    }
+    if !report.grader_headers.is_empty() {
+        println!("  头文件：{}", report.grader_headers.join("、"));
+    }
     if let Some(ref c) = report.compiler {
         println!("  编译器：{}（{}）", c.name, c.version);
     }
@@ -3178,7 +3220,11 @@ fn print_build_report(report: &xcpc_judge::BuildReport) {
                 xcpc_judge::GateStatus::Warn => "提醒",
                 xcpc_judge::GateStatus::Skip => "跳过",
             };
-            println!("  [{tag}] {}：{}", g.title, g.message);
+            if let Some(ref file) = g.file {
+                println!("  [{tag}] {}：{}（{file}）", g.title, g.message);
+            } else {
+                println!("  [{tag}] {}：{}", g.title, g.message);
+            }
         }
     }
 
@@ -3203,6 +3249,9 @@ fn print_stress_result(res: &xcpc_judge::StressResult) {
             "对拍「{}」：第 {} 轮发现反例（耗时 {} ms）",
             res.problem_id, res.iterations_run, res.elapsed_ms
         );
+        if let Some(ref grader) = res.grader {
+            println!("  评测交互库：{grader}");
+        }
         if let Some(seed) = res.seed {
             println!("  种子：{seed}");
         }

@@ -95,10 +95,10 @@ title: 命令行手册（CLI）
 
 | 命令 | 用途与主要参数 |
 | :--- | :--- |
-| `xcpc package inspect <id>` | 只读查看题目构建包的文件清单、子任务配置、测试点展开与最近验收报告新鲜度 |
-| `xcpc package init <id>` | 生成题目构建脚手架（不覆盖已有文件）。支持 `--interactive`（交互题 `interactor.cpp`）、`--runs <N>`（多轮通信）、`--subtasks`（OI 子任务） |
-| `xcpc package build <ID...>` | 编译组件、生成校验数据并运行解法矩阵。支持 `--strict`（全量严格验收）、`--sanitize`（隔离 ASan/UBSan 体检）、`--tests <LIST>`、`--solutions <LIST>`、`-j/--jobs <N>`、`--contest <CONTEST>`（按比赛覆写时限/内存检查） |
-| `xcpc package stress <id> --gen <name>` | 有界随机对拍并将首个反例写入 `tests/stress-<n>.in`。支持 `--args <TEMPLATE>`（`{i}` / `{seed}`）、`--solutions <LIST>`、`--max-iter <N>`（默认 `100`）、`--timeout <S>`（默认 `30`） |
+| `xcpc package inspect <id>` | 只读查看题目构建包的文件清单（含 `grader`、`sample_grader`、`grader_headers`）、子任务配置、测试点展开与最近验收报告新鲜度 |
+| `xcpc package init <id>` | 生成题目构建脚手架（不覆盖已有文件）。支持 `--grader`（函数式交互库 `grader/`）、`--sample-grader`（配合 `--grader` 生成样例交互库 `grader/sample_grader.cpp`）、`--interactive`（交互题 `interactor.cpp`，与 `--grader` 组合生成双进程模式）、`--runs <N>`（多轮通信）、`--subtasks`（OI 子任务） |
+| `xcpc package build <ID...>` | 编译组件、生成校验数据并运行解法矩阵（存在 `grader/grader.cpp` 时自动联编）。支持 `--strict`（全量严格验收，含 `sample_grader_compile` 门禁）、`--sanitize`（隔离 ASan/UBSan 体检）、`--tests <LIST>`、`--solutions <LIST>`、`-j/--jobs <N>`、`--contest <CONTEST>`（按比赛覆写时限/内存检查） |
+| `xcpc package stress <id> --gen <name>` | 有界随机对拍（支持传统题、交互题与函数式 `grader/` 联编）并将首个反例写入 `tests/stress-<n>.in`。支持 `--args <TEMPLATE>`（`{i}` / `{seed}`）、`--solutions <LIST>`、`--max-iter <N>`（默认 `100`）、`--timeout <S>`（默认 `30`） |
 | `xcpc package verify-external <id> <FILE...>` | 在临时目录试跑外部 `.cpp` 解法而不改动工作区。支持 `--auto-build`、`-j/--jobs <N>`、`--markdown <PATH>` |
 | `xcpc package adopt <id> <file>` | 原子化收编外部 `.cpp` 到 `solutions/` 并登记至 `problem.toml`。支持 `--name`、`--expect <V1,V2>`、`--tag <T1,T2>`、`--main` |
 | `xcpc import <target> <FILE...>` | 导入外部归档：`polygon` 或 `<plugin>:<importer>`。Polygon 导入支持 `--id <SLUG>`、`--group <NAME>`、`--no-auto-group` |

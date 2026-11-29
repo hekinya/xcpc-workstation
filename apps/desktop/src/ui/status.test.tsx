@@ -96,6 +96,67 @@ describe("题型 summary uses spacing, never `·` (design-system §1.4)", () => 
     expect(s).toBe("交互　两轮　子任务 100 分");
     expect(s.includes("·")).toBe(false);
   });
+
+  test("formats functional grader combinations in zh-CN and en without `·`", () => {
+    systemLocale.set("zh-CN");
+    languagePref.set("system");
+    expect(problemTypeSummary({ interactive: false, grader: true, runs: 1, subtaskScore: null })).toBe("函数实现");
+    expect(problemTypeSummary({ interactive: true, grader: true, runs: 1, subtaskScore: null })).toBe("函数实现　交互");
+    expect(problemTypeSummary({ interactive: true, grader: true, runs: 2, subtaskScore: 100 })).toBe(
+      "函数实现　交互　两轮　子任务 100 分",
+    );
+
+    languagePref.set("en");
+    expect(problemTypeSummary({ interactive: false, grader: true, runs: 1, subtaskScore: null })).toBe("Function");
+    expect(problemTypeSummary({ interactive: true, grader: true, runs: 1, subtaskScore: null })).toBe("Function  Interactive");
+    expect(problemTypeSummary({ interactive: true, grader: true, runs: 2, subtaskScore: 100 })).toBe(
+      "Function  Interactive  2 run(s)  Subtasks 100 pts",
+    );
+    languagePref.set("system");
+  });
+
+  test("sample_grader_compile gate and linked compile failures jump to exact grader/header/solution file", () => {
+    zh();
+    const opened: string[] = [];
+    const m = problemStatusModel(
+      input({
+        status: { kind: "issues", issueCount: 2 },
+        compileFailures: [
+          {
+            target: "sample_grader",
+            source_path: "grader/sample_grader.cpp",
+            diagnostics: [{ file: "grader/sample_grader.cpp", severity: "error", message: "undefined reference" }],
+          },
+          {
+            target: "sol:std",
+            source_path: "solutions/std.cpp",
+            diagnostics: [{ file: "grader/game.h", severity: "error", message: "expected ';'" }],
+          },
+        ],
+        failedGates: [
+          {
+            id: "sample_grader_compile",
+            title: "样例交互库编译",
+            status: "fail",
+            message: "样例交互库 grader/sample_grader.cpp 与标程 std 联合编译失败：undefined reference",
+            file: "grader/sample_grader.cpp",
+          },
+        ],
+      }),
+      {
+        goSettings: () => {},
+        openFile: (rel) => opened.push(rel),
+        goForGate: (g) => (g.file ? () => opened.push(g.file!) : undefined),
+      },
+    );
+    // Deduplicates raw sample_grader compile failure when sample_grader_compile gate is present.
+    expect(m.items.length).toBe(2);
+    expect(m.items[0]!.text).toContain("grader/game.h");
+    expect(m.items[1]!.text).toContain("样例交互库");
+    m.items[0]!.onGo?.();
+    m.items[1]!.onGo?.();
+    expect(opened).toEqual(["grader/game.h", "grader/sample_grader.cpp"]);
+  });
 });
 
 describe("Single-slot Toast (design-system §6.5 tier 3)", () => {

@@ -23,8 +23,9 @@ use crate::error::{JudgeError, Result, io_err};
 use crate::package::{
     CheckerSpec, ExpandedTest, PackageFreshness, TestSource, build_dir_for, check_dirty_inputs,
     compute_package_hash_in, contest_limits_key, discover_solutions, expand_tests,
-    find_generator_source, find_interactor_source, find_validator_source, has_explicit_checker,
-    load_latest_report, resolve_checker_spec,
+    find_generator_source, find_grader_headers, find_grader_source, find_interactor_source,
+    find_sample_grader_source, find_validator_source, has_explicit_checker, load_latest_report,
+    resolve_checker_spec,
 };
 use crate::report::{
     BuildReport, DirtyInputIssue, GateResult, InteractionTranscript, SubtaskSummary,
@@ -34,7 +35,10 @@ use crate::runner::{
     run_process, run_validator,
 };
 use crate::subtask::validate_subtask_config;
-use crate::toolchain::{CppStd, SourceLanguage, compile_cached, resolve_active_compiler};
+use crate::toolchain::{
+    CppStd, GraderLinkSpec, SourceLanguage, compile_cached, compile_linked_cached,
+    resolve_active_compiler,
+};
 
 fn default_runs() -> u32 {
     1
@@ -47,6 +51,12 @@ pub struct PackageFiles {
     pub validator: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interactor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grader: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_grader: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grader_headers: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_checker: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -93,6 +103,12 @@ pub struct PackageInspection {
     pub checker: String,
     #[serde(default)]
     pub interactive: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grader: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_grader: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grader_headers: Vec<String>,
     #[serde(default = "default_runs")]
     pub runs: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -179,6 +195,9 @@ pub enum PackageSourceKind {
     CustomChecker,
     ValidatorSelfTestValid,
     ValidatorSelfTestInvalid,
+    Grader,
+    SampleGrader,
+    GraderHeader,
 }
 
 /// Options for scaffolding a problem package (`init_package_with_options`).
@@ -187,6 +206,13 @@ pub struct InitPackageOptions {
     /// Generate `interactor.cpp` (with flush/deadlock best practices) and interactive `std.cpp`.
     #[serde(default)]
     pub interactive: bool,
+    /// Generate functional grader scaffold (`grader/grader.cpp`, `grader/<slug_ident>.h`,
+    /// functional `solutions/std.cpp` and `solutions/wa.cpp`).
+    #[serde(default)]
+    pub grader: bool,
+    /// Generate `grader/sample_grader.cpp` (requires `grader = true`).
+    #[serde(default)]
+    pub sample_grader: bool,
     /// Optional multi-run pass count (`>= 2` writes `[package].runs = N`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runs: Option<u32>,
@@ -271,6 +297,12 @@ pub struct StressResult {
     /// Truncated interactive transcript when stress testing an interactive problem.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transcript: Option<InteractionTranscript>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grader: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_grader: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grader_headers: Vec<String>,
 }
 
 /// Pure read-only inspection of a problem package. Never compiles or executes anything.
@@ -287,7 +319,7 @@ pub fn inspect_package_in(
 ) -> Result<PackageInspection> {
     let meta = ws.load_problem_meta(slug)?;
     let prob_dir = ws.resolve(&format!("problems/{slug}"))?;
-    let has_pkg = meta.has_package_in_dir(&prob_dir);
+    let has_pkg = meta.has_package_in_dir(&prob_dir) || find_grader_source(&prob_dir).is_some();
     let limits_key = contest_limits_key(ws, slug, contest)?;
     let package_hash = compute_package_hash_in(ws, slug, limits_key.as_deref())?;
     let freshness = crate::package::evaluate_package_freshness(
@@ -312,6 +344,9 @@ pub fn inspect_package_in(
     let dirty_inputs = check_dirty_inputs(&prob_dir);
 
     let files = collect_package_files(&prob_dir, &checker_spec);
+    let grader = files.grader.clone();
+    let sample_grader = files.sample_grader.clone();
+    let grader_headers = files.grader_headers.clone();
     let solutions = match discover_solutions(&prob_dir, &meta) {
         Ok(list) => list
             .into_iter()
@@ -393,6 +428,9 @@ pub fn inspect_package_in(
         freshness,
         checker: checker_display,
         interactive: is_interactive,
+        grader,
+        sample_grader,
+        grader_headers,
         runs,
         subtasks: subtask_val.summaries,
         total_score: has_subtasks.then_some(subtask_val.total_score),
@@ -587,39 +625,111 @@ pub fn init_package_with_options(
     {
         return Err(JudgeError::InvalidConfig("runs must be >= 1".to_owned()));
     }
+    if opts.sample_grader && !opts.grader {
+        return Err(JudgeError::InvalidConfig(
+            "--sample-grader requires --grader".to_owned(),
+        ));
+    }
 
     let problem = ws.load_problem(slug)?;
     let prob_dir = ws.resolve(&problem.dir)?;
 
-    let mut scaffold_files: Vec<(&str, &str)> = vec![
-        ("validator.cpp", TEMPLATE_VALIDATOR_CPP),
-        ("generators/gen_random.cpp", TEMPLATE_GEN_RANDOM_CPP),
-        (
-            "solutions/std.cpp",
-            if opts.interactive {
-                TEMPLATE_INTERACTIVE_STD_CPP
-            } else {
-                TEMPLATE_STD_CPP
-            },
-        ),
-        ("tests/validator/valid/01.in", "1 2\n"),
-        ("tests/validator/invalid/01.in", "-1 2\n"),
-    ];
-    if opts.interactive {
-        scaffold_files.push(("interactor.cpp", TEMPLATE_INTERACTOR_CPP));
-    }
+    let mut scaffold_files: Vec<(String, String)> = if opts.grader {
+        let ident = slug_to_c_ident(slug);
+        let header_rel = format!("grader/{ident}.h");
+        let mut files = vec![
+            (header_rel, render_grader_header_template(&ident)),
+            (
+                "grader/grader.cpp".to_owned(),
+                if opts.interactive {
+                    render_dual_process_grader_stub_template(&ident)
+                } else {
+                    render_single_process_grader_template(&ident)
+                },
+            ),
+            (
+                "solutions/std.cpp".to_owned(),
+                render_functional_std_template(&ident),
+            ),
+            (
+                "solutions/wa.cpp".to_owned(),
+                render_functional_wa_template(&ident),
+            ),
+            (
+                "validator.cpp".to_owned(),
+                TEMPLATE_GRADER_VALIDATOR_CPP.to_owned(),
+            ),
+            (
+                "generators/gen_random.cpp".to_owned(),
+                TEMPLATE_GRADER_GEN_RANDOM_CPP.to_owned(),
+            ),
+            (
+                "tests/validator/valid/01.in".to_owned(),
+                "10 5\n".to_owned(),
+            ),
+            (
+                "tests/validator/invalid/01.in".to_owned(),
+                "10 11\n".to_owned(),
+            ),
+        ];
+        if opts.interactive {
+            files.push((
+                "interactor.cpp".to_owned(),
+                TEMPLATE_GRADER_INTERACTOR_CPP.to_owned(),
+            ));
+        }
+        if opts.sample_grader {
+            files.push((
+                "grader/sample_grader.cpp".to_owned(),
+                render_sample_grader_template(&ident),
+            ));
+        }
+        files
+    } else {
+        let mut files = vec![
+            (
+                "validator.cpp".to_owned(),
+                TEMPLATE_VALIDATOR_CPP.to_owned(),
+            ),
+            (
+                "generators/gen_random.cpp".to_owned(),
+                TEMPLATE_GEN_RANDOM_CPP.to_owned(),
+            ),
+            (
+                "solutions/std.cpp".to_owned(),
+                if opts.interactive {
+                    TEMPLATE_INTERACTIVE_STD_CPP.to_owned()
+                } else {
+                    TEMPLATE_STD_CPP.to_owned()
+                },
+            ),
+            ("tests/validator/valid/01.in".to_owned(), "1 2\n".to_owned()),
+            (
+                "tests/validator/invalid/01.in".to_owned(),
+                "-1 2\n".to_owned(),
+            ),
+        ];
+        if opts.interactive {
+            files.push((
+                "interactor.cpp".to_owned(),
+                TEMPLATE_INTERACTOR_CPP.to_owned(),
+            ));
+        }
+        files
+    };
+    let _ = &mut scaffold_files;
 
     let mut created_files = Vec::new();
     let mut skipped_files = Vec::new();
 
     for (rel_in_prob, content) in scaffold_files {
-        let abs = prob_dir.join(rel_in_prob);
+        let abs = prob_dir.join(&rel_in_prob);
         if abs.exists() {
-            skipped_files.push(rel_in_prob.to_owned());
+            skipped_files.push(rel_in_prob);
         } else {
             let ws_rel = format!("{}/{rel_in_prob}", problem.dir);
             ws.write(&ws_rel, content.as_bytes())?;
-            created_files.push(rel_in_prob.to_owned());
+            created_files.push(rel_in_prob);
         }
     }
 
@@ -699,6 +809,11 @@ pub fn init_package_with_options(
         let mut std_tbl = Table::new();
         std_tbl.insert("main", value(true));
         sols.insert("std", Item::Table(std_tbl));
+        if opts.grader {
+            let mut wa_tbl = Table::new();
+            wa_tbl.insert("expect", value("WA"));
+            sols.insert("wa", Item::Table(wa_tbl));
+        }
         doc.insert("solutions", Item::Table(sols));
         updated_toml = true;
     }
@@ -886,34 +1001,68 @@ pub fn stress_package(
         None
     };
 
+    let grader_spec = GraderLinkSpec::from_problem_dir(&prob_dir)?;
+    let grader_rel = grader_spec.as_ref().map(|g| g.grader_rel.clone());
+    let sample_grader_rel = find_sample_grader_source(&prob_dir).map(|(_, rel, _)| rel);
+    let grader_headers: Vec<String> = find_grader_headers(&prob_dir)
+        .into_iter()
+        .map(|(_, rel)| rel)
+        .collect();
+
     let main_bytes = fs::read(&main_sol.source_path)
         .map_err(|e| io_err(format!("read {}", main_sol.source_path.display()), e))?;
-    let main_cr = compile_cached(
-        &cache,
-        &compiler,
-        main_sol.language,
-        &format!("sol:{}", main_sol.name),
-        &main_sol.source_rel,
-        &main_bytes,
-        Some(&main_sol.source_path),
-        &testlib,
-    )
+    let main_cr = if let Some(ref grader) = grader_spec {
+        compile_linked_cached(
+            &cache,
+            &compiler,
+            grader,
+            main_sol.language,
+            &format!("sol:{}", main_sol.name),
+            &main_sol.source_rel,
+            &main_bytes,
+            &main_sol.source_path,
+        )
+    } else {
+        compile_cached(
+            &cache,
+            &compiler,
+            main_sol.language,
+            &format!("sol:{}", main_sol.name),
+            &main_sol.source_rel,
+            &main_bytes,
+            Some(&main_sol.source_path),
+            &testlib,
+        )
+    }
     .map_err(|f| JudgeError::InvalidConfig(format!("std compile failed:\n{}", f.stderr)))?;
 
     let mut target_crs = Vec::with_capacity(target_solutions.len());
     for sol in &target_solutions {
         let bytes = fs::read(&sol.source_path)
             .map_err(|e| io_err(format!("read {}", sol.source_path.display()), e))?;
-        let cr = compile_cached(
-            &cache,
-            &compiler,
-            sol.language,
-            &format!("sol:{}", sol.name),
-            &sol.source_rel,
-            &bytes,
-            Some(&sol.source_path),
-            &testlib,
-        )
+        let cr = if let Some(ref grader) = grader_spec {
+            compile_linked_cached(
+                &cache,
+                &compiler,
+                grader,
+                sol.language,
+                &format!("sol:{}", sol.name),
+                &sol.source_rel,
+                &bytes,
+                &sol.source_path,
+            )
+        } else {
+            compile_cached(
+                &cache,
+                &compiler,
+                sol.language,
+                &format!("sol:{}", sol.name),
+                &sol.source_rel,
+                &bytes,
+                Some(&sol.source_path),
+                &testlib,
+            )
+        }
         .map_err(|f| {
             JudgeError::InvalidConfig(format!(
                 "solution `{}` compile failed:\n{}",
@@ -985,6 +1134,9 @@ pub fn stress_package(
                 solution_output_preview: None,
                 checker_message: Some(format!("validator rejected generated input: {vmsg}")),
                 transcript: None,
+                grader: grader_rel,
+                sample_grader: sample_grader_rel,
+                grader_headers,
             });
         }
 
@@ -1031,6 +1183,9 @@ pub fn stress_package(
                     solution_output_preview: None,
                     checker_message: Some(std_msg),
                     transcript: Some(std_inter.transcript),
+                    grader: grader_rel,
+                    sample_grader: sample_grader_rel,
+                    grader_headers,
                 });
             }
 
@@ -1077,6 +1232,9 @@ pub fn stress_package(
                         solution_output_preview: Some(read_truncated_preview(&out_path, 2048)),
                         checker_message: Some(msg),
                         transcript: Some(sol_inter.transcript),
+                        grader: grader_rel,
+                        sample_grader: sample_grader_rel,
+                        grader_headers,
                     });
                 }
             }
@@ -1113,6 +1271,9 @@ pub fn stress_package(
                         main_sol.name, std_outcome.verdict
                     )),
                     transcript: None,
+                    grader: grader_rel,
+                    sample_grader: sample_grader_rel,
+                    grader_headers,
                 });
             }
 
@@ -1156,6 +1317,9 @@ pub fn stress_package(
                         solution_output_preview: Some(read_truncated_preview(&out_path, 2048)),
                         checker_message: Some(msg),
                         transcript: None,
+                        grader: grader_rel,
+                        sample_grader: sample_grader_rel,
+                        grader_headers,
                     });
                 }
             }
@@ -1177,6 +1341,9 @@ pub fn stress_package(
         solution_output_preview: None,
         checker_message: None,
         transcript: None,
+        grader: grader_rel,
+        sample_grader: sample_grader_rel,
+        grader_headers,
     })
 }
 
@@ -1574,35 +1741,88 @@ pub fn create_package_source(
     let problem = ws.load_problem(slug)?;
     let prob_dir = ws.resolve(&problem.dir)?;
 
-    let (rel_in_prob, template, solution_stem): (String, &str, Option<String>) = match kind {
+    let ident = slug_to_c_ident(slug);
+    let has_interactor = find_interactor_source(&prob_dir).is_some();
+
+    let (rel_in_prob, template, solution_stem): (String, String, Option<String>) = match kind {
         PackageSourceKind::Solution => {
             let stem = validate_safe_stem(name.strip_suffix(".cpp").unwrap_or(name), "solution")?;
-            (
-                format!("solutions/{stem}.cpp"),
-                TEMPLATE_STD_CPP,
-                Some(stem.to_owned()),
-            )
+            let tmpl = if find_grader_source(&prob_dir).is_some() {
+                render_functional_std_template(&ident)
+            } else {
+                TEMPLATE_STD_CPP.to_owned()
+            };
+            (format!("solutions/{stem}.cpp"), tmpl, Some(stem.to_owned()))
         }
         PackageSourceKind::Generator => {
             let stem = validate_safe_stem(name.strip_suffix(".cpp").unwrap_or(name), "generator")?;
             (
                 format!("generators/{stem}.cpp"),
-                TEMPLATE_GEN_RANDOM_CPP,
+                TEMPLATE_GEN_RANDOM_CPP.to_owned(),
                 None,
             )
         }
-        PackageSourceKind::Validator => ("validator.cpp".to_owned(), TEMPLATE_VALIDATOR_CPP, None),
-        PackageSourceKind::Interactor => {
-            ("interactor.cpp".to_owned(), TEMPLATE_INTERACTOR_CPP, None)
-        }
-        PackageSourceKind::CustomChecker => ("checker.cpp".to_owned(), TEMPLATE_CHECKER_CPP, None),
+        PackageSourceKind::Validator => (
+            "validator.cpp".to_owned(),
+            TEMPLATE_VALIDATOR_CPP.to_owned(),
+            None,
+        ),
+        PackageSourceKind::Interactor => (
+            "interactor.cpp".to_owned(),
+            TEMPLATE_INTERACTOR_CPP.to_owned(),
+            None,
+        ),
+        PackageSourceKind::CustomChecker => (
+            "checker.cpp".to_owned(),
+            TEMPLATE_CHECKER_CPP.to_owned(),
+            None,
+        ),
         PackageSourceKind::ValidatorSelfTestValid => {
             let stem = validate_safe_stem(name.strip_suffix(".in").unwrap_or(name), "self-test")?;
-            (format!("tests/validator/valid/{stem}.in"), "1 2\n", None)
+            (
+                format!("tests/validator/valid/{stem}.in"),
+                "1 2\n".to_owned(),
+                None,
+            )
         }
         PackageSourceKind::ValidatorSelfTestInvalid => {
             let stem = validate_safe_stem(name.strip_suffix(".in").unwrap_or(name), "self-test")?;
-            (format!("tests/validator/invalid/{stem}.in"), "-1 2\n", None)
+            (
+                format!("tests/validator/invalid/{stem}.in"),
+                "-1 2\n".to_owned(),
+                None,
+            )
+        }
+        PackageSourceKind::Grader => {
+            let tmpl = if has_interactor {
+                render_dual_process_grader_stub_template(&ident)
+            } else {
+                render_single_process_grader_template(&ident)
+            };
+            ("grader/grader.cpp".to_owned(), tmpl, None)
+        }
+        PackageSourceKind::SampleGrader => (
+            "grader/sample_grader.cpp".to_owned(),
+            render_sample_grader_template(&ident),
+            None,
+        ),
+        PackageSourceKind::GraderHeader => {
+            let trimmed = name.trim();
+            let (raw_stem, ext) = if let Some(s) = trimmed.strip_suffix(".hpp") {
+                (s, "hpp")
+            } else if let Some(s) = trimmed.strip_suffix(".h") {
+                (s, "h")
+            } else if trimmed.is_empty() {
+                (ident.as_str(), "h")
+            } else {
+                (trimmed, "h")
+            };
+            let stem = validate_safe_stem(raw_stem, "grader header")?;
+            (
+                format!("grader/{stem}.{ext}"),
+                render_grader_header_template(stem),
+                None,
+            )
         }
     };
 
@@ -2249,6 +2469,12 @@ fn collect_package_files(prob_dir: &Path, checker_spec: &CheckerSpec) -> Package
     PackageFiles {
         validator: find_validator_source(prob_dir).map(|(_, rel, _)| rel),
         interactor: find_interactor_source(prob_dir).map(|(_, rel, _)| rel),
+        grader: find_grader_source(prob_dir).map(|(_, rel, _)| rel),
+        sample_grader: find_sample_grader_source(prob_dir).map(|(_, rel, _)| rel),
+        grader_headers: find_grader_headers(prob_dir)
+            .into_iter()
+            .map(|(_, rel)| rel)
+            .collect(),
         custom_checker: match checker_spec {
             CheckerSpec::Custom { display_name, .. } => Some(display_name.clone()),
             CheckerSpec::Builtin(_) => None,
@@ -2299,6 +2525,264 @@ pub fn delete_interactor(ws: &Workspace, slug: &str) -> Result<bool> {
         }
     }
     Ok(removed)
+}
+
+/// Enables functional grader mode for `slug` without overwriting existing files:
+/// creates `grader/grader.cpp` (dual-process stub if `interactor.cpp` exists, else single-process)
+/// and `grader/<slug_ident>.h` (if no `.h`/`.hpp` header exists yet).
+/// Returns the relative paths (inside `problems/<slug>/`) of newly created files.
+pub fn enable_grader_mode(ws: &Workspace, slug: &str) -> Result<Vec<String>> {
+    if ws.is_read_only() {
+        return Err(JudgeError::Storage(xcpc_storage::Error::ReadOnly));
+    }
+    let problem = ws.load_problem(slug)?;
+    let prob_dir = ws.resolve(&problem.dir)?;
+    let ident = slug_to_c_ident(slug);
+    let has_interactor = find_interactor_source(&prob_dir).is_some();
+
+    let mut created = Vec::new();
+    if find_grader_headers(&prob_dir).is_empty() {
+        let header_rel = format!("grader/{ident}.h");
+        let ws_rel = format!("{}/{header_rel}", problem.dir);
+        ws.write(&ws_rel, render_grader_header_template(&ident).as_bytes())?;
+        created.push(header_rel);
+    }
+    if find_grader_source(&prob_dir).is_none() {
+        let grader_rel = "grader/grader.cpp".to_owned();
+        let ws_rel = format!("{}/{grader_rel}", problem.dir);
+        let content = if has_interactor {
+            render_dual_process_grader_stub_template(&ident)
+        } else {
+            render_single_process_grader_template(&ident)
+        };
+        ws.write(&ws_rel, content.as_bytes())?;
+        created.push(grader_rel);
+    }
+    Ok(created)
+}
+
+/// Safely removes the entire `grader/` directory inside `problems/<slug>/`.
+/// Returns `true` if `grader/` existed and was removed.
+pub fn delete_grader_dir(ws: &Workspace, slug: &str) -> Result<bool> {
+    if ws.is_read_only() {
+        return Err(JudgeError::Storage(xcpc_storage::Error::ReadOnly));
+    }
+    let problem = ws.load_problem(slug)?;
+    let prob_dir = ws.resolve(&problem.dir)?;
+    let grader_dir = prob_dir.join("grader");
+    if !grader_dir.exists() {
+        return Ok(false);
+    }
+    let canon_prob = fs::canonicalize(&prob_dir)
+        .map_err(|e| io_err(format!("canonicalize {}", prob_dir.display()), e))?;
+    let canon_grader = fs::canonicalize(&grader_dir)
+        .map_err(|e| io_err(format!("canonicalize {}", grader_dir.display()), e))?;
+    if !canon_grader.starts_with(&canon_prob) || canon_grader == canon_prob {
+        return Err(JudgeError::Storage(xcpc_storage::Error::PathEscape(
+            "grader".to_owned(),
+        )));
+    }
+    fs::remove_dir_all(&canon_grader)
+        .map_err(|e| io_err(format!("remove {}", canon_grader.display()), e))?;
+    Ok(true)
+}
+
+/// Validates a package source relative path inside `problems/<slug>/` for strict CRUD.
+///
+/// Allowed targets:
+/// - `grader/grader.{cpp,17.cpp,20.cpp,23.cpp}`
+/// - `grader/sample_grader.{cpp,17.cpp,20.cpp,23.cpp}`
+/// - `grader/<safe_stem>.{h,hpp}`
+/// - `validator.{cpp,17.cpp,20.cpp,23.cpp}`, `checker.{cpp,17.cpp,20.cpp,23.cpp}`,
+///   `interactor.{cpp,17.cpp,20.cpp,23.cpp}`
+/// - `solutions/<safe_stem>.{cpp,17.cpp,20.cpp,23.cpp}`
+/// - `generators/<safe_stem>.{cpp,17.cpp,20.cpp,23.cpp}`
+pub fn validate_package_source_rel_path(rel_path: &str) -> Result<String> {
+    let trimmed = rel_path.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('/')
+        || trimmed.contains('\\')
+        || trimmed.contains('\0')
+        || trimmed.contains("..")
+    {
+        return Err(JudgeError::Storage(xcpc_storage::Error::PathEscape(
+            rel_path.to_owned(),
+        )));
+    }
+    let parts: Vec<&str> = trimmed.split('/').collect();
+    let is_cpp_variant = |fname: &str, base: &str| -> bool {
+        matches!(
+            fname.strip_prefix(base),
+            Some(".cpp" | ".17.cpp" | ".20.cpp" | ".23.cpp")
+        )
+    };
+    fn strip_cpp_ext(fname: &str) -> Option<&str> {
+        fname
+            .strip_suffix(".17.cpp")
+            .or_else(|| fname.strip_suffix(".20.cpp"))
+            .or_else(|| fname.strip_suffix(".23.cpp"))
+            .or_else(|| fname.strip_suffix(".cpp"))
+    }
+
+    match parts.as_slice() {
+        [single]
+            if is_cpp_variant(single, "validator")
+                || is_cpp_variant(single, "checker")
+                || is_cpp_variant(single, "interactor") =>
+        {
+            return Ok((*single).to_owned());
+        }
+        ["grader", fname] => {
+            if is_cpp_variant(fname, "grader") || is_cpp_variant(fname, "sample_grader") {
+                return Ok(trimmed.to_owned());
+            }
+            if let Some(stem) = fname
+                .strip_suffix(".hpp")
+                .or_else(|| fname.strip_suffix(".h"))
+            {
+                validate_safe_stem(stem, "grader header")?;
+                return Ok(trimmed.to_owned());
+            }
+        }
+        ["solutions", fname] => {
+            if let Some(stem) = strip_cpp_ext(fname) {
+                validate_safe_stem(stem, "solution")?;
+                return Ok(trimmed.to_owned());
+            }
+        }
+        ["generators", fname] => {
+            if let Some(stem) = strip_cpp_ext(fname) {
+                validate_safe_stem(stem, "generator")?;
+                return Ok(trimmed.to_owned());
+            }
+        }
+        _ => {}
+    }
+
+    Err(JudgeError::InvalidConfig(format!(
+        "unsupported or disallowed package source path: {rel_path:?}"
+    )))
+}
+
+/// Reads a validated package source file inside `problems/<slug>/` (including `grader/`).
+pub fn read_package_source(ws: &Workspace, slug: &str, rel_path: &str) -> Result<String> {
+    let valid_rel = validate_package_source_rel_path(rel_path)?;
+    let problem = ws.load_problem(slug)?;
+    let ws_rel = format!("{}/{valid_rel}", problem.dir);
+    Ok(ws.read_text(&ws_rel)?)
+}
+
+/// Atomically writes a validated package source file inside `problems/<slug>/` (including `grader/`).
+pub fn write_package_source(
+    ws: &Workspace,
+    slug: &str,
+    rel_path: &str,
+    content: &str,
+) -> Result<()> {
+    if ws.is_read_only() {
+        return Err(JudgeError::Storage(xcpc_storage::Error::ReadOnly));
+    }
+    let valid_rel = validate_package_source_rel_path(rel_path)?;
+    let problem = ws.load_problem(slug)?;
+    let ws_rel = format!("{}/{valid_rel}", problem.dir);
+    ws.write(&ws_rel, content.as_bytes())?;
+    Ok(())
+}
+
+/// Safely deletes a validated package source file inside `problems/<slug>/` (including `grader/`).
+/// Returns `true` if the file existed and was deleted.
+pub fn delete_package_source(ws: &Workspace, slug: &str, rel_path: &str) -> Result<bool> {
+    if ws.is_read_only() {
+        return Err(JudgeError::Storage(xcpc_storage::Error::ReadOnly));
+    }
+    let valid_rel = validate_package_source_rel_path(rel_path)?;
+    let problem = ws.load_problem(slug)?;
+    let prob_dir = ws.resolve(&problem.dir)?;
+    let target = prob_dir.join(&valid_rel);
+    if !target.is_file() {
+        return Ok(false);
+    }
+    let canon_prob = fs::canonicalize(&prob_dir)
+        .map_err(|e| io_err(format!("canonicalize {}", prob_dir.display()), e))?;
+    let canon_target = fs::canonicalize(&target)
+        .map_err(|e| io_err(format!("canonicalize {}", target.display()), e))?;
+    if !canon_target.starts_with(&canon_prob) {
+        return Err(JudgeError::Storage(xcpc_storage::Error::PathEscape(
+            valid_rel,
+        )));
+    }
+    fs::remove_file(&canon_target)
+        .map_err(|e| io_err(format!("remove {}", canon_target.display()), e))?;
+    Ok(true)
+}
+
+/// Safely renames a grader header (`grader/<old>.{h,hpp}`) to `grader/<new_name>` (defaulting
+/// extension to `.h` if omitted). Rejects path traversal, disallowed extensions, and collisions.
+/// Returns the new relative path (`grader/<new_file>`).
+pub fn rename_grader_header(
+    ws: &Workspace,
+    slug: &str,
+    old_rel_path: &str,
+    new_name: &str,
+) -> Result<String> {
+    if ws.is_read_only() {
+        return Err(JudgeError::Storage(xcpc_storage::Error::ReadOnly));
+    }
+    let old_valid = validate_package_source_rel_path(old_rel_path)?;
+    if !old_valid.starts_with("grader/")
+        || (!old_valid.ends_with(".h") && !old_valid.ends_with(".hpp"))
+    {
+        return Err(JudgeError::InvalidConfig(format!(
+            "not a grader header path: {old_rel_path:?}"
+        )));
+    }
+    let trimmed = new_name.trim();
+    let trimmed = trimmed.strip_prefix("grader/").unwrap_or(trimmed);
+    let new_rel = if trimmed.ends_with(".h") || trimmed.ends_with(".hpp") {
+        format!("grader/{trimmed}")
+    } else {
+        format!("grader/{trimmed}.h")
+    };
+    let new_valid = validate_package_source_rel_path(&new_rel)?;
+    if !new_valid.ends_with(".h") && !new_valid.ends_with(".hpp") {
+        return Err(JudgeError::InvalidConfig(format!(
+            "invalid grader header target: {new_name:?}"
+        )));
+    }
+    if old_valid == new_valid {
+        return Ok(new_valid);
+    }
+
+    let problem = ws.load_problem(slug)?;
+    let prob_dir = ws.resolve(&problem.dir)?;
+    let old_abs = prob_dir.join(&old_valid);
+    let new_abs = prob_dir.join(&new_valid);
+    if !old_abs.is_file() {
+        return Err(JudgeError::InvalidConfig(format!(
+            "header not found: {old_valid}"
+        )));
+    }
+    if new_abs.exists() {
+        return Err(JudgeError::InvalidConfig(format!(
+            "header already exists: {new_valid}"
+        )));
+    }
+    let canon_prob = fs::canonicalize(&prob_dir)
+        .map_err(|e| io_err(format!("canonicalize {}", prob_dir.display()), e))?;
+    let canon_old = fs::canonicalize(&old_abs)
+        .map_err(|e| io_err(format!("canonicalize {}", old_abs.display()), e))?;
+    if !canon_old.starts_with(&canon_prob) {
+        return Err(JudgeError::Storage(xcpc_storage::Error::PathEscape(
+            old_valid,
+        )));
+    }
+    fs::rename(&canon_old, &new_abs).map_err(|e| {
+        io_err(
+            format!("rename {} -> {}", canon_old.display(), new_abs.display()),
+            e,
+        )
+    })?;
+    Ok(new_valid)
 }
 
 /// Updates `[package].runs` in `problem.toml` via `toml_edit`.
@@ -2703,5 +3187,262 @@ int main() {
         std::cout << (a + b) << std::endl;
     }
     return 0;
+}
+"#;
+
+/// Converts a problem slug (e.g. `guess-number`) into a valid C/C++ header stem (`guess_number`).
+pub fn slug_to_c_ident(slug: &str) -> String {
+    let mut out = String::with_capacity(slug.len());
+    for ch in slug.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    if out.is_empty() {
+        return "problem".to_owned();
+    }
+    if out.as_bytes()[0].is_ascii_digit() {
+        out.insert(0, '_');
+    }
+    out
+}
+
+fn render_grader_header_template(ident: &str) -> String {
+    format!(
+        r#"#pragma once
+
+// TODO: 按本题接口约定声明交互库提供的函数与选手需实现的函数（{ident}.h）
+int query(int x);
+int guess(int n);
+"#
+    )
+}
+
+fn render_single_process_grader_template(ident: &str) -> String {
+    format!(
+        r#"// TODO: 按本题题面实现单进程评测交互库（grader.cpp）
+// 默认配合内置 wcmp 校验器：正确时向 stdout 输出固定成功标记 "OK"，错误时输出原因并退出。
+#include "{ident}.h"
+
+#include <cstdlib>
+#include <iostream>
+
+namespace {{
+int g_n = 0;
+int g_secret = 0;
+int g_queries = 0;
+constexpr int kMaxQueries = 30;
+}}  // namespace
+
+int query(int x) {{
+    ++g_queries;
+    if (g_queries > kMaxQueries) {{
+        std::cout << "WA: too many queries (" << g_queries << ")\n";
+        std::exit(0);
+    }}
+    if (x < 1 || x > g_n) {{
+        std::cout << "WA: query out of range (" << x << ")\n";
+        std::exit(0);
+    }}
+    if (x < g_secret) return -1;
+    if (x > g_secret) return 1;
+    return 0;
+}}
+
+int main() {{
+    if (!(std::cin >> g_n >> g_secret)) {{
+        return 1;
+    }}
+    int ans = guess(g_n);
+    if (ans != g_secret) {{
+        std::cout << "WA: expected " << g_secret << ", got " << ans << '\n';
+        return 0;
+    }}
+    std::cout << "OK\n";
+    return 0;
+}}
+"#
+    )
+}
+
+fn render_dual_process_grader_stub_template(ident: &str) -> String {
+    format!(
+        r#"// TODO: 按本题交互协议实现双进程分离式交互库（stub，与 interactor.cpp 通过 stdin/stdout 通信）
+// 注意：
+// 1. 每次向 interactor.cpp 写入协议消息后必须立即 fflush(stdout)，否则会触发 ILE 死锁。
+// 2. 如需防止选手调试代码意外向 stdout 打印导致污染协议流，可在入口处使用 dup(STDOUT_FILENO)
+//    保存协议文件描述符并用 fdopen 打开专用 FILE*，再将默认 stdout 重定向到 stderr 或 /dev/null。
+#include "{ident}.h"
+
+#include <cstdio>
+#include <cstdlib>
+
+int query(int x) {{
+    std::printf("? %d\n", x);
+    std::fflush(stdout);
+    int res = 0;
+    if (std::scanf("%d", &res) != 1) {{
+        std::exit(0);
+    }}
+    return res;
+}}
+
+int main() {{
+    int n = 0;
+    if (std::scanf("%d", &n) != 1) {{
+        return 0;
+    }}
+    int ans = guess(n);
+    std::printf("! %d\n", ans);
+    std::fflush(stdout);
+    return 0;
+}}
+"#
+    )
+}
+
+fn render_sample_grader_template(ident: &str) -> String {
+    format!(
+        r#"// 下发给选手的本地调试用样例交互库（sample_grader.cpp）
+// 编译示例：g++ -O2 -std=c++20 -I . sample_grader.cpp solution.cpp -o solution
+#include "{ident}.h"
+
+#include <cstdlib>
+#include <iostream>
+
+namespace {{
+int g_n = 0;
+int g_secret = 0;
+int g_queries = 0;
+}}  // namespace
+
+int query(int x) {{
+    ++g_queries;
+    if (x < g_secret) return -1;
+    if (x > g_secret) return 1;
+    return 0;
+}}
+
+int main() {{
+    if (!(std::cin >> g_n >> g_secret)) {{
+        std::cerr << "Usage: provide `<n> <secret>` on stdin.\n";
+        return 1;
+    }}
+    int ans = guess(g_n);
+    if (ans == g_secret) {{
+        std::cout << "OK (queries = " << g_queries << ")\n";
+    }} else {{
+        std::cout << "Wrong Answer: expected " << g_secret << ", got " << ans << '\n';
+    }}
+    return 0;
+}}
+"#
+    )
+}
+
+fn render_functional_std_template(ident: &str) -> String {
+    format!(
+        r#"// TODO: 按本题接口约定实现标程（不含 main()）
+#include "{ident}.h"
+
+int guess(int n) {{
+    int lo = 1, hi = n;
+    while (lo < hi) {{
+        int mid = lo + (hi - lo) / 2;
+        int res = query(mid);
+        if (res == 0) return mid;
+        if (res < 0) {{
+            lo = mid + 1;
+        }} else {{
+            hi = mid - 1;
+        }}
+    }}
+    return lo;
+}}
+"#
+    )
+}
+
+fn render_functional_wa_template(ident: &str) -> String {
+    format!(
+        r#"// 错解示例：始终返回 1（用于验证数据与交互库强度）
+#include "{ident}.h"
+
+int guess(int n) {{
+    (void)n;
+    return 1;
+}}
+"#
+    )
+}
+
+const TEMPLATE_GRADER_VALIDATOR_CPP: &str = r#"// TODO: 按本题题面实现输入校验器
+#include "testlib.h"
+
+int main(int argc, char* argv[]) {
+    registerValidation(argc, argv);
+    int n = inf.readInt(1, 1'000'000, "n");
+    inf.readSpace();
+    int secret = inf.readInt(1, n, "secret");
+    inf.readEoln();
+    inf.readEof();
+    (void)secret;
+    return 0;
+}
+"#;
+
+const TEMPLATE_GRADER_GEN_RANDOM_CPP: &str = r#"// TODO: 按本题题面实现随机数据生成器
+#include "testlib.h"
+#include <iostream>
+
+int main(int argc, char* argv[]) {
+    registerGen(argc, argv, 1);
+    int n = opt<int>("n", 10);
+    if (n < 2) n = 2;
+    int secret = rnd.next(2, n);
+    std::cout << n << ' ' << secret << '\n';
+    return 0;
+}
+"#;
+
+const TEMPLATE_GRADER_INTERACTOR_CPP: &str = r#"// TODO: 按本题双进程函数式交互协议实现交互器（与 grader/grader.cpp stub 配合）
+// 注意：每次向 stub 输出后必须立即 flush（std::endl 或 std::cout.flush()），防止 ILE 死锁。
+#include "testlib.h"
+#include <iostream>
+#include <string>
+
+int main(int argc, char* argv[]) {
+    registerInteraction(argc, argv);
+
+    int n = inf.readInt(1, 1'000'000, "n");
+    int secret = inf.readInt(1, n, "secret");
+
+    std::cout << n << std::endl;
+
+    int queries = 0;
+    constexpr int kMaxQueries = 30;
+    while (true) {
+        std::string op = ouf.readToken();
+        if (op == "?") {
+            int x = ouf.readInt(1, n, "x");
+            ++queries;
+            if (queries > kMaxQueries) {
+                quitf(_wa, "too many queries (%d > %d)", queries, kMaxQueries);
+            }
+            int res = (x < secret) ? -1 : (x > secret ? 1 : 0);
+            std::cout << res << std::endl;
+        } else if (op == "!") {
+            int ans = ouf.readInt(1, n, "ans");
+            tout << ans << '\n';
+            if (ans != secret) {
+                quitf(_wa, "expected %d, got %d", secret, ans);
+            }
+            quitf(_ok, "guessed %d in %d queries", secret, queries);
+        } else {
+            quitf(_wa, "unexpected command token '%s'", op.c_str());
+        }
+    }
 }
 "#;

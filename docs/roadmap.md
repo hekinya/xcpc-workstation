@@ -265,7 +265,7 @@
 
 **不做**：新增检查维度、界面上的「验题人 × 题目」矩阵、改 CLI 命令名与 MCP 接口。
 
-**不做**（Phase 3 整体）：`wasi-sdk` / `wasmtime` / `xcpc.lock` / wasm64、Nix / Hull 互通、CPLib 专门支持、函数式 `grader.cpp` 通信题 / 提交答案题 / 自定义 judger、应用内 C++ IDE。
+**不做**（Phase 3 整体）：`wasi-sdk` / `wasmtime` / `xcpc.lock` / wasm64、Nix / Hull 互通、CPLib 专门支持、提交答案题 / 自定义 judger、应用内 C++ IDE。（注：原 Phase 3 划在范围外的函数式 `grader.cpp` 交互与通信题已另见 [specs/functional-grader-interactive.md](./specs/functional-grader-interactive.md) 独立规格化并落地。）
 
 ## Phase 4：插件体系、个人训练看板与选手工具箱（已完成，v0.4.0-beta.1）
 
@@ -417,7 +417,7 @@
 
 > 发布衔接：先以当前代码（`v0.7.0-beta.2`）稳定切出 **`v0.7.0` 正式版**，随后依次推进下述 `v0.7.1` 与 Phase 8。
 
-## v0.7.1 增量更新：函数式交互题（Grader / Stub）（待实施，目标 v0.7.1）
+## v0.7.1 增量更新：函数式交互题（Grader / Stub）（已完成，v0.7.1）
 
 2026-11-29 `/grill-me` 对齐确认并正式排期，作为 Phase 3C 出题/评测链路的垂直能力补齐（不单独占用新 Phase 编号），详细规格见 [specs/functional-grader-interactive.md](./specs/functional-grader-interactive.md)。在零新增 `problem.toml` 必填字段的前提下，按 5 步连续闭环交付：
 

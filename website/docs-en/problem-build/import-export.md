@@ -104,7 +104,7 @@ xcpc export domjudge problem a-plus-b --force
     ```
 
     - **Built-in checker mapping**: `wcmp`/`ncmp`/`lcmp` → `default` (`case_sensitive`); `fcmp` → `space_change_sensitive case_sensitive`; `rcmp4`/`rcmp6`/`rcmp9` → `float_tolerance 1e-4/1e-6/1e-9`; `yesno`/`nyesno` → `default` (case-insensitive).
-    - **Platform differences**: Because DOMjudge uses ICPC scoring, exporting a problem with `[[subtask]]` flattens all secret tests into `data/secret/` and emits a warning. Interactive problems package only `interactor.cpp` (without a separate checker).
+    - **Platform differences**: Because DOMjudge uses ICPC scoring, exporting a problem with `[[subtask]]` flattens all secret tests into `data/secret/` and emits a warning. Interactive problems package only `interactor.cpp` (without a separate checker). Exporting a problem with a functional `grader/` does not block packaging and emits the structured warning `domjudge_functional_grader_unsupported`.
 
 === "Hydro OJ"
 
@@ -113,14 +113,18 @@ xcpc export domjudge problem a-plus-b --force
     ├── problem.yaml                  # title and tag list
     ├── problem_zh.md                 # or problem_en.md, embedding @[pdf](file://problem.pdf?noDisposition=1)
     ├── additional_file/
-    │   └── problem.pdf               # Statement PDF compiled from the active Typst template
+    │   ├── problem.pdf               # Statement PDF compiled from the active Typst template
+    │   ├── <name>.h                  # Functional interactive: Headers (*.h / *.hpp)
+    │   └── sample_grader.cpp         # Functional interactive (optional): Sample grader
     └── testdata/
-        ├── config.yaml               # type, time, memory, checker/interactor, and subtasks config
+        ├── config.yaml               # type, time, memory, checker/interactor, user_extra_files, and subtasks
         ├── checker.cpp               # Included for non-default built-in or custom checker.cpp
         ├── interactor.cpp            # Included for interactive problems (with testlib.h)
+        ├── grader.cpp                # Functional interactive: Judge grader (listed with headers in user_extra_files)
         ├── 01.in
         └── 01.out
     ```
 
     - **Full OI subtask preservation**: When `[[subtask]]` is declared, the exporter writes the complete `subtasks` list into `testdata/config.yaml`, including `score`, scoring type (`min`/`sum`), prerequisite indices (`if`), and test case mappings (`cases`).
+    - **Functional grader packaging**: When `grader/grader.cpp` exists, the exporter copies the judge grader and headers into `testdata/` (writing `user_extra_files` in `config.yaml`), places headers and the optional sample grader into `additional_file/` for contestant download, and emits `hydro_functional_grader_compile_hint` (preserving `type: interactive` when `interactor.cpp` also exists).
     - **Built-in checker mapping**: `wcmp`/`ncmp`/`lcmp` map to `checker_type: default`; all other built-in checkers (`fcmp`/`rcmp*`/`yesno`/`nyesno`) and custom `checker.cpp` are packaged as `checker_type: testlib` with their corresponding source file.

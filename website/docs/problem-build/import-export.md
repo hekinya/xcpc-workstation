@@ -104,7 +104,7 @@ xcpc export domjudge problem a-plus-b --force
     ```
 
     - **内置 Checker 映射**：`wcmp`/`ncmp`/`lcmp` → `default`（`case_sensitive`）；`fcmp` → `space_change_sensitive case_sensitive`；`rcmp4`/`rcmp6`/`rcmp9` → `float_tolerance 1e-4/1e-6/1e-9`；`yesno`/`nyesno` → `default`（大小写不敏感）。
-    - **平台差异警告**：DOMjudge 为 ICPC 赛制，导出包含 `[[subtask]]` 的题目时会将所有隐藏测试点扁平化放入 `data/secret/` 并产出警告；交互题仅打包 `interactor.cpp`（不附带独立 Checker）。
+    - **平台差异警告**：DOMjudge 为 ICPC 赛制，导出包含 `[[subtask]]` 的题目时会将所有隐藏测试点扁平化放入 `data/secret/` 并产出警告；交互题仅打包 `interactor.cpp`（不附带独立 Checker）；包含函数式交互库 `grader/` 时不阻断打包，并产出 `domjudge_functional_grader_unsupported` 结构化警告。
 
 === "Hydro OJ"
 
@@ -113,14 +113,18 @@ xcpc export domjudge problem a-plus-b --force
     ├── problem.yaml                  # title 与 tag 列表
     ├── problem_zh.md                 # 或 problem_en.md，内嵌 @[pdf](file://problem.pdf?noDisposition=1)
     ├── additional_file/
-    │   └── problem.pdf               # 由当前工作区 Typst 模板实时编译的题面 PDF
+    │   ├── problem.pdf               # 由当前工作区 Typst 模板实时编译的题面 PDF
+    │   ├── <name>.h                  # 函数式交互题：头文件（*.h / *.hpp）
+    │   └── sample_grader.cpp         # 函数式交互题（可选）：样例交互库
     └── testdata/
-        ├── config.yaml               # type、time、memory、checker/interactor 与 subtasks 配置
+        ├── config.yaml               # type、time、memory、checker/interactor、user_extra_files 与 subtasks 配置
         ├── checker.cpp               # 非默认 Checker 或自定义 checker.cpp 时包含
         ├── interactor.cpp            # 交互题时包含（附 testlib.h）
+        ├── grader.cpp                # 函数式交互题：评测交互库（连同 *.h/*.hpp 写入 user_extra_files）
         ├── 01.in
         └── 01.out
     ```
 
     - **OI 子任务完整保留**：若题目声明了 `[[subtask]]`，导出器会在 `testdata/config.yaml` 中完整生成 `subtasks` 列表，包含分值（`score`）、计分类型（`min`/`sum`）、前置依赖索引（`if`）与对应测试点映射（`cases`）。
+    - **函数式交互库打包**：若存在 `grader/grader.cpp`，导出器将评测交互库与头文件写入 `testdata/` 并在 `config.yaml` 生成 `user_extra_files`，同时将头文件与可选样例交互库放入 `additional_file/` 供选手下载，并附带 `hydro_functional_grader_compile_hint` 提示（双进程模式仍保留 `type: interactive`）。
     - **内置 Checker 映射**：`wcmp`/`ncmp`/`lcmp` 映射为 `checker_type: default`；其余内置 Checker（`fcmp`/`rcmp*`/`yesno`/`nyesno`）与自定义 `checker.cpp` 均打包为 `checker_type: testlib` 并附带对应源码。

@@ -314,6 +314,29 @@ pub fn compute_package_hash(ws: &Workspace, slug: &str) -> Result<String> {
         entries.push(("../testlib.h".to_owned(), ws_testlib));
     }
 
+    // Optional functional grader files (`grader/grader.*`, `grader/sample_grader.*`, `grader/*.{h,hpp}`).
+    let grader_dir = prob_dir.join("grader");
+    if grader_dir.is_dir() {
+        for name in [
+            "grader.cpp",
+            "grader.17.cpp",
+            "grader.20.cpp",
+            "grader.23.cpp",
+            "sample_grader.cpp",
+            "sample_grader.17.cpp",
+            "sample_grader.20.cpp",
+            "sample_grader.23.cpp",
+        ] {
+            let p = grader_dir.join(name);
+            if p.is_file() {
+                entries.push((format!("grader/{name}"), p));
+            }
+        }
+        for (abs, rel) in find_grader_headers(&prob_dir) {
+            entries.push((rel, abs));
+        }
+    }
+
     // Subdirectories: generators/, solutions/, samples/, tests/ (recursive).
     for sub in ["generators", "solutions", "samples", "tests"] {
         let dir = prob_dir.join(sub);
@@ -362,7 +385,7 @@ pub fn check_package_freshness_in(
     let meta = ws.load_problem_meta(slug)?;
     let prob_dir = ws.resolve(&format!("problems/{slug}"))?;
 
-    if !meta.has_package_in_dir(&prob_dir) {
+    if !meta.has_package_in_dir(&prob_dir) && find_grader_source(&prob_dir).is_none() {
         return Ok(PackageFreshness::NotAPackage);
     }
 
@@ -537,6 +560,71 @@ pub fn find_interactor_source(prob_dir: &Path) -> Option<(PathBuf, String, Sourc
     None
 }
 
+/// Finds `grader/grader.cpp` (or `grader/grader.{20,23,17}.cpp`) in `prob_dir` if present.
+/// Presence of a grader automatically enables functional linked compilation mode.
+pub fn find_grader_source(prob_dir: &Path) -> Option<(PathBuf, String, SourceLanguage)> {
+    let grader_dir = prob_dir.join("grader");
+    for name in [
+        "grader.cpp",
+        "grader.20.cpp",
+        "grader.23.cpp",
+        "grader.17.cpp",
+    ] {
+        let p = grader_dir.join(name);
+        if p.is_file()
+            && let Some(lang) = SourceLanguage::from_path(&p)
+        {
+            return Some((p, format!("grader/{name}"), lang));
+        }
+    }
+    None
+}
+
+/// Finds `grader/sample_grader.cpp` (or `grader/sample_grader.{20,23,17}.cpp`) in `prob_dir` if present.
+pub fn find_sample_grader_source(prob_dir: &Path) -> Option<(PathBuf, String, SourceLanguage)> {
+    let grader_dir = prob_dir.join("grader");
+    for name in [
+        "sample_grader.cpp",
+        "sample_grader.20.cpp",
+        "sample_grader.23.cpp",
+        "sample_grader.17.cpp",
+    ] {
+        let p = grader_dir.join(name);
+        if p.is_file()
+            && let Some(lang) = SourceLanguage::from_path(&p)
+        {
+            return Some((p, format!("grader/{name}"), lang));
+        }
+    }
+    None
+}
+
+/// Finds all top-level `.h` and `.hpp` header files inside `prob_dir/grader/`, sorted
+/// lexicographically by relative path (`grader/<filename>`).
+pub fn find_grader_headers(prob_dir: &Path) -> Vec<(PathBuf, String)> {
+    let grader_dir = prob_dir.join("grader");
+    let Ok(entries) = fs::read_dir(&grader_dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(PathBuf, String)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            if !p.is_file() {
+                return None;
+            }
+            let ext = p.extension()?.to_str()?.to_ascii_lowercase();
+            if ext != "h" && ext != "hpp" {
+                return None;
+            }
+            let name = p.file_name()?.to_str()?.to_owned();
+            Some((p, format!("grader/{name}")))
+        })
+        .collect();
+    out.sort_by(|a, b| a.1.cmp(&b.1));
+    out
+}
+
 /// Returns `true` if a checker is explicitly configured via `[package].checker` or if a
 /// custom `checker.cpp` (or `checker.{17,20,23}.cpp`) exists in `prob_dir`.
 ///
@@ -658,15 +746,17 @@ pub fn discover_solutions(prob_dir: &Path, meta: &ProblemMeta) -> Result<Vec<Dis
 }
 
 /// Statically expands `samples/` (leading tests with tag `"sample"`, skipped automatically
-/// for interactive problems with `interactor.cpp`) followed by `[[test]]`.
+/// for interactive problems with `interactor.cpp` or functional problems with `grader/grader.cpp`)
+/// followed by `[[test]]`.
 pub fn expand_tests(prob_dir: &Path, meta: &ProblemMeta) -> Result<Vec<ExpandedTest>> {
     let mut tests = Vec::new();
-    let is_interactive = find_interactor_source(prob_dir).is_some();
+    let skip_auto_samples =
+        find_interactor_source(prob_dir).is_some() || find_grader_source(prob_dir).is_some();
 
-    // 1. Leading tests from `samples/*.in` (skipped for interactive problems unless explicitly
-    // declared via `[[test]]`).
+    // 1. Leading tests from `samples/*.in` (skipped for interactive / functional grader problems
+    // unless explicitly declared via `[[test]]`).
     let samples_dir = prob_dir.join("samples");
-    if !is_interactive && samples_dir.is_dir() {
+    if !skip_auto_samples && samples_dir.is_dir() {
         let mut stems: Vec<String> = fs::read_dir(&samples_dir)
             .map_err(|e| io_err(format!("read {}", samples_dir.display()), e))?
             .flatten()

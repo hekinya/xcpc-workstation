@@ -52,7 +52,7 @@ The build pipeline operates in two modes: **Debug (development)** and **Strict V
 XCPC Workstation strictly separates **static inspection / publishing / export** from **dynamic compilation / execution**:
 
 - **Zero execution in static commands**: `xcpc check`, `xcpc package inspect`, contest finalization (`freeze`), and OJ package export (`xcpc export`) **never** compile or execute any C++ code.
-- **Content-hash freshness detection**: The engine computes a deterministic SHA-256 hash (`package_hash`) over `problem.toml`, validator, checker, interactor, `generators/`, `solutions/`, `samples/`, `tests/`, and any custom `testlib.h`, then compares it against `verified_report.json` to derive one of five statuses immediately:
+- **Content-hash freshness detection**: The engine computes a deterministic SHA-256 hash (`package_hash`) over `problem.toml`, validator, checker, interactor, `grader/` (judge grader, headers, and optional sample grader), `generators/`, `solutions/`, `samples/`, `tests/`, and any custom `testlib.h`, then compares it against `verified_report.json` to derive one of five statuses immediately:
   - `not_a_package`: Statement-only problem (no package files)
   - `verified_fresh`: Latest strict verification passed and matches the current file hash
   - `stale`: Previously passed strict verification, but package files have since changed
@@ -71,6 +71,9 @@ xcpc package init a-plus-b
 
 # Interactive problem scaffold (generates interactor.cpp and interactive std.cpp)
 xcpc package init guess-number --interactive
+
+# Functional interactive scaffold (generates grader/<slug_ident>.h, grader/grader.cpp, and optional sample_grader.cpp)
+xcpc package init guess-fn --grader --sample-grader
 
 # Multi-run communication scaffold (writes runs = 2 under [package])
 xcpc package init encode-decode --interactive --runs 2
