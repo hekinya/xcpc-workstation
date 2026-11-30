@@ -124,5 +124,6 @@ training = false
 
 ## Next Steps
 
-- Explore the five dashboard views, interactive filters, and manual logging: [Dashboard Views & Manual Logging](./dashboard.md)
+- Explore the Overview dashboard, Contests calendar, Submissions search, and manual logging: [Dashboard Views & Manual Logging](./dashboard.md)
+- Explore the Algorithm Skill Tree, three-layer Problem Sheets, and Milestone Achievements: [Progression: Skill Tree, Sheets & Achievements](./progression.md)
 - Reference all `xcpc sync` and `xcpc training` commands: [CLI Reference](../cli-mcp/cli.md)

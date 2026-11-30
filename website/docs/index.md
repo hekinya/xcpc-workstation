@@ -44,8 +44,8 @@ hide:
     <p class="xcpc-card-desc">开放目录管理代码、说明与验证脚本；支持依赖 DAG、单文件展开（<code>xcpc bundle</code>）、逐行累计校验短哈希、三源自动验证与 <code>trd-compact</code> / <code>trd-book</code> 印刷级排版。</p>
   </a>
   <a class="xcpc-card" href="training/">
-    <div class="xcpc-card-title">训练看板</div>
-    <p class="xcpc-card-desc">内置 Codeforces / AtCoder 增量同步，运行时合并外部提交与本地日志（不污染题库文件），提供滚动 12 月热力图、Rating 走势、难度突破趋势与题解聚合。</p>
+    <div class="xcpc-card-title">训练看板与成长</div>
+    <p class="xcpc-card-desc">内置 Codeforces / AtCoder 增量同步并支持洛谷 / 牛客 / QOJ 插件与内置网页登录，运行时合并外部提交与本地日志，提供过去一年热力图、原生难度分布与趋势、Rating 曲线，以及 10 域 110 节点算法技能树、三层题单与 43 项里程碑成就。</p>
   </a>
   <a class="xcpc-card" href="cli-mcp/cli/">
     <div class="xcpc-card-title">CLI 与 AI Agent</div>

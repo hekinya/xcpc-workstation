@@ -124,5 +124,6 @@ training = false
 
 ## 下一步
 
-- 查看五大核心数据视图、交互筛选与手动记录方法：[数据视图与手动记录](./dashboard.md)
+- 查看总览仪表盘、比赛日历、提交检索与手动记录：[数据视图与手动记录](./dashboard.md)
+- 查看算法技能树、三层题单与里程碑成就体系：[成长：技能树、题单与成就](./progression.md)
 - 查看 `xcpc sync` 与 `xcpc training` 的完整命令速查：[命令行手册（CLI）](../cli-mcp/cli.md)

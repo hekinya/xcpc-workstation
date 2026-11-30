@@ -44,8 +44,8 @@ A local-first personal XCPC workstation built on an open-directory problem libra
     <p class="xcpc-card-desc">Open-directory management of code, notes, and verification scripts — with dependency DAGs, single-file C++ bundling (<code>xcpc bundle</code>), cumulative verification hashes, three-source verification, and <code>trd-compact</code> / <code>trd-book</code> templates.</p>
   </a>
   <a class="xcpc-card" href="training/">
-    <div class="xcpc-card-title">Training Dashboard</div>
-    <p class="xcpc-card-desc">Built-in incremental sync for Codeforces and AtCoder, merging external submissions with local logs at runtime without polluting problem files — featuring a rolling 12-month heatmap, rating curves, difficulty breakthrough trends, and editorial aggregation.</p>
+    <div class="xcpc-card-title">Training &amp; Progression</div>
+    <p class="xcpc-card-desc">Built-in incremental sync for Codeforces and AtCoder plus Luogu / NowCoder / QOJ plugins with built-in web sign-in, merging external submissions with local logs at runtime — featuring a past-year heatmap, native difficulty distributions and trends, rating curves, a 10-domain 110-node Algorithm Skill Tree, three-layer Problem Sheets, and 43 Milestone Achievements.</p>
   </a>
   <a class="xcpc-card" href="cli-mcp/cli/">
     <div class="xcpc-card-title">CLI & AI Agent</div>
