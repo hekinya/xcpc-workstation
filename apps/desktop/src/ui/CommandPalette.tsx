@@ -568,7 +568,7 @@ function PaletteBody() {
       searchSuffix={<Kbd keys="escape" faint />}
       searchBarClass="px-3.5 flex-row items-center gap-2.5 border-b border-border"
       searchBarStyle={{ height: 44 }}
-      searchClass="flex-1 text-[14px] bg-transparent placeholder:text-muted-foreground"
+      searchClass="flex-1 text-[14px] text-foreground bg-transparent placeholder:text-muted-foreground"
       searchStyle={{ height: SEARCH_ROW, fontSize: FONT_SIZE.strong }}
       listClass="max-h-[440px] px-1.5 py-1.5"
       itemClass="h-9 px-2.5 rounded-[6px] flex-row items-center focus:bg-accent hover:bg-accent transition-colors"

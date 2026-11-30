@@ -277,7 +277,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
             >
               <Input
                 testID="manual-log-problem-input"
-                class="bg-transparent placeholder:text-muted-foreground"
+                class="bg-transparent text-foreground placeholder:text-muted-foreground"
                 style={{ flex: 1, height: CONTROL.md, fontSize: FONT_SIZE.body }}
                 value={problemInput()}
                 placeholder={t("training.manualLog.problemPlaceholder")}
@@ -401,7 +401,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
               >
                 <Input
                   testID="manual-log-rating-input"
-                  class="bg-transparent placeholder:text-muted-foreground"
+                  class="bg-transparent text-foreground placeholder:text-muted-foreground"
                   style={{ height: CONTROL.sm, fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }}
                   value={ratingInput()}
                   placeholder={t("training.manualLog.ratingPlaceholder")}
@@ -423,7 +423,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
               >
                 <Input
                   testID="manual-log-date-input"
-                  class="bg-transparent placeholder:text-muted-foreground"
+                  class="bg-transparent text-foreground placeholder:text-muted-foreground"
                   style={{ height: CONTROL.sm, fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }}
                   value={dateInput()}
                   placeholder="YYYY-MM-DD"
@@ -445,7 +445,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
               >
                 <Input
                   testID="manual-log-tags-input"
-                  class="bg-transparent placeholder:text-muted-foreground"
+                  class="bg-transparent text-foreground placeholder:text-muted-foreground"
                   style={{ height: CONTROL.sm, fontSize: FONT_SIZE.caption }}
                   value={tagsInput()}
                   placeholder={t("training.manualLog.tagsPlaceholder")}
@@ -466,7 +466,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
               >
                 <Input
                   testID="manual-log-url-input"
-                  class="bg-transparent placeholder:text-muted-foreground"
+                  class="bg-transparent text-foreground placeholder:text-muted-foreground"
                   style={{ height: CONTROL.sm, fontSize: FONT_SIZE.caption }}
                   value={urlInput()}
                   placeholder={t("training.manualLog.urlPlaceholder")}
@@ -489,7 +489,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
             >
               <Input
                 testID="manual-log-note-input"
-                class="bg-transparent placeholder:text-muted-foreground"
+                class="bg-transparent text-foreground placeholder:text-muted-foreground"
                 style={{ height: CONTROL.sm, fontSize: FONT_SIZE.caption }}
                 value={noteInput()}
                 placeholder={t("training.manualLog.notePlaceholder")}

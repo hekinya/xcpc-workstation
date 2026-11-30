@@ -304,7 +304,7 @@ function SampleField(props: { value: string; placeholder: string; readOnly: bool
       class={
         props.readOnly
           ? "w-full px-2.5 py-1.5 bg-muted/70 text-secondary-foreground placeholder:text-muted-foreground"
-          : "w-full px-2.5 py-1.5 bg-transparent placeholder:text-muted-foreground focus:ring-1 focus:ring-inset focus:ring-ring transition-colors"
+          : "w-full px-2.5 py-1.5 bg-transparent text-foreground placeholder:text-muted-foreground focus:ring-1 focus:ring-inset focus:ring-ring transition-colors"
       }
       style={{ fontFamily: EDITOR_MONO, fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.body, height: height() }}
     />

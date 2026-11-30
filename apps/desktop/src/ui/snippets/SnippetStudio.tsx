@@ -629,7 +629,7 @@ export function SnippetStudio(props: { active: boolean }) {
                   onChange={(e) => metaTitle.set(e.value)}
                   onBlur={() => saveSnippetMeta()}
                   onSubmit={() => saveSnippetMeta()}
-                  class="bg-muted border border-border focus:ring-1 focus:ring-inset focus:ring-ring"
+                  class="bg-muted border border-border text-foreground focus:ring-1 focus:ring-inset focus:ring-ring"
                   style={{ height: CONTROL.lg, borderRadius: RADIUS.sm, paddingLeft: SPACE[12], paddingRight: SPACE[12], fontSize: FONT_SIZE.body }}
                 />
               </View>
@@ -644,7 +644,7 @@ export function SnippetStudio(props: { active: boolean }) {
                   onChange={(e) => metaDesc.set(e.value)}
                   onBlur={() => saveSnippetMeta()}
                   onSubmit={() => saveSnippetMeta()}
-                  class="bg-muted border border-border focus:ring-1 focus:ring-inset focus:ring-ring"
+                  class="bg-muted border border-border text-foreground focus:ring-1 focus:ring-inset focus:ring-ring"
                   style={{ height: CONTROL.lg, borderRadius: RADIUS.sm, paddingLeft: SPACE[12], paddingRight: SPACE[12], fontSize: FONT_SIZE.body }}
                 />
               </View>
@@ -661,7 +661,7 @@ export function SnippetStudio(props: { active: boolean }) {
                     onChange={(e) => metaTime.set(e.value)}
                     onBlur={() => saveSnippetMeta()}
                     onSubmit={() => saveSnippetMeta()}
-                    class="bg-muted border border-border focus:ring-1 focus:ring-inset focus:ring-ring placeholder:text-muted-foreground"
+                    class="bg-muted border border-border text-foreground focus:ring-1 focus:ring-inset focus:ring-ring placeholder:text-muted-foreground"
                     style={{ height: CONTROL.lg, borderRadius: RADIUS.sm, paddingLeft: SPACE[12], paddingRight: SPACE[12], fontSize: FONT_SIZE.caption }}
                   />
                 </View>
@@ -676,7 +676,7 @@ export function SnippetStudio(props: { active: boolean }) {
                     onChange={(e) => metaSpace.set(e.value)}
                     onBlur={() => saveSnippetMeta()}
                     onSubmit={() => saveSnippetMeta()}
-                    class="bg-muted border border-border focus:ring-1 focus:ring-inset focus:ring-ring placeholder:text-muted-foreground"
+                    class="bg-muted border border-border text-foreground focus:ring-1 focus:ring-inset focus:ring-ring placeholder:text-muted-foreground"
                     style={{ height: CONTROL.lg, borderRadius: RADIUS.sm, paddingLeft: SPACE[12], paddingRight: SPACE[12], fontSize: FONT_SIZE.caption }}
                   />
                 </View>
@@ -694,7 +694,7 @@ export function SnippetStudio(props: { active: boolean }) {
                   onChange={(e) => metaTags.set(e.value)}
                   onBlur={() => saveSnippetMeta()}
                   onSubmit={() => saveSnippetMeta()}
-                  class="bg-muted border border-border focus:ring-1 focus:ring-inset focus:ring-ring placeholder:text-muted-foreground"
+                  class="bg-muted border border-border text-foreground focus:ring-1 focus:ring-inset focus:ring-ring placeholder:text-muted-foreground"
                   style={{ height: CONTROL.lg, borderRadius: RADIUS.sm, paddingLeft: SPACE[12], paddingRight: SPACE[12], fontSize: FONT_SIZE.body }}
                 />
               </View>
@@ -780,7 +780,7 @@ export function SnippetStudio(props: { active: boolean }) {
                         }
                         onChange={(e) => newVerifyTarget.set(e.value)}
                         onSubmit={addVerifySpec}
-                        class="bg-muted border border-border focus:ring-1 focus:ring-inset focus:ring-ring placeholder:text-muted-foreground"
+                        class="bg-muted border border-border text-foreground focus:ring-1 focus:ring-inset focus:ring-ring placeholder:text-muted-foreground"
                         style={{ height: CONTROL.md, borderRadius: RADIUS.sm, paddingLeft: SPACE[12], paddingRight: SPACE[12], fontSize: FONT_SIZE.caption, fontFamily: newVerifyKind() === "self" ? MONO : undefined }}
                       />
                       <If when={newVerifyKind() !== "self"}>
@@ -789,7 +789,7 @@ export function SnippetStudio(props: { active: boolean }) {
                           placeholder="verify.cpp"
                           onChange={(e) => newVerifyAdapter.set(e.value)}
                           onSubmit={addVerifySpec}
-                          class="bg-muted border border-border focus:ring-1 focus:ring-inset focus:ring-ring placeholder:text-muted-foreground"
+                          class="bg-muted border border-border text-foreground focus:ring-1 focus:ring-inset focus:ring-ring placeholder:text-muted-foreground"
                           style={{ height: CONTROL.md, borderRadius: RADIUS.sm, paddingLeft: SPACE[12], paddingRight: SPACE[12], fontSize: FONT_SIZE.caption, fontFamily: MONO }}
                         />
                       </If>

@@ -313,6 +313,7 @@ export function PickProblemsBody(props: { contestId: string }) {
               <Icon name="search" size="sm" tone="muted-foreground" />
               <Input
                 ref={(r) => (searchInput = r)}
+                class="text-foreground placeholder:text-muted-foreground"
                 style={{ flex: 1, height: CONTROL.sm, fontSize: FONT_SIZE.caption }}
                 value={inputText()}
                 placeholder={t("pickProblems.searchPlaceholder")}

@@ -1356,7 +1356,7 @@ export function MarkdownEditor(props: {
               onKeyPress={(e) => {
                 if (e.key === "Escape") closeFind();
               }}
-              class="flex-1 h-7 px-2 rounded-md border border-border bg-card text-[12.5px] placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring transition-colors"
+              class="flex-1 h-7 px-2 rounded-md border border-border bg-card text-[12.5px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring transition-colors"
               style={{ fontFamily: EDITOR_MONO }}
             />
             <Text
@@ -1411,7 +1411,7 @@ export function MarkdownEditor(props: {
                 onKeyPress={(e) => {
                   if (e.key === "Escape") closeFind();
                 }}
-                class="flex-1 h-7 px-2 rounded-md border border-border bg-card text-[12.5px] placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring transition-colors"
+                class="flex-1 h-7 px-2 rounded-md border border-border bg-card text-[12.5px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring transition-colors"
                 style={{ fontFamily: EDITOR_MONO }}
               />
               <Btn

@@ -120,8 +120,8 @@ export function CreateSourceModal(props: {
             onSubmit={submit}
             class={
               inlineError()
-                ? "h-8 px-2.5 rounded-md border border-destructive bg-card text-[13px] placeholder:text-muted-foreground focus:border-destructive focus:ring-1 focus:ring-inset focus:ring-destructive"
-                : "h-8 px-2.5 rounded-md border border-border bg-card text-[13px] placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
+                ? "h-8 px-2.5 rounded-md border border-destructive bg-card text-[13px] text-foreground placeholder:text-muted-foreground focus:border-destructive focus:ring-1 focus:ring-inset focus:ring-destructive"
+                : "h-8 px-2.5 rounded-md border border-border bg-card text-[13px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
             }
           />
           {/* Fixed single-slot constraint / error line — turns red in-place with zero dialog height jump */}
@@ -251,7 +251,7 @@ export function AddGeneratorBatchModal(props: {
             autoCorrect={false}
             placeholder="-n 200000 {i}"
             onChange={(e) => args.set(e.value)}
-            class="h-8 px-2.5 rounded-md border border-border bg-card text-[13px] placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
+            class="h-8 px-2.5 rounded-md border border-border bg-card text-[13px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
             style={{ fontFamily: MONO }}
           />
         </View>
@@ -263,7 +263,7 @@ export function AddGeneratorBatchModal(props: {
               value={repeat()}
               keyboardType="number-pad"
               onChange={(e) => repeat.set(e.value)}
-              class="h-8 px-2.5 rounded-md border border-border bg-card text-[13px] focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
+              class="h-8 px-2.5 rounded-md border border-border bg-card text-[13px] text-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
               style={{ fontVariant: ["tabular-nums"] }}
             />
           </View>
@@ -275,7 +275,7 @@ export function AddGeneratorBatchModal(props: {
               autoCorrect={false}
               placeholder="max / edge / random"
               onChange={(e) => tag.set(e.value)}
-              class="h-8 px-2.5 rounded-md border border-border bg-card text-[13px] placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
+              class="h-8 px-2.5 rounded-md border border-border bg-card text-[13px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
             />
           </View>
         </View>
@@ -520,8 +520,8 @@ export function GraderHeaderModal(props: {
             onSubmit={submit}
             class={
               inlineError()
-                ? "h-8 px-2.5 rounded-md border border-destructive bg-card text-[13px] placeholder:text-muted-foreground focus:border-destructive focus:ring-1 focus:ring-inset focus:ring-destructive"
-                : "h-8 px-2.5 rounded-md border border-border bg-card text-[13px] placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
+                ? "h-8 px-2.5 rounded-md border border-destructive bg-card text-[13px] text-foreground placeholder:text-muted-foreground focus:border-destructive focus:ring-1 focus:ring-inset focus:ring-destructive"
+                : "h-8 px-2.5 rounded-md border border-border bg-card text-[13px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
             }
           />
           <TruncText
@@ -648,7 +648,7 @@ export function SubtaskModal(props: {
                 if (inlineError()) inlineError.set(undefined);
               }}
               onSubmit={submit}
-              class="h-8 px-2.5 rounded-md border border-border bg-card text-[13px] placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
+              class="h-8 px-2.5 rounded-md border border-border bg-card text-[13px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
               style={{ fontVariant: ["tabular-nums"], opacity: props.editing ? 0.65 : 1 }}
             />
           </View>
@@ -664,7 +664,7 @@ export function SubtaskModal(props: {
                 if (inlineError()) inlineError.set(undefined);
               }}
               onSubmit={submit}
-              class="h-8 px-2.5 rounded-md border border-border bg-card text-[13px] focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
+              class="h-8 px-2.5 rounded-md border border-border bg-card text-[13px] text-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
               style={{ fontVariant: ["tabular-nums"] }}
             />
           </View>
@@ -834,8 +834,8 @@ export function SolutionScoringModal(props: {
             onSubmit={submit}
             class={
               inlineError()
-                ? "h-8 px-2.5 rounded-md border border-destructive bg-card text-[13px] placeholder:text-muted-foreground focus:border-destructive focus:ring-1 focus:ring-inset focus:ring-destructive"
-                : "h-8 px-2.5 rounded-md border border-border bg-card text-[13px] placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
+                ? "h-8 px-2.5 rounded-md border border-destructive bg-card text-[13px] text-foreground placeholder:text-muted-foreground focus:border-destructive focus:ring-1 focus:ring-inset focus:ring-destructive"
+                : "h-8 px-2.5 rounded-md border border-border bg-card text-[13px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
             }
             style={{ fontVariant: ["tabular-nums"] }}
           />

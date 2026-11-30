@@ -398,7 +398,7 @@ export function PluginRepoBrowserModal(props: {
                   autoCorrect={false}
                   onChange={(e) => newRepoUrl.set(e.value)}
                   onSubmit={() => void handleAddRepo()}
-                  class="h-8 px-2.5 rounded-md border border-border bg-card text-[12px] placeholder:text-muted-foreground"
+                  class="h-8 px-2.5 rounded-md border border-border bg-card text-[12px] text-foreground placeholder:text-muted-foreground"
                   style={{ flex: 1, fontFamily: MONO }}
                 />
                 <Btn

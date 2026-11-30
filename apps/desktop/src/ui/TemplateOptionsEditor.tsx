@@ -660,7 +660,7 @@ function TextOptionField(props: {
           class={
             props.readOnly
               ? "flex-1 h-8 px-2.5 rounded-md border border-border bg-muted/50 text-[13px] text-secondary-foreground placeholder:text-muted-foreground"
-              : "flex-1 h-8 px-2.5 rounded-md border border-border bg-card text-[13px] placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring transition-colors"
+              : "flex-1 h-8 px-2.5 rounded-md border border-border bg-card text-[13px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring transition-colors"
           }
           style={{
             fontVariant: ["tabular-nums"],
@@ -781,7 +781,7 @@ function LinesField(props: {
           class={
             props.readOnly
               ? "flex-1 px-2.5 py-1.5 rounded-md border border-border bg-muted/50 text-[12.5px] text-secondary-foreground"
-              : "flex-1 px-2.5 py-1.5 rounded-md border border-border bg-card text-[12.5px] focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring transition-colors"
+              : "flex-1 px-2.5 py-1.5 rounded-md border border-border bg-card text-[12.5px] text-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring transition-colors"
           }
           style={{ lineHeight: LINE_HEIGHT.body, height: height() }}
         />
@@ -986,8 +986,8 @@ export function ForkTemplateModal(props: {
             onSubmit={submit}
             class={
               validationError()
-                ? "h-8 px-2.5 rounded-md border border-destructive bg-card text-[13px] focus:border-destructive transition-colors"
-                : "h-8 px-2.5 rounded-md border border-border bg-card text-[13px] focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring transition-colors"
+                ? "h-8 px-2.5 rounded-md border border-destructive bg-card text-[13px] text-foreground placeholder:text-muted-foreground focus:border-destructive transition-colors"
+                : "h-8 px-2.5 rounded-md border border-border bg-card text-[13px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring transition-colors"
             }
           />
           <Text
@@ -1160,8 +1160,8 @@ export function InstallPresetModal(props: {
             onSubmit={submit}
             class={
               validationError()
-                ? "h-8 px-2.5 rounded-md border border-destructive bg-card text-[13px] focus:border-destructive transition-colors"
-                : "h-8 px-2.5 rounded-md border border-border bg-card text-[13px] focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring transition-colors"
+                ? "h-8 px-2.5 rounded-md border border-destructive bg-card text-[13px] text-foreground placeholder:text-muted-foreground focus:border-destructive transition-colors"
+                : "h-8 px-2.5 rounded-md border border-border bg-card text-[13px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring transition-colors"
             }
           />
           <Text

@@ -45,7 +45,7 @@ function slugify(text: string): string {
     .slice(0, 48);
 }
 
-const INPUT_BASE = "h-8 px-2.5 rounded-md border border-border bg-muted focus:border-input text-[13px] placeholder:text-muted-foreground focus:ring-1 focus:ring-inset focus:ring-ring transition-colors";
+const INPUT_BASE = "h-8 px-2.5 rounded-md border border-border bg-muted focus:border-input text-[13px] text-foreground placeholder:text-muted-foreground focus:ring-1 focus:ring-inset focus:ring-ring transition-colors";
 
 function Field(props: {
   label: string;

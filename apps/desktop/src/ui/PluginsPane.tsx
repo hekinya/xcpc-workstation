@@ -127,7 +127,7 @@ function PluginBadges(props: { plugin: ExtendedPluginSummary; hideBuiltinNetwork
 }
 
 const INPUT_CLASS =
-  "h-8 px-2.5 rounded-md border border-border bg-card text-[12.5px] placeholder:text-muted-foreground focus:ring-1 focus:ring-inset focus:ring-ring transition-colors";
+  "h-8 px-2.5 rounded-md border border-border bg-card text-[12.5px] text-foreground placeholder:text-muted-foreground focus:ring-1 focus:ring-inset focus:ring-ring transition-colors";
 
 const BUILTIN_DESC_KEYS: Record<string, MessageKey> = {
   codeforces: "settings.plugins.desc.codeforces",
@@ -422,7 +422,7 @@ function OjAccountRow(props: {
           >
             <Input
               testID={`oj-handle-${p().id}`}
-              class="bg-transparent placeholder:text-muted-foreground"
+              class="bg-transparent text-foreground placeholder:text-muted-foreground"
               style={{ flex: 1, height: CONTROL.md, fontSize: FONT_SIZE.caption }}
               value={handleDraft()}
               placeholder={t("settings.plugins.handlePlaceholder")}

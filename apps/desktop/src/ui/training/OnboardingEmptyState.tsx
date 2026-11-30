@@ -110,7 +110,7 @@ function HandleInputRow(props: {
         >
           <Input
             testID={`training-onboarding-input-${props.source.id}`}
-            class="bg-transparent placeholder:text-muted-foreground"
+            class="bg-transparent text-foreground placeholder:text-muted-foreground"
             style={{ flex: 1, height: CONTROL.md, fontSize: FONT_SIZE.body }}
             value={draft()}
             placeholder={zhEn("输入用户名，回车验证", "Enter handle, press Enter")}

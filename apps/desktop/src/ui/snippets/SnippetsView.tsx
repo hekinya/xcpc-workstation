@@ -259,7 +259,7 @@ export function SnippetsView(props: { active: boolean }) {
                     value={query()}
                     placeholder={t("snippets.searchPlaceholder")}
                     onChange={(e) => query.set(e.value)}
-                    class="bg-transparent placeholder:text-muted-foreground"
+                    class="bg-transparent text-foreground placeholder:text-muted-foreground"
                     style={{ flex: 1, height: CONTROL.md, fontSize: FONT_SIZE.body }}
                   />
                 </View>

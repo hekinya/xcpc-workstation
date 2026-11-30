@@ -390,7 +390,7 @@ export function ShortcutsList(props: {
         <Icon name="search" size="sm" tone="muted-foreground" />
         <Input
           testID="shortcuts-search"
-          class="bg-transparent placeholder:text-muted-foreground"
+          class="bg-transparent text-foreground placeholder:text-muted-foreground"
           style={{ flex: 1, height: CONTROL.md, fontSize: FONT_SIZE.body }}
           value={query()}
           placeholder={t("shortcuts.searchPlaceholder")}

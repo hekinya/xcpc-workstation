@@ -216,7 +216,7 @@ export function EditorialsTab(props: EditorialsTabProps) {
                   <Icon name="search" size="sm" tone="muted-foreground" />
                   <Input
                     testID="editorials-search"
-                    class="bg-transparent placeholder:text-muted-foreground"
+                    class="bg-transparent text-foreground placeholder:text-muted-foreground"
                     style={{ flex: 1, height: CONTROL.sm, fontSize: FONT_SIZE.caption }}
                     value={props.filter.search}
                     placeholder={t("training.editorials.searchPlaceholder")}

@@ -316,7 +316,7 @@ export function SubmissionsTab(props: {
             <Icon name="search" size="sm" tone="muted-foreground" />
             <Input
               testID="submissions-search"
-              class="bg-transparent placeholder:text-muted-foreground"
+              class="bg-transparent text-foreground placeholder:text-muted-foreground"
               style={{ flex: 1, height: CONTROL.sm, fontSize: FONT_SIZE.caption }}
               value={props.filter.search}
               placeholder={t("training.submissions.searchPlaceholder")}

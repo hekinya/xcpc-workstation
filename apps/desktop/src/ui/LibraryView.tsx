@@ -901,7 +901,7 @@ export function LibraryView(props: { active: boolean }) {
                   <Input
                     ref={(r) => (search = r)}
                     testID="library-search"
-                    class="bg-transparent placeholder:text-muted-foreground"
+                    class="bg-transparent text-foreground placeholder:text-muted-foreground"
                     style={{ flex: 1, height: CONTROL.sm, fontSize: FONT_SIZE.body }}
                     value={inputText()}
                     placeholder={t("library.searchPlaceholder")}

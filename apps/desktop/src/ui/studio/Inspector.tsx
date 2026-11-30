@@ -486,7 +486,7 @@ function Field(props: {
           class={
             props.readOnly
               ? "flex-1 h-8 px-2.5 rounded-md border border-border bg-muted/75 text-[13px] text-secondary-foreground placeholder:text-muted-foreground"
-              : "flex-1 h-8 px-2.5 rounded-md border border-border bg-card text-[13px] placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring transition-colors"
+              : "flex-1 h-8 px-2.5 rounded-md border border-border bg-card text-[13px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring transition-colors"
           }
           style={{ fontVariant: ["tabular-nums"] }}
         />

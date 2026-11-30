@@ -2751,7 +2751,7 @@ export function BuildConsole(props: {
                                 placeholder="-n 100 {i}"
                                 onChange={(e) => batchEditArgs.set(e.value)}
                                 onSubmit={handleSaveBatchRule}
-                                class="flex-1 min-w-[140px] h-7 px-2 rounded-md border border-border bg-card text-[12px] placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
+                                class="flex-1 min-w-[140px] h-7 px-2 rounded-md border border-border bg-card text-[12px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
                                 style={{ fontFamily: MONO }}
                               />
                               <Input
@@ -2759,7 +2759,7 @@ export function BuildConsole(props: {
                                 keyboardType="number-pad"
                                 onChange={(e) => batchEditRepeat.set(e.value)}
                                 onSubmit={handleSaveBatchRule}
-                                class="w-14 h-7 px-2 rounded-md border border-border bg-card text-[12px] focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
+                                class="w-14 h-7 px-2 rounded-md border border-border bg-card text-[12px] text-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
                                 style={{ fontVariant: ["tabular-nums"] }}
                               />
                               <Input
@@ -2769,7 +2769,7 @@ export function BuildConsole(props: {
                                 placeholder={t("build.tests.genModalTag")}
                                 onChange={(e) => batchEditTag.set(e.value)}
                                 onSubmit={handleSaveBatchRule}
-                                class="w-24 h-7 px-2 rounded-md border border-border bg-card text-[12px] placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
+                                class="w-24 h-7 px-2 rounded-md border border-border bg-card text-[12px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring"
                               />
                               <Btn
                                 testID="batch-rule-save-btn"

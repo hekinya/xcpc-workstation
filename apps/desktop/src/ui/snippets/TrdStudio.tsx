@@ -693,7 +693,7 @@ export function TrdStudio(props: { active: boolean }) {
                 placeholder={t("snippets.trd.chapterTitlePlaceholder")}
                 onChange={(e) => newChapterTitle.set(e.value)}
                 onSubmit={addChapter}
-                class="bg-muted border border-border focus:ring-1 focus:ring-inset focus:ring-ring"
+                class="bg-muted border border-border text-foreground focus:ring-1 focus:ring-inset focus:ring-ring"
                 style={{ flex: 1, height: CONTROL.md, borderRadius: RADIUS.sm, paddingLeft: SPACE[8], paddingRight: SPACE[8], fontSize: FONT_SIZE.body }}
               />
               <Btn icon="plus" onPress={addChapter} disabled={!newChapterTitle().trim()} />
@@ -765,7 +765,7 @@ export function TrdStudio(props: { active: boolean }) {
                         onChange={(e) => metaName.set(e.value)}
                         onBlur={saveMetaInfo}
                         onSubmit={saveMetaInfo}
-                        class="bg-muted border border-border focus:ring-1 focus:ring-inset focus:ring-ring"
+                        class="bg-muted border border-border text-foreground focus:ring-1 focus:ring-inset focus:ring-ring"
                         style={{ height: CONTROL.lg, borderRadius: RADIUS.sm, paddingLeft: SPACE[12], paddingRight: SPACE[12], fontSize: FONT_SIZE.body }}
                       />
                     </If>
@@ -787,7 +787,7 @@ export function TrdStudio(props: { active: boolean }) {
                         onChange={(e) => metaAuthor.set(e.value)}
                         onBlur={saveMetaInfo}
                         onSubmit={saveMetaInfo}
-                        class="bg-muted border border-border focus:ring-1 focus:ring-inset focus:ring-ring"
+                        class="bg-muted border border-border text-foreground focus:ring-1 focus:ring-inset focus:ring-ring"
                         style={{ height: CONTROL.lg, borderRadius: RADIUS.sm, paddingLeft: SPACE[12], paddingRight: SPACE[12], fontSize: FONT_SIZE.body }}
                       />
                     </If>
@@ -809,7 +809,7 @@ export function TrdStudio(props: { active: boolean }) {
                         onChange={(e) => metaDate.set(e.value)}
                         onBlur={saveMetaInfo}
                         onSubmit={saveMetaInfo}
-                        class="bg-muted border border-border focus:ring-1 focus:ring-inset focus:ring-ring"
+                        class="bg-muted border border-border text-foreground focus:ring-1 focus:ring-inset focus:ring-ring"
                         style={{ height: CONTROL.lg, borderRadius: RADIUS.sm, paddingLeft: SPACE[12], paddingRight: SPACE[12], fontSize: FONT_SIZE.body }}
                       />
                     </If>
