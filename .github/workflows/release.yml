@@ -398,7 +398,7 @@ jobs:
           mkdir -p dist stage/macos-desktop stage/macos-cli
           cp target/release/xcpc stage/macos-cli/xcpc
           chmod +x stage/macos-cli/xcpc
-          COPYFILE_DISABLE=1 GZIP=-9 tar -C stage/macos-cli -czf "dist/xcpc-cli-${VERSION}-macos-arm64.tar.gz" xcpc
+          COPYFILE_DISABLE=1 GZIP=-9 tar -C stage/macos-cli -czf "dist/xcpc-cli-${VERSION}-macos-aarch64.tar.gz" xcpc
 
           SIGN_ARGS=()
           if [[ "$SIGNING_ENABLED" == "true" ]]; then
@@ -435,10 +435,10 @@ jobs:
             xcrun stapler staple "$APP_BUNDLE"
           fi
 
-          COPYFILE_DISABLE=1 GZIP=-9 tar -C stage/macos-desktop -czf "dist/xcpc-workstation-${VERSION}-macos-arm64.tar.gz" "$APP_NAME"
+          COPYFILE_DISABLE=1 GZIP=-9 tar -C stage/macos-desktop -czf "dist/xcpc-workstation-${VERSION}-macos-aarch64.tar.gz" "$APP_NAME"
 
-          packaging/macos/build-dmg.sh "$APP_BUNDLE" "$VERSION" dist arm64
-          DMG_PATH="dist/xcpc-workstation-${VERSION}-macos-arm64.dmg"
+          packaging/macos/build-dmg.sh "$APP_BUNDLE" "$VERSION" dist aarch64
+          DMG_PATH="dist/xcpc-workstation-${VERSION}-macos-aarch64.dmg"
 
           if [[ "$SIGNING_ENABLED" == "true" ]]; then
             codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$DMG_PATH"
@@ -521,7 +521,15 @@ jobs:
             -o dist \
             dist/xcpc-workstation-*-linux-x86_64.tar.gz \
             dist/xcpc-workstation-*-windows-x86_64.zip \
-            dist/xcpc-workstation-*-macos-arm64.tar.gz
+            dist/xcpc-workstation-*-macos-aarch64.tar.gz
+          python3 -c '
+          import json, sys
+          m = json.load(open("dist/latest.json"))
+          expected = {"linux-x86_64", "windows-x86_64", "macos-aarch64"}
+          actual = set(m.get("platforms", {}).keys())
+          if not expected.issubset(actual):
+              sys.exit(f"latest.json missing platforms: expected {sorted(expected)}, got {sorted(actual)}")
+          '
 
       - name: Generate SHA256SUMS.txt
         working-directory: dist

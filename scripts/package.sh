@@ -272,7 +272,7 @@ package_macos() {
   local cli_raw
   cli_raw=$(file_size "$cli_stage/xcpc")
 
-  local cli_archive="$out_dir/xcpc-cli-${app_version}-macos-arm64.tar.gz"
+  local cli_archive="$out_dir/xcpc-cli-${app_version}-macos-aarch64.tar.gz"
   GZIP=-9 tar -C "$cli_stage" -czf "$cli_archive" xcpc
   record_summary "cli (macos)" "$cli_raw" "$cli_raw" "$(file_size "$cli_archive")" "$cli_archive"
 
@@ -297,12 +297,12 @@ package_macos() {
     desk_raw=$((desk_raw + $(file_size "$bin")))
   done < <(find "$app_bundle/Contents/MacOS" -maxdepth 1 -type f -print0)
 
-  local desk_archive="$out_dir/xcpc-workstation-${app_version}-macos-arm64.tar.gz"
+  local desk_archive="$out_dir/xcpc-workstation-${app_version}-macos-aarch64.tar.gz"
   COPYFILE_DISABLE=1 GZIP=-9 tar -C "$desk_stage" -czf "$desk_archive" "$app_name"
   record_summary "desktop (macos tar.gz)" "$desk_raw" "$desk_raw" "$(file_size "$desk_archive")" "$desk_archive"
 
-  "$repo_root/packaging/macos/build-dmg.sh" "$app_bundle" "$app_version" "$out_dir" arm64
-  local dmg_path="$out_dir/xcpc-workstation-${app_version}-macos-arm64.dmg"
+  "$repo_root/packaging/macos/build-dmg.sh" "$app_bundle" "$app_version" "$out_dir" aarch64
+  local dmg_path="$out_dir/xcpc-workstation-${app_version}-macos-aarch64.dmg"
   record_summary "desktop (macos dmg)" "$desk_raw" "$desk_raw" "$(file_size "$dmg_path")" "$dmg_path"
 }
 

@@ -6,14 +6,14 @@ Download the latest release for your platform from [GitHub Releases](https://git
 
 | Platform | Recommended Artifact | Notes |
 | :--- | :--- | :--- |
-| **macOS (Apple Silicon / arm64)** | `xcpc-workstation-*-macos-arm64.dmg` | Drag-to-Applications disk image; bundles the `xcpc` CLI inside the `.app` and supports in-app auto-updates. |
-| **macOS (Apple Silicon / arm64)** | `xcpc-workstation-*-macos-arm64.tar.gz` | Portable `.app` archive used for in-app auto-updates or manual extraction. |
+| **macOS (Apple Silicon / aarch64)** | `xcpc-workstation-*-macos-aarch64.dmg` | Drag-to-Applications disk image; bundles the `xcpc` CLI inside the `.app` and supports in-app auto-updates. |
+| **macOS (Apple Silicon / aarch64)** | `xcpc-workstation-*-macos-aarch64.tar.gz` | Portable `.app` archive used for in-app auto-updates or manual extraction. |
 | **Windows (x86_64)** | `xcpc-workstation-*-windows-x86_64-setup.exe` | Per-user Inno Setup installer; requires no administrator privileges, adds `xcpc` to user `PATH` by default (optional), and supports in-app auto-updates. |
 | **Windows (x86_64)** | `xcpc-workstation-*-windows-x86_64.zip` | Portable archive; extract to any user-writable directory. Includes `XCPC Workstation.exe` and `xcpc.exe`, with in-app auto-update support. |
 | **Debian / Ubuntu (amd64)** | `xcpc-workstation_*_amd64.deb` | System package; declares GTK4 and WebKitGTK 6.0 dependencies automatically and installs the desktop app plus `/usr/bin/xcpc`. |
 | **Arch Linux (x86_64)** | `xcpc-workstation-*-x86_64.pkg.tar.zst` | Local `pacman` package; declares `gtk4` and `webkitgtk-6.0` dependencies automatically and installs the desktop app plus `/usr/bin/xcpc`. |
 | **Linux Generic (x86_64)** | `xcpc-workstation-*-linux-x86_64.AppImage` / `.tar.gz` | Make the AppImage executable and run directly; `.tar.gz` runs after extraction and supports in-app auto-updates. |
-| **CLI / MCP Only** | `xcpc-cli-*-{macos-arm64,linux-x86_64,windows-x86_64}.{tar.gz,zip}` | Contains only the headless `xcpc` binary with no GUI library dependencies; ideal for servers, CI, and MCP clients. |
+| **CLI / MCP Only** | `xcpc-cli-*-{macos-aarch64,linux-x86_64,windows-x86_64}.{tar.gz,zip}` | Contains only the headless `xcpc` binary with no GUI library dependencies; ideal for servers, CI, and MCP clients. |
 
 ---
 
@@ -23,7 +23,7 @@ Download the latest release for your platform from [GitHub Releases](https://git
 
     **Option 1: `.dmg` Disk Image (Recommended)**
 
-    1. Download and open `xcpc-workstation-<version>-macos-arm64.dmg`.
+    1. Download and open `xcpc-workstation-<version>-macos-aarch64.dmg`.
     2. Drag `XCPC Workstation.app` into the `Applications` folder.
     3. To expose the bundled `xcpc` CLI on your `PATH`, create a symlink:
 
@@ -35,7 +35,7 @@ Download the latest release for your platform from [GitHub Releases](https://git
     **Option 2: Portable `.tar.gz` Archive**
 
     ```bash
-    tar -xzf xcpc-workstation-*-macos-arm64.tar.gz -C /Applications
+    tar -xzf xcpc-workstation-*-macos-aarch64.tar.gz -C /Applications
     ```
 
     !!! note "First-Launch Gatekeeper Notice"

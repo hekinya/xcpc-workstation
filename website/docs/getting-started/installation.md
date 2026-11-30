@@ -6,14 +6,14 @@
 
 | 平台 | 推荐产物 | 说明 |
 | :--- | :--- | :--- |
-| **macOS (Apple Silicon / arm64)** | `xcpc-workstation-*-macos-arm64.dmg` | 拖拽安装镜像（拖入 `/Applications`），应用包内附带 `xcpc` CLI，支持应用内自动更新。 |
-| **macOS (Apple Silicon / arm64)** | `xcpc-workstation-*-macos-arm64.tar.gz` | 便携 `.app` 压缩包，供应用内自动更新与自定义目录解压使用。 |
+| **macOS (Apple Silicon / aarch64)** | `xcpc-workstation-*-macos-aarch64.dmg` | 拖拽安装镜像（拖入 `/Applications`），应用包内附带 `xcpc` CLI，支持应用内自动更新。 |
+| **macOS (Apple Silicon / aarch64)** | `xcpc-workstation-*-macos-aarch64.tar.gz` | 便携 `.app` 压缩包，供应用内自动更新与自定义目录解压使用。 |
 | **Windows (x86_64)** | `xcpc-workstation-*-windows-x86_64-setup.exe` | Inno Setup 每用户安装器，免管理员权限，默认将 `xcpc` 加入用户 `PATH`（可选取消），支持应用内自动更新。 |
 | **Windows (x86_64)** | `xcpc-workstation-*-windows-x86_64.zip` | 绿色便携包，解压至用户可写目录即用，内置 `XCPC Workstation.exe` 与 `xcpc.exe`，支持应用内自动更新。 |
 | **Debian / Ubuntu (amd64)** | `xcpc-workstation_*_amd64.deb` | 系统级安装包，自动声明 GTK4 与 WebKitGTK 6.0 依赖，安装桌面端与 `/usr/bin/xcpc`。 |
 | **Arch Linux (x86_64)** | `xcpc-workstation-*-x86_64.pkg.tar.zst` | `pacman` 本地包，自动声明 `gtk4` 与 `webkitgtk-6.0` 依赖，安装桌面端与 `/usr/bin/xcpc`。 |
 | **Linux 通用 (x86_64)** | `xcpc-workstation-*-linux-x86_64.AppImage` / `.tar.gz` | AppImage 赋予执行权限即可运行；`.tar.gz` 解压后运行，支持应用内自动更新。 |
-| **纯 CLI / MCP** | `xcpc-cli-*-{macos-arm64,linux-x86_64,windows-x86_64}.{tar.gz,zip}` | 仅包含无头 `xcpc` 二进制，无需图形库依赖，适合服务器、CI 与 MCP 客户端。 |
+| **纯 CLI / MCP** | `xcpc-cli-*-{macos-aarch64,linux-x86_64,windows-x86_64}.{tar.gz,zip}` | 仅包含无头 `xcpc` 二进制，无需图形库依赖，适合服务器、CI 与 MCP 客户端。 |
 
 ---
 
@@ -23,7 +23,7 @@
 
     **方式一：`.dmg` 安装镜像（推荐）**
 
-    1. 下载 `xcpc-workstation-<version>-macos-arm64.dmg` 并双击挂载。
+    1. 下载 `xcpc-workstation-<version>-macos-aarch64.dmg` 并双击挂载。
     2. 将 `XCPC Workstation.app` 拖入 `Applications` 文件夹。
     3. 如需在终端直接使用 `xcpc` 命令行工具，可将其软链至 `PATH`：
 
@@ -35,7 +35,7 @@
     **方式二：`.tar.gz` 便携包**
 
     ```bash
-    tar -xzf xcpc-workstation-*-macos-arm64.tar.gz -C /Applications
+    tar -xzf xcpc-workstation-*-macos-aarch64.tar.gz -C /Applications
     ```
 
     !!! note "首次启动 Gatekeeper 提示"

@@ -13,7 +13,7 @@ fi
 app_bundle=$1
 version=$2
 out_dir=$3
-arch=${4:-arm64}
+arch=${4:-aarch64}
 
 [[ -d "$app_bundle" ]] || { echo "error: app bundle not found: $app_bundle" >&2; exit 1; }
 for cmd in hdiutil ditto; do
