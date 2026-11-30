@@ -65,14 +65,14 @@ title: 常见问题与排障
 执行 `xcpc package build`、`xcpc snippet verify` 或在桌面端点击构建验证时报错：
 
 ```text
-没有找到 C++ 编译器（g++ 或 clang++）。请安装后重试，或在「设置 → 工具链」中指定编译器路径。
+没有找到 C++ 编译器（g++ 或 clang++）。请安装后重试，或在「设置 → 编译器」中指定编译器路径。
 ```
 
 ### 解决方式
 
 Core 按以下优先级自动定位 C++ 编译器：
 
-1. 桌面端 **「设置 → 工具链」** 中手动指定的编译器绝对路径；
+1. 桌面端 **「设置 → 编译器」** 中手动指定的编译器绝对路径；
 2. 环境变量 `XCPC_CXX`；
 3. 系统 `PATH` 中的 `g++`（Windows 为 `g++.exe`），其次 `clang++`（`clang++.exe`）。
 
@@ -83,7 +83,7 @@ Core 按以下优先级自动定位 C++ 编译器：
   - Arch Linux：`sudo pacman -S gcc`
   - Fedora：`sudo dnf install gcc-c++`
 - **Windows**：
-  - 推荐安装 [MSYS2](https://www.msys2.org/)，在 UCRT64 终端执行 `pacman -S mingw-w64-ucrt-x86_64-gcc`，将 `C:\msys64\ucrt64\bin` 加入系统 `PATH`，或在 **「设置 → 工具链」** 中直接选择 `g++.exe`。
+  - 推荐安装 [MSYS2](https://www.msys2.org/)，在 UCRT64 终端执行 `pacman -S mingw-w64-ucrt-x86_64-gcc`，将 `C:\msys64\ucrt64\bin` 加入系统 `PATH`，或在 **「设置 → 编译器」** 中直接选择 `g++.exe`。
 
 ---
 
@@ -95,7 +95,7 @@ Core 按以下优先级自动定位 C++ 编译器：
 
 ### 解决方式
 
-已拉取过的题目数据会自动缓存在本地，后续无需重复联网。针对首次拉取或完全离线环境，提供两种配置方式（在桌面端 **「设置 → 工具链」** 中配置 Library Checker 选项）：
+已拉取过的题目数据会自动缓存在本地，后续无需重复联网。针对首次拉取或完全离线环境，提供两种配置方式（在桌面端 **「设置 → 编译器」** 中配置 Library Checker 选项）：
 
 1. **配置 GitHub Raw 镜像前缀（`mirror_url`）**：填入可用的 GitHub Raw 镜像前缀（例如 `https://ghproxy.net/https://raw.githubusercontent.com`），替代直连 `raw.githubusercontent.com`。
 2. **指向本地仓库克隆（`local_repo_path`）**：预先将 `yosupo06/library-checker-problems` 克隆至本地磁盘，并配置本地仓库绝对路径，即可完全离线完成验证。
@@ -139,7 +139,7 @@ Core 按以下优先级自动定位 C++ 编译器：
 ### `PLUGIN_UNTRUSTED`
 
 - **原因**：该外部插件声明了敏感权限（外网域名 `[permissions].domains`、凭据 `[[credentials]]` 或工作区只读 `workspace_read = true`），处于强制待信任状态（`pending_trust = true`）；或升级时扩大了权限范围/发生跨仓库覆写导致信任状态被自动重置。
-- **解决**：在桌面端 **「设置 → 插件」** 中核对权限并点击信任，或在终端执行：
+- **解决**：在桌面端 **「工具 → 浏览扩展」** 中核对权限并点击信任，或在终端执行：
   ```bash
   xcpc plugin trust <plugin-id>
   ```

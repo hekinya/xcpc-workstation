@@ -591,6 +591,15 @@ function OjAccountRow(props: {
         disabled: verifying(),
       });
     }
+    if (Boolean(webLogin()) && p().credentials.length > 0) {
+      items.push({
+        id: "manualCookie",
+        label: hasManualCred()
+          ? zhEn("手动 Cookie（已设置）", "Manual Cookie (set)")
+          : zhEn("手动 Cookie", "Manual Cookie"),
+        icon: "lock",
+      });
+    }
     if (p().origin === "builtin") {
       items.push({
         id: "export",
@@ -626,8 +635,9 @@ function OjAccountRow(props: {
   const webLogin = () => ojMeta()?.web_login ?? null;
   const manualCredsOpen = signal(false);
   const hasManualCred = () => p().credentials.some((c) => c.hasValue);
+  const showWebLoginSubBar = () => isSettings() && Boolean(webLogin()) && !isPendingTrust(p());
   const showUnloggedHint = () =>
-    Boolean(webLogin()) && !p().webLoggedIn && !isPendingTrust(p()) && !hasManualCred();
+    !showWebLoginSubBar() && Boolean(webLogin()) && !p().webLoggedIn && !isPendingTrust(p()) && !hasManualCred();
   const handlePlaceholder = () => {
     const fromOj = resolveHandlePlaceholder(ojMeta(), isEn(), "");
     if (fromOj) return fromOj;
@@ -640,12 +650,15 @@ function OjAccountRow(props: {
       currentHandle: handleDraft().trim(),
       onReload: props.onReload,
       onComplete: (extractedHandle) => {
-        if (extractedHandle && handleDraft().trim().length === 0) {
-          handleDraft.set(extractedHandle);
+        const nextHandle = extractedHandle?.trim() || "";
+        if (nextHandle && handleDraft().trim().length === 0) {
+          handleDraft.set(nextHandle);
         }
         props.onReload();
         showToast({ tone: "success", text: zhEn("网页登录已就绪", "Web sign-in ready") });
-        if (handleDraft().trim().length > 0) {
+        const effective = handleDraft().trim() || nextHandle;
+        if (effective.length > 0) {
+          if (handleDraft().trim() !== effective) handleDraft.set(effective);
           void commitAndVerify(true);
         }
       },
@@ -664,7 +677,6 @@ function OjAccountRow(props: {
 
   const labelColWidth = () =>
     isSettings() ? OJ_LABEL_COL_WIDTH_SETTINGS : OJ_LABEL_COL_WIDTH_ONBOARDING;
-  const subRowOffset = () => labelColWidth() + SPACE[12];
 
   const inputTestId = () =>
     isSettings() ? `oj-handle-${p().id}` : `training-onboarding-input-${p().id}`;
@@ -677,10 +689,10 @@ function OjAccountRow(props: {
     <View
       style={{
         paddingTop: SPACE[12],
-        paddingBottom: SPACE[8],
-        paddingLeft: isSettings() ? SPACE[12] : SPACE[0],
-        paddingRight: isSettings() ? SPACE[12] : SPACE[0],
-        gap: SPACE[6],
+        paddingBottom: SPACE[12],
+        paddingLeft: SPACE[0],
+        paddingRight: SPACE[0],
+        gap: SPACE[8],
         borderTopWidth: props.first ? 0 : 1,
       }}
       class="border-border"
@@ -798,31 +810,33 @@ function OjAccountRow(props: {
               </If>
             </View>
           </View>
-          <View style={{ height: 16, justifyContent: "center" }}>
-            <If
-              when={Boolean(errorText())}
-              else={
-                <If when={showUnloggedHint()}>
-                  <TruncText
-                    testID={`oj-unlogged-hint-${p().id}`}
-                    style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption, numberOfLines: 1, textOverflow: "ellipsis" }}
-                    class="text-muted-foreground"
-                  >
-                    {zhEn("未登录，只能同步公开信息", "Not signed in; only public profile info can be synced")}
-                  </TruncText>
-                </If>
-              }
-            >
-              <TruncText
-                testID={errorTestId()}
-                style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption, numberOfLines: 1, textOverflow: "ellipsis" }}
-                class="text-destructive"
-                tooltip={tip(errorText()!)}
+          <If when={Boolean(errorText()) || showUnloggedHint()}>
+            <View style={{ minHeight: 16, justifyContent: "center" }}>
+              <If
+                when={Boolean(errorText())}
+                else={
+                  <If when={showUnloggedHint()}>
+                    <TruncText
+                      testID={`oj-unlogged-hint-${p().id}`}
+                      style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption, numberOfLines: 1, textOverflow: "ellipsis" }}
+                      class="text-muted-foreground"
+                    >
+                      {zhEn("未登录，只能同步公开信息", "Not signed in; only public profile info can be synced")}
+                    </TruncText>
+                  </If>
+                }
               >
-                {errorText()}
-              </TruncText>
-            </If>
-          </View>
+                <TruncText
+                  testID={errorTestId()}
+                  style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption, numberOfLines: 1, textOverflow: "ellipsis" }}
+                  class="text-destructive"
+                  tooltip={tip(errorText()!)}
+                >
+                  {errorText()}
+                </TruncText>
+              </If>
+            </View>
+          </If>
         </View>
 
         <If when={isSettings()}>
@@ -852,6 +866,7 @@ function OjAccountRow(props: {
                 entries={moreEntries()}
                 onSelect={(id) => {
                   if (id === "verify") void commitAndVerify(true);
+                  else if (id === "manualCookie") manualCredsOpen.set(!manualCredsOpen());
                   else if (id === "export") exportBuiltin();
                   else if (id === "unlink" || id === "revert") props.onUnlinkOrRevert?.(p());
                   else if (id === "uninstall") props.onRequestUninstall?.(p());
@@ -888,16 +903,51 @@ function OjAccountRow(props: {
       </View>
 
       <If
-        when={isSettings() && Boolean(webLogin()) && !isPendingTrust(p())}
+        when={showWebLoginSubBar()}
         else={
           <If when={isSettings()}>
             <CredentialRows plugin={p()} onReload={props.onReload} />
           </If>
         }
       >
-        <View style={{ paddingLeft: subRowOffset(), gap: SPACE[6] }}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: SPACE[8] }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
+        <View style={{ gap: SPACE[8] }}>
+          <View
+            testID={`oj-weblogin-bar-${p().id}`}
+            class="bg-muted/50"
+            style={{
+              borderRadius: RADIUS.sm,
+              paddingLeft: SPACE[12],
+              paddingRight: SPACE[8],
+              paddingTop: SPACE[6],
+              paddingBottom: SPACE[6],
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: SPACE[8],
+            }}
+          >
+            <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+              <If
+                when={p().webLoggedIn}
+                else={
+                  <TruncText
+                    testID={`oj-unlogged-hint-${p().id}`}
+                    style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption, numberOfLines: 1, textOverflow: "ellipsis" }}
+                    class="text-muted-foreground"
+                  >
+                    {hasManualCred()
+                      ? zhEn("已使用手动 Cookie", "Using manual Cookie")
+                      : zhEn("未登录，只能同步公开信息", "Not signed in; only public profile info can be synced")}
+                  </TruncText>
+                }
+              >
+                <Icon name="check" size="sm" tone="chart-2" />
+                <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-secondary-foreground">
+                  {zhEn("网页已登录", "Signed in")}
+                </Text>
+              </If>
+            </View>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], flexShrink: 0 }}>
               <If
                 when={p().webLoggedIn}
                 else={
@@ -910,15 +960,9 @@ function OjAccountRow(props: {
                   />
                 }
               >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
-                  <Icon name="check" size="sm" tone="chart-2" />
-                  <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
-                    {zhEn("网页已登录", "Signed in")}
-                  </Text>
-                </View>
                 <Btn
                   testID={`oj-weblogin-relogin-${p().id}`}
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
                   label={zhEn("重新登录", "Re-sign in")}
                   onPress={startWebLogin}
@@ -931,27 +975,7 @@ function OjAccountRow(props: {
                   onPress={signOutWebLogin}
                 />
               </If>
-              <If when={!p().webLoggedIn && hasManualCred()}>
-                <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
-                  {zhEn("已使用手动 Cookie", "Using manual Cookie")}
-                </Text>
-              </If>
             </View>
-            <If when={p().credentials.length > 0}>
-              <View
-                testID={`oj-manual-cred-toggle-${p().id}`}
-                onPress={() => manualCredsOpen.set(!manualCredsOpen())}
-                class={`hover:text-foreground ${FOCUS_RING}`}
-                style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4], paddingVertical: SPACE[2] }}
-              >
-                <Icon name={manualCredsOpen() ? "chevronDown" : "chevronRight"} size="sm" tone="muted-foreground" />
-                <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
-                  {hasManualCred()
-                    ? zhEn("手动 Cookie（已设置）", "Manual Cookie (set)")
-                    : zhEn("手动 Cookie", "Manual Cookie")}
-                </Text>
-              </View>
-            </If>
           </View>
           <If when={manualCredsOpen()}>
             <CredentialRows plugin={p()} onReload={props.onReload} />
@@ -1344,8 +1368,8 @@ export function OjAccountsCard(props: OjAccountsCardProps) {
         style={{
           paddingTop: SPACE[8],
           paddingBottom: isSettings() ? SPACE[8] : SPACE[0],
-          paddingLeft: isSettings() ? SPACE[12] : SPACE[0],
-          paddingRight: isSettings() ? SPACE[12] : SPACE[0],
+          paddingLeft: SPACE[0],
+          paddingRight: SPACE[0],
           borderTopWidth: resolvedPlugins().length > 0 ? 1 : 0,
           flexDirection: "row",
           alignItems: "center",

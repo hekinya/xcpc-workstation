@@ -10,8 +10,8 @@ import { Kbd, TruncText } from "./kit";
 import { Icon, type IconName } from "./Icon";
 import { FilterEmpty } from "./layout";
 import { buildPaletteItems, shortcutForSpace } from "./logic";
-import { TITLE_BAR } from "./TitleBar";
-import { backdropTransition, overlayCloseMs, overlayTransform, overlayTransition } from "./tokens";
+import { TITLE_BAR, titleBarCenterBounds } from "./TitleBar";
+import { backdropTransition, CONTROL, overlayCloseMs, overlayTransform, overlayTransition, ROW } from "./tokens";
 import { openDiagnosticsWindow } from "./o11y/windowManager";
 import { shortcutsOpen } from "./ShortcutsModal";
 import { modalBackdrop, modalShadow } from "./theme";
@@ -94,7 +94,18 @@ function getCachedSnippetCatalog(snipRev: number, wsVer: number) {
   return cachedSnippetCatalogValue;
 }
 
-type Action = { id: string; label: string; icon: IconName; keywords?: string[]; shortcut?: string; run: () => void; when?: () => boolean };
+type Action = {
+  id: string;
+  label: string;
+  icon: IconName;
+  category: "context" | "nav";
+  keywords?: string[];
+  shortcut?: string;
+  run: () => void;
+  when?: () => boolean;
+  /** Whether this context action is directly relevant to the current space/studio in the default empty-query list. */
+  contextWhen?: () => boolean;
+};
 
 function actions(): Action[] {
   const s = studioActions();
@@ -103,14 +114,20 @@ function actions(): Action[] {
   const contest = inStudio && s!.isContest();
   const frozen = contest && s!.frozen();
   const archived = contest && s!.archived();
+  const curSpace = space();
+  const navOpts = { hasWorkspace: hasWorkspace(), snippetsEnabled: info().snippetsEnabled, trainingEnabled: info().trainingEnabled };
+  const spaceShortcut = (sp: "problems" | "contests" | "snippets" | "training" | "tools" | "settings") =>
+    inStudio || activeSnippetStudio() || activeTrdStudio() ? undefined : shortcutForSpace(sp, navOpts);
+
   const list: Action[] = [
-    { id: "a:export-statements", icon: "fileDown", label: t("palette.action.exportStatements"), keywords: ["pdf", "export", "statement", "statements", "导出", "题面册", "daochu", "timian"], run: () => s!.exportBook("statements"), when: () => inStudio },
-    { id: "a:export-editorial", icon: "fileDown", label: t("palette.action.exportEditorial"), keywords: ["pdf", "export", "editorial", "solution", "导出", "题解册", "daochu", "tijie"], run: () => s!.exportBook("editorial"), when: () => inStudio },
-    { id: "a:export-domjudge", icon: "database", label: t("palette.action.exportDomjudge"), keywords: ["export", "domjudge", "dj", "oj", "package", "zip", "导出", "daochu"], run: () => s!.exportOjPackage("domjudge"), when: () => inStudio },
-    { id: "a:export-hydro", icon: "database", label: t("palette.action.exportHydro"), keywords: ["export", "hydro", "hydrooj", "oj", "package", "zip", "导出", "daochu"], run: () => s!.exportOjPackage("hydro"), when: () => inStudio },
-    { id: "a:import-polygon", icon: "folderOpen", label: t("palette.action.importPolygon"), keywords: ["import", "polygon", "zip", "package", "导入", "压缩包", "daoru"], run: () => void importPolygon(), when: () => hasWorkspace() && !info().readOnly },
+    { id: "a:export-statements", category: "context", icon: "fileDown", label: t("palette.action.exportStatements"), keywords: ["pdf", "export", "statement", "statements", "导出", "题面册", "daochu", "timian"], run: () => s!.exportBook("statements"), when: () => inStudio },
+    { id: "a:export-editorial", category: "context", icon: "fileDown", label: t("palette.action.exportEditorial"), keywords: ["pdf", "export", "editorial", "solution", "导出", "题解册", "daochu", "tijie"], run: () => s!.exportBook("editorial"), when: () => inStudio },
+    { id: "a:export-domjudge", category: "context", icon: "database", label: t("palette.action.exportDomjudge"), keywords: ["export", "domjudge", "dj", "oj", "package", "zip", "导出", "daochu"], run: () => s!.exportOjPackage("domjudge"), when: () => inStudio },
+    { id: "a:export-hydro", category: "context", icon: "database", label: t("palette.action.exportHydro"), keywords: ["export", "hydro", "hydrooj", "oj", "package", "zip", "导出", "daochu"], run: () => s!.exportOjPackage("hydro"), when: () => inStudio },
+    { id: "a:import-polygon", category: "context", icon: "folderOpen", label: t("palette.action.importPolygon"), keywords: ["import", "polygon", "zip", "package", "导入", "压缩包", "daoru"], run: () => void importPolygon(), when: () => hasWorkspace() && !info().readOnly, contextWhen: () => !inStudio && curSpace === "problems" },
     {
       id: "a:copy-markdown-samples",
+      category: "context",
       icon: "copy",
       label: t("palette.action.copyMarkdownWithSamples"),
       keywords: ["copy", "markdown", "md", "samples", "复制", "样例", "fuzhi", "yangli"],
@@ -128,18 +145,20 @@ function actions(): Action[] {
         }
       },
       when: () => (inStudio ? s!.hasAssets() : !!selectedProblem()),
+      contextWhen: () => inStudio || curSpace === "problems",
     },
-    { id: "a:reveal", icon: "folderOpen", label: t("palette.action.reveal"), keywords: ["reveal", "folder", "finder", "explorer", "文件夹", "显示", "wenjianjia"], run: () => s!.reveal(), when: () => inStudio },
-    { id: "a:tab-statement", icon: "fileText", label: t("palette.action.tabStatement"), keywords: ["statement", "tab", "题面", "timian"], shortcut: "alt+1", run: () => s!.setTab("statement"), when: () => inStudio },
-    { id: "a:tab-samples", icon: "table", label: t("palette.action.tabSamples"), keywords: ["samples", "sample", "tab", "样例", "yangli"], shortcut: "alt+2", run: () => s!.setTab("samples"), when: () => inStudio },
-    { id: "a:tab-editorial", icon: "filePenLine", label: t("palette.action.tabEditorial"), keywords: ["editorial", "solution", "tab", "题解", "tijie"], shortcut: "alt+3", run: () => s!.setTab("editorial"), when: () => inStudio },
-    { id: "a:tab-build", icon: "database", label: t("palette.action.tabBuild"), keywords: ["build", "judge", "package", "verify", "authoring", "出题", "构建", "chuti", "goujian", "yanshou"], shortcut: "alt+4", run: () => s!.setTab("build"), when: () => inStudio },
-    { id: "a:sanitize-problem", icon: "shieldCheck", label: t("palette.action.sanitizeProblem"), keywords: ["sanitize", "asan", "ubsan", "ub", "体检", "tijian"], run: () => s!.runSanitize(), when: () => inStudio && !contest && s!.hasPackage() && !info().readOnly },
+    { id: "a:reveal", category: "context", icon: "folderOpen", label: t("palette.action.reveal"), keywords: ["reveal", "folder", "finder", "explorer", "文件夹", "显示", "wenjianjia"], run: () => s!.reveal(), when: () => inStudio },
+    { id: "a:tab-statement", category: "context", icon: "fileText", label: t("palette.action.tabStatement"), keywords: ["statement", "tab", "题面", "timian"], shortcut: "alt+1", run: () => s!.setTab("statement"), when: () => inStudio },
+    { id: "a:tab-samples", category: "context", icon: "table", label: t("palette.action.tabSamples"), keywords: ["samples", "sample", "tab", "样例", "yangli"], shortcut: "alt+2", run: () => s!.setTab("samples"), when: () => inStudio },
+    { id: "a:tab-editorial", category: "context", icon: "filePenLine", label: t("palette.action.tabEditorial"), keywords: ["editorial", "solution", "tab", "题解", "tijie"], shortcut: "alt+3", run: () => s!.setTab("editorial"), when: () => inStudio },
+    { id: "a:tab-build", category: "context", icon: "database", label: t("palette.action.tabBuild"), keywords: ["build", "judge", "package", "check", "authoring", "出题", "数据", "检查", "chuti", "shuju", "jiancha"], shortcut: "alt+4", run: () => s!.setTab("build"), when: () => inStudio },
+    { id: "a:sanitize-problem", category: "context", icon: "shieldCheck", label: t("palette.action.sanitizeProblem"), keywords: ["sanitize", "asan", "ubsan", "ub", "内存检查", "jiancha"], run: () => s!.runSanitize(), when: () => inStudio && !contest && s!.hasPackage() && !info().readOnly },
     {
       id: "a:contest-check",
+      category: "context",
       icon: "shieldCheck",
       label: t("palette.action.contestCheck"),
-      keywords: ["check", "audit", "contest", "verify", "检查", "比赛", "jiancha"],
+      keywords: ["check", "audit", "contest", "检查", "比赛", "jiancha"],
       run: () => {
         if (contest) s!.checkContest();
         else {
@@ -148,14 +167,16 @@ function actions(): Action[] {
         }
       },
       when: () => contest || (!inStudio && !!selectedContest()),
+      contextWhen: () => contest || (!inStudio && curSpace === "contests"),
     },
-    { id: "a:init-package", icon: "plus", label: t("palette.action.initPackage"), keywords: ["package", "init", "scaffold", "polygon", "题目包", "脚手架", "初始化", "chushihua"], run: () => s!.initPackage(), when: () => inStudio && !contest && !s!.hasPackage() && !info().readOnly },
-    { id: "a:inspector", icon: "panelRight", label: t("palette.action.properties"), keywords: ["properties", "inspector", "layout", "属性", "版式", "shuxing"], shortcut: "mod+i", run: () => s!.toggleInspector(), when: () => inStudio },
-    { id: "a:assets", icon: "image", label: t("palette.action.assets"), keywords: ["assets", "image", "gallery", "pic", "素材", "图片", "sucai", "tupian"], run: () => s!.openAssets(), when: () => inStudio && s!.hasAssets() },
-    { id: "a:freeze", icon: "stamp", label: t("palette.action.finalize"), keywords: ["finalize", "freeze", "lock", "定稿", "冻结", "dinggao"], run: () => s!.freeze(), when: () => contest && !frozen && !archived },
-    { id: "a:unfreeze", icon: "lockOpen", label: t("palette.action.reopen"), keywords: ["reopen", "unfreeze", "unlock", "重新编辑", "解冻", "chongxin"], run: () => unfreezeFor.set(target!.id), when: () => contest && !!frozen && !archived },
+    { id: "a:init-package", category: "context", icon: "plus", label: t("palette.action.initPackage"), keywords: ["package", "init", "scaffold", "polygon", "题目包", "脚手架", "初始化", "chushihua"], run: () => s!.initPackage(), when: () => inStudio && !contest && !s!.hasPackage() && !info().readOnly },
+    { id: "a:inspector", category: "context", icon: "panelRight", label: t("palette.action.properties"), keywords: ["properties", "inspector", "layout", "属性", "版式", "shuxing"], shortcut: "mod+i", run: () => s!.toggleInspector(), when: () => inStudio },
+    { id: "a:assets", category: "context", icon: "image", label: t("palette.action.assets"), keywords: ["assets", "image", "gallery", "pic", "素材", "图片", "sucai", "tupian"], run: () => s!.openAssets(), when: () => inStudio && s!.hasAssets() },
+    { id: "a:freeze", category: "context", icon: "stamp", label: t("palette.action.finalize"), keywords: ["finalize", "freeze", "lock", "定稿", "冻结", "dinggao"], run: () => s!.freeze(), when: () => contest && !frozen && !archived },
+    { id: "a:unfreeze", category: "context", icon: "lockOpen", label: t("palette.action.reopen"), keywords: ["reopen", "unfreeze", "unlock", "重新编辑", "解冻", "chongxin"], run: () => unfreezeFor.set(target!.id), when: () => contest && !!frozen && !archived },
     {
       id: "a:add-to-contest",
+      category: "context",
       icon: "listPlus",
       label: t("palette.action.addToContest"),
       keywords: ["add", "contest", "加入", "比赛", "jiaru", "bisai"],
@@ -164,66 +185,120 @@ function actions(): Action[] {
         if (id) dialog.set({ kind: "addToContest", problemId: id });
       },
       when: () => (target ? target.target === "problem" : !!selectedProblem()),
+      contextWhen: () => target?.target === "problem" || (!inStudio && curSpace === "problems"),
     },
     {
       id: "a:new-problem",
+      category: "context",
       icon: "plus",
       label: t("palette.action.newProblem"),
       keywords: ["new", "problem", "create", "新建", "题目", "xinjian", "timu"],
       shortcut: "mod+n",
       run: () => dialog.set({ kind: "newProblem", addTo: contest && !frozen && !archived ? target!.id : undefined }),
       when: hasWorkspace,
+      contextWhen: () => inStudio || curSpace === "problems" || curSpace === "contests" || curSpace === "training",
     },
-    { id: "a:new-contest", icon: "plus", label: t("palette.action.newContest"), keywords: ["new", "contest", "create", "新建", "比赛", "xinjian", "bisai"], shortcut: "mod+shift+n", run: () => dialog.set({ kind: "newContest" }), when: hasWorkspace },
-    { id: "a:new-group", icon: "folderPlus", label: t("palette.action.newGroup"), keywords: ["new", "group", "folder", "create", "新建", "分组", "xinjian", "fenzu"], run: () => dialog.set({ kind: "newGroup" }), when: () => hasWorkspace() && !info().readOnly },
+    {
+      id: "a:new-contest",
+      category: "context",
+      icon: "plus",
+      label: t("palette.action.newContest"),
+      keywords: ["new", "contest", "create", "新建", "比赛", "xinjian", "bisai"],
+      shortcut: "mod+shift+n",
+      run: () => dialog.set({ kind: "newContest" }),
+      when: hasWorkspace,
+      contextWhen: () => !inStudio && (curSpace === "contests" || curSpace === "training"),
+    },
+    { id: "a:new-group", category: "context", icon: "folderPlus", label: t("palette.action.newGroup"), keywords: ["new", "group", "folder", "create", "新建", "分组", "xinjian", "fenzu"], run: () => dialog.set({ kind: "newGroup" }), when: () => hasWorkspace() && !info().readOnly, contextWhen: () => !inStudio && curSpace === "problems" },
     {
       id: "a:toggle-group-sidebar",
+      category: "context",
       icon: "panelLeft",
       label: librarySidebarOpen() ? t("palette.action.hideGroupSidebar") : t("palette.action.showGroupSidebar"),
       keywords: ["group", "sidebar", "panel", "toggle", "分组", "侧栏", "显示", "隐藏", "fenzu", "celan"],
       run: () => toggleLibrarySidebar(),
-      when: () => hasWorkspace() && !inStudio && space() === "problems",
+      when: () => hasWorkspace() && !inStudio && curSpace === "problems",
     },
-    { id: "a:space-problems", icon: "libraryBig", label: t("space.problems"), keywords: ["problems", "library", "题库", "tiku"], shortcut: inStudio || activeSnippetStudio() || activeTrdStudio() ? undefined : shortcutForSpace("problems", { hasWorkspace: hasWorkspace(), snippetsEnabled: info().snippetsEnabled, trainingEnabled: info().trainingEnabled }), run: () => goSpace("problems"), when: hasWorkspace },
-    { id: "a:space-contests", icon: "trophy", label: t("space.contests"), keywords: ["contests", "比赛", "bisai"], shortcut: inStudio || activeSnippetStudio() || activeTrdStudio() ? undefined : shortcutForSpace("contests", { hasWorkspace: hasWorkspace(), snippetsEnabled: info().snippetsEnabled, trainingEnabled: info().trainingEnabled }), run: () => goSpace("contests"), when: hasWorkspace },
-    { id: "a:space-snippets", icon: "bookOpen", label: t("space.snippets"), keywords: ["snippets", "trd", "templates", "模板", "算法库", "moban"], shortcut: inStudio || activeSnippetStudio() || activeTrdStudio() ? undefined : shortcutForSpace("snippets", { hasWorkspace: hasWorkspace(), snippetsEnabled: info().snippetsEnabled, trainingEnabled: info().trainingEnabled }), run: () => goSpace("snippets"), when: () => hasWorkspace() && info().snippetsEnabled },
-    { id: "a:bundler", icon: "fileCode2", label: t("snippets.bundler"), keywords: ["bundle", "expand", "cpp", "single", "展开", "提交代码", "zhankai"], run: () => bundlerModalOpen.set(true), when: () => hasWorkspace() && info().snippetsEnabled },
-    { id: "a:new-snippet", icon: "plus", label: t("snippets.newSnippet"), keywords: ["new", "snippet", "algorithm", "新建", "算法", "模板", "moban"], run: () => { goSpace("snippets"); snippetsSubTab.set("library"); openNewSnippetModal(); }, when: () => hasWorkspace() && info().snippetsEnabled && !info().readOnly },
-    { id: "a:new-trd", icon: "plus", label: t("snippets.newTrd"), keywords: ["new", "trd", "handbook", "新建", "模板册", "mobance"], run: () => { goSpace("snippets"); snippetsSubTab.set("trds"); newTrdModalOpen.set(true); }, when: () => hasWorkspace() && info().snippetsEnabled && !info().readOnly },
+    {
+      id: "a:bundler",
+      category: "context",
+      icon: "combine",
+      label: t("palette.action.bundleSingleFile"),
+      keywords: ["bundle", "combine", "merge", "expand", "cpp", "single", "合并", "单文件", "展开", "提交代码", "hebing", "danwenjian"],
+      run: () => bundlerModalOpen.set(true),
+      when: () => hasWorkspace() && info().snippetsEnabled,
+      contextWhen: () => !inStudio && curSpace === "snippets",
+    },
+    {
+      id: "a:new-snippet",
+      category: "context",
+      icon: "plus",
+      label: t("snippets.newSnippet"),
+      keywords: ["new", "snippet", "algorithm", "新建", "算法", "算法库", "suanfa"],
+      run: () => {
+        goSpace("snippets");
+        snippetsSubTab.set("library");
+        openNewSnippetModal();
+      },
+      when: () => hasWorkspace() && info().snippetsEnabled && !info().readOnly,
+      contextWhen: () => !inStudio && curSpace === "snippets",
+    },
+    {
+      id: "a:new-trd",
+      category: "context",
+      icon: "plus",
+      label: t("snippets.newTrd"),
+      keywords: ["new", "trd", "handbook", "新建", "模板册", "mobance"],
+      run: () => {
+        goSpace("snippets");
+        snippetsSubTab.set("trds");
+        newTrdModalOpen.set(true);
+      },
+      when: () => hasWorkspace() && info().snippetsEnabled && !info().readOnly,
+      contextWhen: () => !inStudio && curSpace === "snippets",
+    },
     {
       id: "a:verify-all-snippets",
+      category: "context",
       icon: "shieldCheck",
-      label: t("snippets.verifyAll"),
-      keywords: ["verify", "snippet", "all", "验板", "验证", "全部模板"],
+      label: t("palette.action.checkAllSnippets"),
+      keywords: ["check", "snippet", "all", "检查", "全部算法", "jiancha"],
       run: () => {
         if (runSnippetVerifyJob({ mode: "all", slug: null, force: false })) {
           showToast({ tone: "info", text: t("snippets.action.verifying") });
         }
       },
       when: () => hasWorkspace() && info().snippetsEnabled,
+      contextWhen: () => !inStudio && curSpace === "snippets",
     },
-    { id: "a:space-training", icon: "crown", label: t("space.training"), keywords: ["training", "dashboard", "calendar", "submissions", "训练", "看板", "xunlian"], shortcut: inStudio || activeSnippetStudio() || activeTrdStudio() ? undefined : shortcutForSpace("training", { hasWorkspace: hasWorkspace(), snippetsEnabled: info().snippetsEnabled, trainingEnabled: info().trainingEnabled }), run: () => goSpace("training"), when: () => hasWorkspace() && info().trainingEnabled },
-    { id: "a:space-tools", icon: "squareCode", label: t("space.tools"), keywords: ["tools", "toolbox", "plugin", "graph", "math", "工具", "画板", "插件", "gongju"], shortcut: inStudio || activeSnippetStudio() || activeTrdStudio() ? undefined : shortcutForSpace("tools", { hasWorkspace: hasWorkspace(), snippetsEnabled: info().snippetsEnabled, trainingEnabled: info().trainingEnabled }), run: () => goSpace("tools") },
-    { id: "a:space-settings", icon: "settings", label: t("space.settings"), keywords: ["settings", "preferences", "设置", "shezhi"], shortcut: inStudio || activeSnippetStudio() || activeTrdStudio() ? undefined : shortcutForSpace("settings", { hasWorkspace: hasWorkspace(), snippetsEnabled: info().snippetsEnabled, trainingEnabled: info().trainingEnabled }), run: () => goSpace("settings") },
-    { id: "a:appearance", icon: "palette", label: t("palette.action.appearance"), keywords: ["appearance", "theme", "dark", "light", "font", "language", "外观", "主题", "字号", "语言", "waiguan", "yuyan"], run: () => goSettings("appearance") },
-    { id: "a:toolchain", icon: "squareCode", label: t("palette.action.toolchain"), keywords: ["toolchain", "compiler", "g++", "clang++", "cxx", "工具链", "编译器", "gongjulian"], run: () => goSettings("toolchain") },
-    { id: "a:shortcuts", icon: "code", label: t("palette.action.shortcuts"), keywords: ["shortcut", "shortcuts", "key", "help", "快捷键", "kuaijiejian"], shortcut: "mod+/", run: () => shortcutsOpen.set(true) },
-    { id: "a:about", icon: "fileText", label: t("palette.action.about"), keywords: ["about", "version", "update", "关于", "版本", "更新", "guanyu"], run: () => goSettings("about") },
-    { id: "a:diagnostics", icon: "activity", label: t("palette.action.diagnostics"), keywords: ["o11y", "diagnostics", "perf", "trace", "metrics", "logs", "诊断", "性能", "监控", "日志", "zhenduan", "xingneng"], shortcut: "ctrl+shift+d", run: () => openDiagnosticsWindow() },
-    { id: "a:open-workspace", icon: "folderOpen", label: t("palette.action.switchWorkspace"), keywords: ["workspace", "open", "switch", "切换", "打开", "工作区", "gongzuoqu"], shortcut: "mod+o", run: () => void pickWorkspace() },
-    { id: "a:new-workspace", icon: "folderPlus", label: t("palette.action.newWorkspace"), keywords: ["workspace", "new", "create", "新建", "工作区", "gongzuoqu"], run: () => requestNewWorkspace() },
+    // ── Navigation / Jump actions ────────────────────────────────────────────
+    { id: "a:space-problems", category: "nav", icon: "libraryBig", label: t("space.problems"), keywords: ["problems", "library", "题库", "tiku"], shortcut: spaceShortcut("problems"), run: () => goSpace("problems"), when: hasWorkspace },
+    { id: "a:space-contests", category: "nav", icon: "trophy", label: t("space.contests"), keywords: ["contests", "比赛", "bisai"], shortcut: spaceShortcut("contests"), run: () => goSpace("contests"), when: hasWorkspace },
+    { id: "a:space-snippets", category: "nav", icon: "codeXml", label: t("space.snippets"), keywords: ["snippets", "trd", "algorithms", "算法库", "模板册", "suanfaku"], shortcut: spaceShortcut("snippets"), run: () => goSpace("snippets"), when: () => hasWorkspace() && info().snippetsEnabled },
+    { id: "a:space-training", category: "nav", icon: "activity", label: t("space.training"), keywords: ["training", "dashboard", "calendar", "submissions", "训练", "看板", "xunlian"], shortcut: spaceShortcut("training"), run: () => goSpace("training"), when: () => hasWorkspace() && info().trainingEnabled },
+    { id: "a:space-tools", category: "nav", icon: "wrench", label: t("space.tools"), keywords: ["tools", "toolbox", "plugin", "extension", "工具", "扩展", "插件", "gongju"], shortcut: spaceShortcut("tools"), run: () => goSpace("tools") },
+    { id: "a:space-settings", category: "nav", icon: "settings", label: t("space.settings"), keywords: ["settings", "preferences", "设置", "shezhi"], shortcut: spaceShortcut("settings"), run: () => goSpace("settings") },
+    { id: "a:appearance", category: "nav", icon: "palette", label: t("palette.action.appearance"), keywords: ["appearance", "theme", "dark", "light", "font", "language", "外观", "主题", "字号", "语言", "waiguan", "yuyan"], run: () => goSettings("appearance") },
+    { id: "a:toolchain", category: "nav", icon: "terminal", label: t("palette.action.toolchain"), keywords: ["toolchain", "compiler", "g++", "clang++", "cxx", "编译器", "工具链", "bianyiqi"], run: () => goSettings("toolchain") },
+    { id: "a:shortcuts", category: "nav", icon: "code", label: t("palette.action.shortcuts"), keywords: ["shortcut", "shortcuts", "key", "help", "快捷键", "kuaijiejian"], shortcut: "mod+/", run: () => shortcutsOpen.set(true) },
+    { id: "a:about", category: "nav", icon: "fileText", label: t("palette.action.about"), keywords: ["about", "version", "update", "关于", "版本", "更新", "guanyu"], run: () => goSettings("about") },
+    { id: "a:diagnostics", category: "nav", icon: "activity", label: t("palette.action.diagnostics"), keywords: ["o11y", "diagnostics", "perf", "trace", "metrics", "logs", "诊断", "性能", "监控", "日志", "zhenduan", "xingneng"], shortcut: "ctrl+shift+d", run: () => openDiagnosticsWindow() },
+    { id: "a:open-workspace", category: "nav", icon: "folderOpen", label: t("palette.action.switchWorkspace"), keywords: ["workspace", "open", "switch", "切换", "打开", "工作区", "gongzuoqu"], shortcut: "mod+o", run: () => void pickWorkspace() },
+    { id: "a:new-workspace", category: "nav", icon: "folderPlus", label: t("palette.action.newWorkspace"), keywords: ["workspace", "new", "create", "新建", "工作区", "gongzuoqu"], run: () => requestNewWorkspace() },
   ];
 
   // Dynamically collect enabled plugin commands matching the current context (cached per revision).
   const rev = pluginsRevision();
-  const inTools = !inStudio && space() === "tools";
+  const inTools = !inStudio && curSpace === "tools";
   const cmdContext = target?.target === "problem" ? "problem" : target?.target === "contest" ? "contest" : "global";
   const pluginCmds = getCachedPluginCommands(rev, cmdContext);
   const pluginActions: Action[] = pluginCmds.map((reg) => ({
     id: `a:plugin:${reg.plugin_id}:${reg.command.id}`,
+    category: "context",
     icon: "sparkles",
     label: reg.command.title,
     keywords: [reg.plugin_id, reg.plugin_name, reg.command.id, "plugin", "tool", "插件", "工具"],
+    contextWhen: () => inStudio || inTools,
     run: () => {
       const ctxPayload: Record<string, unknown> = { context: cmdContext };
       if (target?.target === "problem") ctxPayload.problem_id = target.id;
@@ -253,7 +328,7 @@ function actions(): Action[] {
 
   const builtins = list.filter((a) => !a.when || a.when());
   // In the Snippets space, prioritize snippet/TRD actions at the top of the action list.
-  const inSnippets = !inStudio && space() === "snippets";
+  const inSnippets = !inStudio && curSpace === "snippets";
   const orderedBuiltins = inSnippets
     ? [
         ...builtins.filter((a) => a.id.includes("snippet") || a.id.includes("trd") || a.id.includes("bundler")),
@@ -264,10 +339,9 @@ function actions(): Action[] {
   return inTools ? [...pluginActions, ...orderedBuiltins] : [...orderedBuiltins, ...pluginActions];
 }
 
-/** Top breathing room below the title bar so the palette never touches the window's top edge. */
-const SEARCH_ROW = 40;
-const PALETTE_TOP = TITLE_BAR + 16;
-const PALETTE_WIDTH = 600;
+/** Fallback geometry when the title bar search pill is not mounted (e.g. inside Studio). */
+const FALLBACK_TOP = TITLE_BAR + 12;
+const FALLBACK_WIDTH = 560;
 
 export function CommandPalette() {
   // Mount lazily on first open and keep mounted afterward (display: "none" when hidden)
@@ -315,6 +389,17 @@ export function CommandPalette() {
   });
 
   const close = () => paletteOpen.set(false);
+  const anchoredToTitleBar = () => hasWorkspace() && !studio() && !activeSnippetStudio() && !activeTrdStudio();
+  const anchorTop = () => {
+    if (!anchoredToTitleBar()) return FALLBACK_TOP;
+    const b = titleBarCenterBounds();
+    return b ? Math.max(0, Math.round(b.y)) : Math.round((TITLE_BAR - CONTROL.md) / 2);
+  };
+  const anchorWidth = () => {
+    if (!anchoredToTitleBar()) return FALLBACK_WIDTH;
+    const b = titleBarCenterBounds();
+    return b && b.width > 0 ? Math.max(Math.round(b.width), FALLBACK_WIDTH) : FALLBACK_WIDTH;
+  };
 
   return (
     <If when={hasOpened()}>
@@ -350,7 +435,7 @@ export function CommandPalette() {
         <View
           style={{
             position: "absolute",
-            top: PALETTE_TOP,
+            top: anchorTop(),
             left: 0,
             right: 0,
             bottom: 0,
@@ -362,14 +447,14 @@ export function CommandPalette() {
           <View
             testID="command-palette"
             style={{
-              width: PALETTE_WIDTH,
+              width: anchorWidth(),
               maxWidth: "90%",
               maxHeight: "85%",
-              borderRadius: RADIUS.lg,
+              borderRadius: anchoredToTitleBar() ? RADIUS.md : RADIUS.lg,
               borderWidth: 1,
               overflow: "hidden",
               boxShadow: modalShadow(),
-              transformOrigin: "center",
+              transformOrigin: "top center",
               opacity: shown() ? 1 : 0,
               transform: closing() ? overlayTransform(true) : overlayTransform(shown()),
               ...overlayTransition(!closing()),
@@ -377,7 +462,7 @@ export function CommandPalette() {
             }}
             class="bg-card border-border"
           >
-            <PaletteBody />
+            <PaletteBody anchored={anchoredToTitleBar()} width={anchorWidth()} />
           </View>
         </View>
       </View>
@@ -385,9 +470,9 @@ export function CommandPalette() {
   );
 }
 
-function PaletteBody() {
+function PaletteBody(props: { anchored: boolean; width: number }) {
   const query = signal("");
-  const panelWidth = signal(PALETTE_WIDTH - 2);
+  const panelWidth = signal(props.width - 2);
   let cmdRef: CommandRef | null = null;
   let focusRaf: number | undefined;
   // Reset query and focus the search input whenever the kept-mounted palette opens.
@@ -399,6 +484,7 @@ function PaletteBody() {
     }
     if (isOpen) {
       query.set("");
+      panelWidth.set(props.width - 2);
       focusRaf = requestAnimationFrame(() => {
         focusRaf = undefined;
         cmdRef?.focus();
@@ -479,6 +565,43 @@ function PaletteBody() {
   );
 
   const items = computed<CommandItem[]>(() => {
+    const q = query().trim();
+    if (!q && !actionMode()) {
+      // D-12 default ordering: Recent problems/contests -> Current-page context actions -> Navigate.
+      const out: CommandItem[] = [];
+      const curContest = activeContest();
+      const allJumps = jumps();
+      if (curContest) {
+        const contestItems = allJumps
+          .filter((h) => h.kind === "contest_item")
+          .sort((a, b) => (a.label ?? "").localeCompare(b.label ?? ""))
+          .slice(0, 6);
+        for (const h of contestItems) {
+          out.push({ id: `j:${h.visitKey}`, label: h.title, group: t("palette.group.currentContest"), shortcut: null });
+        }
+        const recentOthers = allJumps.filter((h) => h.kind !== "contest_item").slice(0, 5);
+        for (const h of recentOthers) {
+          out.push({ id: `j:${h.visitKey}`, label: h.title, group: t("palette.group.recent"), shortcut: null });
+        }
+      } else {
+        for (const h of allJumps.slice(0, 5)) {
+          out.push({ id: `j:${h.visitKey}`, label: h.title, group: t("palette.group.recent"), shortcut: null });
+        }
+      }
+      const acts = allActions();
+      for (const a of acts) {
+        if (a.category === "context" && (!a.contextWhen || a.contextWhen())) {
+          out.push({ id: a.id, label: a.label, group: t("palette.group.action"), shortcut: a.shortcut ?? null });
+        }
+      }
+      for (const a of acts) {
+        if (a.category === "nav") {
+          out.push({ id: a.id, label: a.label, group: t("palette.group.navigate"), shortcut: a.shortcut ?? null });
+        }
+      }
+      return out;
+    }
+
     const snipItems: CommandItem[] = snippetHits().map((x) => ({
       id: x.id,
       label: x.label,
@@ -491,9 +614,7 @@ function PaletteBody() {
       group: x.groupLabel,
       shortcut: x.shortcut ?? null,
     }));
-    return space() === "snippets" || query().trim().length > 0
-      ? [...snipItems, ...baseItems]
-      : baseItems;
+    return q.length > 0 ? [...snipItems, ...baseItems] : baseItems;
   });
 
   function select(id: string) {
@@ -564,12 +685,12 @@ function PaletteBody() {
       onCancel={close}
       autoFocus
       placeholder={!studio() && space() === "snippets" ? t("palette.placeholderSnippets") : t("palette.placeholder")}
-      searchPrefix={<Icon name="search" size="md" tone={actionMode() ? "primary" : "muted-foreground"} />}
+      searchPrefix={<Icon name="search" size={props.anchored ? "sm" : "md"} tone={actionMode() ? "primary" : "muted-foreground"} />}
       searchSuffix={<Kbd keys="escape" faint />}
-      searchBarClass="px-3.5 flex-row items-center gap-2.5 border-b border-border"
-      searchBarStyle={{ height: 44 }}
-      searchClass="flex-1 text-[14px] text-foreground bg-transparent placeholder:text-muted-foreground"
-      searchStyle={{ height: SEARCH_ROW, fontSize: FONT_SIZE.strong }}
+      searchBarClass={props.anchored ? "px-3 flex-row items-center gap-2 border-b border-border" : "px-3.5 flex-row items-center gap-2.5 border-b border-border"}
+      searchBarStyle={{ height: props.anchored ? CONTROL.md : ROW.list }}
+      searchClass={props.anchored ? "flex-1 text-[12px] text-foreground bg-transparent placeholder:text-muted-foreground" : "flex-1 text-[14px] text-foreground bg-transparent placeholder:text-muted-foreground"}
+      searchStyle={{ height: props.anchored ? CONTROL.sm : CONTROL.lg, fontSize: props.anchored ? FONT_SIZE.caption : FONT_SIZE.strong }}
       listClass="max-h-[440px] px-1.5 py-1.5"
       itemClass="h-9 px-2.5 rounded-[6px] flex-row items-center focus:bg-accent hover:bg-accent transition-colors"
       groupClass="px-2.5 pt-2.5 pb-1 text-[11.5px] text-muted-foreground"

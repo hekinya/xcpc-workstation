@@ -89,18 +89,6 @@ export function StatusSlot(props: {
     if (props.onOpenChange) props.onOpenChange(v);
     else ownOpen.set(v);
   };
-  const copied = signal(false);
-  let copyTimer: number | undefined;
-  cleanup(() => clearTimeout(copyTimer));
-  const copy = () => {
-    const d = props.model.details;
-    if (!d) return;
-    void Clipboard.writeText(d).then(() => {
-      copied.set(true);
-      clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => copied.set(false), 1200);
-    });
-  };
   const hasBody = () =>
     props.model.items.length > 0 || props.model.reminders.length > 0 || !!props.model.action || !!props.model.details;
 
@@ -160,57 +148,78 @@ export function StatusSlot(props: {
       }
     >
       <Scroll style={{ maxHeight: 378 }} contentStyle={{ padding: SPACE[6], gap: SPACE[2] }}>
-        <Each of={props.model.items} key={(it) => it.id}>
-          {(it) => <StatusRow item={it()} tone="issue" onGo={() => setOpen(false)} />}
-        </Each>
-        <If when={props.model.reminders.length > 0}>
-          <Text
-            style={{ fontSize: FONT_SIZE.caption, paddingLeft: SPACE[8], paddingTop: props.model.items.length > 0 ? SPACE[8] : SPACE[4], paddingBottom: SPACE[2] }}
-            class="text-muted-foreground"
-          >
-            {t("status.reminders")}
-          </Text>
-          <Each of={props.model.reminders} key={(it) => it.id}>
-            {(it) => <StatusRow item={it()} tone="reminder" onGo={() => setOpen(false)} />}
-          </Each>
-        </If>
-        <If when={props.model.action || props.model.details}>
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: SPACE[8],
-              paddingLeft: SPACE[8],
-              paddingRight: SPACE[8],
-              paddingTop: SPACE[8],
-              paddingBottom: SPACE[4],
-            }}
-          >
-            <If when={props.model.action} else={<View />}>
-              {(a) => (
-                <Text
-                  testID="status-action"
-                  onPress={() => {
-                    setOpen(false);
-                    a().run();
-                  }}
-                  style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold }}
-                  class={`text-ring ${FOCUS_RING}`}
-                >
-                  {a().label}
-                </Text>
-              )}
-            </If>
-            <If when={props.model.details}>
-              <Text testID="status-copy-details" onPress={copy} style={{ fontSize: FONT_SIZE.caption }} class={`text-muted-foreground hover:text-secondary-foreground ${FOCUS_RING}`}>
-                {copied() ? t("common.copied") : t("common.copyDetails")}
-              </Text>
-            </If>
-          </View>
-        </If>
+        <StatusPopoverContent model={props.model} onClose={() => setOpen(false)} />
       </Scroll>
     </Popover>
+  );
+}
+
+/** Shared body of the status popover: issues, reminders, recovery action, and Copy Details. */
+export function StatusPopoverContent(props: { model: StatusModel; onClose: () => void }) {
+  const copied = signal(false);
+  let copyTimer: number | undefined;
+  cleanup(() => clearTimeout(copyTimer));
+  const copy = () => {
+    const d = props.model.details;
+    if (!d) return;
+    void Clipboard.writeText(d).then(() => {
+      copied.set(true);
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => copied.set(false), 1200);
+    });
+  };
+  return (
+    <>
+      <Each of={props.model.items} key={(it) => it.id}>
+        {(it) => <StatusRow item={it()} tone="issue" onGo={props.onClose} />}
+      </Each>
+      <If when={props.model.reminders.length > 0}>
+        <Text
+          style={{ fontSize: FONT_SIZE.caption, paddingLeft: SPACE[8], paddingTop: props.model.items.length > 0 ? SPACE[8] : SPACE[4], paddingBottom: SPACE[2] }}
+          class="text-muted-foreground"
+        >
+          {t("status.reminders")}
+        </Text>
+        <Each of={props.model.reminders} key={(it) => it.id}>
+          {(it) => <StatusRow item={it()} tone="reminder" onGo={props.onClose} />}
+        </Each>
+      </If>
+      <If when={props.model.action || props.model.details}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: SPACE[8],
+            paddingLeft: SPACE[8],
+            paddingRight: SPACE[8],
+            paddingTop: SPACE[8],
+            paddingBottom: SPACE[4],
+          }}
+        >
+          <If when={props.model.action} else={<View />}>
+            {(a) => (
+              <Text
+                testID="status-action"
+                onPress={() => {
+                  props.onClose();
+                  a().run();
+                }}
+                style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold }}
+                class={`text-ring ${FOCUS_RING}`}
+              >
+                {a().label}
+              </Text>
+            )}
+          </If>
+          <If when={props.model.details}>
+            <Text testID="status-copy-details" onPress={copy} style={{ fontSize: FONT_SIZE.caption }} class={`text-muted-foreground hover:text-secondary-foreground ${FOCUS_RING}`}>
+              {copied() ? t("common.copied") : t("common.copyDetails")}
+            </Text>
+          </If>
+        </View>
+      </If>
+    </>
   );
 }
 

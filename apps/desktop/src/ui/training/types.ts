@@ -458,6 +458,30 @@ const TAG_ZH_LABELS: Record<string, string> = {
   "centroid decomposition": "点分治",
   "mo's algorithm": "莫队",
   recursion: "递归",
+  communication: "通信",
+  "output only": "提交答案",
+  "output-only": "提交答案",
+  polynomials: "多项式",
+  polynomial: "多项式",
+  sqrt: "根号分治",
+  "sqrt decomposition": "根号分治",
+  bitsets: "Bitset",
+  bitset: "Bitset",
+  backtracking: "回溯",
+  memoization: "记忆化搜索",
+  random: "随机化",
+  randomized: "随机化",
+  offline: "离线算法",
+  "sliding window": "滑动窗口",
+  "sweep line": "扫描线",
+  "sweeping line": "扫描线",
+  "line sweep": "扫描线",
+  "binary indexed tree": "树状数组",
+  "suffix automaton": "后缀自动机",
+  sam: "后缀自动机",
+  "ac automaton": "AC 自动机",
+  "game theory": "博弈论",
+  expectation: "期望",
   "ad-hoc": "思维",
   "ad hoc": "思维",
   adhoc: "思维",
@@ -607,9 +631,9 @@ export function buildRollingHeatmapGrid(
   return { weeks, days, monthStarts };
 }
 
-// Brand Deep Petrol / Teal-Blue (H:195°) 5-step heatmap scale (§7); green is reserved for AC / pass.
+// Brand Deep Petrol / Teal-Blue (H:195°) 5-step heatmap scale (§3.4 / Phase 8E-Craft D-11); green is reserved for AC / pass.
 const COUNT_PALETTE_LIGHT = ["#EFEFF1", "#CBE5EE", "#7DC0D6", "#2B92B3", "#0B6989"];
-const COUNT_PALETTE_DARK = ["#1C1C20", "#0D3442", "#0F5973", "#0E7FA6", "#38B2D8"];
+const COUNT_PALETTE_DARK = ["#1B1B1F", "#113B4A", "#13617C", "#1689B0", "#45C4E8"];
 
 const RATING_HEAT_LIGHT: Record<TierName, string> = {
   newbie: "#9CA3AF",

@@ -27,7 +27,7 @@ import { showToast } from "./Toast";
 import { AchievementsPane } from "./training/AchievementsPane";
 import { ContestsTab } from "./training/ContestsTab";
 import { EditorialsTab } from "./training/EditorialsTab";
-import { isEn, zhEn } from "./training/locale";
+import { zhEn } from "./training/locale";
 import { ManualLogModal } from "./training/ManualLogModal";
 import { parseJsonOpt, type OjMetaSpec } from "./training/difficulty";
 import type { OnboardingOjSource } from "./training/OnboardingEmptyState";
@@ -866,13 +866,6 @@ export function TrainingView(props: TrainingViewProps) {
     }));
   });
 
-  const windowItems = computed(() => [
-    { value: "30d" as const, label: t("training.window.30d"), testID: "training-window-30d" },
-    { value: "90d" as const, label: t("training.window.90d"), testID: "training-window-90d" },
-    { value: "year" as const, label: t("training.window.year"), testID: "training-window-year" },
-    { value: "all" as const, label: t("training.window.all"), testID: "training-window-all" },
-  ]);
-
   const syncTooltipLabel = () =>
     `${t("training.sync")} · ${t("settings.plugins.lastSyncedAt", {
       time: formatSyncTimestamp(
@@ -905,15 +898,6 @@ export function TrainingView(props: TrainingViewProps) {
         />
         <Spacer />
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], flexShrink: 0 }}>
-          <If when={tab() === "overview" && !showingOnboarding()}>
-            <Segmented
-              items={windowItems()}
-              value={windowVal()}
-              onChange={(w) => windowVal.set(w)}
-              autoWidth
-            />
-          </If>
-
           <If when={tab() === "progression"}>
             <If when={progressionSubTab() === "skills" && (progression()?.available_presets.length ?? 0) > 1}>
               <AppMenu
@@ -996,33 +980,32 @@ export function TrainingView(props: TrainingViewProps) {
         </View>
       </Toolbar>
 
-      {/* Active tab body: single-page tabs centered at maxWidth 1120; Editorials split view uses full width */}
+      {/* Active tab body: full-width Scroll (scrollbar flush right) with centered maxWidth 1120 content inside each tab */}
       <View
         testID="training-body"
         style={{ flex: 1, minHeight: 0, overflow: "hidden", flexDirection: "column" }}
       >
         <If when={tab() === "overview"}>
-          <View style={{ flex: 1, minHeight: 0, width: "100%", maxWidth: 1120, alignSelf: "center", overflow: "hidden" }}>
-            <OverviewTab
-              data={dashboard()}
-              progression={progression()}
-              ojSources={ojSources()}
-              hasConfiguredAccounts={hasConfiguredAccounts()}
-              window={windowVal()}
-              tagMinRating={tagMinRating()}
-              onTagMinRatingChange={(m) => tagMinRating.set(m)}
-              onDrilldownBucket={handleDrilldownBucket}
-              onDrilldownTag={handleDrilldownTag}
-              onOpenSkillTree={openSkillTree}
-              onOpenAchievements={openAchievements}
-              onOpenManualLog={() => manualLogOpen.set(true)}
-              onAccountConfigured={() => {
-                loadOjSources();
-                reloadTick.set(reloadTick() + 1);
-                void runSync();
-              }}
-            />
-          </View>
+          <OverviewTab
+            data={dashboard()}
+            progression={progression()}
+            ojSources={ojSources()}
+            hasConfiguredAccounts={hasConfiguredAccounts()}
+            window={windowVal()}
+            onWindowChange={(w) => windowVal.set(w)}
+            tagMinRating={tagMinRating()}
+            onTagMinRatingChange={(m) => tagMinRating.set(m)}
+            onDrilldownBucket={handleDrilldownBucket}
+            onDrilldownTag={handleDrilldownTag}
+            onOpenSkillTree={openSkillTree}
+            onOpenAchievements={openAchievements}
+            onOpenManualLog={() => manualLogOpen.set(true)}
+            onAccountConfigured={() => {
+              loadOjSources();
+              reloadTick.set(reloadTick() + 1);
+              void runSync();
+            }}
+          />
         </If>
 
         <If when={tab() === "progression" && progressionError()}>
@@ -1076,44 +1059,40 @@ export function TrainingView(props: TrainingViewProps) {
             />
           </If>
           <If when={progressionSubTab() === "achievements"}>
-            <View style={{ flex: 1, minHeight: 0, width: "100%", maxWidth: 1120, alignSelf: "center", overflow: "hidden" }}>
-              <AchievementsPane
-                progression={progression()}
-                active={props.active && tab() === "progression" && progressionSubTab() === "achievements"}
-                onMarkSeen={handleMarkAchievementsSeen}
-              />
-            </View>
+            <AchievementsPane
+              progression={progression()}
+              active={props.active && tab() === "progression" && progressionSubTab() === "achievements"}
+              onMarkSeen={handleMarkAchievementsSeen}
+            />
           </If>
         </If>
 
         <If when={tab() === "contests"}>
-          <View style={{ flex: 1, minHeight: 0, width: "100%", maxWidth: 1120, alignSelf: "center", overflow: "hidden" }}>
-            <ContestsTab
-              contests={contests()}
-              platforms={knownContestPlatforms()}
-              platformFilter={contestsPlatform()}
-              includeFinished={includeFinished()}
-              onPlatformChange={(p) => contestsPlatform.set(p)}
-              onIncludeFinishedChange={(v) => includeFinished.set(v)}
-            />
-          </View>
+          <ContestsTab
+            contests={contests()}
+            platforms={knownContestPlatforms()}
+            platformFilter={contestsPlatform()}
+            includeFinished={includeFinished()}
+            onPlatformChange={(p) => contestsPlatform.set(p)}
+            onIncludeFinishedChange={(v) => includeFinished.set(v)}
+          />
         </If>
 
         <If when={tab() === "submissions"}>
-          <View style={{ flex: 1, minHeight: 0, width: "100%", maxWidth: 1120, alignSelf: "center", overflow: "hidden" }}>
-            <SubmissionsTab
-              page={submissions()}
-              platforms={knownSubmissionPlatforms()}
-              filter={subFilter()}
-              onFilterChange={(next) => {
-                subFilter.set(next);
-                subOffset.set(0);
-              }}
-              onPageChange={(nextOffset) => subOffset.set(nextOffset)}
-              onReload={() => reloadTick.set(reloadTick() + 1)}
-              onOpenProblem={props.onOpenProblem}
-            />
-          </View>
+          <SubmissionsTab
+            page={submissions()}
+            platforms={knownSubmissionPlatforms()}
+            filter={subFilter()}
+            hasConfiguredAccounts={hasConfiguredAccounts()}
+            onOpenManualLog={() => manualLogOpen.set(true)}
+            onFilterChange={(next) => {
+              subFilter.set(next);
+              subOffset.set(0);
+            }}
+            onPageChange={(nextOffset) => subOffset.set(nextOffset)}
+            onReload={() => reloadTick.set(reloadTick() + 1)}
+            onOpenProblem={props.onOpenProblem}
+          />
         </If>
 
         <If when={tab() === "editorials"}>

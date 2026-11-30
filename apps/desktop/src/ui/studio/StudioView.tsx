@@ -1338,7 +1338,7 @@ export function StudioView(props: { active: boolean }) {
                     paddingRight: SPACE[4],
                     borderRadius: RADIUS.xs,
                     justifyContent: "center",
-                    flexShrink: 2,
+                    flexShrink: 1000,
                     minWidth: 0,
                     overflow: "hidden",
                   }}
@@ -1364,24 +1364,13 @@ export function StudioView(props: { active: boolean }) {
             <If when={target()?.target === "problem" || (target()?.target === "contest" && !coverActive() && !!item() && !item()!.missing)}>
               <View testID="studio-mode-switch" style={{ marginLeft: SPACE[4], flexShrink: 0 }}>
                 <Segmented
+                  size="md"
+                  autoWidth
                   items={modeItems()}
                   value={isAuthoring() ? "authoring" : "statement"}
                   onChange={setStudioMode}
-                  itemWidth={locale() === "en" ? 76 : 64}
                 />
               </View>
-            </If>
-            <If when={target()?.target === "contest" ? target()!.id : undefined}>
-              {(cid) => (
-                <View style={{ marginLeft: SPACE[2], flexShrink: 0 }}>
-                  <ContestCheckBar
-                    part="status"
-                    contestId={cid()}
-                    readOnly={info().readOnly || frozen() || archived()}
-                    onGoProblem={goContestProblem}
-                  />
-                </View>
-              )}
             </If>
             <If when={target()?.target === "contest" && frozen()}>
               <View style={{ flexShrink: 0 }}>
@@ -1406,7 +1395,6 @@ export function StudioView(props: { active: boolean }) {
             <If when={target()?.target === "contest" ? target()!.id : undefined}>
               {(cid) => (
                 <ContestCheckBar
-                  part="button"
                   contestId={cid()}
                   readOnly={info().readOnly || frozen() || archived()}
                   onGoProblem={goContestProblem}

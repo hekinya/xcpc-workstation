@@ -695,7 +695,7 @@ function DeleteProblem(props: { problemId: string; onJumpContest?: (contestId: s
                 {(c) => (
                   <View
                     onPress={() => jumpContest(c().id)}
-                    class={`border border-border bg-muted/50 hover:bg-muted active:bg-accent ${FOCUS_RING}`}
+                    class={`bg-muted/40 hover:bg-muted active:bg-accent ${FOCUS_RING}`}
                     style={{
                       height: CONTROL.lg,
                       paddingLeft: SPACE[12],
@@ -1149,7 +1149,7 @@ function BatchDelete(props: { problemIds: readonly string[]; onJumpContest?: (co
                           {(c) => (
                             <View
                               onPress={() => jumpContest(c().id)}
-                              class={`border border-border bg-muted/60 hover:bg-muted ${FOCUS_RING}`}
+                              class={`bg-muted hover:bg-accent ${FOCUS_RING}`}
                               style={{
                                 height: CONTROL.sm,
                                 paddingLeft: SPACE[6],
@@ -1491,12 +1491,11 @@ function BatchExport(props: { open: boolean; problemIds: readonly string[] }) {
             style={{
               padding: SPACE[12],
               borderRadius: RADIUS.md,
-              borderWidth: 1,
               flexDirection: "row",
               alignItems: "center",
               gap: SPACE[8],
             }}
-            class="border-border bg-muted/40"
+            class="bg-muted/60"
           >
             <Icon
               name={ojGate().ready > 0 ? "shieldCheck" : "circleAlert"}

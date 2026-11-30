@@ -1,14 +1,14 @@
-// The contest studio's check controls in the title bar (authoring-ui-refactor §4): the
-// contest's status slot and one 「检查 ▾」 outline button. Progress stays inside the button
-// (「检查中 2/4」, pressing it cancels) and in the outline marks, so nothing moves.
+// The contest studio's unified check control in the title bar (Phase 8E-Craft D-9):
+// merges the contest status indicator and check menu into a single `[● 检查 N]` button.
+// Progress stays inside the button (`检查中 2/4`, pressing cancels) and in the outline marks.
 
-import { computed, signal, Text, View } from "nsh";
+import { computed, Scroll, signal, Text, View } from "nsh";
+import { Popover } from "nsh/base";
 import { t } from "../i18n";
-import { Icon } from "../Icon";
-import { Btn, tip } from "../kit";
-import { AppMenu } from "../Menu";
+import { Btn, FOCUS_RING, tip, TruncText } from "../kit";
 import { Modal } from "../Modal";
 import { compilerMissing, ensureToolchainLoaded, goSettings, type UiError } from "../store";
+import { popoverShadow } from "../theme";
 import {
   cancelContestCheck,
   contestBatch,
@@ -20,17 +20,30 @@ import {
   testerResults,
   testerRunning,
 } from "./contestCheck";
-import { StatusSlot } from "./StatusSlot";
-import { contestStatusModel } from "./statusLogic";
+import { StatusMark, StatusPopoverContent } from "./StatusSlot";
+import { contestStatusModel, markForAuditRow } from "./statusLogic";
 
-import { CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE } from "../tokens";
-// Shared by the two parts: the status slot sits after the contest name, the button on the right.
+import {
+  anchorOrigin,
+  colorTransition,
+  CONTROL,
+  FONT_SIZE,
+  FONT_WEIGHT,
+  LINE_HEIGHT,
+  overlayTransform,
+  overlayTransition,
+  popupEndingStyle,
+  popupStartingStyle,
+  RADIUS,
+  SPACE,
+  type AnchorPlacement,
+} from "../tokens";
+
 const notice = signal<UiError | undefined>(undefined);
 const statusOpen = signal(false);
 const folderIntroOpen = signal(false);
 
 export function ContestCheckBar(props: {
-  part: "status" | "button";
   contestId: string;
   readOnly: boolean;
   onGoProblem: (problemId: string) => void;
@@ -47,13 +60,37 @@ export function ContestCheckBar(props: {
     contestStatusModel(
       {
         report: state()?.report,
-        // Progress lives in the button and the outline marks; the slot keeps the last summary.
+        // Progress lives in the button and the outline marks; the popover keeps the last summary.
         compilerMissing: compilerMissing(),
         error: notice() ?? state()?.error,
         tester: testerResults(),
       },
       { goProblem: props.onGoProblem, goSettings: () => goSettings("toolchain") },
     ),
+  );
+
+  // Count shown on `[● 检查 N]`: number of problems with issues, or number unchecked when no issues.
+  const badgeCount = computed(() => {
+    if (compilerMissing() || (notice() ?? state()?.error)) return 0;
+    const rows = (state()?.report?.problems ?? []).filter((r) => r.verification_status !== "statement_only");
+    let issues = 0;
+    let unchecked = 0;
+    for (const r of rows) {
+      const m = markForAuditRow(r);
+      if (m === "issues") issues += 1;
+      else if (m === "unchecked") unchecked += 1;
+    }
+    if (issues > 0) return issues;
+    if (unchecked > 0) return unchecked;
+    return 0;
+  });
+
+  const hasStatusBody = computed(
+    () =>
+      model().items.length > 0 ||
+      model().reminders.length > 0 ||
+      !!model().action ||
+      !!model().details,
   );
 
   function run(all: boolean, mode: "verify" | "sanitize" = "verify") {
@@ -80,92 +117,171 @@ export function ContestCheckBar(props: {
     if (err) notice.set(err);
   }
 
-  const W = 112;
-  if (props.part === "status") {
-    return (
-      <StatusSlot
-        testID="contest-status-slot"
-        width={150}
-        model={model()}
-        open={statusOpen()}
-        onOpenChange={(open) => {
-          if (!open && notice()) notice.set(undefined);
-          statusOpen.set(open);
-        }}
-      />
-    );
-  }
+  const actualPlacement = signal<AnchorPlacement>("bottom");
+
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], flexShrink: 0 }}>
-      <View style={{ width: W, flexDirection: "row", justifyContent: "flex-end" }}>
-        <If
-          when={!batch() && !testerRunning()}
-          else={
-            <Btn
-              testID="contest-check-cancel"
-              label={
-                batch()
-                  ? t("contestCheck.checking", { done: batch()!.completed, total: batch()!.total })
-                  : t("build.external.running")
-              }
-              icon={batch() ? "x" : undefined}
-              variant="outline"
-              disabled={!batch()}
-              tooltip={batch() ? tip(t("common.cancel")) : undefined}
-              onPress={() => cancelContestCheck()}
-              style={{ width: W }}
-            />
+    <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0 }}>
+      <If
+        when={!batch() && !testerRunning()}
+        else={
+          <Btn
+            testID="contest-check-cancel"
+            label={
+              batch()
+                ? t("contestCheck.checking", { done: batch()!.completed, total: batch()!.total })
+                : t("build.external.running")
+            }
+            icon={batch() ? "x" : undefined}
+            variant="outline"
+            disabled={!batch()}
+            tooltip={batch() ? tip(t("common.cancel")) : undefined}
+            onPress={() => cancelContestCheck()}
+          />
+        }
+      >
+        <Popover
+          open={statusOpen()}
+          onOpenChange={(e) => {
+            if (!e.open && notice()) notice.set(undefined);
+            statusOpen.set(e.open);
+          }}
+          placement="bottom"
+          align="end"
+          offset={6}
+          onPosition={(e) => actualPlacement.set(e.placement)}
+          onClose={() => actualPlacement.set("bottom")}
+          popupClass="bg-popover border border-border"
+          popupStyle={{
+            width: 340,
+            maxHeight: 440,
+            borderRadius: RADIUS.lg,
+            boxShadow: popoverShadow(),
+            transformOrigin: anchorOrigin(actualPlacement(), "end"),
+            opacity: 1,
+            transform: overlayTransform(true),
+            ...overlayTransition(true),
+          }}
+          popupStartingStyle={popupStartingStyle()}
+          popupEndingStyle={popupEndingStyle()}
+          trigger={
+            <View
+              testID="contest-check-btn"
+              tooltip={tip(model().label || t("contestCheck.check"))}
+              class={`border border-border bg-card hover:bg-muted active:bg-accent ${FOCUS_RING}`}
+              style={{
+                height: CONTROL.md,
+                paddingLeft: model().mark !== "none" ? SPACE[8] : SPACE[12],
+                paddingRight: SPACE[12],
+                borderRadius: RADIUS.sm,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: SPACE[6],
+                flexShrink: 0,
+                ...colorTransition(),
+              }}
+            >
+              <If when={model().mark !== "none"}>
+                <StatusMark kind={model().mark} emphasis="slot" />
+              </If>
+              <Text style={{ fontSize: FONT_SIZE.body }} class="text-foreground">
+                {t("contestCheck.check")}
+              </Text>
+              <If when={badgeCount() > 0}>
+                <Text
+                  testID="contest-check-count"
+                  style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }}
+                  class={model().mark === "issues" ? "text-destructive" : "text-muted-foreground"}
+                >
+                  {badgeCount()}
+                </Text>
+              </If>
+            </View>
           }
         >
-          <View style={{ flexDirection: "row", alignItems: "center" }}>
-            <Btn
-              testID="contest-check-btn"
-              label={t("contestCheck.check")}
-              variant="outline"
-              disabled={props.readOnly}
-              onPress={() => run(false)}
-              style={{ width: W - 26, borderTopRightRadius: RADIUS.none, borderBottomRightRadius: RADIUS.none }}
-            />
-            <AppMenu
-              align="end"
-              minWidth={196}
-              entries={[
-                { id: "all", label: t("contestCheck.recheckAll"), disabled: props.readOnly },
-                { id: "memory", label: t("contestCheck.memoryCheck"), disabled: props.readOnly },
-                { id: "tester", label: t("contestCheck.tryTesterCode") },
-                { separator: true, id: "sep" },
-                { id: "export", label: t("contestCheck.exportReport"), disabled: !state()?.markdown },
-              ]}
-              onSelect={(id) => {
-                if (id === "all") run(true);
-                else if (id === "memory") run(true, "sanitize");
-                else if (id === "tester") folderIntroOpen.set(true);
-                else if (id === "export") {
-                  void exportCheckReport(props.contestId).then((err) => {
-                    if (err) notice.set(err);
-                  });
-                }
+          <View style={{ padding: SPACE[6], gap: SPACE[4] }}>
+            {/* Status summary + primary check trigger */}
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: SPACE[8],
+                paddingLeft: SPACE[8],
+                paddingRight: SPACE[4],
+                paddingTop: SPACE[4],
+                paddingBottom: SPACE[4],
               }}
-              trigger={
-                <View
-                  testID="contest-check-menu"
-                  class="border border-l-0 border-border bg-card hover:bg-muted"
-                  style={{
-                    width: 26,
-                    height: CONTROL.md,
-                    borderTopRightRadius: RADIUS.sm,
-                    borderBottomRightRadius: RADIUS.sm,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], flex: 1, minWidth: 0 }}>
+                <If when={model().mark !== "none"}>
+                  <StatusMark kind={model().mark} emphasis="slot" />
+                </If>
+                <TruncText
+                  style={{ flex: 1, minWidth: 0, fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1, textOverflow: "ellipsis", fontVariant: ["tabular-nums"] }}
+                  class={model().mark === "issues" ? "text-foreground" : "text-secondary-foreground"}
                 >
-                  <Icon name="chevronDown" size="sm" tone="secondary-foreground" />
-                </View>
-              }
+                  {model().label || t("contestCheck.check")}
+                </TruncText>
+              </View>
+              <Btn
+                testID="contest-check-run"
+                label={t("contestCheck.check")}
+                size="sm"
+                variant="outline"
+                disabled={props.readOnly}
+                onPress={() => {
+                  statusOpen.set(false);
+                  run(false);
+                }}
+              />
+            </View>
+
+            {/* Issues / unchecked / reminders / action / details */}
+            <If when={hasStatusBody()}>
+              <Scroll style={{ maxHeight: 240 }} contentStyle={{ gap: SPACE[2] }}>
+                <StatusPopoverContent model={model()} onClose={() => statusOpen.set(false)} />
+              </Scroll>
+            </If>
+
+            {/* Secondary check actions */}
+            <View style={{ height: 1, marginTop: SPACE[2], marginBottom: SPACE[2] }} class="bg-border" />
+            <CheckMenuRow
+              label={t("contestCheck.recheckAll")}
+              disabled={props.readOnly}
+              onPress={() => {
+                statusOpen.set(false);
+                run(true);
+              }}
+            />
+            <CheckMenuRow
+              label={t("contestCheck.memoryCheck")}
+              disabled={props.readOnly}
+              onPress={() => {
+                statusOpen.set(false);
+                run(true, "sanitize");
+              }}
+            />
+            <CheckMenuRow
+              label={t("contestCheck.tryTesterCode")}
+              onPress={() => {
+                statusOpen.set(false);
+                folderIntroOpen.set(true);
+              }}
+            />
+            <View style={{ height: 1, marginTop: SPACE[2], marginBottom: SPACE[2] }} class="bg-border" />
+            <CheckMenuRow
+              label={t("contestCheck.exportReport")}
+              disabled={!state()?.markdown}
+              onPress={() => {
+                statusOpen.set(false);
+                void exportCheckReport(props.contestId).then((err) => {
+                  if (err) notice.set(err);
+                });
+              }}
             />
           </View>
-        </If>
-      </View>
+        </Popover>
+      </If>
 
       {/* One sentence before the folder picker: what the folder should look like (§4.1). */}
       <Modal open={folderIntroOpen()} onClose={() => folderIntroOpen.set(false)} width={400} testID="tester-folder-intro">
@@ -182,6 +298,30 @@ export function ContestCheckBar(props: {
           </View>
         </View>
       </Modal>
+    </View>
+  );
+}
+
+function CheckMenuRow(props: { label: string; disabled?: boolean; onPress: () => void }) {
+  return (
+    <View
+      disabled={props.disabled}
+      onPress={() => !props.disabled && props.onPress()}
+      class={props.disabled ? "" : `hover:bg-muted active:bg-accent ${FOCUS_RING}`}
+      style={{
+        height: CONTROL.lg,
+        paddingLeft: SPACE[8],
+        paddingRight: SPACE[8],
+        borderRadius: RADIUS.sm,
+        flexDirection: "row",
+        alignItems: "center",
+        opacity: props.disabled ? 0.45 : 1,
+        ...colorTransition(),
+      }}
+    >
+      <Text style={{ fontSize: FONT_SIZE.body }} class="text-foreground">
+        {props.label}
+      </Text>
     </View>
   );
 }

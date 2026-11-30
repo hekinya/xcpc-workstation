@@ -7,7 +7,7 @@ import { Input } from "nsh/base";
 import type { ProblemSummaryJs } from "xcpc-workstation/native";
 import { t } from "../i18n";
 import { Icon } from "../Icon";
-import { Btn, FOCUS_RING, IconBtn, RatingBadge, Segmented, TruncText } from "../kit";
+import { Btn, FieldLabel, FOCUS_RING, IconBtn, RatingBadge, Segmented, TruncText } from "../kit";
 import { DialogHeader, Modal } from "../Modal";
 import { colorTransition } from "../tokens";
 import { preview, refresh } from "../store";
@@ -228,9 +228,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
         {/* Required: Problem title / URL / workspace picker */}
         <View style={{ gap: SPACE[6], position: "relative", zIndex: 20 }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8] }}>
-            <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
-              {t("training.manualLog.problemLabel")}
-            </Text>
+            <FieldLabel label={t("training.manualLog.problemLabel")} />
             <If when={linkedProblemId()}>
               {(pid) => (
                 <View
@@ -380,9 +378,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
 
         {/* Required: Status segmented control (full-width matching inputs, Phase 8E §5) */}
         <View style={{ gap: SPACE[6] }}>
-          <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
-            {t("training.manualLog.statusLabel")}
-          </Text>
+          <FieldLabel label={t("training.manualLog.statusLabel")} />
           <Segmented
             items={statusItems()}
             value={status()}
@@ -392,13 +388,11 @@ export function ManualLogModal(props: ManualLogModalProps) {
         </View>
 
         {/* Optional compact grid */}
-        <View style={{ gap: SPACE[8] }}>
+        <View style={{ gap: SPACE[12] }}>
           {/* Row 1: Rating + Date */}
           <View style={{ flexDirection: "row", gap: SPACE[8] }}>
             <View style={{ flex: 1, gap: SPACE[4] }}>
-              <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
-                {t("training.manualLog.ratingLabel")}
-              </Text>
+              <FieldLabel label={t("training.manualLog.ratingLabel")} />
               <View
                 class="bg-background border border-border focus-within:border-input"
                 style={{ height: CONTROL.lg, borderRadius: RADIUS.sm, paddingLeft: SPACE[12], paddingRight: SPACE[12], justifyContent: "center" }}
@@ -418,9 +412,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
             </View>
 
             <View style={{ flex: 1, gap: SPACE[4] }}>
-              <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
-                {t("training.manualLog.dateLabel")}
-              </Text>
+              <FieldLabel label={t("training.manualLog.dateLabel")} />
               <View
                 class="bg-background border border-border focus-within:border-input"
                 style={{ height: CONTROL.lg, borderRadius: RADIUS.sm, paddingLeft: SPACE[12], paddingRight: SPACE[12], justifyContent: "center" }}
@@ -440,9 +432,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
           {/* Row 2: Tags + Source/URL */}
           <View style={{ flexDirection: "row", gap: SPACE[8] }}>
             <View style={{ flex: 1, gap: SPACE[4] }}>
-              <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
-                {t("training.manualLog.tagsLabel")}
-              </Text>
+              <FieldLabel label={t("training.manualLog.tagsLabel")} />
               <View
                 class="bg-background border border-border focus-within:border-input"
                 style={{ height: CONTROL.lg, borderRadius: RADIUS.sm, paddingLeft: SPACE[12], paddingRight: SPACE[12], justifyContent: "center" }}
@@ -461,9 +451,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
             </View>
 
             <View style={{ flex: 1, gap: SPACE[4] }}>
-              <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
-                {t("training.manualLog.urlLabel")}
-              </Text>
+              <FieldLabel label={t("training.manualLog.urlLabel")} />
               <View
                 class="bg-background border border-border focus-within:border-input"
                 style={{ height: CONTROL.lg, borderRadius: RADIUS.sm, paddingLeft: SPACE[12], paddingRight: SPACE[12], justifyContent: "center" }}
@@ -484,9 +472,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
 
           {/* Row 3: Note */}
           <View style={{ gap: SPACE[4] }}>
-            <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
-              {t("training.manualLog.noteLabel")}
-            </Text>
+            <FieldLabel label={t("training.manualLog.noteLabel")} />
             <View
               class="bg-background border border-border focus-within:border-input"
               style={{ height: CONTROL.lg, borderRadius: RADIUS.sm, paddingLeft: SPACE[12], paddingRight: SPACE[12], justifyContent: "center" }}
@@ -510,12 +496,13 @@ export function ManualLogModal(props: ManualLogModalProps) {
           </Text>
         </If>
 
-        {/* Footer actions */}
+        {/* Footer actions (lg 32px buttons, Bug #4 / design-system §5) */}
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: SPACE[8], paddingTop: SPACE[4] }}>
           <Btn
             testID="manual-log-cancel"
             label={t("common.cancel")}
             variant="ghost"
+            size="lg"
             disabled={saving()}
             onPress={props.onClose}
           />
@@ -523,6 +510,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
             testID="manual-log-save"
             label={t("training.manualLog.save")}
             variant="outline"
+            size="lg"
             disabled={saving()}
             onPress={() => submit(false)}
           />
@@ -531,6 +519,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
             label={t("training.manualLog.saveAndEditorial")}
             icon="filePenLine"
             variant="primary"
+            size="lg"
             disabled={saving()}
             onPress={() => submit(true)}
           />

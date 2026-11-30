@@ -70,7 +70,7 @@ xcpc package init guess-fn --grader --sample-grader
 xcpc package init guess-dual --grader --interactive --sample-grader
 ```
 
-在桌面端「出题」面板的侧栏「题型」设置中，可通过正交控件**「提交方式」**在「完整程序」与「函数实现」间切换；启用「函数实现」后，侧栏会显示**「交互库」**入口，集中管理**评测交互库**（`grader.cpp`）、**头文件**（`*.h` / `*.hpp`）与可选的**样例交互库**（`sample_grader.cpp`）。
+在桌面端出版工作室「数据」模式的侧栏「题型」设置中，可通过正交控件**「提交方式」**在「完整程序」与「函数实现」间切换；启用「函数实现」后，侧栏会显示**「交互库」**入口，集中管理**评测交互库**（`grader.cpp`）、**头文件**（`*.h` / `*.hpp`）与可选的**样例交互库**（`sample_grader.cpp`）。
 
 ### 单进程与双进程正交组合
 

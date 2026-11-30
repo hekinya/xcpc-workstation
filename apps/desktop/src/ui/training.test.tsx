@@ -245,8 +245,8 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(app.shows("id:heatmap-mode-rating")).toBe(false);
     expect(app.shows("id:heatmap-year-2026")).toBe(false);
     expect(app.shows("id:heatmap-year-2025")).toBe(false);
-    // Time-window selector lives in TrainingView Toolbar, not inside OverviewTab body
-    expect(app.shows("id:training-window-30d")).toBe(false);
+    // Phase 8E-Craft D-11: time-window selector lives in OverviewTab's "难度与标签" section header
+    expect(app.shows("id:training-window-30d")).toBe(true);
     expect(app.shows("id:training-rating-chart")).toBe(true);
     expect(app.shows("id:training-kpi-month")).toBe(false);
     expect(app.shows("id:training-window-caption")).toBe(false);
@@ -462,7 +462,7 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(app.texts()).toContain("graph-flow:editorial");
   });
 
-  test("ContestsTab selecting a single platform keeps 全部平台 visible and clickable", async () => {
+  test("ContestsTab renders platform dropdown filter defaulting to 全部平台 (D-7)", async () => {
     const app = await open("./training/testHarness.tsx", {
       width: 960,
       height: 980,
@@ -472,19 +472,8 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     await app.press("id:training-tab-contests");
     expect(app.shows("id:training-contests-scroll")).toBe(true);
     expect(app.shows("id:contests-platform-bar")).toBe(true);
-    expect(app.shows("id:contests-platform-all")).toBe(true);
-    expect(app.shows("id:contests-platform-codeforces")).toBe(true);
-
-    // Filter to a single platform: platform bar and 全部平台 must remain visible and clickable
-    await app.press("id:contests-platform-codeforces");
-    expect(app.shows("id:contests-platform-bar")).toBe(true);
-    expect(app.shows("id:contests-platform-all")).toBe(true);
+    expect(app.shows("id:contests-platform-menu")).toBe(true);
     expect(app.texts()).toContain("全部平台");
-
-    // Clicking 全部平台 returns cleanly without trapping the user
-    await app.press("id:contests-platform-all");
-    expect(app.shows("id:contests-platform-bar")).toBe(true);
-    expect(app.shows("id:contests-platform-codeforces")).toBe(true);
   });
 
   test("Progression DAG layout, bidirectional chain highlight, zoom/fit, optimistic status, achievement filtering & toast formatting", () => {

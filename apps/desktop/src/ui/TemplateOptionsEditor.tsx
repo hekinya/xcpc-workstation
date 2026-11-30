@@ -6,7 +6,7 @@
 // - `ForkTemplateModal`: forks an existing template into `templates/<newName>.typ`.
 // - `InstallPresetModal`: installs a bundled preset seed into `templates/<targetName>.typ`.
 
-import { cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, signal, Text, untracked, View, type JSX } from "nsh";
 import { Input, Switch } from "nsh/base";
 import { ErrorDisplay } from "./ErrorDisplay";
 import { resolveLocalized, t } from "./i18n";
@@ -38,7 +38,10 @@ export function TemplatePicker(props: {
   templates: TemplateInfo[];
   value: string;
   label?: string;
+  hideLabel?: boolean;
   testId?: string;
+  width?: number;
+  trailing?: JSX.Element;
   followLabel?: string;
   following?: boolean;
   onFollow?: () => void;
@@ -109,21 +112,23 @@ export function TemplatePicker(props: {
 
   return (
     <View style={{ gap: SPACE[4] }}>
-      {/* token-exempt: compact field header row */}
-      <View style={{ flexDirection: "row", alignItems: "center", height: 18 }}>
-        <Text style={{ flex: 1, fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
-          {props.label ?? t("template.label")}
-        </Text>
-        <If when={props.overridden && !props.readOnly && !!props.onRestore}>
-          <IconBtn icon="rotateCcw" size="sm" tooltip={tip(props.inheritedLabel ?? t("template.restoreWorkspaceDefault"))} onPress={() => props.onRestore?.()} />
-        </If>
-      </View>
-      <View style={{ flexDirection: "row" }}>
+      <If when={!props.hideLabel}>
+        {/* token-exempt: compact field header row */}
+        <View style={{ flexDirection: "row", alignItems: "center", height: 18 }}>
+          <Text style={{ flex: 1, fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
+            {props.label ?? t("template.label")}
+          </Text>
+          <If when={props.overridden && !props.readOnly && !!props.onRestore}>
+            <IconBtn icon="rotateCcw" size="sm" tooltip={tip(props.inheritedLabel ?? t("template.restoreWorkspaceDefault"))} onPress={() => props.onRestore?.()} />
+          </If>
+        </View>
+      </If>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
         <View
           style={{ position: "absolute", left: -7, top: 4, bottom: 4, width: 2, borderRadius: 1, opacity: props.overridden ? 1 : 0 }} // token-exempt: 2px override indicator bar
           class="bg-primary"
         />
-        <View style={{ flex: 1 }}>
+        <View style={props.width !== undefined ? { width: props.width, flexShrink: 0 } : { flex: 1 }}>
           <If
             when={!props.readOnly}
             else={
@@ -156,7 +161,7 @@ export function TemplatePicker(props: {
                   props.onChange(id);
                 }
               }}
-              minWidth={220}
+              minWidth={props.width ?? 220}
               trigger={
                 <View
                   testID={props.testId ?? "template-picker"}
@@ -181,6 +186,7 @@ export function TemplatePicker(props: {
             />
           </If>
         </View>
+        {props.trailing}
       </View>
       <If when={!!currentDesc()}>
         <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-muted-foreground">
@@ -342,8 +348,14 @@ function SchemaFieldRow(props: {
 }) {
   const f = () => props.field;
   const ty = () => f().type;
-  const fieldLabel = () => resolveLocalized(f().label);
-  const fieldDesc = () => (f().description ? resolveLocalized(f().description) : "");
+  const isBlankPages = () => f().key === "blank-pages";
+  const fieldLabel = () => (isBlankPages() ? t("template.blankPagesLabel") : resolveLocalized(f().label));
+  const fieldDesc = () =>
+    isBlankPages()
+      ? t("template.blankPagesDesc")
+      : f().description
+        ? resolveLocalized(f().description)
+        : "";
   const fieldPlaceholder = () => (f().placeholder ? resolveLocalized(f().placeholder) : "");
 
   if (ty() === "bool") {
@@ -610,10 +622,46 @@ function TextOptionField(props: {
   });
 
   const isColor = () => props.field.type === "color";
+  const presetsOnly = () =>
+    props.field.key === "body-size" && (props.field.presets?.length ?? 0) > 0;
   const swatchColor = () => {
     const v = draft().trim();
     return /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3}|[0-9a-fA-F]{8})$/.test(v) ? v : "transparent";
   };
+
+  if (presetsOnly()) {
+    const presetItems = () => (props.field.presets ?? []).map((p) => ({ value: p, label: p }));
+    return (
+      <View style={{ gap: SPACE[4] }}>
+        {/* token-exempt: compact field header row */}
+        <View style={{ flexDirection: "row", alignItems: "center", height: 18 }}>
+          <Text style={{ flex: 1, fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
+            {resolveLocalized(props.field.label)}
+          </Text>
+          <If when={props.overridden && !props.readOnly}>
+            <IconBtn icon="rotateCcw" size="sm" tooltip={tip(props.restoreTooltip)} onPress={props.onRestore} />
+          </If>
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          <View
+            style={{ position: "absolute", left: -7, top: 4, bottom: 4, width: 2, borderRadius: 1, opacity: props.overridden ? 1 : 0 }} // token-exempt: 2px override indicator bar
+            class="bg-primary"
+          />
+          <Segmented
+            disabled={props.readOnly}
+            items={presetItems()}
+            autoWidth
+            value={draft().trim()}
+            onChange={(v) => {
+              if (props.readOnly) return;
+              draft.set(v);
+              props.onCommit(v);
+            }}
+          />
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={{ gap: SPACE[4] }}>

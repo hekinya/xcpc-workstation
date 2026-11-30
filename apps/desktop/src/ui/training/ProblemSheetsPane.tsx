@@ -24,7 +24,6 @@ import {
   SPACE,
   TYPE,
 } from "../tokens";
-import { isEn } from "./locale";
 import type {
   AddSheetItemPayload,
   CreateSheetPayload,
@@ -525,8 +524,9 @@ export function ProblemSheetsPane(props: {
                   testID="sheets-main-scroll"
                   ref={(r) => (mainScroll = r)}
                   style={{ flex: 1, minHeight: 0 }}
-                  contentStyle={{ padding: SPACE[20], gap: SPACE[24], paddingBottom: SPACE[32] }}
+                  contentStyle={{ padding: SPACE[20], paddingBottom: SPACE[32] }}
                 >
+                  <View style={{ width: "100%", maxWidth: 880, alignSelf: "center", gap: SPACE[24] }}>
                   {/* Sheet header */}
                   <View style={{ gap: SPACE[16] }}>
                     <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap", gap: SPACE[12] }}>
@@ -593,7 +593,7 @@ export function ProblemSheetsPane(props: {
                         items={filterItems()}
                         value={filter()}
                         onChange={(next) => filter.set(next)}
-                        itemWidth={isEn() ? 96 : 72}
+                        autoWidth
                       />
                       <View
                         class="bg-muted border border-border"
@@ -750,6 +750,7 @@ export function ProblemSheetsPane(props: {
                       </View>
                     )}
                   </If>
+                  </View>
                 </Scroll>
               );
             }}

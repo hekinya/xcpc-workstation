@@ -200,7 +200,7 @@ xcpc template fork olymp-classic icpc-regional-2026
 
 Publishing templates control **PDF layout** (Git-tracked in the workspace), whereas desktop UI colors, corner radius, and editor typography are **personal global preferences** stored in `<dataDir>/theme.toml` (outside the workspace).
 
-Click **Settings → Appearance → Open theme.toml** in the desktop app to generate and open the file; changes apply automatically on save without restarting:
+Click **Settings → Appearance → Customize Colors…** in the desktop app to generate and reveal the file; changes apply automatically on save without restarting:
 
 ```toml
 # <dataDir>/theme.toml (all fields are optional)

@@ -3,11 +3,11 @@
 // Living TRD list with finalized lock icons and collapsible Archived section.
 
 import { cleanup, Clipboard, colorScheme, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { Editor, Input, Popover, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import type { PreviewRequest } from "xcpc-workstation/native";
 import { Icon } from "../Icon";
 import { t, type MessageKey } from "../i18n";
-import { Btn, Chip, createTransientFlag, DelayedSpinner, FOCUS_RING, Lock, Segmented, TruncText } from "../kit";
+import { Btn, Chevron, Chip, DelayedSpinner, FOCUS_RING, IconBtn, Lock, Segmented, tip, TruncText } from "../kit";
 import { Collapsible, createListMotion, DetailHeader, EmptyState, FilterEmpty, GUTTER, Spacer, Toolbar } from "../layout";
 import { AppMenu, MoreTrigger, type MenuEntry } from "../Menu";
 import { Modal } from "../Modal";
@@ -30,7 +30,7 @@ import {
   snippetsRevision,
   snippetsSubTab,
 } from "../store";
-import { cardShadow } from "../theme";
+import { editorFontSize, editorLineHeight, MONO, monoFont, popoverShadow } from "../theme";
 import {
   filterSnippets,
   parseJsonPayload,
@@ -48,7 +48,7 @@ import type {
 } from "./types";
 import { runSnippetVerifyJob } from "./verifyJob";
 
-import { colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE } from "../tokens";
+import { anchorOrigin, colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, overlayTransform, overlayTransition, popupEndingStyle, popupStartingStyle, RADIUS, ROW, SPACE, type AnchorPlacement } from "../tokens";
 // Per review S-4: formula cards are a type (Σ icon), not a verification status.
 const STATUS_FILTERS: { id: SnippetStatusFilter; labelKey: MessageKey }[] = [
   { id: "all", labelKey: "snippets.filter.all" },
@@ -67,6 +67,8 @@ export function SnippetsView(props: { active: boolean }) {
   const query = signal("");
   const statusFilter = signal<SnippetStatusFilter>("all");
   const tagFilter = signal<string>("");
+  const filterOpen = signal(false);
+  const filterPlacement = signal<AnchorPlacement>("bottom");
   const archivedOpen = signal(false);
   const deleteSnippetTarget = signal<SnippetSummaryItem | undefined>(undefined);
   const deleteTrdTarget = signal<TrdSummaryItem | undefined>(undefined);
@@ -176,12 +178,11 @@ export function SnippetsView(props: { active: boolean }) {
     { when: "notEditing" },
   );
 
-  const activeEmpty = () =>
-    snippetsSubTab() === "library" ? snippetList().length === 0 : trdList().length === 0;
+  const hasFilterActive = () => statusFilter() !== "all" || tagFilter() !== "";
 
   return (
     <View style={{ flex: 1, flexDirection: "column" }} class="bg-card">
-      {/* Unified 52pt top bar: navigation-level underline tabs, Bundler trigger, fixed-width New button */}
+      {/* Unified 52pt top bar: navigation-level underline tabs only (D-6 & D-10: Bundler moved to ⋯, New moved to list toolbar icon button) */}
       <Toolbar>
         <Segmented
           items={[
@@ -193,28 +194,6 @@ export function SnippetsView(props: { active: boolean }) {
           itemWidth={92}
           underline
         />
-        <Spacer />
-        <Btn
-          testID="snippets-open-bundler"
-          variant="outline"
-          icon="fileCode2"
-          label={t("snippets.bundler")}
-          onPress={() => bundlerModalOpen.set(true)}
-        />
-        <If when={!activeEmpty()}>
-          <Btn
-            testID="snippets-new-primary"
-            variant="primary"
-            icon="plus"
-            label={snippetsSubTab() === "library" ? t("snippets.newSnippet") : t("snippets.newTrd")}
-            disabled={info().readOnly}
-            onPress={() => {
-              if (snippetsSubTab() === "library") openNewSnippetModal();
-              else newTrdModalOpen.set(true);
-            }}
-            style={{ width: 124 }}
-          />
-        </If>
       </Toolbar>
 
       {/* Sub-view 1: 算法库 */}
@@ -223,7 +202,7 @@ export function SnippetsView(props: { active: boolean }) {
           when={snippetList().length > 0}
           else={
             <EmptyState
-              icon="code"
+              icon="codeXml"
               title={t("snippets.emptyTitle")}
               hint={t("snippets.emptyDesc")}
               action={
@@ -239,13 +218,15 @@ export function SnippetsView(props: { active: boolean }) {
           }
         >
           <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
-            {/* Left list column */}
+            {/* Left list column with 52pt Toolbar (search + filter + New icon button per D-6) */}
             <View style={{ width: LIST_PANE_WIDTH, borderRightWidth: 1, flexDirection: "column" }} class="border-border">
-              <View style={{ padding: SPACE[12], gap: SPACE[8], borderBottomWidth: 1 }} class="border-border">
+              <Toolbar style={{ paddingLeft: SPACE[12], paddingRight: SPACE[12] }}>
                 <View
-                  class="bg-muted border border-border focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring"
+                  class="bg-card border border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring transition-colors"
                   style={{
-                    height: CONTROL.lg,
+                    flex: 1,
+                    minWidth: 80,
+                    height: CONTROL.md,
                     borderRadius: RADIUS.sm,
                     paddingLeft: SPACE[8],
                     paddingRight: SPACE[6],
@@ -260,73 +241,169 @@ export function SnippetsView(props: { active: boolean }) {
                     placeholder={t("snippets.searchPlaceholder")}
                     onChange={(e) => query.set(e.value)}
                     class="bg-transparent text-foreground placeholder:text-muted-foreground"
-                    style={{ flex: 1, height: CONTROL.md, fontSize: FONT_SIZE.body }}
+                    style={{ flex: 1, height: CONTROL.sm, fontSize: FONT_SIZE.body }}
                   />
                 </View>
 
-                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-                  <AppMenu
-                    entries={STATUS_FILTERS.map((f) => ({
-                      id: f.id,
-                      label: t(f.labelKey),
-                      checked: statusFilter() === f.id,
-                    }))}
-                    onSelect={(id) => statusFilter.set(id as SnippetStatusFilter)}
-                    trigger={
-                      <View
-                        class={`bg-card border border-border hover:bg-muted ${FOCUS_RING}`}
-                        style={{
-                          height: CONTROL.sm,
-                          paddingLeft: SPACE[8],
-                          paddingRight: SPACE[6],
-                          borderRadius: RADIUS.sm,
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: SPACE[4],
-                        }}
-                      >
-                        <Text style={{ fontSize: FONT_SIZE.caption }} class="text-foreground">
-                          {t(STATUS_FILTERS.find((f) => f.id === statusFilter())!.labelKey)}
-                        </Text>
-                        <Icon name="chevronDown" size="sm" tone="muted-foreground" />
-                      </View>
-                    }
-                  />
-
-                  <If when={allTags().length > 0}>
-                    <AppMenu
-                      entries={[
-                        { id: "", label: t("snippets.filter.all"), checked: !tagFilter() },
-                        ...allTags().map((tg) => ({ id: tg, label: tg, checked: tagFilter() === tg })),
-                      ]}
-                      onSelect={(id) => tagFilter.set(id)}
-                      trigger={
-                        <View
-                          class={`bg-card border border-border hover:bg-muted ${FOCUS_RING}`}
-                          style={{
-                            height: CONTROL.sm,
-                            paddingLeft: SPACE[8],
-                            paddingRight: SPACE[6],
-                            borderRadius: RADIUS.sm,
-                            flexDirection: "row",
-                            alignItems: "center",
-                            gap: SPACE[4],
-                          }}
-                        >
-                          <Text style={{ fontSize: FONT_SIZE.caption }} class="text-foreground">
-                            {tagFilter() || t("snippets.newModal.tags")}
-                          </Text>
-                          <Icon name="chevronDown" size="sm" tone="muted-foreground" />
-                        </View>
+                <Popover
+                  open={filterOpen()}
+                  onOpenChange={(e) => filterOpen.set(e.open)}
+                  placement="bottom"
+                  align="end"
+                  offset={4}
+                  onPosition={(e) => filterPlacement.set(e.placement)}
+                  onClose={() => filterPlacement.set("bottom")}
+                  popupClass="bg-popover border border-border"
+                  popupStyle={{
+                    width: 248,
+                    maxHeight: 360,
+                    padding: SPACE[12],
+                    borderRadius: RADIUS.lg,
+                    boxShadow: popoverShadow(),
+                    transformOrigin: anchorOrigin(filterPlacement(), "end"),
+                    opacity: 1,
+                    transform: overlayTransform(true),
+                    ...overlayTransition(true),
+                  }}
+                  popupStartingStyle={popupStartingStyle()}
+                  popupEndingStyle={popupEndingStyle()}
+                  trigger={
+                    <View
+                      class={
+                        hasFilterActive()
+                          ? `bg-accent border border-border hover:bg-accent/80 active:bg-accent ${FOCUS_RING}`
+                          : `border border-border bg-card hover:bg-muted active:bg-accent ${FOCUS_RING}`
                       }
-                    />
-                  </If>
-                  <Spacer />
-                  <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-                    {t("snippets.count", { count: filteredSnippets().length })}
-                  </Text>
-                </View>
-              </View>
+                      style={{
+                        height: CONTROL.md,
+                        paddingLeft: SPACE[8],
+                        paddingRight: SPACE[6],
+                        borderRadius: RADIUS.sm,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: SPACE[4],
+                        flexShrink: 0,
+                        ...colorTransition(),
+                      }}
+                    >
+                      <Text
+                        style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body }}
+                        class={hasFilterActive() ? "text-foreground" : "text-secondary-foreground"}
+                      >
+                        {t("library.filter.more")}
+                      </Text>
+                      <If when={hasFilterActive()}>
+                        <View style={{ width: 6, height: 6, borderRadius: RADIUS.full, flexShrink: 0 }} class="bg-primary" />
+                      </If>
+                      <Chevron size="sm" tone={hasFilterActive() ? "foreground" : "muted-foreground"} />
+                    </View>
+                  }
+                >
+                  <Scroll style={{ maxHeight: 336 }}>
+                    <View style={{ gap: SPACE[12] }}>
+                      <View style={{ gap: SPACE[6] }}>
+                        <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-muted-foreground">
+                          {t("snippets.filter.all")}
+                        </Text>
+                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[4] }}>
+                          <Each of={STATUS_FILTERS} key={(f) => f.id}>
+                            {(f) => (
+                              <View
+                                onPress={() => statusFilter.set(f().id)}
+                                class={
+                                  statusFilter() === f().id
+                                    ? `bg-accent border border-primary/40 ${FOCUS_RING}`
+                                    : `bg-accent/45 border border-transparent hover:bg-accent ${FOCUS_RING}`
+                                }
+                                style={{
+                                  height: CONTROL.sm,
+                                  paddingLeft: SPACE[8],
+                                  paddingRight: SPACE[8],
+                                  borderRadius: RADIUS.sm,
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  ...colorTransition(),
+                                }}
+                              >
+                                <Text
+                                  style={{ fontSize: FONT_SIZE.caption }}
+                                  class={statusFilter() === f().id ? "text-foreground" : "text-secondary-foreground"}
+                                >
+                                  {t(f().labelKey)}
+                                </Text>
+                              </View>
+                            )}
+                          </Each>
+                        </View>
+                      </View>
+                      <If when={allTags().length > 0}>
+                        <View style={{ gap: SPACE[6] }}>
+                          <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-muted-foreground">
+                            {t("snippets.newModal.tags")}
+                          </Text>
+                          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[4] }}>
+                            <View
+                              onPress={() => tagFilter.set("")}
+                              class={
+                                !tagFilter()
+                                  ? `bg-accent border border-primary/40 ${FOCUS_RING}`
+                                  : `bg-accent/45 border border-transparent hover:bg-accent ${FOCUS_RING}`
+                              }
+                              style={{
+                                height: CONTROL.sm,
+                                paddingLeft: SPACE[8],
+                                paddingRight: SPACE[8],
+                                borderRadius: RADIUS.sm,
+                                alignItems: "center",
+                                justifyContent: "center",
+                                ...colorTransition(),
+                              }}
+                            >
+                              <Text style={{ fontSize: FONT_SIZE.caption }} class={!tagFilter() ? "text-foreground" : "text-secondary-foreground"}>
+                                {t("snippets.filter.all")}
+                              </Text>
+                            </View>
+                            <Each of={allTags()} key={(tg) => tg}>
+                              {(tg) => (
+                                <View
+                                  onPress={() => tagFilter.set(tagFilter() === tg() ? "" : tg())}
+                                  class={
+                                    tagFilter() === tg()
+                                      ? `bg-accent border border-primary/40 ${FOCUS_RING}`
+                                      : `bg-accent/45 border border-transparent hover:bg-accent ${FOCUS_RING}`
+                                  }
+                                  style={{
+                                    height: CONTROL.sm,
+                                    paddingLeft: SPACE[8],
+                                    paddingRight: SPACE[8],
+                                    borderRadius: RADIUS.sm,
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    ...colorTransition(),
+                                  }}
+                                >
+                                  <Text style={{ fontSize: FONT_SIZE.caption }} class={tagFilter() === tg() ? "text-foreground" : "text-secondary-foreground"}>
+                                    {tg()}
+                                  </Text>
+                                </View>
+                              )}
+                            </Each>
+                          </View>
+                        </View>
+                      </If>
+                    </View>
+                  </Scroll>
+                </Popover>
+
+                <IconBtn
+                  testID="snippets-new-primary"
+                  icon="plus"
+                  tone="foreground"
+                  disabled={info().readOnly}
+                  tooltip={tip(t("snippets.newSnippet"))}
+                  onPress={() => openNewSnippetModal()}
+                />
+              </Toolbar>
 
               <If
                 when={filteredSnippets().length > 0}
@@ -449,6 +526,17 @@ export function SnippetsView(props: { active: boolean }) {
         >
           <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
             <View style={{ width: LIST_PANE_WIDTH, borderRightWidth: 1, flexDirection: "column" }} class="border-border">
+              <Toolbar style={{ paddingLeft: SPACE[12], paddingRight: SPACE[12] }}>
+                <Spacer />
+                <IconBtn
+                  testID="snippets-new-primary"
+                  icon="plus"
+                  tone="foreground"
+                  disabled={info().readOnly}
+                  tooltip={tip(t("snippets.newTrd"))}
+                  onPress={() => newTrdModalOpen.set(true)}
+                />
+              </Toolbar>
               <Scroll style={{ flex: 1 }} contentStyle={{ padding: SPACE[8], gap: SPACE[2] }}>
                 <View ref={(r) => trdListMotion.containerRef(r)} style={{ gap: SPACE[2] }}>
                   <Each of={trdParts().active} key={(trd) => trd.id}>
@@ -594,7 +682,7 @@ function SnippetDetailPane(props: {
 }) {
   const payload = signal<SnippetDetailPayload | undefined>(undefined);
   const previewTemplate = signal<string>("trd-compact");
-  const copiedFlag = createTransientFlag(1600);
+  const detailTab = signal<"code" | "notes">("code");
   const verifying = signal(false);
   const showVerifySpinner = signal(false);
   let verifySpinTimer: ReturnType<typeof setTimeout> | undefined;
@@ -630,6 +718,7 @@ function SnippetDetailPane(props: {
     void snippetsRevision();
     const changed = s !== lastLoadedSlug;
     lastLoadedSlug = s;
+    if (changed) detailTab.set("code");
     load(s);
     if (!changed) {
       canvasCtrl?.compile();
@@ -645,7 +734,7 @@ function SnippetDetailPane(props: {
     const parsed = parseJsonPayload<{ code: string }>(res);
     if (parsed?.code) {
       void Clipboard.writeText(parsed.code);
-      copiedFlag.trigger();
+      showToast({ tone: "success", text: t("snippets.action.copied") });
     } else if (res.error) {
       showToast({ tone: "issues", text: res.error });
     }
@@ -666,6 +755,8 @@ function SnippetDetailPane(props: {
 
   const detail = () => payload()?.detail;
   const hasCode = () => Boolean(detail()?.code);
+  const hasNotes = () => Boolean(detail()?.notes?.text?.trim());
+  const totalHash = () => detail()?.printed_code?.total_hash?.trim() || "";
   const statusInfo = computed(() => {
     const p = payload();
     if (!p) return undefined;
@@ -690,6 +781,11 @@ function SnippetDetailPane(props: {
   }));
 
   const moreEntries = computed<MenuEntry[]>(() => [
+    ...(hasCode()
+      ? [{ id: "copySingleFile", label: t("snippets.action.copySingleFile"), icon: "copy" as const }]
+      : []),
+    { id: "bundler", label: t("snippets.bundler"), icon: "combine" },
+    { separator: true, id: "sep-rev" },
     { id: "reveal", label: t("common.revealInFolder"), icon: "folderOpen" },
     { separator: true, id: "sep-del" },
     {
@@ -704,7 +800,7 @@ function SnippetDetailPane(props: {
   const titleOf = (s: string) => props.allSnippets.find((x) => x.slug === s)?.title ?? s;
 
   return (
-    <View style={{ flex: 1, flexDirection: "column" }}>
+    <View style={{ flex: 1, flexDirection: "column" }} class="bg-card">
       <View style={{ borderBottomWidth: 1 }} class="border-border">
         <DetailHeader
           title={detail()?.meta.title ?? props.slug}
@@ -730,7 +826,8 @@ function SnippetDetailPane(props: {
             detail() &&
             ((detail()!.meta.tags ?? []).length > 0 ||
               detail()!.meta.time_complexity ||
-              detail()!.meta.space_complexity) ? (
+              detail()!.meta.space_complexity ||
+              (hasCode() && Boolean(totalHash()))) ? (
               <>
                 <If when={!!detail()!.meta.time_complexity}>
                   <Chip label={detail()!.meta.time_complexity!} />
@@ -741,6 +838,26 @@ function SnippetDetailPane(props: {
                 <Each of={detail()!.meta.tags ?? []} key={(tg) => tg}>
                   {(tg) => <Chip label={tg()} />}
                 </Each>
+                <If when={hasCode() && Boolean(totalHash())}>
+                  <View
+                    style={{
+                      height: 20, // token-exempt: compact inline hash badge height
+                      paddingLeft: SPACE[6],
+                      paddingRight: SPACE[6],
+                      borderRadius: RADIUS.xs,
+                      flexDirection: "row",
+                      alignItems: "center",
+                    }}
+                    class="bg-muted"
+                  >
+                    <Text
+                      style={{ fontSize: FONT_SIZE.caption, fontFamily: MONO, fontVariant: ["tabular-nums"] }}
+                      class="text-secondary-foreground"
+                    >
+                      {`#${totalHash()}`}
+                    </Text>
+                  </View>
+                </If>
               </>
             ) : undefined
           }
@@ -750,18 +867,11 @@ function SnippetDetailPane(props: {
               <If when={hasCode()}>
                 <Btn
                   variant="outline"
-                  icon={copiedFlag.active() ? "check" : "copy"}
-                  label={copiedFlag.active() ? t("snippets.action.copied") : t("snippets.action.copySingleFile")}
-                  onPress={copyBundled}
-                  style={{ width: 112 }}
-                />
-                <Btn
-                  variant="outline"
                   icon={showVerifySpinner() ? undefined : "play"}
                   label={verifying() ? t("snippets.action.verifying") : t("snippets.action.verify")}
                   disabled={verifying()}
                   onPress={runVerify}
-                  style={{ width: 104 }}
+                  style={{ minWidth: 96 }}
                 >
                   <DelayedSpinner active={verifying()} size={13} />
                 </Btn>
@@ -770,7 +880,9 @@ function SnippetDetailPane(props: {
                 align="end"
                 entries={moreEntries()}
                 onSelect={(id) => {
-                  if (id === "reveal") void preview.revealInFolder(`snippets/${props.slug}`);
+                  if (id === "copySingleFile") copyBundled();
+                  else if (id === "bundler") bundlerModalOpen.set(true);
+                  else if (id === "reveal") void preview.revealInFolder(`snippets/${props.slug}`);
                   else if (id === "delete" && detail()) {
                     props.onRequestDelete({
                       slug: props.slug,
@@ -840,71 +952,135 @@ function SnippetDetailPane(props: {
         </If>
       </View>
 
-      {/* Main body: live rendered snippet preview (1.2) + floating failure overlay (J) */}
-      <View style={{ flex: 1, minHeight: 0, position: "relative" }}>
-        <PreviewCanvas
-          request={previewRequest}
-          controller={(c) => {
-            canvasCtrl = c;
-            setTimeout(() => canvasCtrl?.fitWidth(), 0);
+      {/* Optional Code | Notes switcher when a code snippet also has notes */}
+      <If when={hasCode() && hasNotes()}>
+        <View
+          style={{
+            height: ROW.table,
+            flexDirection: "row",
+            alignItems: "stretch",
+            paddingLeft: SPACE[20],
+            paddingRight: SPACE[20],
+            borderBottomWidth: 1,
+            flexShrink: 0,
           }}
-          hud={false}
-          active={props.active}
-        />
+          class="border-border"
+        >
+          <Segmented
+            items={[
+              { value: "code" as const, label: t("snippets.studio.tabCode") },
+              { value: "notes" as const, label: t("snippets.studio.tabNotes") },
+            ]}
+            value={detailTab()}
+            onChange={(v) => detailTab.set(v)}
+            itemWidth={64}
+            underline
+          />
+        </View>
+      </If>
 
-        <If when={failedCases().length > 0}>
-          <View
-            style={{
-              position: "absolute",
-              top: 12,
-              left: 16,
-              right: 16,
-              padding: SPACE[12],
-              borderRadius: RADIUS.lg,
-              borderWidth: 1,
-              gap: SPACE[6],
-              boxShadow: cardShadow(),
-            }}
-            class="border-border bg-popover"
-          >
-            <Each of={failedCases()} key={(c, i) => `${i}:${c.target}`}>
-              {(c) => {
-                const isUnavail = () => c().verdict === "UNAVAILABLE";
-                return (
-                  <View style={{ gap: SPACE[4] }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
-                      <Icon
-                        name="circleAlert"
-                        size="sm"
-                        tone={isUnavail() ? "chart-4" : "destructive"}
+      {/* Flat inline failure summary (D-1: no floating shadow card over code) */}
+      <If when={failedCases().length > 0}>
+        <View
+          style={{
+            paddingLeft: GUTTER,
+            paddingRight: GUTTER,
+            paddingTop: SPACE[12],
+            paddingBottom: SPACE[12],
+            borderBottomWidth: 1,
+            gap: SPACE[6],
+            flexShrink: 0,
+          }}
+          class="border-border bg-muted/50"
+        >
+          <Each of={failedCases()} key={(c, i) => `${i}:${c.target}`}>
+            {(c) => {
+              const isUnavail = () => c().verdict === "UNAVAILABLE";
+              return (
+                <View style={{ gap: SPACE[4] }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
+                    <Icon
+                      name="circleAlert"
+                      size="sm"
+                      tone={isUnavail() ? "chart-4" : "destructive"}
+                    />
+                    <Text
+                      style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold }}
+                      class={isUnavail() ? "text-foreground" : "text-destructive"}
+                    >
+                      {isUnavail() ? t("snippets.verify.unavailable") : c().verdict}
+                    </Text>
+                    <Text style={{ fontSize: FONT_SIZE.body, flex: 1 }} class="text-secondary-foreground">
+                      {c().target}
+                    </Text>
+                    <If when={isUnavail()}>
+                      <Btn
+                        variant="outline"
+                        label={t("snippets.verify.goSettings")}
+                        onPress={() => goSettings("toolchain", { expandAdvanced: true })}
                       />
-                      <Text
-                        style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold }}
-                        class={isUnavail() ? "text-foreground" : "text-destructive"}
-                      >
-                        {isUnavail() ? t("snippets.verify.unavailable") : c().verdict}
-                      </Text>
-                      <Text style={{ fontSize: FONT_SIZE.body, flex: 1 }} class="text-secondary-foreground">
-                        {c().target}
-                      </Text>
-                      <If when={isUnavail()}>
-                        <Btn
-                          variant="outline"
-                          label={t("snippets.verify.goSettings")}
-                          onPress={() => goSettings("toolchain", { expandAdvanced: true })}
-                        />
-                      </If>
-                    </View>
-                    <If when={!!c().message}>
-                      <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.body }} class="text-secondary-foreground">
-                        {c().message!}
-                      </Text>
                     </If>
                   </View>
-                );
+                  <If when={!!c().message}>
+                    <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.body }} class="text-secondary-foreground">
+                      {c().message!}
+                    </Text>
+                  </If>
+                </View>
+              );
+            }}
+          </Each>
+        </View>
+      </If>
+
+      {/* Main body (D-10): full-bleed normal-size code on bg-card with line numbers & hash; formula cards use reader preview */}
+      <View style={{ flex: 1, minHeight: 0 }}>
+        <If
+          when={hasCode()}
+          else={
+            <PreviewCanvas
+              request={previewRequest}
+              controller={(c) => {
+                canvasCtrl = c;
               }}
-            </Each>
-          </View>
+              readerMode
+              active={props.active}
+            />
+          }
+        >
+          <If
+            when={detailTab() === "code" || !hasNotes()}
+            else={
+              <Editor
+                style={{ flex: 1 }}
+                value={detail()?.notes?.text ?? ""}
+                language="markdown"
+                softWrap
+                readOnly
+                fontFamily={monoFont()}
+                fontSize={editorFontSize()}
+                lineHeight={Math.round(editorFontSize() * editorLineHeight())}
+                activeLine={false}
+                scrollBeyondLastLine={24}
+                class="bg-card"
+                classes={{ gutter: "pl-2 pr-1", content: "pl-2 pt-2" }}
+              />
+            }
+          >
+            <Editor
+              style={{ flex: 1 }}
+              value={detail()?.code?.text ?? ""}
+              language="cpp"
+              readOnly
+              fontFamily={monoFont()}
+              fontSize={editorFontSize()}
+              lineHeight={Math.round(editorFontSize() * editorLineHeight())}
+              activeLine={false}
+              scrollBeyondLastLine={24}
+              class="bg-card"
+              classes={{ gutter: "pl-2 pr-1", content: "pl-2 pt-2" }}
+            />
+          </If>
         </If>
       </View>
     </View>
@@ -972,18 +1148,34 @@ function TrdDetailPane(props: {
 }) {
   const payload = signal<TrdDetailPayload | undefined>(undefined);
   const rev = activeRevision(() => props.active);
+  let canvasCtrl: CanvasController | undefined;
 
+  let lastTrdId = "";
   effect(() => {
     if (!props.active) return;
+    const id = props.id;
     void rev();
     void snippetsRevision();
-    payload.set(parseJsonPayload<TrdDetailPayload>(preview.loadTrdJson(props.id)));
+    const changed = id !== lastTrdId;
+    lastTrdId = id;
+    payload.set(parseJsonPayload<TrdDetailPayload>(preview.loadTrdJson(id)));
+    if (!changed) {
+      canvasCtrl?.compile();
+    }
   });
 
   const detail = () => payload()?.detail;
   const frozen = () => Boolean(detail()?.meta.frozen);
   const archived = () => Boolean(detail()?.meta.archived);
   const chapters = () => detail()?.meta.chapter ?? [];
+
+  const trdPreviewRequest = computed<PreviewRequest>(() => ({
+    target: "trd",
+    id: props.id,
+    book: "statements",
+    path: "",
+    text: "",
+  }));
 
   function toggleArchive() {
     const res = preview.setTrdArchived(props.id, !archived());
@@ -1013,7 +1205,7 @@ function TrdDetailPane(props: {
   ]);
 
   return (
-    <View style={{ flex: 1, flexDirection: "column" }}>
+    <View style={{ flex: 1, flexDirection: "column" }} class="bg-card">
       <View style={{ borderBottomWidth: 1 }} class="border-border">
         <DetailHeader
           title={detail()?.meta.name ?? props.id}
@@ -1078,57 +1270,91 @@ function TrdDetailPane(props: {
         />
       </View>
 
-      <Scroll style={{ flex: 1 }} contentStyle={{ padding: GUTTER, gap: SPACE[16] }}>
-        <Each of={chapters()} key={(c) => c.title}>
-          {(ch, idx) => (
-            <View
-              style={{
-                paddingTop: idx() === 0 ? SPACE[0] : SPACE[12],
-                borderTopWidth: idx() === 0 ? 0 : 1,
-                gap: SPACE[8],
-              }}
-              class="border-border"
-            >
-              <Text style={{ fontSize: FONT_SIZE.strong, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
-                {ch().title}
-              </Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[6] }}>
-                <Each of={ch().items ?? []} key={(slug) => slug}>
-                  {(slug) => {
-                    const meta = () => props.allSnippets.find((s) => s.slug === slug());
-                    return (
-                      <If
-                        when={Boolean(meta())}
-                        else={
+      {/* D-10: Left chapter outline + right compiled book PDF preview */}
+      <ResizablePanelGroup handleClass="bg-border w-px group-hover:bg-primary/50 group-active:bg-primary transition-colors">
+        <ResizablePanel size={248} minSize={180} maxSize={360}>
+          <Scroll style={{ flex: 1 }} contentStyle={{ padding: SPACE[16], gap: SPACE[12] }}>
+            <Each of={chapters()} key={(c) => c.title}>
+              {(ch, idx) => (
+                <View
+                  style={{
+                    paddingTop: idx() === 0 ? SPACE[0] : SPACE[12],
+                    borderTopWidth: idx() === 0 ? 0 : 1,
+                    gap: SPACE[6],
+                  }}
+                  class="border-border"
+                >
+                  <TruncText
+                    style={{
+                      fontSize: FONT_SIZE.body,
+                      fontWeight: FONT_WEIGHT.semibold,
+                      numberOfLines: 1,
+                      textOverflow: "ellipsis",
+                    }}
+                    class="text-foreground"
+                  >
+                    {ch().title}
+                  </TruncText>
+                  <View style={{ gap: SPACE[4] }}>
+                    <Each of={ch().items ?? []} key={(slug) => slug}>
+                      {(slug) => {
+                        const meta = () => props.allSnippets.find((s) => s.slug === slug());
+                        return (
                           <View
-                            class="bg-destructive/12"
                             style={{
-                              height: 22, // token-exempt: compact status badge height
-                              paddingLeft: SPACE[8],
-                              paddingRight: SPACE[8],
+                              height: CONTROL.sm,
+                              paddingLeft: SPACE[6],
+                              paddingRight: SPACE[6],
                               borderRadius: RADIUS.xs,
                               flexDirection: "row",
                               alignItems: "center",
-                              gap: SPACE[4],
+                              gap: SPACE[6],
                             }}
                           >
-                            <Icon name="circleAlert" size="sm" tone="destructive" />
-                            <Text style={{ fontSize: FONT_SIZE.caption }} class="text-destructive">
-                              {slug()}
-                            </Text>
+                            <If
+                              when={Boolean(meta())}
+                              else={
+                                <>
+                                  <Icon name="circleAlert" size="sm" tone="destructive" />
+                                  <TruncText
+                                    style={{ fontSize: FONT_SIZE.caption, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
+                                    class="text-destructive"
+                                  >
+                                    {slug()}
+                                  </TruncText>
+                                </>
+                              }
+                            >
+                              <Icon name={meta()!.has_code ? "code" : "sigma"} size="sm" tone="muted-foreground" />
+                              <TruncText
+                                style={{ fontSize: FONT_SIZE.caption, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
+                                class="text-secondary-foreground"
+                              >
+                                {meta()!.title}
+                              </TruncText>
+                            </If>
                           </View>
-                        }
-                      >
-                        <Chip label={meta()!.title} />
-                      </If>
-                    );
-                  }}
-                </Each>
-              </View>
-            </View>
-          )}
-        </Each>
-      </Scroll>
+                        );
+                      }}
+                    </Each>
+                  </View>
+                </View>
+              )}
+            </Each>
+          </Scroll>
+        </ResizablePanel>
+
+        <ResizablePanel minSize={320}>
+          <PreviewCanvas
+            request={trdPreviewRequest}
+            controller={(c) => {
+              canvasCtrl = c;
+            }}
+            readerMode
+            active={props.active}
+          />
+        </ResizablePanel>
+      </ResizablePanelGroup>
     </View>
   );
 }

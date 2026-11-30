@@ -16,12 +16,12 @@ Press `Ctrl+/` (`⌘+/` on macOS) anywhere in the desktop app to open the search
 | :--- | :--- | :--- |
 | Command Palette | `Ctrl+K` | Global. Supports English, Chinese, and Pinyin search, ranked by frecency. |
 | Keyboard Shortcuts | `Ctrl+/` | Global. |
-| Go to Problems | `Ctrl+1` | Home navigation. |
-| Go to Contests | `Ctrl+2` | Home navigation. |
-| Switch to Snippets | `Ctrl+3` | Home navigation (hidden if `snippets = false` in `workspace.toml`, shifting subsequent spaces up). |
-| Switch to Training | `Ctrl+4` | Home navigation (hidden if `training = false` in `workspace.toml`, shifting subsequent spaces up). |
-| Switch to Tools | `Ctrl+5` | Home navigation. |
-| Go to Settings | `Ctrl+6` | Home navigation. |
+| Go to Problems | `Ctrl+1` | Main navigation. |
+| Go to Contests | `Ctrl+2` | Main navigation. |
+| Switch to Snippets | `Ctrl+3` | Main navigation (hidden if `snippets = false` in `workspace.toml`, shifting subsequent spaces up). |
+| Switch to Training | `Ctrl+4` | Main navigation (hidden if `training = false` in `workspace.toml`, shifting subsequent spaces up). |
+| Switch to Tools | `Ctrl+5` | Main navigation. |
+| Go to Settings | `Ctrl+6` | Main navigation. |
 | Open Workspace | `Ctrl+O` | Global. |
 | Close overlay or go back | `Esc` | Global. |
 
@@ -46,8 +46,8 @@ Press `Ctrl+/` (`⌘+/` on macOS) anywhere in the desktop app to open the search
 | Switch to Statement | `Alt+1` | Publishing Studio. |
 | Switch to Samples | `Alt+2` | Publishing Studio. |
 | Switch to Editorial | `Alt+3` | Publishing Studio. |
-| Switch to Authoring | `Alt+4` | Problem Publishing Studio. |
-| Verify problem data | `Ctrl+B` | Problem Authoring tab (toggles Markdown **Bold** inside the source editor). |
+| Switch to Data mode | `Alt+4` | Publishing Studio (top bar **Write \| Data** toggle). |
+| Check problem data | `Ctrl+B` | Publishing Studio **Data** mode (toggles Markdown **Bold** inside the source editor). |
 | Toggle Properties | `Ctrl+I` | Publishing Studio / Snippets & Team Reference Document (TRD) Studio (Properties drawer). |
 | Show / Hide Preview | `Ctrl+\` | Publishing Studio (outside the full-screen Authoring console). |
 | Focus Mode | `Ctrl+Shift+F` | Publishing Studio. |
@@ -80,7 +80,7 @@ Press `Ctrl+/` (`⌘+/` on macOS) anywhere in the desktop app to open the search
 
 ## Vim Mode (Practical Subset)
 
-Vim Mode is off by default and can be toggled under **Settings → Appearance → Editor Typography → Vim Mode**. When enabled, the active mode badge (`NORMAL` / `INSERT` / `VISUAL` / `V-LINE`) appears on the right side of the editor toolbar.
+Vim Mode is off by default and can be toggled under **Settings → Appearance → Editor → Vim Mode**. When enabled, the active mode badge (`NORMAL` / `INSERT` / `VISUAL` / `V-LINE`) appears on the right side of the editor toolbar.
 
 | Action | Keys | Modes |
 | :--- | :--- | :--- |

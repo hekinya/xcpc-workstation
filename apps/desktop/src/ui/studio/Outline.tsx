@@ -1,11 +1,10 @@
 // The contest's outline in the studio: the cover and each problem `A..Z` with the page
 // it starts on (the compiled book's, `tabular-nums`), scrolled inside a native Scroll view,
-// dragged to reorder (labels follow the order at once; the order stays as dropped until
-// `composeContest` lands), and at the foot the difficulty bar and tag counts.
+// and dragged to reorder (labels follow the order at once; the order stays as dropped until
+// `composeContest` lands).
 
 import { computed, effect, Scroll, signal, Text, View } from "nsh";
 import type { ContestDetailJs, PreviewStart } from "xcpc-workstation/native";
-import { ContestStats } from "../Contest";
 import { t } from "../i18n";
 import { Icon } from "../Icon";
 import { FOCUS_RING, tip, TruncText } from "../kit";
@@ -145,11 +144,6 @@ export function Outline(props: {
           </View>
         </View>
       </If>
-      <If when={props.detail.items.length > 0}>
-        <View style={{ padding: SPACE[12], borderTopWidth: 1, overflow: "hidden" }} class="border-border">
-          <ContestStats id={props.detail.id} compact />
-        </View>
-      </If>
     </View>
   );
 }
@@ -209,8 +203,8 @@ function Row(props: {
         <StatusMark kind={props.mark ?? "none"} />
       </If>
       <If when={props.page !== undefined}>
-        <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], minWidth: 24, textAlign: "right" }} class="text-muted-foreground">
-          {`p.${props.page}`}
+        <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], flexShrink: 0, textAlign: "right" }} class="text-muted-foreground">
+          {t("preview.pageNumber", { page: props.page ?? 0 })}
         </Text>
       </If>
     </View>

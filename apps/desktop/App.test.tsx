@@ -477,14 +477,15 @@ test("markdown heading and list prefix toggles handle add, switch, and remove cl
   expect(togglePrefixLine("> 引文", "quote")).toEqual({ replaceStart: 0, replaceEnd: 2, insert: "", delta: -2 });
 });
 
-test("shortcuts disambiguate Ctrl+1/2/3 between home navigation and editor headings", () => {
+test("shortcuts disambiguate Ctrl+1/2/3 between navigation and editor headings", () => {
   for (const key of ["mod+1", "mod+2", "mod+3"]) {
     const items = filterShortcutGroups(key)
       .flatMap((g) => g.items)
       .filter((it) => it.keys === key);
     expect(items.length).toBe(2);
-    expect(Boolean(items[0].context && items[1].context)).toBe(true);
+    // D-8: redundant "首页" context tag is removed from top-level nav shortcuts; editor heading keeps its context.
     expect(items[0].context !== items[1].context).toBe(true);
+    expect(Boolean(items[0].context) !== Boolean(items[1].context)).toBe(true);
   }
 });
 

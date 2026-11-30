@@ -27,7 +27,7 @@ import {
   type SelectionState,
   type TierName,
 } from "./logic";
-import { anchorOrigin, colorTransition, overlayTransform, overlayTransition, popupEndingStyle, popupStartingStyle, pressActiveStyle, pressTransition, type AnchorPlacement } from "./tokens";
+import { anchorOrigin, colorTransition, overlayTransform, overlayTransition, popupEndingStyle, popupStartingStyle, type AnchorPlacement } from "./tokens";
 import { MONO, monoFont, popoverShadow } from "./theme";
 import { PreviewCanvas, type CanvasController } from "./studio/PreviewCanvas";
 import {
@@ -348,20 +348,14 @@ export function LibraryView(props: { active: boolean }) {
 
   const workspaceColPresence = computed(() => {
     const all = allWorkspaceProblems();
-    const trEnabled = trainingEnabled();
     let hasRating = false;
     let hasStatus = false;
     for (const p of all) {
       if (!hasRating && (p.rating != null || p.sources.some((s) => !!s.difficulty?.trim()))) {
         hasRating = true;
       }
-      if (
-        !hasStatus &&
-        (p.packageStatus != null ||
-          (trEnabled && !!p.trainingStatus && p.trainingStatus !== "none") ||
-          p.hasEditorial ||
-          p.hasSolutions)
-      ) {
+      // D-10: row-end status slot only shows actionable package states (failed / stale).
+      if (!hasStatus && (p.packageStatus === "failed" || p.packageStatus === "stale")) {
         hasStatus = true;
       }
       if (hasRating && hasStatus) break;
@@ -798,6 +792,8 @@ export function LibraryView(props: { active: boolean }) {
   const sortSectionTitle = () => (locale() === "en" ? "Sort" : "排序");
   const sortRecentLabel = () => (locale() === "en" ? "Recently Modified" : "最近修改");
 
+  const workspaceEmpty = () => allWorkspaceProblems().length === 0;
+
   const emptyElement = () =>
     filtered() ? (
       <FilterEmpty message={t("library.emptyFilteredTitle")} onClear={clearFilters} />
@@ -829,6 +825,7 @@ export function LibraryView(props: { active: boolean }) {
         if (w > 0 && Math.abs(w - outerWidth()) >= 2) outerWidth.set(w);
       }}
     >
+      <If when={!workspaceEmpty()} else={emptyElement()}>
       <If when={effectiveSidebarOpen()}>
         <GroupSidebar
           selection={sidebarGroup()}
@@ -909,7 +906,6 @@ export function LibraryView(props: { active: boolean }) {
                     placeholder={t("library.searchPlaceholder")}
                     autoCapitalize="none"
                     autoCorrect={false}
-                    autoFocus
                     onChange={(e) => setSearch(e.value)}
                   />
                   <If when={inputText().length > 0}>
@@ -1149,39 +1145,38 @@ export function LibraryView(props: { active: boolean }) {
                   </Scroll>
                 </Popover>
 
-                {/* Right `+` split button: click `+` for New Problem, `▾` for New Problem / Import Polygon (§8.1) */}
+                {/* Right `+` split icon button (D-6: outline so detail header Edit remains the sole primary CTA) */}
                 <View
                   testID="library-add-split"
                   style={{
                     height: CONTROL.md,
                     borderRadius: RADIUS.sm,
+                    borderWidth: 1,
                     flexDirection: "row",
                     alignItems: "center",
                     overflow: "hidden",
                     flexShrink: 0,
-                    opacity: readOnly() ? 0.6 : 1,
+                    opacity: readOnly() ? 0.5 : 1,
                   }}
-                  class="bg-primary"
+                  class="border-border bg-card"
                 >
                   <View
                     testID="library-new-problem"
                     disabled={readOnly()}
                     onPress={() => !readOnly() && dialog.set({ kind: "newProblem" })}
                     tooltip={tip(readOnly() ? t("library.readOnlyCannotCreate") : t("library.newProblem"), readOnly() ? undefined : "mod+n")}
-                    class={readOnly() ? "" : `hover:bg-sidebar-primary active:opacity-90 ${FOCUS_RING}`}
-                    activeStyle={pressActiveStyle(readOnly())}
+                    class={readOnly() ? "" : `hover:bg-muted active:bg-accent ${FOCUS_RING}`}
                     style={{
                       width: CONTROL.md,
                       height: CONTROL.md,
                       alignItems: "center",
                       justifyContent: "center",
-                      transform: "scale(1)",
-                      ...pressTransition(),
+                      ...colorTransition(),
                     }}
                   >
-                    <Icon name="plus" size="md" tone="primary-foreground" />
+                    <Icon name="plus" size="md" tone="foreground" />
                   </View>
-                  <View style={{ width: 1, height: 14 }} class="bg-primary-foreground/25" />
+                  <View style={{ width: 1, height: 14 }} class="bg-border" />
                   <AppMenu
                     align="end"
                     entries={addMenuEntries()}
@@ -1191,7 +1186,7 @@ export function LibraryView(props: { active: boolean }) {
                         testID="library-add-menu-trigger"
                         disabled={readOnly()}
                         tooltip={tip(readOnly() ? t("library.readOnlyCannotCreate") : t("packages.importPolygon"))}
-                        class={readOnly() ? "" : `hover:bg-sidebar-primary active:opacity-90 ${FOCUS_RING}`}
+                        class={readOnly() ? "" : `hover:bg-muted active:bg-accent ${FOCUS_RING}`}
                         style={{
                           width: 20,
                           height: CONTROL.md,
@@ -1200,7 +1195,7 @@ export function LibraryView(props: { active: boolean }) {
                           ...colorTransition(),
                         }}
                       >
-                        <Chevron size="sm" tone="primary-foreground" />
+                        <Chevron size="sm" tone="muted-foreground" />
                       </View>
                     }
                   />
@@ -1316,7 +1311,7 @@ export function LibraryView(props: { active: boolean }) {
                       }}
                     >
                       {/* token-exempt: clearance above batch floating bar */}
-                      <View style={{ paddingBottom: 72 }}>
+                      <View style={{ paddingTop: SPACE[4], paddingBottom: 72, gap: SPACE[2] }}>
                         <Each of={rows()} key={(r) => r.id}>
                           {(row) => (
                             <LibraryListRow
@@ -1397,6 +1392,7 @@ export function LibraryView(props: { active: boolean }) {
           </ResizablePanel>
         </ResizablePanelGroup>
       </View>
+      </If>
     </View>
   );
 }
@@ -1464,7 +1460,12 @@ function ProblemInspector(props: {
   });
 
   const hasMeta = () =>
-    !!detail().group || detail().tags.length > 0 || detail().sources.length > 0 || referencingContests().length > 0;
+    !!detail().group ||
+    detail().tags.length > 0 ||
+    detail().sources.length > 0 ||
+    referencingContests().length > 0 ||
+    detail().hasEditorial ||
+    detail().solutions.length > 0;
   const readOnly = () => info().readOnly;
 
   const jumpContest = (contestId: string) => {
@@ -1616,7 +1617,7 @@ function ProblemInspector(props: {
                       class={`bg-muted hover:bg-accent active:bg-accent ${FOCUS_RING}`}
                       style={{
                         height: 20, // token-exempt: compact inline tag chip height
-                        maxWidth: 168,
+                        maxWidth: 320,
                         minWidth: 0,
                         overflow: "hidden",
                         paddingLeft: SPACE[6],
@@ -1644,6 +1645,44 @@ function ProblemInspector(props: {
                     </View>
                   )}
                 </Each>
+                <If when={detail().hasEditorial}>
+                  <View
+                    style={{
+                      height: 20, // token-exempt: compact inline tag chip height
+                      paddingLeft: SPACE[6],
+                      paddingRight: SPACE[6],
+                      borderRadius: RADIUS.xs,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: SPACE[4],
+                    }}
+                    class="bg-muted"
+                  >
+                    <Icon name="filePenLine" size="sm" tone="muted-foreground" />
+                    <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
+                      {t("library.status.hasEditorial")}
+                    </Text>
+                  </View>
+                </If>
+                <If when={detail().solutions.length > 0}>
+                  <View
+                    style={{
+                      height: 20, // token-exempt: compact inline tag chip height
+                      paddingLeft: SPACE[6],
+                      paddingRight: SPACE[6],
+                      borderRadius: RADIUS.xs,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: SPACE[4],
+                    }}
+                    class="bg-muted"
+                  >
+                    <Icon name="code" size="sm" tone="muted-foreground" />
+                    <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
+                      {t("library.status.hasCode")}
+                    </Text>
+                  </View>
+                </If>
               </>
             ) : undefined
           }
@@ -1759,7 +1798,7 @@ function ProblemInspector(props: {
           fontSize={12.5}
           lineHeight={20}
           activeLine={false}
-          scrollBeyondLastLine={false}
+          scrollBeyondLastLine={24}
           class="bg-card"
           classes={{ gutter: "pl-2 pr-1", content: "pl-2 pt-2" }}
         />

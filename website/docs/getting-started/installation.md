@@ -131,5 +131,5 @@
 
 ## 可选环境依赖
 
-- **C++ 编译器（用于题目构建与算法模板验证）**：如果需要使用 [题目构建与导出](../problem-build/index.md) 或 [三源自动验证](../templates-trd/verification.md)，请确保本机已安装 `g++` 或 `clang++`（可通过环境变量 `XCPC_CXX` 或桌面端 **「设置 → 工具链」** 指定路径）。macOS 推荐通过 `brew install gcc` 安装 GNU GCC（完整支持 `<bits/stdc++.h>`，桌面端会自动扫描 `/opt/homebrew/bin` 下的 `g++-*` 并优先选用）。纯题面编写与 PDF 出版不需要 C++ 编译器。
+- **C++ 编译器（用于题目构建与算法模板验证）**：如果需要使用 [题目构建与导出](../problem-build/index.md) 或 [三源自动验证](../templates-trd/verification.md)，请确保本机已安装 `g++` 或 `clang++`（可通过环境变量 `XCPC_CXX` 或桌面端 **「设置 → 编译器」** 指定路径）。macOS 推荐通过 `brew install gcc` 安装 GNU GCC（完整支持 `<bits/stdc++.h>`，桌面端会自动扫描 `/opt/homebrew/bin` 下的 `g++-*` 并优先选用）。纯题面编写与 PDF 出版不需要 C++ 编译器。
 - **中文字体**：安装包已内置 Latin Modern 与 JetBrains Mono，中文默认自动回退到系统字体。若需要与 `olymp.sty` 基准一致的方正字体效果，请参阅 [字体配置](./fonts.md)。

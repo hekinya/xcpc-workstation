@@ -44,12 +44,12 @@ Algorithm snippets and Team Reference Documents live under `snippets/` and `trds
 
 ## Desktop Snippets Space Workflow
 
-The desktop app provides a dedicated **Snippets** space in the top bar (containing **Snippets** and **Handbooks** tabs, with a detail sidebar showing dependencies, reverse references, and verification status), splitting daily maintenance and pre-contest composition into two focused studios:
+The desktop app provides a dedicated **Snippets** space in the main navigation (containing **Snippets** and **Handbooks** tabs, with a detail view showing full code, checksums, dependencies, reverse references, and verification status), splitting daily maintenance and pre-contest composition into two focused studios:
 
 - **Snippet Studio (`SnippetStudio`)**:
   - Edit `code.hpp` and `notes.md` side by side, inspect verification results in the **Verify** tab, and manage metadata and `[[verify]]` declarations in the right-hand properties drawer.
   - Built-in millisecond Typst single-snippet preview displays the exact printed layout alongside KACTL++ cumulative line checksums.
-  - Trigger single-snippet verification (**Verify**), cascading regression (**Verify & Downstream**), or single-file C++ expansion (**Copy Single File**) in one click.
+  - Trigger single-snippet verification (**Verify**), cascading regression (**Verify & Downstream**), or single-file C++ bundling (**Copy Single File** / **Bundle C++**) in one click.
 - **TRD Studio (`TrdStudio`)**:
   - Compose `[[chapter]]` structure and snippet ordering using live references, switch between `trd-compact` (landscape multi-column) and `trd-book` (portrait study handbook), and tune column count, font size, hash interval, and comment stripping in the **Layout** tab.
   - Run pre-print checks (missing dependencies, dependency cycles, unverified or stale snippets) and click **Finalize** to lock the exact sources and PDF into `snapshot/`.

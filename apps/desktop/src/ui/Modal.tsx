@@ -15,6 +15,7 @@ export function Modal(props: {
   width?: number;
   top?: number;
   topOffset?: number;
+  backdropColor?: string;
   children?: JSX.Element;
   testID?: string;
 }) {
@@ -76,7 +77,7 @@ export function Modal(props: {
             left: 0,
             right: 0,
             bottom: 0,
-            backgroundColor: modalBackdrop(),
+            backgroundColor: props.backdropColor ?? modalBackdrop(),
             opacity: shown() ? 1 : 0,
             pointerEvents: props.open ? "auto" : "none",
             ...backdropTransition(),

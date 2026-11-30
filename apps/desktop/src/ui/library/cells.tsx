@@ -1,7 +1,7 @@
 // Shared library list row, tri-state checkbox, and pure list helpers (Phase 6D §6, §8.1).
 // Reused verbatim by both flat list and grouped <GroupedProblemList>.
 
-import { signal, Text, View, type JSX } from "nsh";
+import { signal, View } from "nsh";
 import type { ProblemSummaryJs } from "xcpc-workstation/native";
 import { t } from "../i18n";
 import { Icon } from "../Icon";
@@ -25,12 +25,12 @@ export const DEFAULT_LIBRARY_SORT: LibrarySortKey = "title";
 
 export const ROW_LINE = 20;
 
-/** Formats up to `maxVisible` tags as compact secondary text with `+N` overflow (§8.1). */
+/** Formats up to `maxVisible` tags as compact secondary text with `+N` overflow (§8.1, D-10: no `·` separator). */
 export function formatRowTags(tags: readonly string[], maxVisible = 2): string {
   if (tags.length === 0) return "";
   const shown = tags.slice(0, maxVisible);
   const overflow = tags.length - shown.length;
-  return overflow > 0 ? `${shown.join(" · ")} +${overflow}` : shown.join(" · ");
+  return overflow > 0 ? `${shown.join("  ")} +${overflow}` : shown.join("  ");
 }
 
 /** Sorts library rows by title (default), rating (unrated last), or recent modification/visit. */
@@ -113,56 +113,27 @@ export function TriCheckbox(props: {
   );
 }
 
-/** Compact training status icon rendered inside the 16pt Status slot. */
-function TrainingStatusIcon(props: { status?: string | null }) {
-  const st = props.status ?? "none";
-  if (st === "ac") return <Icon name="check" size="sm" tone="chart-2" />;
-  if (st === "upsolved") return <Icon name="shieldCheck" size="sm" tone="primary" />;
-  if (st === "attempted") return <Icon name="circleAlert" size="sm" tone="chart-4" />;
-  if (st === "todo") {
+/** Fixed 16pt status icon slot (D-10: only actionable package states — failed / stale). */
+function LibraryStatusIcon(props: { row: LibraryRow }) {
+  const st = props.row.packageStatus;
+  if (st !== "failed" && st !== "stale") {
     return (
       <View
-        style={{ width: 9, height: 9, borderRadius: RADIUS.xs, borderWidth: 1.5 }}
-        class="border-secondary-foreground"
+        style={{
+          width: 16,
+          height: 16,
+          alignItems: "center",
+          justifyContent: "center",
+          flexShrink: 0,
+        }}
       />
     );
   }
-  return null;
-}
-
-/** Fixed 16pt status icon slot (draws nothing when empty, §6.1). */
-function LibraryStatusIcon(props: { row: LibraryRow; trainingEnabled?: boolean }) {
-  const st = props.row.packageStatus;
-  const tr = props.trainingEnabled ? props.row.trainingStatus : undefined;
-  const summaryParts: string[] = [];
-  if (st === "verified_fresh") summaryParts.push(t("library.status.verified"));
-  else if (st === "failed") summaryParts.push(t("library.status.failed"));
-  else if (st === "stale") summaryParts.push(t("library.status.stale"));
-  else if (st === "unverified") summaryParts.push(t("library.status.unverified"));
-  if (tr === "ac") summaryParts.push(t("training.status.ac"));
-  else if (tr === "upsolved") summaryParts.push(t("training.status.upsolved"));
-  else if (tr === "attempted") summaryParts.push(t("training.status.attempted"));
-  else if (tr === "todo") summaryParts.push(t("training.status.todo"));
-  if (props.row.hasEditorial) summaryParts.push(t("library.status.hasEditorial"));
-  if (props.row.hasSolutions) summaryParts.push(t("library.status.hasCode"));
-  const combinedTip = summaryParts.length > 0 ? summaryParts.join("  ") : undefined;
-
-  let primary: JSX.Element | null = null;
-  if (st === "failed" || st === "stale") {
-    primary = <StatusMark kind={markForPackageStatus(st)} />;
-  } else if (tr && tr !== "none") {
-    primary = <TrainingStatusIcon status={tr} />;
-  } else if (st) {
-    primary = <StatusMark kind={markForPackageStatus(st)} />;
-  } else if (props.row.hasEditorial) {
-    primary = <Icon name="filePenLine" size="sm" tone="secondary-foreground" />;
-  } else if (props.row.hasSolutions) {
-    primary = <Icon name="code" size="sm" tone="secondary-foreground" />;
-  }
+  const label = st === "failed" ? t("library.status.failed") : t("library.status.stale");
 
   return (
     <View
-      tooltip={combinedTip ? tip(combinedTip) : undefined}
+      tooltip={tip(label)}
       style={{
         width: 16,
         height: 16,
@@ -171,12 +142,12 @@ function LibraryStatusIcon(props: { row: LibraryRow; trainingEnabled?: boolean }
         flexShrink: 0,
       }}
     >
-      {primary}
+      <StatusMark kind={markForPackageStatus(st)} />
     </View>
   );
 }
 
-/** 40pt single-line problem list row (§8.1): checkbox slot, title, tags, 44pt rating slot, 16pt status slot. */
+/** 40pt single-line problem list row (§8.1, D-10): inset rounded capsule, checkbox slot, title, tags, rating, actionable status. */
 export function LibraryListRow(props: {
   row: LibraryRow;
   showRatingCol: boolean;
@@ -210,8 +181,11 @@ export function LibraryListRow(props: {
       class={props.selected || props.focused ? `bg-accent ${FOCUS_RING}` : `bg-card hover:bg-muted ${FOCUS_RING}`}
       style={{
         height: ROW.list,
+        marginLeft: SPACE[8],
+        marginRight: SPACE[8],
         paddingLeft: SPACE[8],
         paddingRight: SPACE[12],
+        borderRadius: RADIUS.sm,
         flexDirection: "row",
         alignItems: "center",
         gap: SPACE[8],
@@ -259,7 +233,7 @@ export function LibraryListRow(props: {
         </TruncText>
       </If>
 
-      {/* Difficulty badge slot (hidden workspace-wide if all problems unrated §6.2 / Phase 8E B-7) */}
+      {/* Difficulty badge slot (D-5 neutral, hidden workspace-wide if all problems unrated) */}
       <If when={props.showRatingCol}>
         <View style={{ minWidth: 44, maxWidth: 96, alignItems: "flex-end", justifyContent: "center", flexShrink: 0 }}>
           {props.row.rating != null || !!props.row.sources?.[0]?.difficulty?.trim() ? (
@@ -272,9 +246,9 @@ export function LibraryListRow(props: {
         </View>
       </If>
 
-      {/* Status icon slot (fixed 16pt, hidden workspace-wide if all problems have no status §6.2) */}
+      {/* Status icon slot (fixed 16pt, hidden workspace-wide if no actionable failed/stale status) */}
       <If when={props.showStatusCol}>
-        <LibraryStatusIcon row={props.row} trainingEnabled={props.trainingEnabled} />
+        <LibraryStatusIcon row={props.row} />
       </If>
     </View>
   );

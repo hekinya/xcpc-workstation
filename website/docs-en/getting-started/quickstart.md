@@ -7,7 +7,7 @@ XCPC Workstation ships with a complete built-in example workspace so you can wal
 1. Launch **XCPC Workstation**.
 2. On the welcome screen, click **New Workspace**. The dialog presents two workflow paths:
    - **Practice & Training**: Pick an empty folder to create a blank workspace with the default template and land directly in the **Training** space to connect OJ accounts and sync records.
-   - **Problem Authoring & Typesetting**: Choose a default template, then select **Start from Example** to unpack the built-in example workspace into an empty folder, or choose **Empty Workspace** to start a clean library in the **Problems** view.
+   - **Problem Authoring & Typesetting**: Choose a **Statement Layout**, then select **Start from Example** to unpack the built-in example workspace into an empty folder, or choose **Empty Workspace** to start a clean library in the **Problems** view.
 3. The built-in Chinese example workspace includes:
    - **4 persistent groups** and **12 sample problems** (covering standard statements, Typst layout examples, and buildable problem packages)
    - **2 sample contests**: `welcome-round` using `olymp-classic`, and `oi-mock` using `cnoi-classic`

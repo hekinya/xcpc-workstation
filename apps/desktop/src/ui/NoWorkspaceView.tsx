@@ -10,6 +10,7 @@
 import {
   Animated,
   cleanup,
+  computed,
   createAnimatedValue,
   Easing,
   keymap,
@@ -22,14 +23,25 @@ import {
 import { BrandIcon, type BrandIconController } from "./BrandIcon";
 import { ErrorDisplay } from "./ErrorDisplay";
 import { t } from "./i18n";
-import { Btn, tip } from "./kit";
+import { Icon } from "./Icon";
+import { Btn, FOCUS_RING, tip, TruncText } from "./kit";
+import { abbreviateHome, pathBase, shortcutForSpace } from "./logic";
 
 // Documented exception (§8.5): brand intro stagger uses an exponential ease-out curve.
 const EASE_EXPO_CURVE = Easing.bezier(0.16, 1, 0.3, 1);
 import { formatAppVersion, readAboutInfo } from "./SettingsView";
-import { goSpace, info, openError, pickWorkspace, requestNewWorkspace } from "./store";
+import { goSpace, info, openError, openRecent, pickWorkspace, preview, requestNewWorkspace, workspaceVersion } from "./store";
 
-import { FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, ROW, SPACE } from "./tokens";
+import { colorTransition, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, ROW, SPACE } from "./tokens";
+
+/** Middle-truncates a long path (`~/a/b…y/z`) so both prefix and leaf remain legible. */
+export function truncateMiddle(text: string, maxChars = 42): string {
+  if (text.length <= maxChars) return text;
+  const keep = Math.max(4, maxChars - 1);
+  const head = Math.ceil(keep * 0.45);
+  const tail = keep - head;
+  return `${text.slice(0, head)}…${text.slice(-tail)}`;
+}
 export interface NoWorkspaceViewProps {
   onNew?: () => void;
   onOpen?: () => void;
@@ -167,6 +179,17 @@ export function NoWorkspaceView(props: NoWorkspaceViewProps) {
 
   const btnStyle = { width: 240, height: ROW.table, borderRadius: RADIUS.md };
   const versionText = props.version ?? formatAppVersion(readAboutInfo());
+  const noWsNavOpts = { hasWorkspace: false, snippetsEnabled: false, trainingEnabled: false };
+
+  const recentWorkspaces = computed<string[]>(() => {
+    void workspaceVersion();
+    try {
+      const list = typeof preview.recentWorkspaces === "function" ? preview.recentWorkspaces() : [];
+      return Array.isArray(list) ? list.filter((p) => typeof p === "string" && p.length > 0).slice(0, 5) : [];
+    } catch {
+      return [];
+    }
+  });
 
   return (
     <View
@@ -260,9 +283,9 @@ export function NoWorkspaceView(props: NoWorkspaceViewProps) {
                 testID="no-workspace-tools"
                 variant="ghost"
                 size="sm"
-                icon="squareCode"
+                icon="wrench"
                 label={t("space.tools")}
-                tooltip={tip(t("space.tools"), "mod+4")}
+                tooltip={tip(t("space.tools"), shortcutForSpace("tools", noWsNavOpts))}
                 onPress={() => {
                   snapToFinal();
                   goSpace("tools");
@@ -274,7 +297,7 @@ export function NoWorkspaceView(props: NoWorkspaceViewProps) {
                 size="sm"
                 icon="settings"
                 label={t("space.settings")}
-                tooltip={tip(t("space.settings"), "mod+5")}
+                tooltip={tip(t("space.settings"), shortcutForSpace("settings", noWsNavOpts))}
                 onPress={() => {
                   snapToFinal();
                   goSpace("settings");
@@ -283,6 +306,89 @@ export function NoWorkspaceView(props: NoWorkspaceViewProps) {
             </View>
           </If>
         </View>
+
+        <If when={!props.replayOnly && recentWorkspaces().length > 0}>
+          <View
+            testID="brand-recent-workspaces"
+            style={{
+              marginTop: SPACE[20],
+              width: 320,
+              maxWidth: "90%",
+              gap: SPACE[4],
+              pointerEvents: visibleStage() >= 2 ? "auto" : "none",
+              opacity: opacities[3],
+              transform: [{ translateY: offsets[3] }],
+            }}
+          >
+            <Text
+              style={{
+                fontSize: FONT_SIZE.caption,
+                lineHeight: LINE_HEIGHT.caption,
+                fontWeight: FONT_WEIGHT.semibold,
+                paddingLeft: SPACE[8],
+                paddingBottom: SPACE[2],
+              }}
+              class="text-muted-foreground"
+            >
+              {t("brand.recentWorkspaces")}
+            </Text>
+            <Each of={recentWorkspaces()} key={(p) => p}>
+              {(path) => (
+                <View
+                  testID={`brand-recent-${pathBase(path())}`}
+                  onPress={() => {
+                    if (props.replayOnly || visibleStage() < 2) {
+                      snapToFinal();
+                      return;
+                    }
+                    snapToFinal();
+                    openRecent(path());
+                  }}
+                  tooltip={tip(path())}
+                  class={`hover:bg-muted active:bg-accent ${FOCUS_RING}`}
+                  style={{
+                    paddingLeft: SPACE[8],
+                    paddingRight: SPACE[8],
+                    paddingTop: SPACE[6],
+                    paddingBottom: SPACE[6],
+                    borderRadius: RADIUS.sm,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: SPACE[8],
+                    ...colorTransition(),
+                  }}
+                >
+                  <Icon name="folder" size="sm" tone="muted-foreground" />
+                  <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
+                    <TruncText
+                      style={{
+                        fontSize: FONT_SIZE.body,
+                        lineHeight: LINE_HEIGHT.caption,
+                        fontWeight: FONT_WEIGHT.semibold,
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                      class="text-foreground"
+                    >
+                      {pathBase(path())}
+                    </TruncText>
+                    <TruncText
+                      style={{
+                        fontSize: FONT_SIZE.caption,
+                        lineHeight: LINE_HEIGHT.caption,
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                      class="text-secondary-foreground"
+                    >
+                      {truncateMiddle(abbreviateHome(path()), 42)}
+                    </TruncText>
+                  </View>
+                </View>
+              )}
+            </Each>
+          </View>
+        </If>
 
         {/* Fixed-height slot for missing-workspace / open errors, staggered with the final phase
             so it never floats alone over the blank page during the icon reveal (§6.3). */}

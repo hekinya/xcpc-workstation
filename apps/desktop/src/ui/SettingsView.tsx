@@ -10,36 +10,49 @@ import {
   signal,
   Text,
   View,
-  type JSX,
 } from "nsh";
 import { Input, Switch } from "nsh/base";
 import { promptForUpdate, shellInfo } from "nsh/updater";
-import { Preview, type AboutInfoJs, type ToolchainStatusJs } from "xcpc-workstation/native";
+import { Preview, type AboutInfoJs, type PluginsOverviewJs, type ToolchainStatusJs } from "xcpc-workstation/native";
 import { BrandIcon } from "./BrandIcon";
 import { ErrorDisplay } from "./ErrorDisplay";
 import { languagePref, locale, resolveLocalized, t, type LanguagePref, type MessageKey } from "./i18n";
 import { Icon, type IconName } from "./Icon";
 import { Btn, createTransientFlag, FOCUS_RING, IconBtn, Segmented, tip, TruncText } from "./kit";
-import { Collapsible, DetailHeader, GUTTER, Section, SectionRow, Toolbar } from "./layout";
-import { abbreviateHome, pathBase, spaceName } from "./logic";
+import { Collapsible, DetailHeader, GUTTER, Section, SectionRow } from "./layout";
+import { abbreviateHome, pathBase } from "./logic";
+import { AppMenu, MoreTrigger, type MenuEntry } from "./Menu";
+import { DialogHeader, Modal } from "./Modal";
+import {
+  isOverridesBuiltin,
+  OjAccountsCard,
+  presentSyncReportToast,
+  type ExtendedPluginSummary,
+} from "./OjAccountsCard";
+import { PluginTrustModal } from "./PluginTrustModal";
 import { chevronTransition, colorTransition, indicatorTransition } from "./tokens";
 import { ShortcutsList } from "./ShortcutsModal";
-import { PluginsPane } from "./PluginsPane";
 import {
   activeRevision,
   brandReplayOpen,
+  cachedPluginsOverview,
   ensureToolchainLoaded,
   errorOf,
-  goSettings,
+  globalLastSyncedAt,
   info,
+  notifyPluginsChanged,
   openError,
   openRecent,
+  openToolsCatalog,
   pickWorkspace,
+  pluginsRevision,
   preview,
   refresh,
+  refreshPluginsOverview,
   refreshToolchain,
   requestNewWorkspace,
   resetEditorTypography,
+  setGlobalLastSyncedAt,
   settingsSection,
   syncPrefsCache,
   toolchainAdvancedOpen,
@@ -54,6 +67,9 @@ import {
   type SettingsSection,
   type UiError,
 } from "./store";
+import { showToast } from "./Toast";
+import { formatPluginError } from "./tools/pluginErrors";
+import { zhEn } from "./training/locale";
 import {
   editorialTemplates,
   encodeSingleOptionPatch,
@@ -63,7 +79,7 @@ import {
   type TemplateOptionMap,
 } from "./templates";
 import { ForkTemplateModal, InstallPresetModal, TemplateOptionsEditor, TemplatePicker } from "./TemplateOptionsEditor";
-import { appearanceMode, cardShadow, DEFAULT_EDITOR_FONT_SIZE, DEFAULT_EDITOR_LIGATURES, DEFAULT_EDITOR_LINE_HEIGHT, editorFontSize, editorLigatures, editorLineHeight, editorVimMode, MONO, uiFontSource, type AppearanceMode } from "./theme";
+import { appearanceMode, DEFAULT_EDITOR_FONT_SIZE, DEFAULT_EDITOR_LIGATURES, DEFAULT_EDITOR_LINE_HEIGHT, editorFontSize, editorLigatures, editorLineHeight, editorVimMode, MONO, uiFontSource, type AppearanceMode } from "./theme";
 import {
   customOverrideInputValue,
   dedupDetectedCompilers,
@@ -72,12 +88,12 @@ import {
   normalizeCxxOverrideInput,
 } from "./studio/buildLogic";
 
-import { CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, ROW, SPACE, TYPE } from "./tokens";
+import { CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, ROW, SPACE } from "./tokens";
 const NAV_ITEMS: readonly { id: SettingsSection; labelKey: MessageKey; icon: IconName }[] = [
   { id: "workspace", labelKey: "settings.nav.workspace", icon: "folder" },
   { id: "layout", labelKey: "settings.nav.layout", icon: "fileText" },
-  { id: "toolchain", labelKey: "settings.nav.toolchain", icon: "squareCode" },
-  { id: "plugins", labelKey: "settings.nav.plugins", icon: "sparkles" },
+  { id: "toolchain", labelKey: "settings.nav.toolchain", icon: "terminal" },
+  { id: "accounts", labelKey: "settings.nav.accounts", icon: "circleUser" },
   { id: "appearance", labelKey: "settings.nav.appearance", icon: "palette" },
   { id: "shortcuts", labelKey: "settings.nav.shortcuts", icon: "keyboard" },
   { id: "about", labelKey: "settings.nav.about", icon: "info" },
@@ -150,14 +166,6 @@ function formatDiagnostics(about: AboutInfoJs): string {
     `Platform: ${about.os} (${about.arch})`,
     `Fonts: UI=${uiFontSource()}; Typesetting=${about.fontSource}`,
   ].join("\n");
-}
-
-function Card(props: { children?: JSX.Element }) {
-  return (
-    <View style={{ borderRadius: RADIUS.lg, borderWidth: 1, overflow: "hidden", boxShadow: cardShadow() }} class="bg-card border-border">
-      {props.children}
-    </View>
-  );
 }
 
 function isDevShell(): boolean {
@@ -302,12 +310,12 @@ function WorkspacePane(props: { active: boolean }) {
           <Folder path={info().root} note={info().readOnly ? t("common.readOnly") : undefined} />
         </SectionRow>
         <If when={recent().length > 0}>
-          <View style={{ paddingLeft: SPACE[12], paddingTop: SPACE[12], paddingBottom: SPACE[2], borderTopWidth: 1 }} class="border-border">
+          <View style={{ paddingTop: SPACE[12], paddingBottom: SPACE[4], borderTopWidth: 1 }} class="border-border">
             <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
               {t("settings.workspace.recent")}
             </Text>
           </View>
-          <View style={{ padding: SPACE[4], paddingTop: SPACE[2] }}>
+          <View style={{ paddingBottom: SPACE[8] }}>
             <Each of={recent()} key={(p) => p}>
               {(path) => (
                 <View
@@ -315,8 +323,8 @@ function WorkspacePane(props: { active: boolean }) {
                   class={`hover:bg-muted active:bg-accent ${FOCUS_RING}`}
                   style={{
                     height: 48,
-                    paddingLeft: SPACE[12],
-                    paddingRight: SPACE[12],
+                    paddingLeft: SPACE[8],
+                    paddingRight: SPACE[8],
                     borderRadius: RADIUS.md,
                     flexDirection: "row",
                     alignItems: "center",
@@ -334,11 +342,11 @@ function WorkspacePane(props: { active: boolean }) {
           </View>
         </If>
         <If when={sectionError()}>
-          <View style={{ paddingLeft: SPACE[12], paddingRight: SPACE[12], paddingTop: SPACE[12], paddingBottom: SPACE[12], borderTopWidth: 1 }} class="border-border bg-muted/40">
+          <View style={{ paddingTop: SPACE[12], paddingBottom: SPACE[12], borderTopWidth: 1 }} class="border-border">
             <ErrorDisplay error={sectionError()} onDismiss={clearErrors} />
           </View>
         </If>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: SPACE[8], padding: SPACE[12], borderTopWidth: 1 }} class="border-border bg-muted/40">
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: SPACE[8], paddingTop: SPACE[12], borderTopWidth: 1 }} class="border-border">
           <Btn label={t("settings.workspace.openExisting")} icon="folderOpen" onPress={() => void pickWorkspace()} />
           <Btn label={t("settings.workspace.newWorkspace")} icon="folderPlus" onPress={() => requestNewWorkspace()} />
         </View>
@@ -358,7 +366,7 @@ function WorkspacePane(props: { active: boolean }) {
             <Btn
               label={copied() ? t("common.copied") : t("settings.mcp.copyConfig")}
               icon={copied() ? "check" : "copy"}
-              variant="primary"
+              variant="outline"
               onPress={copy}
               style={{ minWidth: 104 }}
             />
@@ -376,7 +384,6 @@ function WorkspacePane(props: { active: boolean }) {
           class={`hover:bg-muted active:bg-accent border-border ${FOCUS_RING}`}
           style={{
             height: ROW.table,
-            paddingLeft: SPACE[12],
             flexDirection: "row",
             alignItems: "center",
             gap: SPACE[6],
@@ -516,19 +523,64 @@ function LayoutPane(props: { active: boolean }) {
     );
   };
 
+  const stmtMoreEntries = (): MenuEntry[] => {
+    const items: MenuEntry[] = [
+      { id: "preset", label: t("settings.layout.addFromPreset"), icon: "plus" },
+    ];
+    if (tplInfo() && !isPluginTemplate()) {
+      items.push(
+        { id: "edit", label: t("settings.layout.editTemplate"), icon: "filePenLine" },
+        { id: "fork", label: t("settings.layout.forkTemplate"), icon: "copy" },
+      );
+    } else if (isPluginTemplate()) {
+      items.push({ id: "eject", label: t("template.ejectToWorkspace"), icon: "copy" });
+    }
+    items.push(
+      { separator: true, id: "sep-preamble" },
+      { id: "preamble", label: t("settings.layout.preamble"), icon: "code" },
+    );
+    return items;
+  };
+
+  const editorialMoreEntries = (): MenuEntry[] => {
+    if (!hasDistinctEditorial() || !edTplInfo()) return [];
+    if (isEdPluginTemplate()) {
+      return [{ id: "eject", label: t("template.ejectToWorkspace"), icon: "copy" }];
+    }
+    return [{ id: "edit", label: t("settings.layout.editTemplate"), icon: "filePenLine" }];
+  };
+
   return (
     <View style={{ gap: SPACE[24] }}>
       <Section
         title={t("settings.layout.defaultTemplateTitle")}
         description={t("settings.layout.defaultTemplateDesc")}
       >
-        <View style={{ padding: SPACE[12], gap: SPACE[12] }}>
+        <View style={{ paddingTop: SPACE[8], gap: SPACE[12] }}>
           <TemplatePicker
             templates={stmtTemplates()}
             value={tplId()}
+            width={240}
+            hideLabel
             readOnly={wsReadOnly()}
             onChange={(nextId) => apply(preview.updateWorkspaceTemplate(nextId, false, null), t("ctx.switchDefaultTemplate"))}
             onAddFromPreset={!wsReadOnly() ? () => presetOpen.set(true) : undefined}
+            trailing={
+              !wsReadOnly() ? (
+                <AppMenu
+                  align="start"
+                  entries={stmtMoreEntries()}
+                  onSelect={(id) => {
+                    if (id === "preset") presetOpen.set(true);
+                    else if (id === "edit") void preview.openTemplateFile(tplId()).then((res) => !res.ok && err.set(errorOf(res, t("ctx.openTemplateFile"))));
+                    else if (id === "fork") forkOpen.set(true);
+                    else if (id === "eject") ejectCurrentPluginTemplate();
+                    else if (id === "preamble") void preview.openPreambleFile().then((res) => !res.ok && err.set(errorOf(res, t("ctx.openPreambleFile"))));
+                  }}
+                  trigger={<MoreTrigger testID="layout-template-more" />}
+                />
+              ) : undefined
+            }
           />
           <If when={!tplInfo()}>
             <View class="border border-border bg-muted/40" style={{ borderRadius: RADIUS.md, padding: SPACE[12], gap: SPACE[6] }}>
@@ -554,7 +606,7 @@ function LayoutPane(props: { active: boolean }) {
                         when={canInstallMissingPreset()}
                         else={
                           <Btn
-                            variant="primary"
+                            variant="outline"
                             label={t("settings.layout.addFromPreset")}
                             icon="plus"
                             onPress={() => presetOpen.set(true)}
@@ -562,7 +614,7 @@ function LayoutPane(props: { active: boolean }) {
                         }
                       >
                         <Btn
-                          variant="primary"
+                          variant="outline"
                           label={t("settings.layout.installFromPreset")}
                           icon="plus"
                           onPress={() => apply(preview.installPresetTemplate(tplId(), tplId()), t("ctx.installPresetTemplate"))}
@@ -571,47 +623,14 @@ function LayoutPane(props: { active: boolean }) {
                     }
                   >
                     <Btn
-                      variant="primary"
+                      variant="outline"
                       label={t("template.openPluginsSettings")}
-                      icon="squareCode"
-                      onPress={() => goSettings("plugins")}
+                      icon="wrench"
+                      onPress={() => openToolsCatalog()}
                     />
                   </If>
                 </View>
               </If>
-            </View>
-          </If>
-          <If when={!wsReadOnly()}>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[8], paddingTop: SPACE[2] }}>
-              <Btn label={t("settings.layout.addFromPreset")} icon="plus" onPress={() => presetOpen.set(true)} />
-              <If when={!!tplInfo() && !isPluginTemplate()}>
-                <Btn
-                  label={t("settings.layout.editTemplate")}
-                  icon="filePenLine"
-                  tooltip={tip(t("settings.layout.editTemplateTooltip"))}
-                  onPress={() => void preview.openTemplateFile(tplId()).then((res) => !res.ok && err.set(errorOf(res, t("ctx.openTemplateFile"))))}
-                />
-                <Btn
-                  label={t("settings.layout.forkTemplate")}
-                  icon="copy"
-                  tooltip={tip(t("settings.layout.forkTemplateTooltip"))}
-                  onPress={() => forkOpen.set(true)}
-                />
-              </If>
-              <If when={isPluginTemplate()}>
-                <Btn
-                  label={t("template.ejectToWorkspace")}
-                  icon="copy"
-                  tooltip={tip(t("template.ejectToWorkspaceTooltip"))}
-                  onPress={ejectCurrentPluginTemplate}
-                />
-              </If>
-              <Btn
-                label={t("settings.layout.preamble")}
-                icon="code"
-                tooltip={tip(t("settings.layout.preambleTooltip"))}
-                onPress={() => void preview.openPreambleFile().then((res) => !res.ok && err.set(errorOf(res, t("ctx.openPreambleFile"))))}
-              />
             </View>
           </If>
         </View>
@@ -627,7 +646,7 @@ function LayoutPane(props: { active: boolean }) {
             </If>
           }
         >
-          <View style={{ padding: SPACE[12] }}>
+          <View style={{ paddingTop: SPACE[8] }}>
             <TemplateOptionsEditor
               ownerKey={`workspace:${info().root}:${tplId()}`}
               template={tplInfo()}
@@ -652,17 +671,31 @@ function LayoutPane(props: { active: boolean }) {
         title={t("settings.layout.editorialTemplateTitle")}
         description={t("settings.layout.editorialTemplateDesc")}
       >
-        <View style={{ padding: SPACE[12], gap: SPACE[12] }}>
+        <View style={{ paddingTop: SPACE[8], gap: SPACE[12] }}>
           <TemplatePicker
             templates={edTemplates()}
             value={edTplId()}
-            label={t("template.editorialLabel")}
+            width={240}
+            hideLabel
             testId="editorial-template-picker"
             followLabel={t("template.followStatementNamed", { name: stmtDefaultName() })}
             following={!edTplExplicit()}
             onFollow={() => apply(preview.updateWorkspaceEditorialTemplate(null, true, null), t("ctx.switchDefaultTemplate"))}
             readOnly={wsReadOnly()}
             onChange={(nextId) => apply(preview.updateWorkspaceEditorialTemplate(nextId, false, null), t("ctx.switchDefaultTemplate"))}
+            trailing={
+              !wsReadOnly() && editorialMoreEntries().length > 0 ? (
+                <AppMenu
+                  align="start"
+                  entries={editorialMoreEntries()}
+                  onSelect={(id) => {
+                    if (id === "edit") void preview.openTemplateFile(edTplId()).then((res) => !res.ok && err.set(errorOf(res, t("ctx.openTemplateFile"))));
+                    else if (id === "eject") ejectEditorialPluginTemplate();
+                  }}
+                  trigger={<MoreTrigger testID="layout-editorial-more" />}
+                />
+              ) : undefined
+            }
           />
           <If when={!!edTplExplicit() && !edTplInfo()}>
             <View class="border border-border bg-muted/40" style={{ borderRadius: RADIUS.md, padding: SPACE[12], gap: SPACE[6] }}>
@@ -682,34 +715,12 @@ function LayoutPane(props: { active: boolean }) {
               <If when={!wsReadOnly() && !!edPluginRef()}>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[6], paddingTop: SPACE[2] }}>
                   <Btn
-                    variant="primary"
+                    variant="outline"
                     label={t("template.openPluginsSettings")}
-                    icon="squareCode"
-                    onPress={() => goSettings("plugins")}
+                    icon="wrench"
+                    onPress={() => openToolsCatalog()}
                   />
                 </View>
-              </If>
-            </View>
-          </If>
-          <If when={!wsReadOnly() && hasDistinctEditorial() && !!edTplInfo()}>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[8], paddingTop: SPACE[2] }}>
-              <If
-                when={isEdPluginTemplate()}
-                else={
-                  <Btn
-                    label={t("settings.layout.editTemplate")}
-                    icon="filePenLine"
-                    tooltip={tip(t("settings.layout.editTemplateTooltip"))}
-                    onPress={() => void preview.openTemplateFile(edTplId()).then((res) => !res.ok && err.set(errorOf(res, t("ctx.openTemplateFile"))))}
-                  />
-                }
-              >
-                <Btn
-                  label={t("template.ejectToWorkspace")}
-                  icon="copy"
-                  tooltip={tip(t("template.ejectToWorkspaceTooltip"))}
-                  onPress={ejectEditorialPluginTemplate}
-                />
               </If>
             </View>
           </If>
@@ -726,7 +737,7 @@ function LayoutPane(props: { active: boolean }) {
             </If>
           }
         >
-          <View style={{ padding: SPACE[12] }}>
+          <View style={{ paddingTop: SPACE[8] }}>
             <TemplateOptionsEditor
               ownerKey={`workspace-editorial:${info().root}:${edTplId()}`}
               template={edTplInfo()}
@@ -966,7 +977,7 @@ function ToolchainPane() {
                 testID="toolchain-override-save"
                 label={overrideApplied.active() ? t("settings.toolchain.applied") : t("settings.toolchain.saveOverride")}
                 icon={overrideApplied.active() ? "check" : undefined}
-                variant={overrideApplied.active() ? "outline" : "primary"}
+                variant={dirtyDraft() && !overrideApplied.active() ? "primary" : "outline"}
                 disabled={!dirtyDraft() && !overrideApplied.active()}
                 style={{ minWidth: 72 }}
                 onPress={applyOverride}
@@ -1053,7 +1064,7 @@ function ToolchainPane() {
                 <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
                   <Btn
                     testID="lc-save-btn"
-                    variant={lcSaved.active() ? "outline" : "primary"}
+                    variant={lcDirty() && !lcSaved.active() ? "primary" : "outline"}
                     icon={lcSaved.active() ? "check" : undefined}
                     label={lcSaved.active() ? t("settings.toolchain.applied") : t("settings.toolchain.saveOverride")}
                     disabled={!lcDirty() && !lcSaved.active()}
@@ -1120,6 +1131,270 @@ function CopyableCommand(props: { command: string }) {
   );
 }
 
+function formatSyncTime(iso?: string | null): string {
+  if (!iso) return t("settings.plugins.neverSynced");
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function AccountsPane() {
+  const initial = cachedPluginsOverview() ?? refreshPluginsOverview(false);
+  if (globalLastSyncedAt() === null && initial.lastSyncedAt) {
+    setGlobalLastSyncedAt(initial.lastSyncedAt);
+  }
+  const overview = signal<PluginsOverviewJs>(initial);
+  const syncing = signal(false);
+  const pendingTrustPlugin = signal<ExtendedPluginSummary | undefined>(undefined);
+  const pendingUninstall = signal<ExtendedPluginSummary | undefined>(undefined);
+
+  const syncOverviewFromStore = (reload = false) => {
+    const next = refreshPluginsOverview(reload);
+    overview.set(next);
+    setGlobalLastSyncedAt(next.lastSyncedAt ?? null);
+    if (reload) notifyPluginsChanged();
+  };
+
+  let lastPluginsRev = pluginsRevision();
+  effect(() => {
+    const rev = pluginsRevision();
+    if (rev === lastPluginsRev) return;
+    lastPluginsRev = rev;
+    const next = cachedPluginsOverview() ?? refreshPluginsOverview(false);
+    overview.set(next);
+    setGlobalLastSyncedAt(next.lastSyncedAt ?? null);
+  });
+
+  const ojPlugins = computed(() =>
+    overview().plugins.filter((p) => p.capabilities.includes("oj_source")) as ExtendedPluginSummary[],
+  );
+
+  const hasConfiguredAccount = computed(() =>
+    ojPlugins().some((p) => p.enabled && (p.handle ?? "").trim().length > 0),
+  );
+
+  const effectiveLastSyncedAt = () => globalLastSyncedAt() ?? overview().lastSyncedAt ?? null;
+
+  const runManualSync = async (full = false) => {
+    if (syncing() || !hasConfiguredAccount()) return;
+    syncing.set(true);
+    showToast({
+      tone: "info",
+      text: full ? t("settings.plugins.fullSyncingToast") : t("settings.plugins.syncingToast"),
+      durationMs: 60000,
+    });
+    try {
+      const report = await preview.syncOj(null, full);
+      syncOverviewFromStore(false);
+      refresh();
+      if (!report.ok && report.error) {
+        showToast({ tone: "issues", text: report.error });
+        return;
+      }
+      presentSyncReportToast(
+        report.platforms ?? [],
+        ojPlugins(),
+        () => syncOverviewFromStore(false),
+      );
+    } catch (err) {
+      showToast({
+        tone: "issues",
+        text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      syncing.set(false);
+    }
+  };
+
+  const toggleAutoSync = (enabled: boolean) => {
+    const res = preview.setAutoSyncOnStartup(enabled);
+    if (res.ok) {
+      syncOverviewFromStore(false);
+    } else if (res.error) {
+      showToast({ tone: "issues", text: res.error });
+    }
+  };
+
+  const confirmTrustPlugin = () => {
+    const plugin = pendingTrustPlugin();
+    if (!plugin) return;
+    const res = preview.trustPlugin(plugin.id);
+    pendingTrustPlugin.set(undefined);
+    syncOverviewFromStore(false);
+    notifyPluginsChanged([plugin.id]);
+    if (res.ok) {
+      showToast({
+        tone: "success",
+        text: zhEn(`已信任并启用「${plugin.name}」`, `Trusted and enabled "${plugin.name}"`),
+      });
+    } else if (res.error) {
+      showToast({ tone: "issues", text: formatPluginError(res.error) });
+    }
+  };
+
+  const cancelTrustPlugin = () => {
+    if (!pendingTrustPlugin()) return;
+    pendingTrustPlugin.set(undefined);
+    showToast({
+      tone: "info",
+      text: zhEn("插件已安装，待确认信任后可用", "Plugin installed; awaiting trust confirmation"),
+    });
+  };
+
+  const executeUninstall = (plugin: ExtendedPluginSummary) => {
+    const res = preview.uninstallPlugin(plugin.id);
+    if (res.ok) {
+      if (plugin.isLinked) {
+        showToast({
+          tone: "info",
+          text: zhEn(`已取消开发链接「${plugin.name}」`, `Unlinked "${plugin.name}"`),
+        });
+      } else if (isOverridesBuiltin(plugin)) {
+        showToast({
+          tone: "success",
+          text: zhEn(`已恢复内置版本「${plugin.name}」`, `Restored built-in "${plugin.name}"`),
+        });
+      } else {
+        showToast({
+          tone: "info",
+          text: zhEn(`已卸载「${plugin.name}」`, `Uninstalled "${plugin.name}"`),
+        });
+      }
+      syncOverviewFromStore(true);
+    } else if (res.error) {
+      showToast({ tone: "issues", text: formatPluginError(res.error) });
+    }
+  };
+
+  const syncMoreEntries = (): MenuEntry[] => [
+    {
+      id: "fullSync",
+      label: t("settings.plugins.fullResync"),
+      icon: "rotateCcw",
+      disabled: syncing() || !hasConfiguredAccount(),
+    },
+  ];
+
+  return (
+    <View testID="settings-accounts-pane" style={{ gap: SPACE[24] }}>
+      <Section title={t("settings.plugins.ojAccountsSection")}>
+        <OjAccountsCard
+          mode="settings"
+          plugins={ojPlugins()}
+          onReload={() => syncOverviewFromStore(false)}
+          onRequestTrust={(p) => pendingTrustPlugin.set(p)}
+          onUnlinkOrRevert={executeUninstall}
+          onRequestUninstall={(p) => pendingUninstall.set(p)}
+        >
+          {/* Chapter divider between OJ account rows and sync controls */}
+          <View class="border-t border-border" style={{ paddingTop: SPACE[20], gap: SPACE[16] }}>
+          {/* Sync trigger & status row */}
+          <SectionRow
+            trailing={
+              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+                <Btn
+                  testID="plugins-sync-now"
+                  label={t("settings.plugins.syncNow")}
+                  variant="outline"
+                  size="sm"
+                  icon="rotateCcw"
+                  disabled={syncing() || !hasConfiguredAccount()}
+                  tooltip={!hasConfiguredAccount() ? tip(t("settings.plugins.fillAccountFirst")) : undefined}
+                  onPress={() => void runManualSync(false)}
+                />
+                <AppMenu
+                  align="end"
+                  entries={syncMoreEntries()}
+                  onSelect={(id) => {
+                    if (id === "fullSync") void runManualSync(true);
+                  }}
+                  trigger={<MoreTrigger testID="plugins-sync-more" />}
+                />
+              </View>
+            }
+          >
+            <View style={{ gap: SPACE[2] }}>
+              <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
+                {t("settings.plugins.syncNowLabel")}
+              </Text>
+              <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
+                {hasConfiguredAccount()
+                  ? t("settings.plugins.lastSyncedAt", { time: formatSyncTime(effectiveLastSyncedAt()) })
+                  : t("settings.plugins.fillAccountFirst")}
+              </Text>
+            </View>
+          </SectionRow>
+
+          {/* Auto-sync toggle */}
+          <SectionRow
+            trailing={
+              <Switch
+                checked={overview().autoSyncOnStartup}
+                onChange={(e) => toggleAutoSync(e.checked)}
+                trackClass="w-8 h-[18px] rounded-full bg-input checked:bg-primary transition-colors duration-[120ms]"
+                thumbClass="size-[14px] m-[2px] rounded-full bg-white shadow-sm checked:translate-x-[14px] transition-transform duration-[120ms]"
+              />
+            }
+          >
+            <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
+              {t("settings.plugins.autoSyncLabel")}
+            </Text>
+          </SectionRow>
+          </View>
+        </OjAccountsCard>
+      </Section>
+
+      <PluginTrustModal
+        plugin={pendingTrustPlugin()}
+        onConfirm={confirmTrustPlugin}
+        onCancel={cancelTrustPlugin}
+      />
+
+      <Modal
+        open={pendingUninstall() !== undefined}
+        onClose={() => pendingUninstall.set(undefined)}
+        width={420}
+        testID="plugin-uninstall-modal"
+      >
+        <If when={pendingUninstall()}>
+          {(plugin) => (
+            <View style={{ padding: SPACE[20], gap: SPACE[16] }}>
+              <DialogHeader
+                icon="trash"
+                tone="destructive"
+                title={zhEn(`卸载「${plugin().name}」？`, `Uninstall "${plugin().name}"?`)}
+                description={zhEn(
+                  "将从本地扩展目录中移除此 OJ 插件。你随时可以通过「添加 OJ…」重新安装。",
+                  "This removes the OJ plugin from your local directory. You can reinstall it anytime via Add OJ.",
+                )}
+              />
+              <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: SPACE[8] }}>
+                <Btn
+                  testID="plugin-uninstall-cancel"
+                  label={zhEn("取消", "Cancel")}
+                  variant="outline"
+                  onPress={() => pendingUninstall.set(undefined)}
+                />
+                <Btn
+                  testID="plugin-uninstall-confirm"
+                  label={zhEn("卸载", "Uninstall")}
+                  variant="danger"
+                  onPress={() => {
+                    const target = plugin();
+                    pendingUninstall.set(undefined);
+                    executeUninstall(target);
+                  }}
+                />
+              </View>
+            </View>
+          )}
+        </If>
+      </Modal>
+    </View>
+  );
+}
+
 function AppearancePane() {
   const isDefaultTypography = () =>
     editorFontSize() === DEFAULT_EDITOR_FONT_SIZE &&
@@ -1140,7 +1415,7 @@ function AppearancePane() {
 
   return (
     <View style={{ gap: SPACE[24] }}>
-      <Card>
+      <View>
         <SectionRow
           first
           trailing={
@@ -1148,7 +1423,7 @@ function AppearancePane() {
               items={appearanceItems()}
               value={appearanceMode()}
               onChange={(mode) => updateAppearanceMode(mode)}
-              itemWidth={74}
+              itemWidth={76}
             />
           }
         >
@@ -1199,7 +1474,7 @@ function AppearancePane() {
             </Text>
           </View>
         </SectionRow>
-      </Card>
+      </View>
 
       <Section
         title={t("settings.editor.title")}
@@ -1215,7 +1490,7 @@ function AppearancePane() {
           trailing={
             <Stepper
               testIDPrefix="editor-font-size"
-              valueLabel={`${editorFontSize().toFixed(1).replace(/\.0$/, "")} px`}
+              valueLabel={`${editorFontSize().toFixed(1).replace(/\.0$/, "")}px`}
               canDec={editorFontSize() > MIN_FONT_SIZE}
               canInc={editorFontSize() < MAX_FONT_SIZE}
               onDec={decFontSize}
@@ -1344,7 +1619,7 @@ export function AboutPane() {
           </View>
           <Text
             testID="about-version"
-            style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontVariant: ["tabular-nums"] }}
+            style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body }}
             class="text-muted-foreground"
           >
             {formatAppVersion(about)}
@@ -1353,7 +1628,7 @@ export function AboutPane() {
       </View>
 
       {/* Software update, first-launch replay, and diagnostics */}
-      <Card>
+      <View>
         <SectionRow
           first
           trailing={
@@ -1417,7 +1692,7 @@ export function AboutPane() {
             </Text>
           </View>
         </SectionRow>
-      </Card>
+      </View>
 
       {/* Credits & licenses */}
       <Section title={t("settings.about.creditsTitle")}>
@@ -1479,7 +1754,7 @@ export function SettingsView(props: { active?: boolean } = {}) {
 
   return (
     <View style={{ flex: 1, flexDirection: "row" }} class="bg-card">
-      {/* Left section rail (list-detail archetype: left category nav is the list) */}
+      {/* Left section rail (no redundant "设置" header per D-6 & D-8) */}
       <View
         style={{
           width: 196,
@@ -1489,12 +1764,7 @@ export function SettingsView(props: { active?: boolean } = {}) {
         }}
         class="border-border bg-card"
       >
-        <Toolbar>
-          <Text style={TYPE.strong} class="text-foreground">
-            {spaceName("settings")}
-          </Text>
-        </Toolbar>
-        <View style={{ flex: 1, padding: SPACE[8] }}>
+        <View style={{ flex: 1, paddingTop: SPACE[12], paddingLeft: SPACE[8], paddingRight: SPACE[8], paddingBottom: SPACE[8] }}>
           <View style={{ gap: NAV_ITEM_GAP }}>
             <View
               class="bg-accent"
@@ -1551,15 +1821,14 @@ export function SettingsView(props: { active?: boolean } = {}) {
         </View>
       </View>
 
-      {/* Right detail pane */}
+      {/* Right detail pane: full-width Scroll (scrollbar flush right) with centered 680px reading column */}
       <View style={{ flex: 1, minWidth: 0, flexDirection: "column" }} class="bg-card">
         <DetailHeader bordered title={t(activeNavItem().labelKey)} />
-        <Scroll smoothWheel style={{ flex: 1 }}>
+        <Scroll smoothWheel style={{ flex: 1 }} contentStyle={{ alignItems: "center" }}>
           <View
             style={{
-              width: 640,
-              maxWidth: "100%",
-              alignSelf: "center",
+              width: "100%",
+              maxWidth: 680 + GUTTER * 2,
               paddingTop: SPACE[24],
               paddingBottom: SPACE[32],
               paddingLeft: GUTTER,
@@ -1575,8 +1844,8 @@ export function SettingsView(props: { active?: boolean } = {}) {
             <If when={active() === "toolchain"}>
               <ToolchainPane />
             </If>
-            <If when={active() === "plugins"}>
-              <PluginsPane />
+            <If when={active() === "accounts"}>
+              <AccountsPane />
             </If>
             <If when={active() === "appearance"}>
               <AppearancePane />

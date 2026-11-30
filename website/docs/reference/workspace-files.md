@@ -22,7 +22,7 @@ XCPC Workstation 采用**开放目录作为单一事实源**，所有工作区�
 | `editorial-template` | `string` | 否 | — | 工作区默认独立题解模板名（支持 `templates/<name>.typ` 或 `"plugin:<plugin-id>/<template-id>"`）；省略时题解沿用题面模板。 |
 | `groups` | `string[]` | 否 | `[]` | 声明的持久化题目分组列表（按声明顺序展示）。 |
 | `training` | `bool` | 否 | `true` | 是否在桌面端启用「训练」空间。 |
-| `snippets` | `bool` | 否 | `true` | 是否在桌面端启用「模板」空间（算法模板与团队参考手册）。 |
+| `snippets` | `bool` | 否 | `true` | 是否在桌面端启用「算法库」空间（算法模板与团队参考手册）。 |
 | `[template-options.<tpl>]` | `table` | 否 | `{}` | 工作区级默认模板参数，按模板 ID 命名空间隔离（被比赛/单题同名键覆写）。 |
 
 ### 最小示例

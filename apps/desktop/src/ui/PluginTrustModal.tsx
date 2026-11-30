@@ -38,13 +38,9 @@ export function PluginTrustModal(props: {
               )}
             />
 
-            <View style={{ gap: SPACE[8] }}>
+            <View style={{ gap: SPACE[12] }}>
               <If when={plugin().domains.length > 0}>
-                <View
-                  testID="plugin-trust-domains"
-                  class="bg-muted/60 border border-border"
-                  style={{ borderRadius: RADIUS.md, padding: SPACE[12], gap: SPACE[6] }}
-                >
+                <View testID="plugin-trust-domains" style={{ gap: SPACE[6] }}>
                   <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-secondary-foreground">
                     {zhEn("请求访问的网络域名", "Requested network domains")}
                   </Text>
@@ -52,7 +48,7 @@ export function PluginTrustModal(props: {
                     <Each of={plugin().domains} key={(d) => d}>
                       {(domain) => (
                         <View
-                          class="bg-card border border-border"
+                          class="bg-muted"
                           style={{ borderRadius: RADIUS.xs, paddingLeft: SPACE[8], paddingRight: SPACE[8], height: 22, justifyContent: "center" }} // token-exempt: compact status badge height
                         >
                           <Text style={{ fontSize: FONT_SIZE.caption, fontFamily: MONO }} class="text-foreground">
@@ -66,20 +62,15 @@ export function PluginTrustModal(props: {
               </If>
 
               <If when={plugin().workspaceRead}>
-                <View
-                  class="bg-muted/60 border border-border"
-                  style={{ borderRadius: RADIUS.md, padding: SPACE[12] }}
-                >
-                  <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-secondary-foreground">
-                    {zhEn("请求只读访问当前工作区文件。", "Requests read-only access to the current workspace.")}
-                  </Text>
-                </View>
+                <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-secondary-foreground">
+                  {zhEn("请求只读访问当前工作区文件。", "Requests read-only access to the current workspace.")}
+                </Text>
               </If>
 
               <If when={Boolean(plugin().workspaceWrite)}>
                 <View
                   testID="plugin-trust-workspace-write"
-                  class="bg-muted/60 border border-destructive/40"
+                  class="bg-destructive/10"
                   style={{ borderRadius: RADIUS.md, padding: SPACE[12] }}
                 >
                   <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-destructive">
@@ -92,17 +83,12 @@ export function PluginTrustModal(props: {
               </If>
 
               <If when={plugin().credentials.length > 0}>
-                <View
-                  class="bg-muted/60 border border-border"
-                  style={{ borderRadius: RADIUS.md, padding: SPACE[12] }}
-                >
-                  <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-secondary-foreground">
-                    {zhEn(
-                      `请求读写凭据：${plugin().credentials.map((c) => c.label || c.name).join("、")}`,
-                      `Requests credential access: ${plugin().credentials.map((c) => c.label || c.name).join(", ")}`,
-                    )}
-                  </Text>
-                </View>
+                <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-secondary-foreground">
+                  {zhEn(
+                    `请求读写凭据：${plugin().credentials.map((c) => c.label || c.name).join("、")}`,
+                    `Requests credential access: ${plugin().credentials.map((c) => c.label || c.name).join(", ")}`,
+                  )}
+                </Text>
               </If>
             </View>
 

@@ -10,8 +10,8 @@ import { t } from "../i18n";
 import { Icon } from "../Icon";
 import { Chip, FOCUS_RING, tip, TruncText } from "../kit";
 import { EmptyState, FilterEmpty } from "../layout";
-import { colorTransition } from "../tokens";
-import { cardShadow } from "../theme";
+import { AppMenu, type MenuEntry } from "../Menu";
+import { colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, RADIUS, SPACE, TYPE } from "../tokens";
 import { showToast } from "../Toast";
 import { isEn, zhEn } from "./locale";
 import {
@@ -24,8 +24,6 @@ import {
   type ContestCalendarItem,
   type ContestTimeGroup,
 } from "./types";
-
-import { CONTROL, FONT_SIZE, FONT_WEIGHT, RADIUS, SPACE } from "../tokens";
 function groupLabel(group: ContestTimeGroup): string {
   switch (group) {
     case "today":
@@ -83,6 +81,24 @@ export function ContestsTab(props: {
   const showPlatformFilter = computed(() => platformChoices().length > 1 || props.platformFilter !== "");
   const grouped = computed(() => groupContestsByTime(props.contests, nowSec()));
 
+  const platformMenuEntries = computed<MenuEntry[]>(() => [
+    {
+      id: "",
+      label: t("training.contests.allPlatforms"),
+      checked: props.platformFilter === "",
+    },
+    ...platformChoices().map((plat) => ({
+      id: plat,
+      label: platformDisplayName(plat, isEn()),
+      checked: props.platformFilter === plat,
+    })),
+  ]);
+
+  const platformChipLabel = () =>
+    props.platformFilter
+      ? platformDisplayName(props.platformFilter, isEn())
+      : t("training.contests.allPlatforms");
+
   const openContestUrl = (url: string | null | undefined) => {
     if (!url) return;
     const res = Preview.openExternalUrl(url);
@@ -132,8 +148,9 @@ export function ContestsTab(props: {
     <Scroll
       testID="training-contests-scroll"
       style={{ flex: 1, minHeight: 0 }}
-      contentStyle={{ padding: SPACE[20], gap: SPACE[12], paddingBottom: SPACE[32] }}
+      contentStyle={{ alignItems: "center", padding: SPACE[20], paddingBottom: SPACE[32] }}
     >
+      <View style={{ width: "100%", maxWidth: 1120, gap: SPACE[12] }}>
       {/* Filter bar */}
       <View
         style={{
@@ -145,40 +162,48 @@ export function ContestsTab(props: {
         }}
       >
         <If when={showPlatformFilter()}>
-          <View testID="contests-platform-bar" style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: SPACE[6] }}>
-            <View
-              testID="contests-platform-all"
-              onPress={() => props.onPlatformChange("")}
-              class={props.platformFilter === "" ? `bg-accent border border-foreground/30 ${FOCUS_RING}` : `bg-card border border-border hover:bg-muted ${FOCUS_RING}`}
-              style={{ height: CONTROL.sm, paddingLeft: SPACE[12], paddingRight: SPACE[12], borderRadius: RADIUS.sm, justifyContent: "center" }}
-            >
-              <Text
-                style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }}
-                class={props.platformFilter === "" ? "text-foreground" : "text-secondary-foreground"}
-              >
-                {t("training.contests.allPlatforms")}
-              </Text>
-            </View>
-            <Each of={platformChoices()} key={(p) => p}>
-              {(plat) => {
-                const active = () => props.platformFilter === plat();
-                return (
-                  <View
-                    testID={`contests-platform-${plat()}`}
-                    onPress={() => props.onPlatformChange(plat())}
-                    class={active() ? `bg-accent border border-foreground/30 ${FOCUS_RING}` : `bg-card border border-border hover:bg-muted ${FOCUS_RING}`}
-                    style={{ height: CONTROL.sm, paddingLeft: SPACE[12], paddingRight: SPACE[12], borderRadius: RADIUS.sm, justifyContent: "center" }}
+          <View testID="contests-platform-bar" style={{ flexDirection: "row", alignItems: "center" }}>
+            <AppMenu
+              entries={platformMenuEntries()}
+              onSelect={(plat) => props.onPlatformChange(plat)}
+              minWidth={148}
+              trigger={
+                <View
+                  testID="contests-platform-menu"
+                  class={
+                    props.platformFilter !== ""
+                      ? `bg-accent border border-foreground/40 active:opacity-90 ${FOCUS_RING}`
+                      : `bg-transparent border border-border/70 hover:bg-muted/80 active:bg-accent ${FOCUS_RING}`
+                  }
+                  style={{
+                    height: CONTROL.md,
+                    paddingLeft: SPACE[8],
+                    paddingRight: SPACE[6],
+                    borderRadius: RADIUS.sm,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: SPACE[4],
+                    flexShrink: 0,
+                    ...colorTransition(),
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: FONT_SIZE.caption,
+                      fontWeight: FONT_WEIGHT.semibold,
+                    }}
+                    class={props.platformFilter !== "" ? "text-foreground" : "text-muted-foreground"}
                   >
-                    <Text
-                      style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }}
-                      class={active() ? "text-foreground" : "text-secondary-foreground"}
-                    >
-                      {platformDisplayName(plat())}
-                    </Text>
-                  </View>
-                );
-              }}
-            </Each>
+                    {platformChipLabel()}
+                  </Text>
+                  <Icon
+                    name="chevronDown"
+                    size="sm"
+                    tone={props.platformFilter !== "" ? "foreground" : "muted-foreground"}
+                  />
+                </View>
+              }
+            />
           </View>
         </If>
 
@@ -225,20 +250,17 @@ export function ContestsTab(props: {
           </View>
         }
       >
-        <View testID="training-contests-list" style={{ gap: SPACE[16] }}>
+        <View testID="training-contests-list" style={{ gap: SPACE[24] }}>
           <Each of={grouped()} key={(g) => g.group}>
             {(section) => (
               <View testID={`contests-group-${section().group}`} style={{ gap: SPACE[8] }}>
                 <Text
-                  style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, paddingLeft: SPACE[2] }}
-                  class="text-muted-foreground"
+                  style={TYPE.strong}
+                  class="text-foreground"
                 >
                   {groupLabel(section().group)}
                 </Text>
-                <View
-                  class="bg-card border border-border"
-                  style={{ borderRadius: RADIUS.lg, overflow: "hidden", boxShadow: cardShadow() }}
-                >
+                <View>
                   <Each of={section().items} key={(c) => `${c.platform}:${c.contest_id}`}>
                     {(item, idx) => {
                       const rowKey = () => `${item().platform}:${item().contest_id}`;
@@ -247,7 +269,7 @@ export function ContestsTab(props: {
                       return (
                         <View>
                           <If when={idx() > 0}>
-                            <View style={{ height: 1, marginLeft: SPACE[16], marginRight: SPACE[16] }} class="bg-border" />
+                            <View style={{ height: 1 }} class="bg-border" />
                           </If>
                           <View
                             testID={`contest-row-${item().platform}-${item().contest_id}`}
@@ -261,8 +283,9 @@ export function ContestsTab(props: {
                             style={{
                               paddingTop: SPACE[12],
                               paddingBottom: SPACE[12],
-                              paddingLeft: SPACE[16],
-                              paddingRight: SPACE[16],
+                              paddingLeft: SPACE[4],
+                              paddingRight: SPACE[4],
+                              borderRadius: RADIUS.sm,
                               flexDirection: "row",
                               alignItems: "center",
                               justifyContent: "space-between",
@@ -346,6 +369,7 @@ export function ContestsTab(props: {
           </Each>
         </View>
       </If>
+      </View>
     </Scroll>
   );
 }

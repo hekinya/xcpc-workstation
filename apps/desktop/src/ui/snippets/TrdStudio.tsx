@@ -531,8 +531,12 @@ export function TrdStudio(props: { active: boolean }) {
                 ]);
                 return (
                   <View
-                    style={{ borderRadius: RADIUS.lg, borderWidth: 1, padding: SPACE[12], gap: SPACE[6] }}
-                    class="border-border bg-card"
+                    style={{
+                      paddingTop: chIdx() === 0 ? SPACE[0] : SPACE[12],
+                      borderTopWidth: chIdx() === 0 ? 0 : 1,
+                      gap: SPACE[6],
+                    }}
+                    class="border-border"
                   >
                     <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
                       <TruncText

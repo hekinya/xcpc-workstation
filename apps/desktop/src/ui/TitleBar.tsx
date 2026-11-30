@@ -2,12 +2,17 @@
 // `nsh/base`'s `TitleBar` for window-control safe areas and drag/double-click, while
 // keeping the window's title in sync with what is open (§6.4).
 
-import { effect, View, type JSX } from "nsh";
+import { colorScheme, effect, signal, View, type JSX } from "nsh";
 import { TitleBar as BaseTitleBar } from "nsh/base";
 import { currentWindow, titleBar } from "nsh/desktop";
+import { Preview } from "xcpc-workstation/native";
 
 import { SPACE } from "./tokens";
 export const TITLE_BAR = 44;
+
+/** Measured bounds of the primary window's TitleBar `center` slot (e.g. search pill),
+ *  used by `CommandPalette` to expand in-place without floating a second box (D-12). */
+export const titleBarCenterBounds = signal<{ x: number; y: number; width: number; height: number } | undefined>(undefined);
 
 function readSecondaryTitleBarArea() {
   try {
@@ -44,12 +49,37 @@ export function useWindowTitle(title: () => string) {
 
 export function TitleBar(props: { leading?: JSX.Element; center?: JSX.Element; trailing?: JSX.Element; inset?: number; borderless?: boolean }) {
   const pad = props.inset ?? 12;
+  const secondary = isSecondaryWindow();
+  if (!secondary) {
+    effect(() => {
+      try {
+        Preview.setWindowChromeDark(colorScheme() === "dark");
+      } catch {
+        // Headless test environments or non-Linux hosts ignore chrome sync.
+      }
+    });
+  }
   const content = (
     <>
       {/* The center is centered on the window, not between the sides, so the command
           palette (centered on the window too) opens right over it. */}
       <View style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center", pointerEvents: "box-none" }}>
-        {props.center}
+        {props.center ? (
+          <View
+            onLayout={(e) => {
+              if (!secondary && e.bounds.size.width > 0 && e.bounds.size.height > 0) {
+                titleBarCenterBounds.set({
+                  x: e.bounds.origin.x,
+                  y: e.bounds.origin.y,
+                  width: e.bounds.size.width,
+                  height: e.bounds.size.height,
+                });
+              }
+            }}
+          >
+            {props.center}
+          </View>
+        ) : null}
       </View>
       <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: SPACE[8], paddingLeft: pad, paddingRight: pad }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], flexShrink: 1, minWidth: 0, overflow: "hidden" }}>{props.leading}</View>
@@ -62,7 +92,7 @@ export function TitleBar(props: { leading?: JSX.Element; center?: JSX.Element; t
   // `nsh/base` TitleBar calculates right-edge insets using the main window's width,
   // which drops the Windows caption-button safe area to 0 on narrower secondary windows.
   // Full-width secondary windows reserve `titleBar().left/right` directly.
-  if (isSecondaryWindow()) {
+  if (secondary) {
     const area = () => readSecondaryTitleBarArea();
     return (
       <View

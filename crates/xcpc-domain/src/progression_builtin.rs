@@ -1311,7 +1311,7 @@ pub fn builtin_default_achievements() -> Vec<AchievementDef> {
             id: "snippet-verified".to_owned(),
             title: LocalizedText::bilingual("可验证武器库", "Verified Arsenal"),
             description: LocalizedText::bilingual(
-                "验证通过 {n} 份算法模板",
+                "检查通过 {n} 份算法模板",
                 "Verify {n} algorithm snippets",
             ),
             icon: "shield-check".to_owned(),

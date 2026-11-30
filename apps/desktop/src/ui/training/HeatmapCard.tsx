@@ -4,7 +4,7 @@
 
 import { Canvas, colorScheme, computed, signal, Text, View } from "nsh";
 import { t } from "../i18n";
-import { cardShadow, token } from "../theme";
+import { token } from "../theme";
 import { isEn } from "./locale";
 import {
   buildRollingHeatmapGrid,
@@ -14,7 +14,7 @@ import {
   type HeatmapGridDay,
 } from "./types";
 
-import { FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE, TYPE } from "../tokens";
+import { FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, SPACE, TYPE } from "../tokens";
 const MONTH_LABELS_ZH = ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"];
 const MONTH_LABELS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const WEEKDAY_LABELS_ZH = [
@@ -79,12 +79,8 @@ export function HeatmapCard(props: {
   return (
     <View
       testID="training-heatmap-card"
-      class="bg-card border border-border"
       style={{
-        borderRadius: RADIUS.lg,
-        padding: SPACE[16],
         gap: SPACE[12],
-        boxShadow: cardShadow(),
       }}
     >
       {/* Header: title ("过去一年") + rolling 12-month summary */}

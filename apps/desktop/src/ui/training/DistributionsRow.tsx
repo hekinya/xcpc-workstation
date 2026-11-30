@@ -4,14 +4,15 @@
 
 import { computed, Text, View } from "nsh";
 import { t } from "../i18n";
-import { FOCUS_RING, TruncText } from "../kit";
+import { FOCUS_RING, Segmented, TruncText } from "../kit";
 import { FilterEmpty, SectionEmpty } from "../layout";
-import { cardShadow, token } from "../theme";
+import { token } from "../theme";
 import { isEn, zhEn } from "./locale";
 import { formatTagLabel, isHiddenInternalTag, type TagStat } from "./types";
 
-import { CONTROL, FONT_SIZE, FONT_WEIGHT, RADIUS, SPACE } from "../tokens";
-const TAG_MIN_OPTIONS: readonly { value: number | null; labelKey: "all" | "1600" | "1900" | "2200" }[] = [
+import { CONTROL, FONT_SIZE, RADIUS, SPACE, TYPE } from "../tokens";
+type TagMinKey = "all" | "1600" | "1900" | "2200";
+const TAG_MIN_OPTIONS: readonly { value: number | null; labelKey: TagMinKey }[] = [
   { value: null, labelKey: "all" },
   { value: 1600, labelKey: "1600" },
   { value: 1900, labelKey: "1900" },
@@ -29,45 +30,40 @@ export function TagDistributionCard(props: {
   );
   const maxTagAc = computed(() => Math.max(1, ...visibleTags().map((x) => x.ac_count)));
 
+  const tagMinItems = computed(() =>
+    TAG_MIN_OPTIONS.map((opt) => ({
+      value: opt.labelKey,
+      label: opt.value === null ? t("training.tags.filterAll") : `≥${opt.value}`,
+      testID: `training-tag-min-${opt.labelKey}`,
+    })),
+  );
+
+  const activeTagMinKey = (): TagMinKey =>
+    TAG_MIN_OPTIONS.find((opt) => opt.value === props.tagMinRating)?.labelKey ?? "all";
+
   return (
     <View
       testID="training-tags-card"
-      class="bg-card border border-border"
       style={{
         flex: 1,
         minWidth: 320,
-        borderRadius: RADIUS.lg,
-        padding: SPACE[16],
         gap: SPACE[12],
-        boxShadow: cardShadow(),
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: SPACE[8] }}>
-        <Text style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
+        <Text style={TYPE.strong} class="text-foreground">
           {t("training.tags.title")}
         </Text>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
-          <Each of={TAG_MIN_OPTIONS} key={(o) => o.labelKey}>
-            {(opt) => {
-              const active = () => props.tagMinRating === opt().value;
-              return (
-                <View
-                  testID={`training-tag-min-${opt().labelKey}`}
-                  onPress={() => props.onTagMinRatingChange(opt().value)}
-                  class={active() ? `bg-accent border border-border ${FOCUS_RING}` : `border border-transparent hover:bg-muted ${FOCUS_RING}`}
-                  style={{ height: CONTROL.sm, paddingLeft: SPACE[8], paddingRight: SPACE[8], borderRadius: RADIUS.xs, justifyContent: "center" }}
-                >
-                  <Text
-                    style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], fontWeight: FONT_WEIGHT.semibold }}
-                    class={active() ? "text-foreground" : "text-secondary-foreground"}
-                  >
-                    {opt().value === null ? t("training.tags.filterAll") : `≥${opt().value}`}
-                  </Text>
-                </View>
-              );
-            }}
-          </Each>
-        </View>
+        <Segmented
+          size="sm"
+          items={tagMinItems()}
+          value={activeTagMinKey()}
+          onChange={(k) => {
+            const match = TAG_MIN_OPTIONS.find((opt) => opt.labelKey === k);
+            props.onTagMinRatingChange(match ? match.value : null);
+          }}
+          autoWidth
+        />
       </View>
 
       <If

@@ -11,7 +11,6 @@ import { FilterEmpty } from "./layout";
 import { shortcutForSpace, type Space } from "./logic";
 import { Modal } from "./Modal";
 import { hasWorkspace, info } from "./store";
-import { cardShadow } from "./theme";
 
 import { CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, ROW, SPACE } from "./tokens";
 export interface ShortcutItem {
@@ -56,12 +55,12 @@ const SHORTCUT_GROUP_DEFS: readonly ShortcutGroupDef[] = [
     items: [
       { id: "palette", labelKey: "shortcuts.item.palette", keys: "mod+k", keywords: ["command", "search", "jump", "命令", "跳转"] },
       { id: "shortcuts", labelKey: "shortcuts.item.shortcuts", keys: "mod+/", keywords: ["shortcut", "help", "key", "帮助", "快捷键"] },
-      { id: "space-problems", labelKey: "shortcuts.item.spaceProblems", contextKey: "shortcuts.ctx.home", keys: "mod+1", keywords: ["library", "problems", "题库"] },
-      { id: "space-contests", labelKey: "shortcuts.item.spaceContests", contextKey: "shortcuts.ctx.home", keys: "mod+2", keywords: ["contests", "比赛"] },
-      { id: "space-snippets", labelKey: "shortcuts.item.spaceSnippets", contextKey: "shortcuts.ctx.home", keys: "mod+3", keywords: ["snippets", "trd", "templates", "模板", "算法库"] },
-      { id: "space-training", labelKey: "shortcuts.item.spaceTraining", contextKey: "shortcuts.ctx.home", keys: "mod+4", keywords: ["training", "dashboard", "训练", "看板"] },
-      { id: "space-tools", labelKey: "shortcuts.item.spaceTools", contextKey: "shortcuts.ctx.home", keys: "mod+5", keywords: ["tools", "toolbox", "plugin", "工具", "画板", "插件"] },
-      { id: "space-settings", labelKey: "shortcuts.item.spaceSettings", contextKey: "shortcuts.ctx.home", keys: "mod+6", keywords: ["settings", "设置"] },
+      { id: "space-problems", labelKey: "shortcuts.item.spaceProblems", keys: "mod+1", keywords: ["library", "problems", "题库"] },
+      { id: "space-contests", labelKey: "shortcuts.item.spaceContests", keys: "mod+2", keywords: ["contests", "比赛"] },
+      { id: "space-snippets", labelKey: "shortcuts.item.spaceSnippets", keys: "mod+3", keywords: ["snippets", "trd", "algorithms", "算法库", "模板册"] },
+      { id: "space-training", labelKey: "shortcuts.item.spaceTraining", keys: "mod+4", keywords: ["training", "dashboard", "训练", "看板"] },
+      { id: "space-tools", labelKey: "shortcuts.item.spaceTools", keys: "mod+5", keywords: ["tools", "toolbox", "plugin", "工具", "扩展", "插件"] },
+      { id: "space-settings", labelKey: "shortcuts.item.spaceSettings", keys: "mod+6", keywords: ["settings", "设置"] },
       { id: "open-workspace", labelKey: "shortcuts.item.openWorkspace", keys: "mod+o", keywords: ["workspace", "folder", "工作区"] },
       { id: "escape", labelKey: "shortcuts.item.escape", keys: "escape", keywords: ["esc", "close", "back", "退出", "关闭"] },
     ],
@@ -84,7 +83,7 @@ const SHORTCUT_GROUP_DEFS: readonly ShortcutGroupDef[] = [
       { id: "tab-statement", labelKey: "shortcuts.item.tabStatement", keys: "alt+1", keywords: ["statement", "题面"] },
       { id: "tab-samples", labelKey: "shortcuts.item.tabSamples", keys: "alt+2", keywords: ["samples", "样例"] },
       { id: "tab-editorial", labelKey: "shortcuts.item.tabEditorial", keys: "alt+3", keywords: ["editorial", "题解"] },
-      { id: "build-verify", labelKey: "shortcuts.item.buildVerify", contextKey: "shortcuts.ctx.buildTab", keys: "mod+b", keywords: ["build", "verify", "judge", "构建", "验证"] },
+      { id: "build-verify", labelKey: "shortcuts.item.buildVerify", contextKey: "shortcuts.ctx.buildTab", keys: "mod+b", keywords: ["build", "check", "judge", "数据", "检查"] },
       { id: "inspector", labelKey: "shortcuts.item.inspector", keys: "mod+i", keywords: ["inspector", "properties", "属性"] },
       { id: "focus-mode", labelKey: "shortcuts.item.focusMode", keys: "mod+shift+f", keywords: ["focus", "zen", "专注"] },
       { id: "save", labelKey: "shortcuts.item.save", keys: "mod+s", keywords: ["save", "保存"] },
@@ -310,29 +309,22 @@ export function ShortcutsList(props: {
         <Each of={groups()} key={(g) => g.id}>
           {(group) => (
             <View style={{ gap: SPACE[6] }}>
-              <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, paddingLeft: SPACE[4] }} class="text-muted-foreground">
+              <Text
+                style={{ fontSize: FONT_SIZE.strong, lineHeight: LINE_HEIGHT.strong, fontWeight: FONT_WEIGHT.semibold }}
+                class="text-foreground"
+              >
                 {group().title}
               </Text>
-              <View
-                style={{
-                  borderRadius: RADIUS.lg,
-                  borderWidth: 1,
-                  overflow: "hidden",
-                  boxShadow: cardShadow(),
-                }}
-                class="bg-card border-border"
-              >
+              <View>
                 <Each of={group().items} key={(it) => it.id}>
                   {(item, idx) => (
                     <View>
                       <If when={idx() > 0}>
-                        <View style={{ height: 1, marginLeft: SPACE[12], marginRight: SPACE[12] }} class="bg-border" />
+                        <View style={{ height: 1 }} class="bg-border" />
                       </If>
                       <View
                         style={{
                           height: ROW.table,
-                          paddingLeft: SPACE[12],
-                          paddingRight: SPACE[12],
                           flexDirection: "row",
                           alignItems: "center",
                           justifyContent: "space-between",

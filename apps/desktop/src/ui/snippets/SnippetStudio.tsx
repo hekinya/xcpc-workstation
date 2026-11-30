@@ -25,7 +25,7 @@ import {
   revision,
   snippetsRevision,
 } from "../store";
-import { cardShadow, editorFontSize, editorLineHeight, MONO, monoFont } from "../theme";
+import { editorFontSize, editorLineHeight, MONO, monoFont } from "../theme";
 import {
   encodeStringPatch,
   parseJsonPayload,
@@ -502,19 +502,18 @@ export function SnippetStudio(props: { active: boolean }) {
                         }
                       >
                         <Each of={unifiedVerifyRows()} key={(row, i) => `${i}:${row.spec.kind}:${row.target}`}>
-                          {(row) => {
+                          {(row, i) => {
                             const r = () => row().result;
                             const isUnavail = () => r()?.verdict === "UNAVAILABLE";
                             return (
                               <View
                                 style={{
-                                  padding: SPACE[12],
-                                  borderRadius: RADIUS.lg,
-                                  borderWidth: 1,
+                                  paddingTop: i() === 0 ? SPACE[4] : SPACE[12],
+                                  paddingBottom: SPACE[12],
+                                  borderTopWidth: i() === 0 ? 0 : 1,
                                   gap: SPACE[8],
-                                  boxShadow: cardShadow(),
                                 }}
-                                class="border-border bg-background"
+                                class="border-border"
                               >
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
                                   <Chip label={verifyKindLabel(row().spec.kind as VerifyKindOption)} />

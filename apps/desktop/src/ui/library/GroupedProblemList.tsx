@@ -115,7 +115,7 @@ export function GroupedProblemList(props: {
                     </View>
 
                     <Collapsible open={!isCollapsed()}>
-                      <View style={{ flexShrink: 0 }}>
+                      <View style={{ flexShrink: 0, paddingTop: SPACE[4], paddingBottom: SPACE[4], gap: SPACE[2] }}>
                         <Each of={sec().rows} key={(r) => r.id}>
                           {(row) => (
                             <LibraryListRow

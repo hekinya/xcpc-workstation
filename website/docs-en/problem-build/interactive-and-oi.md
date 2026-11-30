@@ -70,7 +70,7 @@ xcpc package init guess-fn --grader --sample-grader
 xcpc package init guess-dual --grader --interactive --sample-grader
 ```
 
-In the desktop authoring panel's **Problem Type** settings, use the orthogonal **Submission** control to switch between **Standalone** and **Function**. When **Function** is enabled, the sidebar displays the **Grader** entry for managing the **Judge grader** (`grader.cpp`), **Headers** (`*.h` / `*.hpp`), and optional **Sample grader** (`sample_grader.cpp`).
+In the Publishing Studio **Data** mode's **Problem Type** settings, use the orthogonal **Submission** control to switch between **Standalone** and **Function**. When **Function** is enabled, the sidebar displays the **Grader** entry for managing the **Judge grader** (`grader.cpp`), **Headers** (`*.h` / `*.hpp`), and optional **Sample grader** (`sample_grader.cpp`).
 
 ### Orthogonal Single-Process vs. Dual-Process Matrix
 

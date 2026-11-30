@@ -137,13 +137,13 @@ export function NavRail(props: {
           {item("problems", "libraryBig")}
           {item("contests", "trophy")}
           <If when={showSnippets()}>
-            {item("snippets", "bookOpen")}
+            {item("snippets", "codeXml")}
           </If>
           <If when={showTraining()}>
-            {item("training", "crown")}
+            {item("training", "activity")}
           </If>
         </If>
-        {item("tools", "squareCode")}
+        {item("tools", "wrench")}
         <View style={{ flex: 1 }} />
         {item("settings", "settings")}
       </View>

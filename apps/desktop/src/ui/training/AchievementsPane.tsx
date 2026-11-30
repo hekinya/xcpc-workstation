@@ -6,7 +6,7 @@ import { cleanup, colorScheme, computed, effect, Scroll, signal, Text, View } fr
 import { resolveLocalized, t } from "../i18n";
 import { Segmented, TruncText } from "../kit";
 import { FilterEmpty, PageLoading } from "../layout";
-import { cardShadow, token } from "../theme";
+import { token } from "../theme";
 import {
   colorTransition,
   FONT_SIZE,
@@ -92,19 +92,19 @@ function AchievementCard(props: {
   return (
     <View
       testID={`achievement-card-${a().id}`}
-      class="bg-card"
       style={{
         flexGrow: 1,
         flexShrink: 1,
-        flexBasis: 320,
+        flexBasis: 300,
         minWidth: 280,
         maxWidth: 540,
-        borderRadius: RADIUS.lg,
-        borderWidth: 1,
-        borderColor: props.shimmer ? token("primary") : token("border"),
-        padding: SPACE[16],
+        flexDirection: "column",
+        justifyContent: "space-between",
+        borderBottomWidth: 1,
+        borderBottomColor: props.shimmer ? token("primary") : token("border"),
+        paddingTop: SPACE[16],
+        paddingBottom: SPACE[16],
         gap: SPACE[12],
-        boxShadow: cardShadow(),
         ...colorTransition(),
       }}
     >
@@ -270,8 +270,9 @@ export function AchievementsPane(props: {
         smoothWheel
         testID="training-achievements-scroll"
         style={{ flex: 1, minHeight: 0 }}
-        contentStyle={{ padding: SPACE[20], gap: SPACE[16], paddingBottom: SPACE[32] }}
+        contentStyle={{ alignItems: "center", padding: SPACE[20], paddingBottom: SPACE[32] }}
       >
+        <View style={{ width: "100%", maxWidth: 1120, gap: SPACE[16] }}>
         {/* Top row: Unlocked X / Y + Filter Segmented */}
         <View
           style={{
@@ -294,14 +295,15 @@ export function AchievementsPane(props: {
           </Text>
 
           <Segmented
+            size="sm"
             items={filterItems()}
             value={filter()}
             onChange={(next) => filter.set(next)}
-            itemWidth={isEn() ? 98 : 76}
+            autoWidth
           />
         </View>
 
-        {/* 2-3 column responsive card grid */}
+        {/* 2-3 column flat grid with equal-height bottom alignment (D-1, Bug #4) */}
         <If
           when={filtered().length > 0}
           else={
@@ -317,7 +319,9 @@ export function AchievementsPane(props: {
             style={{
               flexDirection: "row",
               flexWrap: "wrap",
-              gap: SPACE[12],
+              alignItems: "stretch",
+              columnGap: SPACE[24],
+              rowGap: SPACE[0],
             }}
           >
             <Each of={filtered()} key={(a) => a.id}>
@@ -330,6 +334,7 @@ export function AchievementsPane(props: {
             </Each>
           </View>
         </If>
+        </View>
       </Scroll>
     </If>
   );

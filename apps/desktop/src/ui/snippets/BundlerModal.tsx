@@ -120,7 +120,7 @@ export function BundlerModal() {
             style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center" }}
             class="bg-muted"
           >
-            <Icon name="fileCode2" size="md" tone="foreground" />
+            <Icon name="combine" size="md" tone="foreground" />
           </View>
           <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
             <Text style={{ fontSize: FONT_SIZE.strong, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">

@@ -2,20 +2,46 @@
 // statistics (the 8-tier bar and tag counts), finalizing (定稿), and the confirmation
 // before editing a finalized one again, listing what changed since (GUI only, never MCP).
 
-import { cleanup, computed, Scroll, signal, Text, View } from "nsh";
+import { cleanup, colorScheme, computed, Scroll, signal, Text, View } from "nsh";
 import type { PreviewDiagnostic } from "xcpc-workstation/native";
 import { t } from "./i18n";
 import { Btn, Chip, tip, TruncText } from "./kit";
 import { ErrorDisplay } from "./ErrorDisplay";
 import { DialogHeader, Modal } from "./Modal";
 import { diffKind, TIER_RANGES } from "./logic";
-import { MONO, tierColor, type Tier } from "./theme";
+import { MONO } from "./theme";
 import { activeRevision, errorOf, info, preview, refresh, unfreezeFor, type UiError } from "./store";
 
 import { FONT_SIZE, FONT_WEIGHT, RADIUS, SPACE, TYPE } from "./tokens";
 const TIER_RANGE_LABEL: Record<string, string> = Object.fromEntries(
   TIER_RANGES.map((r) => [r.tier, r.label]),
 );
+
+// D-5: Brand-hue monochrome ramp (H:195° Deep Petrol / Teal-Blue), light to dark by difficulty tier.
+const CONTEST_TIER_SHADES_LIGHT: Record<string, string> = {
+  newbie: "#B8DFE8",
+  pupil: "#8CC9DA",
+  specialist: "#5FB1C9",
+  expert: "#3698B7",
+  candidate_master: "#1880A2",
+  master: "#0B6989",
+  grandmaster: "#074B63",
+};
+
+const CONTEST_TIER_SHADES_DARK: Record<string, string> = {
+  newbie: "#A5DCEB",
+  pupil: "#7DCBE0",
+  specialist: "#56B8D3",
+  expert: "#33A3C2",
+  candidate_master: "#1A8CAF",
+  master: "#0E7FA6",
+  grandmaster: "#095D7A",
+};
+
+function contestTierShade(tier: string, dark: boolean): string {
+  const palette = dark ? CONTEST_TIER_SHADES_DARK : CONTEST_TIER_SHADES_LIGHT;
+  return palette[tier] ?? (dark ? "#0E7FA6" : "#0B6989");
+}
 
 function tierLabel(tier: string): string {
   if (tier === "unrated") return t("contests.stats.unrated");
@@ -34,11 +60,12 @@ export function ContestStats(props: { id: string; compact?: boolean; active?: bo
   );
   const hasRatedProblems = () => ratedBuckets().length > 0;
   const ratedTotal = () => Math.max(1, ratedBuckets().reduce((sum, b) => sum + b.count, 0));
+  const dark = () => colorScheme() === "dark";
   const bar = (
     <View style={{ gap: SPACE[8], minWidth: 0 }}>
       <View style={{ height: SPACE[6], flexDirection: "row", borderRadius: RADIUS.xs, overflow: "hidden", gap: SPACE[2] }} class="bg-muted">
         <Each of={ratedBuckets()} key={(b) => b.tier}>
-          {(b) => <View style={{ flexGrow: b().count / ratedTotal(), flexBasis: 0, backgroundColor: tierColor(b().tier as Tier) }} />}
+          {(b) => <View style={{ flexGrow: b().count / ratedTotal(), flexBasis: 0, backgroundColor: contestTierShade(b().tier, dark()) }} />}
         </Each>
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: SPACE[12], rowGap: SPACE[4] }}>
@@ -48,7 +75,7 @@ export function ContestStats(props: { id: string; compact?: boolean; active?: bo
               tooltip={props.compact ? tip(tierLabel(b().tier)) : undefined}
               style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}
             >
-              <View style={{ width: SPACE[6], height: SPACE[6], borderRadius: RADIUS.full, backgroundColor: tierColor(b().tier as Tier) }} />
+              <View style={{ width: SPACE[6], height: SPACE[6], borderRadius: RADIUS.full, backgroundColor: contestTierShade(b().tier, dark()) }} />
               <If when={!props.compact}>
                 <Text style={{ ...TYPE.caption, fontVariant: ["tabular-nums"] }} class="text-secondary-foreground">
                   {tierLabel(b().tier)}

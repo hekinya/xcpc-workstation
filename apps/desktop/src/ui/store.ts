@@ -333,8 +333,9 @@ function initialSpace(): Space {
 }
 
 export const space = signal<Space>(initialSpace());
-export type SettingsSection = "workspace" | "layout" | "toolchain" | "plugins" | "appearance" | "shortcuts" | "about";
+export type SettingsSection = "workspace" | "layout" | "toolchain" | "accounts" | "appearance" | "shortcuts" | "about";
 export const settingsSection = signal<SettingsSection>("workspace");
+export const toolsShowCatalog = signal(false);
 export const brandReplayOpen = signal(false);
 export const newWorkspaceModalOpen = signal(false);
 
@@ -459,12 +460,27 @@ export function openToolPlugin(
 ) {
   batch(() => {
     studio.set(undefined);
+    activeSnippetStudio.set(undefined);
+    activeTrdStudio.set(undefined);
+    toolsShowCatalog.set(false);
     activeToolPluginId.set(pluginId);
     activeToolId.set(opts?.toolId);
     if (opts && "payload" in opts) {
       activeToolPayload.set(opts.payload);
     }
     activeToolMode.set(opts?.mode);
+    space.set("tools");
+  });
+  savePrefs({ lastSpace: "tools", lastTarget: null, lastId: null, lastLabel: null });
+}
+
+/** Navigates to the Tools space with the Extensions catalog open in the main area (D-3). */
+export function openToolsCatalog() {
+  batch(() => {
+    studio.set(undefined);
+    activeSnippetStudio.set(undefined);
+    activeTrdStudio.set(undefined);
+    toolsShowCatalog.set(true);
     space.set("tools");
   });
   savePrefs({ lastSpace: "tools", lastTarget: null, lastId: null, lastLabel: null });
@@ -608,8 +624,12 @@ export function jumpToSnippet(slug: string) {
 /** Controls the collapsible "Advanced" block in Settings -> Toolchain (e.g. expanded when jumping from offline Library Checker toast). */
 export const toolchainAdvancedOpen = signal(false);
 
-/** Navigates directly to a specific settings section. */
-export function goSettings(section: SettingsSection, opts?: { expandAdvanced?: boolean }) {
+/** Navigates directly to a specific settings section (`"plugins"` redirects to Tools → Extensions catalog per D-3). */
+export function goSettings(section: SettingsSection | "plugins", opts?: { expandAdvanced?: boolean }) {
+  if (section === "plugins") {
+    openToolsCatalog();
+    return;
+  }
   if (opts?.expandAdvanced) toolchainAdvancedOpen.set(true);
   settingsSection.set(section);
   goSpace("settings");

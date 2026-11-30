@@ -21,39 +21,66 @@
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
 #[cfg(target_os = "linux")]
 use std::sync::Once;
+#[cfg(target_os = "linux")]
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 /// Process-local GTK4 CSS for overlaid `GtkWindowControls` buttons so `minimize`,
-/// `maximize`, and `close` never show a stray solid background or focus ring at rest
-/// while adapting hover/active pills cleanly to both light and dark themes.
-pub(crate) const WINDOW_CONTROLS_CSS: &str = "\
-windowcontrols button, \
+/// `maximize`, and `close` never show a stray solid background or focus ring at rest,
+/// share a uniform secondary ink tone (`--text-secondary`), and track the app's active
+/// light/dark theme independently of the host OS GTK theme (Phase 8E-Craft D-12).
+pub(crate) fn window_controls_css(dark: bool) -> String {
+    let (rest, hover, hover_bg, active_bg) = if dark {
+        (
+            "#A1A1AA",
+            "#FAFAFA",
+            "rgba(250, 250, 250, 0.12)",
+            "rgba(250, 250, 250, 0.20)",
+        )
+    } else {
+        (
+            "#52525B",
+            "#09090B",
+            "rgba(9, 9, 11, 0.08)",
+            "rgba(9, 9, 11, 0.14)",
+        )
+    };
+    format!(
+        "windowcontrols button, \
 windowcontrols button:focus, \
 windowcontrols button:focus-visible, \
 windowcontrols button:disabled, \
-windowcontrols button:backdrop { \
+windowcontrols button:backdrop {{ \
   background: none; \
   background-color: transparent; \
   background-image: none; \
   border-color: transparent; \
   box-shadow: none; \
   outline: none; \
-} \
+  color: {rest}; \
+  opacity: 1; \
+}} \
 windowcontrols button > image, \
 windowcontrols button:focus > image, \
 windowcontrols button:focus-visible > image, \
 windowcontrols button:disabled > image, \
-windowcontrols button:backdrop > image { \
+windowcontrols button:backdrop > image {{ \
   background: none; \
   background-color: transparent; \
   background-image: none; \
   box-shadow: none; \
-} \
-windowcontrols button:hover:not(:disabled) > image { \
-  background-color: alpha(currentColor, 0.12); \
-} \
-windowcontrols button:active:not(:disabled) > image { \
-  background-color: alpha(currentColor, 0.20); \
-}";
+  color: {rest}; \
+  opacity: 1; \
+}} \
+windowcontrols button:hover:not(:disabled) > image {{ \
+  background-color: {hover_bg}; \
+  color: {hover}; \
+}} \
+windowcontrols button:active:not(:disabled) > image {{ \
+  background-color: {active_bg}; \
+  color: {hover}; \
+}}"
+    )
+}
 
 /// Removes `"menu"` and `"icon"` items from a GTK `gtk-decoration-layout` string while
 /// preserving button order and the `:` left/right split. Returns `None` if nothing
@@ -75,6 +102,11 @@ pub(crate) fn strip_menu_from_decoration_layout(layout: &str) -> Option<String> 
 }
 
 #[cfg(target_os = "linux")]
+static CHROME_IS_DARK: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "linux")]
+static CSS_PROVIDER: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+
+#[cfg(target_os = "linux")]
 pub(crate) fn strip_titlebar_icon_once() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| unsafe {
@@ -84,6 +116,26 @@ pub(crate) fn strip_titlebar_icon_once() {
 
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn strip_titlebar_icon_once() {}
+
+/// Syncs the overlaid GTK4 window controls ink tone with the app's active light/dark theme.
+#[cfg(target_os = "linux")]
+pub(crate) fn set_window_chrome_dark(dark: bool) {
+    CHROME_IS_DARK.store(dark, Ordering::Relaxed);
+    unsafe {
+        let idle_ptr = resolve_sym(c"g_idle_add");
+        if idle_ptr.is_null() {
+            return;
+        }
+        let g_idle_add: GIdleAddFn = std::mem::transmute(idle_ptr);
+        g_idle_add(
+            apply_window_controls_css_on_main_thread,
+            std::ptr::null_mut(),
+        );
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn set_window_chrome_dark(_dark: bool) {}
 
 #[cfg(target_os = "linux")]
 unsafe extern "C" {
@@ -104,8 +156,6 @@ type GObjectSetStrFn =
     unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, *const c_void);
 #[cfg(target_os = "linux")]
 type GFreeFn = unsafe extern "C" fn(*mut c_void);
-#[cfg(target_os = "linux")]
-type GObjectUnrefFn = unsafe extern "C" fn(*mut c_void);
 #[cfg(target_os = "linux")]
 type GdkDisplayGetDefaultFn = unsafe extern "C" fn() -> *mut c_void;
 #[cfg(target_os = "linux")]
@@ -198,6 +248,15 @@ unsafe extern "C" fn apply_on_gtk_main_thread(_data: *mut c_void) -> c_int {
 }
 
 #[cfg(target_os = "linux")]
+unsafe extern "C" fn apply_window_controls_css_on_main_thread(_data: *mut c_void) -> c_int {
+    const G_SOURCE_REMOVE: c_int = 0;
+    unsafe {
+        install_window_controls_css();
+    }
+    G_SOURCE_REMOVE
+}
+
+#[cfg(target_os = "linux")]
 unsafe fn install_window_controls_css() {
     // GTK_STYLE_PROVIDER_PRIORITY_APPLICATION is 600; +1 overrides default theme and
     // host application CSS while still yielding to USER (800).
@@ -207,13 +266,7 @@ unsafe fn install_window_controls_css() {
     let new_ptr = unsafe { resolve_sym(c"gtk_css_provider_new") };
     let load_ptr = unsafe { resolve_sym(c"gtk_css_provider_load_from_string") };
     let add_ptr = unsafe { resolve_sym(c"gtk_style_context_add_provider_for_display") };
-    let unref_ptr = unsafe { resolve_sym(c"g_object_unref") };
-    if display_ptr.is_null()
-        || new_ptr.is_null()
-        || load_ptr.is_null()
-        || add_ptr.is_null()
-        || unref_ptr.is_null()
-    {
+    if display_ptr.is_null() || new_ptr.is_null() || load_ptr.is_null() || add_ptr.is_null() {
         return;
     }
 
@@ -224,30 +277,34 @@ unsafe fn install_window_controls_css() {
         unsafe { std::mem::transmute(load_ptr) };
     let gtk_style_context_add_provider_for_display: GtkStyleContextAddProviderForDisplayFn =
         unsafe { std::mem::transmute(add_ptr) };
-    let g_object_unref: GObjectUnrefFn = unsafe { std::mem::transmute(unref_ptr) };
 
-    let display = unsafe { gdk_display_get_default() };
-    if display.is_null() {
-        return;
-    }
-    let provider = unsafe { gtk_css_provider_new() };
+    let mut provider = CSS_PROVIDER.load(Ordering::Relaxed);
     if provider.is_null() {
-        return;
-    }
-    if let Ok(c_css) = CString::new(WINDOW_CONTROLS_CSS) {
+        let display = unsafe { gdk_display_get_default() };
+        if display.is_null() {
+            return;
+        }
+        provider = unsafe { gtk_css_provider_new() };
+        if provider.is_null() {
+            return;
+        }
         unsafe {
-            gtk_css_provider_load_from_string(provider, c_css.as_ptr());
             gtk_style_context_add_provider_for_display(display, provider, PRIORITY_APP_OVERRIDE);
         }
+        CSS_PROVIDER.store(provider, Ordering::Relaxed);
     }
-    unsafe {
-        g_object_unref(provider);
+
+    let css = window_controls_css(CHROME_IS_DARK.load(Ordering::Relaxed));
+    if let Ok(c_css) = CString::new(css) {
+        unsafe {
+            gtk_css_provider_load_from_string(provider, c_css.as_ptr());
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{WINDOW_CONTROLS_CSS, strip_menu_from_decoration_layout};
+    use super::{strip_menu_from_decoration_layout, window_controls_css};
 
     #[test]
     fn strips_menu_and_icon_while_keeping_window_buttons() {
@@ -271,9 +328,15 @@ mod tests {
 
     #[test]
     fn window_controls_css_clears_focus_and_disabled_backgrounds() {
-        assert!(WINDOW_CONTROLS_CSS.contains("windowcontrols button:focus"));
-        assert!(WINDOW_CONTROLS_CSS.contains("windowcontrols button:disabled"));
-        assert!(WINDOW_CONTROLS_CSS.contains("background-color: transparent"));
-        assert!(WINDOW_CONTROLS_CSS.contains("alpha(currentColor, 0.12)"));
+        let light = window_controls_css(false);
+        let dark = window_controls_css(true);
+        for css in [&light, &dark] {
+            assert!(css.contains("windowcontrols button:focus"));
+            assert!(css.contains("windowcontrols button:disabled"));
+            assert!(css.contains("background-color: transparent"));
+            assert!(css.contains("opacity: 1"));
+        }
+        assert!(light.contains("color: #52525B"));
+        assert!(dark.contains("color: #A1A1AA"));
     }
 }

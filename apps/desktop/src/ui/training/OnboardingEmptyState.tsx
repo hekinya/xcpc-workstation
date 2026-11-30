@@ -7,7 +7,6 @@ import { Text, View } from "nsh";
 import { FOCUS_RING } from "../kit";
 import { OjAccountsCard } from "../OjAccountsCard";
 import { info } from "../store";
-import { cardShadow } from "../theme";
 import { colorTransition, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE } from "../tokens";
 import { zhEn } from "./locale";
 
@@ -51,12 +50,8 @@ export function OnboardingEmptyState(props: {
     >
       <View
         testID="training-onboarding-oj-card"
-        class="bg-card border border-border"
         style={{
-          borderRadius: RADIUS.lg,
-          padding: SPACE[24],
           gap: SPACE[12],
-          boxShadow: cardShadow(),
         }}
       >
         <View style={{ gap: SPACE[4] }}>

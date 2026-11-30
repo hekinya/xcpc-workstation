@@ -484,12 +484,12 @@ export function openOjWebLoginWindow(opts: OpenOjWebLoginOptions): boolean {
       finishing.set(true);
       statusText.set(zhEn("正在保存登录状态并验证…", "Saving session and verifying…"));
       let extractedHandle: string | null = null;
-      if (!opts.currentHandle.trim() && opts.webLogin.extract_handle_js && wvRef) {
+      if (opts.webLogin.extract_handle_js && wvRef) {
         try {
           const val = await evalBridge.evaluate(
             wvRef,
-            `(() => { try { return (${opts.webLogin.extract_handle_js}); } catch { return null; } })()`,
-            4_000,
+            `(async () => { try { return await (${opts.webLogin.extract_handle_js}); } catch { return null; } })()`,
+            6_000,
           );
           if (typeof val === "string" && val.trim().length > 0) {
             extractedHandle = val.trim();
@@ -513,8 +513,8 @@ export function openOjWebLoginWindow(opts: OpenOjWebLoginOptions): boolean {
       try {
         const val = await evalBridge.evaluate(
           wvRef,
-          `(() => { try { return Boolean(${opts.webLogin.check_js}); } catch { return false; } })()`,
-          3_000,
+          `(async () => { try { return Boolean(await (${opts.webLogin.check_js})); } catch { return false; } })()`,
+          5_000,
         );
         if (val === true) {
           void finishLogin();

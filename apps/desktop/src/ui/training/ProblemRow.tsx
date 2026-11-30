@@ -82,38 +82,7 @@ export function ProblemRow(props: {
         ...colorTransition(),
       }}
     >
-      {/* Solved check slot (Phase 8E §5: no hollow circle for unsolved) */}
-      <View
-        testID={`${props.testID}-ac`}
-        disabled={!canToggle()}
-        onPress={canToggle() ? () => props.onToggleAc?.() : undefined}
-        tooltip={
-          canToggle() || synced()
-            ? tip(
-                synced()
-                  ? t("training.sheets.syncedAc")
-                  : item().solved
-                    ? t("training.sheets.undoAc")
-                    : t("training.sheets.markAc"),
-              )
-            : undefined
-        }
-        class={canToggle() ? `hover:bg-accent ${FOCUS_RING}` : ""}
-        style={{
-          width: CONTROL.sm,
-          height: CONTROL.sm,
-          borderRadius: RADIUS.xs,
-          alignItems: "center",
-          justifyContent: "center",
-          flexShrink: 0,
-          ...colorTransition(),
-        }}
-      >
-        <If when={item().solved}>
-          <Icon name="check" size="sm" tone="chart-2" />
-        </If>
-      </View>
-
+      {/* Problem key (flush left, no invisible 24px indent, D-11) */}
       <If when={keyLabel()}>
         <Text
           style={[TYPE.caption, { fontVariant: ["tabular-nums"], flexShrink: 0 }]}
@@ -159,8 +128,49 @@ export function ProblemRow(props: {
         </If>
       </View>
 
+      {/* Solved check on right, right next to difficulty (D-11) */}
+      <If when={item().solved || canToggle()}>
+        <View
+          testID={`${props.testID}-ac`}
+          disabled={!canToggle()}
+          onPress={canToggle() ? () => props.onToggleAc?.() : undefined}
+          tooltip={
+            canToggle() || synced()
+              ? tip(
+                  synced()
+                    ? t("training.sheets.syncedAc")
+                    : item().solved
+                      ? t("training.sheets.undoAc")
+                      : t("training.sheets.markAc"),
+                )
+              : undefined
+          }
+          class={
+            item().solved
+              ? canToggle()
+                ? `hover:bg-accent ${FOCUS_RING}`
+                : ""
+              : focusWithin()
+                ? `hover:bg-accent ${FOCUS_RING}`
+                : `opacity-0 group-hover:opacity-100 hover:bg-accent ${FOCUS_RING}`
+          }
+          style={{
+            width: CONTROL.sm,
+            height: CONTROL.sm,
+            borderRadius: RADIUS.xs,
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+            ...colorTransition(),
+          }}
+        >
+          <Icon name="check" size="sm" tone={item().solved ? "chart-2" : "muted-foreground"} />
+        </View>
+      </If>
+
       <If when={item().rating != null || item().difficulty_label}>
         <RatingBadge
+          tone="oj"
           rating={item().rating}
           platform={item().platform}
           label={item().difficulty_label}

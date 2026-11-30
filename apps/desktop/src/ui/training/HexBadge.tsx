@@ -91,28 +91,46 @@ export function HexBadge(props: {
         cx.stroke();
         cx.setLineDash([]);
 
-        // Double-ring inner hexagon for Max IV
+        // Double-ring inner hexagon for Max IV (clearly legible at 24px+, design-system §3.5 / D-11)
         if (unlocked && colors.doubleRing && outerR > 7) {
-          const innerR = outerR - (w <= 24 ? 2.8 : 4);
+          const innerR = outerR - (w <= 24 ? 3.2 : 4.2);
           traceHexagon(cx, midX, midY, innerR);
           cx.strokeStyle = colors.stroke;
-          cx.lineWidth = w <= 24 ? 1 : 1.15;
-          cx.globalAlpha = 0.72;
+          cx.lineWidth = w <= 24 ? 1.1 : 1.25;
+          cx.globalAlpha = 0.85;
           cx.stroke();
           cx.globalAlpha = 1;
         }
 
-        // Center glyph: Roman tier for unlocked, "?" for hidden locked, clean interior for locked non-hidden
+        // Center glyph: Roman tier for unlocked, "?" for hidden locked, faint lock silhouette for locked non-hidden (Bug #4)
         if (w >= 28) {
-          const glyph = hiddenLocked ? "?" : unlocked ? romanTier(tier) : "";
-          if (glyph) {
-            cx.fillStyle = unlocked ? colors.text : token("muted-foreground");
-            cx.globalAlpha = unlocked ? 1 : 0.85;
-            cx.font = `600 ${Math.round(w * 0.31)}px ${SANS}`;
-            cx.textAlign = "center";
-            cx.textBaseline = "middle";
-            cx.fillText(glyph, midX, midY + 0.5);
+          if (!unlocked && !hiddenLocked) {
+            const bw = Math.round(w * 0.24);
+            const bh = Math.round(w * 0.19);
+            const bx = midX - bw / 2;
+            const by = midY - bh / 2 + 2;
+            const shackleR = bw * 0.3;
+            cx.strokeStyle = token("muted-foreground");
+            cx.lineWidth = 1.25;
+            cx.globalAlpha = 0.35;
+            cx.beginPath();
+            cx.roundRect(bx, by, bw, bh, 2);
+            cx.stroke();
+            cx.beginPath();
+            cx.arc(midX, by, shackleR, Math.PI, 0, false);
+            cx.stroke();
             cx.globalAlpha = 1;
+          } else {
+            const glyph = hiddenLocked ? "?" : romanTier(tier);
+            if (glyph) {
+              cx.fillStyle = unlocked ? colors.text : token("muted-foreground");
+              cx.globalAlpha = unlocked ? 1 : 0.85;
+              cx.font = `600 ${Math.round(w * 0.31)}px ${SANS}`;
+              cx.textAlign = "center";
+              cx.textBaseline = "middle";
+              cx.fillText(glyph, midX, midY + 0.5);
+              cx.globalAlpha = 1;
+            }
           }
         } else if (unlocked) {
           cx.fillStyle = colors.stroke;

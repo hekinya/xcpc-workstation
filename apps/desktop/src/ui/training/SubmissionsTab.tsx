@@ -13,7 +13,6 @@ import { EmptyState, FilterEmpty } from "../layout";
 import { AppMenu, type MenuEntry } from "../Menu";
 import { colorTransition } from "../tokens";
 import { info, openStudio, preview, refresh } from "../store";
-import { cardShadow } from "../theme";
 import { showToast } from "../Toast";
 import { localizedTierLabel } from "./difficulty";
 import { ojPlatformsMetadataMap } from "./difficultyState";
@@ -102,6 +101,8 @@ export function SubmissionsTab(props: {
   page: SubmissionsPage;
   platforms: readonly string[];
   filter: SubmissionsFilter;
+  hasConfiguredAccounts?: boolean;
+  onOpenManualLog?: () => void;
   onFilterChange: (next: SubmissionsFilter) => void;
   onPageChange: (offset: number) => void;
   onReload: () => void;
@@ -407,7 +408,7 @@ export function SubmissionsTab(props: {
       testID="training-submissions-root"
       style={{ flex: 1, height: "100%", minHeight: 0, overflow: "hidden", flexDirection: "column" }}
     >
-      {/* Single-row filter toolbar (Phase 8E B-6) */}
+      {/* Single-row filter toolbar (Phase 8E B-6), inner row centered at maxWidth 1120 */}
       <View
         class="border-b border-border bg-card/50"
         style={{
@@ -415,13 +416,20 @@ export function SubmissionsTab(props: {
           paddingBottom: SPACE[12],
           paddingLeft: SPACE[20],
           paddingRight: SPACE[20],
-          flexDirection: "row",
           alignItems: "center",
-          flexWrap: "wrap",
-          gap: SPACE[8],
           flexShrink: 0,
         }}
       >
+        <View
+          style={{
+            width: "100%",
+            maxWidth: 1120,
+            flexDirection: "row",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: SPACE[8],
+          }}
+        >
         <View
           class="bg-card border border-border focus-within:border-input"
           style={{
@@ -545,14 +553,16 @@ export function SubmissionsTab(props: {
           onChange={setMode}
           autoWidth
         />
+        </View>
       </View>
 
       {/* Submissions list */}
       <Scroll
         testID="training-submissions-scroll"
         style={{ flex: 1, minHeight: 0 }}
-        contentStyle={{ padding: SPACE[20], gap: SPACE[12], paddingBottom: SPACE[32] }}
+        contentStyle={{ alignItems: "center", padding: SPACE[20], paddingBottom: SPACE[32] }}
       >
+        <View style={{ width: "100%", maxWidth: 1120, gap: SPACE[12] }}>
         <If
           when={props.page.items.length > 0}
           else={
@@ -563,7 +573,23 @@ export function SubmissionsTab(props: {
                   <EmptyState
                     icon="activity"
                     title={t("training.empty.title")}
-                    hint={t("training.submissions.emptyDesc")}
+                    hint={
+                      props.hasConfiguredAccounts === false
+                        ? t("training.submissions.emptyDescNoAccount")
+                        : t("training.submissions.emptyDesc")
+                    }
+                    action={
+                      props.hasConfiguredAccounts === false && props.onOpenManualLog ? (
+                        <Btn
+                          testID="submissions-empty-manual-log-btn"
+                          label={t("training.manualLog.button")}
+                          icon="plus"
+                          variant="primary"
+                          disabled={info().readOnly}
+                          onPress={props.onOpenManualLog}
+                        />
+                      ) : undefined
+                    }
                   />
                 }
               >
@@ -578,8 +604,6 @@ export function SubmissionsTab(props: {
         >
           <View
             testID="training-submissions-table"
-            class="bg-card border border-border"
-            style={{ borderRadius: RADIUS.lg, overflow: "hidden", boxShadow: cardShadow() }}
           >
             <Each of={props.page.items} key={(r) => `${r.platform}:${r.submission_id}:${r.problem_key}`}>
               {(row, idx) => {
@@ -591,7 +615,7 @@ export function SubmissionsTab(props: {
                 return (
                   <View>
                     <If when={idx() > 0}>
-                      <View style={{ height: 1, marginLeft: SPACE[12], marginRight: SPACE[12] }} class="bg-border" />
+                      <View style={{ height: 1 }} class="bg-border" />
                     </If>
                     <View
                       testID={`submission-row-${row().platform}-${row().problem_key}`}
@@ -604,8 +628,9 @@ export function SubmissionsTab(props: {
                         minHeight: 42,
                         paddingTop: SPACE[8],
                         paddingBottom: SPACE[8],
-                        paddingLeft: SPACE[12],
-                        paddingRight: SPACE[12],
+                        paddingLeft: SPACE[4],
+                        paddingRight: SPACE[4],
+                        borderRadius: RADIUS.sm,
                         flexDirection: "row",
                         alignItems: "center",
                         gap: SPACE[8],
@@ -664,6 +689,7 @@ export function SubmissionsTab(props: {
                         }}
                       >
                         <RatingBadge
+                          tone="oj"
                           rating={row().raw_rating}
                           platform={row().platform}
                           label={row().difficulty_label}
@@ -703,21 +729,27 @@ export function SubmissionsTab(props: {
                         </Text>
                       </View>
 
-                      {/* Subtle ingest / already-in-library action slot (no outlined button wall) */}
+                      {/* Hover-only "加入题库" text button / already-in-library action slot (D-11) */}
                       <View style={{ width: 96, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: SPACE[6], flexShrink: 0 }}>
                         <If
                           when={libId()}
                           else={
-                            <IconBtn
-                              testID={`submission-ingest-${row().problem_key}`}
-                              icon="plus"
-                              size="sm"
-                              tone={isHovered() ? "foreground" : "muted-foreground"}
-                              disabled={readOnly() || ingestingKey() === probKey()}
-                              tooltip={tip(t("training.submissions.ingest"))}
-                              style={{ opacity: isHovered() ? 1 : 0.45 }}
-                              onPress={() => ingestRow(row())}
-                            />
+                            <View
+                              style={{
+                                opacity: isHovered() ? 1 : 0,
+                                pointerEvents: isHovered() ? "auto" : "none",
+                                ...colorTransition(),
+                              }}
+                            >
+                              <Btn
+                                testID={`submission-ingest-${row().problem_key}`}
+                                label={t("training.submissions.ingest")}
+                                variant="ghost"
+                                size="sm"
+                                disabled={readOnly() || ingestingKey() === probKey()}
+                                onPress={() => ingestRow(row())}
+                              />
+                            </View>
                           }
                         >
                           {(pid) => (
@@ -771,6 +803,7 @@ export function SubmissionsTab(props: {
             </View>
           </View>
         </If>
+        </View>
       </Scroll>
     </View>
   );

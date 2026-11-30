@@ -322,8 +322,8 @@ describe("Library list row tags and sort helpers (Phase 6D §8.1)", () => {
   test("formatRowTags shows up to 2 tags and appends +N overflow", () => {
     expect(formatRowTags([])).toBe("");
     expect(formatRowTags(["dp"])).toBe("dp");
-    expect(formatRowTags(["dp", "greedy"])).toBe("dp · greedy");
-    expect(formatRowTags(["dp", "greedy", "math", "graphs"])).toBe("dp · greedy +2");
+    expect(formatRowTags(["dp", "greedy"])).toBe("dp  greedy");
+    expect(formatRowTags(["dp", "greedy", "math", "graphs"])).toBe("dp  greedy +2");
   });
 
   test("sortLibraryRows supports title (default), rating (unrated last), and recent", () => {

@@ -4,9 +4,10 @@
 // its overview (the difficulty bar and tags) and its problems.
 
 import { computed, effect, keymap, Scroll, signal, Text, View, type ScrollRef, type ViewRef } from "nsh";
+import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Menu as DesktopMenu } from "nsh/desktop";
-import type { WorkspaceContest } from "xcpc-workstation/native";
-import { Btn, DelayedSpinner, FOCUS_RING, RatingBadge, tip, TruncText } from "./kit";
+import type { PreviewRequest, WorkspaceContest } from "xcpc-workstation/native";
+import { Btn, DelayedSpinner, FOCUS_RING, IconBtn, RatingBadge, tip, TruncText } from "./kit";
 import { t } from "./i18n";
 import { Icon } from "./Icon";
 import { AppMenu, MoreTrigger } from "./Menu";
@@ -14,6 +15,7 @@ import { ErrorDisplay } from "./ErrorDisplay";
 import { ContestStats, createFreeze, freezeBlockedCopy } from "./Contest";
 import { Collapsible, createListMotion, DetailHeader, EmptyState, GUTTER, Spacer, Toolbar } from "./layout";
 import { labels, moveItem, partitionContests } from "./logic";
+import { PreviewCanvas, type CanvasController } from "./studio/PreviewCanvas";
 import { popoverShadow } from "./theme";
 import {
   activeRevision,
@@ -261,21 +263,36 @@ export function ContestsView(props: { active: boolean }) {
         else if (e.key === "Enter") openSelected();
       }}
     >
+      <If
+        when={contests().length > 0}
+        else={
+          <EmptyState
+            icon="trophy"
+            title={t("contests.emptyTitle")}
+            hint={readOnly() ? t("common.readOnlyWorkspaceHint") : t("contests.emptyHint")}
+            action={
+              readOnly() ? undefined : (
+                <Btn label={t("contests.newContest")} icon="plus" variant="primary" onPress={() => dialog.set({ kind: "newContest" })} tooltip={tip(t("contests.newContest"), "mod+shift+n")} />
+              )
+            }
+          />
+        }
+      >
       <View style={{ width: 280, borderRightWidth: 1 }} class="border-border bg-card">
         <Toolbar>
           <Spacer />
-          <Btn
+          <IconBtn
             testID="contests-import-polygon"
             icon="folderOpen"
-            variant="outline"
+            tone="secondary-foreground"
             disabled={readOnly() || importingPolygon()}
             tooltip={tip(readOnly() ? t("packages.readOnlyCannotImport") : t("packages.importPolygonTooltip"))}
             onPress={() => void importPolygon()}
-            style={{ flexShrink: 0 }}
           />
-          <Btn
-            label={t("contests.newContest")}
+          <IconBtn
+            testID="contests-new-contest"
             icon="plus"
+            tone="foreground"
             disabled={readOnly()}
             tooltip={tip(readOnly() ? t("library.readOnlyCannotCreate") : t("contests.newContest"), readOnly() ? undefined : "mod+shift+n")}
             onPress={() => dialog.set({ kind: "newContest" })}
@@ -351,21 +368,6 @@ export function ContestsView(props: { active: boolean }) {
           </View>
         </If>
       </View>
-      <If
-        when={contests().length > 0}
-        else={
-          <EmptyState
-            icon="trophy"
-            title={t("contests.emptyTitle")}
-            hint={readOnly() ? t("common.readOnlyWorkspaceHint") : t("contests.emptyHint")}
-            action={
-              readOnly() ? undefined : (
-                <Btn label={t("contests.newContest")} icon="plus" variant="primary" onPress={() => dialog.set({ kind: "newContest" })} tooltip={tip(t("contests.newContest"), "mod+shift+n")} />
-              )
-            }
-          />
-        }
-      >
         <If
           when={selectedContest() && contests().some((c) => c.id === selectedContest())}
           else={
@@ -398,9 +400,28 @@ function ContestPanel(props: { id: string; active: boolean }) {
   const actionError = signal<UiError | undefined>(undefined);
   const pendingOrder = signal<string[] | undefined>(undefined);
   const hoveredId = signal<string | undefined>(undefined);
+  let canvas: CanvasController | undefined;
   const open = (label?: string) => openStudio({ target: "contest", id: props.id, label });
   const readOnly = () => info().readOnly;
   const viewOnly = () => detail().frozen || detail().archived || readOnly();
+
+  // Recompile reader preview when workspace revision bumps while this panel is visible.
+  let lastRev = rev();
+  effect(() => {
+    const cur = rev();
+    if (props.active && cur !== lastRev) {
+      lastRev = cur;
+      if (detail().items.length > 0) canvas?.compile();
+    }
+  });
+
+  const previewRequest = (): PreviewRequest => ({
+    target: "contest",
+    id: props.id,
+    book: "statements",
+    path: "",
+    text: "",
+  });
 
   // Clear stale freeze/action errors and pending drag order whenever switching contests or workspaces.
   effect(() => {
@@ -489,7 +510,7 @@ function ContestPanel(props: { id: string; active: boolean }) {
         actions={
           <>
             <Btn
-              variant="primary"
+              variant={detail().items.length > 0 || viewOnly() ? "primary" : "outline"}
               icon={viewOnly() ? "fileText" : "pencil"}
               label={viewOnly() ? t("common.view") : t("common.edit")}
               tooltip={tip(
@@ -650,148 +671,161 @@ function ContestPanel(props: { id: string; active: boolean }) {
           />
         }
       >
-        <Scroll
-          smoothWheel
-          style={{ flex: 1 }}
-          onMouseMove={(e) => reorder.move(e)}
-          onMouseUp={(e) => reorder.end(e)}
-          onMouseLeave={(e) => {
-            reorder.leave(e);
-            hoveredId.set(undefined);
-          }}
-        >
-          <View style={{ paddingTop: SPACE[12], paddingLeft: GUTTER, paddingRight: GUTTER, paddingBottom: SPACE[24], gap: SPACE[16] }}>
-            <If when={metaItems().length > 0}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12], paddingLeft: SPACE[8] }}>
-                <Each of={metaItems()} key="index">
-                  {(meta) => (
-                    <Text style={{ ...TYPE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-                      {meta()}
-                    </Text>
-                  )}
-                </Each>
-              </View>
-            </If>
-            <View ref={(v) => reorder.container(v)}>
-              <Each of={items()} key={(x) => x.item.id}>
-                {(x, index) => {
-                  const dragging = () => reorder.drag()?.from === index();
-                  const showHandle = () => canDrag() && (hoveredId() === x().item.id || dragging());
-                  return (
+        <ResizablePanelGroup handleClass="bg-border w-px group-hover:bg-primary/50 group-active:bg-primary transition-colors">
+          <ResizablePanel size={400} minSize={300} maxSize={540}>
+            <Scroll
+              smoothWheel
+              style={{ flex: 1 }}
+              onMouseMove={(e) => reorder.move(e)}
+              onMouseUp={(e) => reorder.end(e)}
+              onMouseLeave={(e) => {
+                reorder.leave(e);
+                hoveredId.set(undefined);
+              }}
+            >
+              <View style={{ paddingTop: SPACE[12], paddingLeft: GUTTER, paddingRight: GUTTER, paddingBottom: SPACE[24], gap: SPACE[16] }}>
+                <If when={metaItems().length > 0}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12], paddingLeft: SPACE[8] }}>
+                    <Each of={metaItems()} key="index">
+                      {(meta) => (
+                        <Text style={{ ...TYPE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
+                          {meta()}
+                        </Text>
+                      )}
+                    </Each>
+                  </View>
+                </If>
+                <View ref={(v) => reorder.container(v)}>
+                  <Each of={items()} key={(x) => x.item.id}>
+                    {(x, index) => {
+                      const dragging = () => reorder.drag()?.from === index();
+                      const showHandle = () => canDrag() && (hoveredId() === x().item.id || dragging());
+                      return (
+                        <View
+                          ref={(v) => reorder.row(index(), v)}
+                          onMouseEnter={() => hoveredId.set(x().item.id)}
+                          onMouseLeave={() => {
+                            if (hoveredId() === x().item.id) hoveredId.set(undefined);
+                          }}
+                          onPressDown={(e) => canDrag() && reorder.pressDown(index(), e, items().length)}
+                          onPress={() => reorder.clicked() && !x().item.missing && open(x().label)}
+                          tooltip={x().item.missing ? tip(t("contests.missingProblemTooltip")) : undefined}
+                          class={
+                            dragging()
+                              ? "bg-card border border-border"
+                              : x().item.missing
+                                ? `border-border ${FOCUS_RING}`
+                                : `hover:bg-muted active:bg-accent border-border ${FOCUS_RING}`
+                          }
+                          style={{
+                            height: ROW.list,
+                            paddingLeft: SPACE[8],
+                            paddingRight: SPACE[12],
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: SPACE[8],
+                            borderTopWidth: index() === 0 || dragging() ? 0 : 1,
+                            borderRadius: dragging() ? RADIUS.sm : RADIUS.none,
+                            zIndex: reorder.isElevated(index()) ? 2 : 0,
+                            transform: reorder.rowTransform(index()),
+                            boxShadow: dragging() ? popoverShadow() : "none",
+                            cursor: canDrag() ? (dragging() ? "grabbing" : "grab") : "default",
+                            opacity: x().item.missing ? 0.65 : 1,
+                            ...colorTransition(),
+                          }}
+                        >
+                          <View
+                            style={{
+                              width: 16,
+                              alignItems: "center",
+                              justifyContent: "center",
+                              opacity: showHandle() ? 1 : 0,
+                              ...opacityTransition(),
+                            }}
+                          >
+                            <Icon name="gripVertical" size="sm" tone="muted-foreground" />
+                          </View>
+                          <Text
+                            style={{ width: 28, ...TYPE.strong, fontVariant: ["tabular-nums"] }}
+                            class="text-foreground"
+                          >
+                            {x().label}
+                          </Text>
+                          <TruncText
+                            style={{ ...TYPE.body, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
+                            class={x().item.missing ? "text-destructive" : "text-foreground"}
+                          >
+                            {x().item.missing ? t("contests.missingSuffix", { title: x().item.title }) : x().item.title}
+                          </TruncText>
+                          <View
+                            tooltip={
+                              x().item.missing
+                                ? tip(t("contests.missingProblemTooltip"))
+                                : x().item.packageStatus && x().item.packageStatus !== "verified_fresh"
+                                  ? tip(x().item.packageStatus === "failed" ? t("library.package.failed") : t("library.package.unverified"))
+                                  : undefined
+                            }
+                          >
+                            <If when={x().item.missing} else={<StatusMark kind={markForPackageStatus(x().item.packageStatus)} />}>
+                              <Icon name="triangleAlert" size="sm" tone="destructive" />
+                            </If>
+                          </View>
+                          <Text
+                            style={{ width: 110, ...TYPE.caption, textAlign: "right", fontVariant: ["tabular-nums"] }}
+                            class="text-secondary-foreground"
+                          >
+                            {[x().item.limits.time, x().item.limits.memory].filter(Boolean).join(" / ")}
+                          </Text>
+                          <If when={hasRated()}>
+                            <View style={{ width: 44, alignItems: "flex-end" }}>
+                              <RatingBadge rating={x().item.rating} />
+                            </View>
+                          </If>
+                        </View>
+                      );
+                    }}
+                  </Each>
+                  <If when={reorder.line() !== undefined}>
+                    {/* token-exempt: 2px drag-drop insertion line */}
+                    <View style={{ position: "absolute", left: 8, right: 8, top: reorder.line()!, height: 2, borderRadius: 1 }} class="bg-primary" />
+                  </If>
+                  <If when={!viewOnly()}>
                     <View
-                      ref={(v) => reorder.row(index(), v)}
-                      onMouseEnter={() => hoveredId.set(x().item.id)}
-                      onMouseLeave={() => {
-                        if (hoveredId() === x().item.id) hoveredId.set(undefined);
-                      }}
-                      onPressDown={(e) => canDrag() && reorder.pressDown(index(), e, items().length)}
-                      onPress={() => reorder.clicked() && !x().item.missing && open(x().label)}
-                      tooltip={x().item.missing ? tip(t("contests.missingProblemTooltip")) : undefined}
-                      class={
-                        dragging()
-                          ? "bg-card border border-border"
-                          : x().item.missing
-                            ? `border-border ${FOCUS_RING}`
-                            : `hover:bg-muted active:bg-accent border-border ${FOCUS_RING}`
-                      }
+                      testID="contest-pick-problems"
+                      onPress={() => dialog.set({ kind: "pickProblems", contestId: props.id })}
+                      class={`hover:bg-muted active:bg-accent border-border ${FOCUS_RING}`}
                       style={{
                         height: ROW.list,
-                        paddingLeft: SPACE[8],
+                        paddingLeft: SPACE[32],
                         paddingRight: SPACE[12],
+                        borderTopWidth: 1,
                         flexDirection: "row",
                         alignItems: "center",
                         gap: SPACE[8],
-                        borderTopWidth: index() === 0 || dragging() ? 0 : 1,
-                        borderRadius: dragging() ? RADIUS.sm : RADIUS.none,
-                        zIndex: reorder.isElevated(index()) ? 2 : 0,
-                        transform: reorder.rowTransform(index()),
-                        boxShadow: dragging() ? popoverShadow() : "none",
-                        cursor: canDrag() ? (dragging() ? "grabbing" : "grab") : "default",
-                        opacity: x().item.missing ? 0.65 : 1,
                         ...colorTransition(),
                       }}
                     >
-                      <View
-                        style={{
-                          width: 16,
-                          alignItems: "center",
-                          justifyContent: "center",
-                          opacity: showHandle() ? 1 : 0,
-                          ...opacityTransition(),
-                        }}
-                      >
-                        <Icon name="gripVertical" size="sm" tone="muted-foreground" />
-                      </View>
-                      <Text
-                        style={{ width: 28, ...TYPE.strong, fontVariant: ["tabular-nums"] }}
-                        class="text-foreground"
-                      >
-                        {x().label}
+                      <Icon name="plus" size="sm" tone="muted-foreground" />
+                      <Text style={TYPE.body} class="text-muted-foreground">
+                        {t("contests.pickProblems")}
                       </Text>
-                      <TruncText
-                        style={{ ...TYPE.body, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
-                        class={x().item.missing ? "text-destructive" : "text-foreground"}
-                      >
-                        {x().item.missing ? t("contests.missingSuffix", { title: x().item.title }) : x().item.title}
-                      </TruncText>
-                      <View
-                        tooltip={
-                          x().item.missing
-                            ? tip(t("contests.missingProblemTooltip"))
-                            : x().item.packageStatus && x().item.packageStatus !== "verified_fresh"
-                              ? tip(x().item.packageStatus === "failed" ? t("library.package.failed") : t("library.package.unverified"))
-                              : undefined
-                        }
-                      >
-                        <If when={x().item.missing} else={<StatusMark kind={markForPackageStatus(x().item.packageStatus)} />}>
-                          <Icon name="triangleAlert" size="sm" tone="destructive" />
-                        </If>
-                      </View>
-                      <Text
-                        style={{ width: 110, ...TYPE.caption, textAlign: "right", fontVariant: ["tabular-nums"] }}
-                        class="text-secondary-foreground"
-                      >
-                        {[x().item.limits.time, x().item.limits.memory].filter(Boolean).join(" / ")}
-                      </Text>
-                      <If when={hasRated()}>
-                        <View style={{ width: 44, alignItems: "flex-end" }}>
-                          <RatingBadge rating={x().item.rating} />
-                        </View>
-                      </If>
                     </View>
-                  );
-                }}
-              </Each>
-              <If when={reorder.line() !== undefined}>
-                {/* token-exempt: 2px drag-drop insertion line */}
-                <View style={{ position: "absolute", left: 8, right: 8, top: reorder.line()!, height: 2, borderRadius: 1 }} class="bg-primary" />
-              </If>
-              <If when={!viewOnly()}>
-                <View
-                  testID="contest-pick-problems"
-                  onPress={() => dialog.set({ kind: "pickProblems", contestId: props.id })}
-                  class={`hover:bg-muted active:bg-accent border-border ${FOCUS_RING}`}
-                  style={{
-                    height: ROW.list,
-                    paddingLeft: SPACE[32],
-                    paddingRight: SPACE[12],
-                    borderTopWidth: 1,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: SPACE[8],
-                    ...colorTransition(),
-                  }}
-                >
-                  <Icon name="plus" size="sm" tone="muted-foreground" />
-                  <Text style={TYPE.body} class="text-muted-foreground">
-                    {t("contests.pickProblems")}
-                  </Text>
+                  </If>
                 </View>
-              </If>
-            </View>
-            <ContestStats id={props.id} active={props.active} />
-          </View>
-        </Scroll>
+                <ContestStats id={props.id} active={props.active} />
+              </View>
+            </Scroll>
+          </ResizablePanel>
+
+          <ResizablePanel minSize={320}>
+            <PreviewCanvas
+              request={previewRequest}
+              controller={(c) => (canvas = c)}
+              readerMode
+              active={props.active}
+            />
+          </ResizablePanel>
+        </ResizablePanelGroup>
       </If>
     </View>
   );

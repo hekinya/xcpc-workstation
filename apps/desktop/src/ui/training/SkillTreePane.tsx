@@ -116,7 +116,8 @@ function nodeCardSurfaceStyle(node: SkillNodeState, selected: boolean): ViewStyl
     borderStyle = "dashed";
     borderColor = pal.tealSoft;
   } else {
-    backgroundColor = pal.untouchedBg;
+    borderColor = token("input");
+    backgroundColor = colorScheme() === "dark" ? pal.untouchedBg : token("card");
     boxShadow = "none";
   }
 
@@ -183,19 +184,30 @@ function SkillNodeCard(props: {
         </TruncText>
       </View>
 
-      {/* Bottom 3px proficiency bar, flush with the card edge (clipped by the rounded corners). */}
+      {/* Bottom 3px proficiency bar, strictly clipped to rounded bottom corners (D-11). */}
       <If when={barPct() > 0}>
         <View
-          testID={`skill-node-bar-${n().id}`}
           style={{
             position: "absolute",
             left: 0,
+            right: 0,
             bottom: 0,
-            width: `${barPct()}%`,
             height: NODE_BAR_H,
-            backgroundColor: proficiencyBarColor(n()),
+            borderBottomLeftRadius: RADIUS.md,
+            borderBottomRightRadius: RADIUS.md,
+            overflow: "hidden",
+            pointerEvents: "none",
           }}
-        />
+        >
+          <View
+            testID={`skill-node-bar-${n().id}`}
+            style={{
+              width: `${barPct()}%`,
+              height: "100%",
+              backgroundColor: proficiencyBarColor(n()),
+            }}
+          />
+        </View>
       </If>
     </View>
   );
@@ -511,7 +523,7 @@ export function SkillTreePane(props: {
                           class={`hover:bg-muted ${FOCUS_RING}`}
                           style={{
                             alignSelf: "flex-start",
-                            marginLeft: SPACE[32],
+                            marginLeft: SPACE[4],
                             paddingLeft: SPACE[4],
                             paddingRight: SPACE[4],
                             borderRadius: RADIUS.xs,
@@ -768,6 +780,7 @@ export function SkillTreePane(props: {
                         </TruncText>
                         <If when={prob().rating != null || prob().difficulty_label}>
                           <RatingBadge
+                            tone="oj"
                             rating={prob().rating}
                             platform={prob().platform}
                             label={prob().difficulty_label}
@@ -911,16 +924,16 @@ export function SkillTreePane(props: {
             </Scroll>
           </View>
 
-          {/* Center Dot-grid Blueprint DAG Canvas */}
+          {/* Center Dot-grid Blueprint DAG Canvas (ultra-light neutral ground #F8F8FA / #0D0D10, D-11) */}
           <View
             testID="skill-dag-canvas"
-            class="bg-sidebar"
             style={{
               flex: 1,
               minWidth: 0,
               minHeight: 0,
               position: "relative",
               overflow: "hidden",
+              backgroundColor: colorScheme() === "dark" ? "#0D0D10" : "#F8F8FA",
               cursor: dragging() ? "grabbing" : "grab",
             }}
             onLayout={(e) => {

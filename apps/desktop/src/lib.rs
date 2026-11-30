@@ -80,6 +80,11 @@ impl Preview {
         xcpc_app::AppController::fixture()
     }
 
+    /// Syncs Linux GTK4 overlaid window-control ink color with the active light/dark theme.
+    pub fn set_window_chrome_dark(dark: bool) {
+        linux_chrome::set_window_chrome_dark(dark);
+    }
+
     /// Returns raw font file bytes for JetBrains Mono (Regular, Medium, Bold, Italic,
     /// BoldItalic) discovered from `XCPC_FONT_DIRS` and the executable's sibling `fonts/`
     /// directory, ready to pass to `registerFont(bytes)`.

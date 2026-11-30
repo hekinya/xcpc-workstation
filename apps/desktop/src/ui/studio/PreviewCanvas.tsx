@@ -61,8 +61,9 @@ type ViewportMemory = { zoom: number; scrollY: number; panX: number; autoFit: bo
 const viewports = new Map<string, ViewportMemory>();
 
 const TOP_PAD = 28; // breathing room above page 1 when content overflows vertically
-const BOTTOM_HUD_PAD = 76; // clears the floating HUD capsule (bottom 16 + height 32 + 28 breathing room)
+const BOTTOM_HUD_PAD = 76; // clears the floating HUD capsule (bottom 16 + height 32 + 28 breathing room; >= 64px)
 const BOTTOM_NO_HUD_PAD = 28;
+const HUD_FADE_DELAY_MS = 1500; // fade HUD out 1.5s after pointer leaves preview area (Phase 8E-Craft D-9)
 const FIT_SIDE_PAD = 36; // comfortable horizontal margin for fit-to-width
 const MAX_FIT_ZOOM = 1.25; // crisp and generous without blowing up on ultrawide monitors
 const READER_SIDE_PAD = SPACE[16]; // §8.1 reader mode: 16pt left/right margin
@@ -101,8 +102,8 @@ function pageLeftFor(pageWidth: number, z: number, paneWidth: number, curPanX: n
 }
 
 function bottomPadFor(hasHud: boolean, reader = false): number {
-  if (reader) return READER_VERT_PAD;
-  return hasHud ? BOTTOM_HUD_PAD : BOTTOM_NO_HUD_PAD;
+  if (hasHud) return BOTTOM_HUD_PAD;
+  return reader ? READER_VERT_PAD : BOTTOM_NO_HUD_PAD;
 }
 
 /** Pure height of the page stack (all pages plus gaps between them, excluding top/bottom padding). */
@@ -294,7 +295,7 @@ export function PreviewCanvas(props: {
   let pendingScroll: { y: number; minContentHeight: number; raf?: number } | undefined;
 
   const isReader = () => props.readerMode === true;
-  const hasHud = () => !isReader() && props.hud !== false;
+  const hasHud = () => props.hud ?? !isReader();
   const isActive = () => props.active !== false;
   let deferredCompile = false;
   let pendingPane: { width: number; height: number } | undefined;
@@ -1183,7 +1184,45 @@ export function PreviewCanvas(props: {
   const counts = computed(() => diagnosticCounts(diagnostics()));
   const flagged = computed(() => diagnostics().filter((d) => d.severity === "error" || d.severity === "warning"));
   const hudOpen = signal(false);
-  const hudPlacement = signal<AnchorPlacement>("top");
+  const hudPointerInside = signal(false);
+  const hudVisible = signal(true);
+  let hudFadeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function clearHudFadeTimer() {
+    if (hudFadeTimer !== undefined) {
+      clearTimeout(hudFadeTimer);
+      hudFadeTimer = undefined;
+    }
+  }
+
+  function scheduleHudFade() {
+    clearHudFadeTimer();
+    if (untracked(hudPointerInside) || untracked(hudOpen)) return;
+    hudFadeTimer = setTimeout(() => {
+      hudFadeTimer = undefined;
+      if (!untracked(hudPointerInside) && !untracked(hudOpen)) {
+        hudVisible.set(false);
+      }
+    }, HUD_FADE_DELAY_MS);
+  }
+
+  function wakeHud() {
+    clearHudFadeTimer();
+    if (!untracked(hudVisible)) hudVisible.set(true);
+    if (!untracked(hudPointerInside) && !untracked(hudOpen)) {
+      scheduleHudFade();
+    }
+  }
+
+  effect(() => {
+    if (hudOpen()) {
+      clearHudFadeTimer();
+      hudVisible.set(true);
+    } else if (!untracked(hudPointerInside)) {
+      scheduleHudFade();
+    }
+  });
+  cleanup(() => clearHudFadeTimer());
 
   props.controller({
     compile,
@@ -1196,15 +1235,22 @@ export function PreviewCanvas(props: {
       }
       jumpTo = label;
     },
-    goPage,
+    goPage(index: number, animated = true) {
+      wakeHud();
+      goPage(index, animated);
+    },
     scrollToLocation,
     zoomBy: (factor: number) => {
-      if (isReader()) return;
+      if (isReader() && !hasHud()) return;
+      wakeHud();
       traceInteraction("preview.zoom_step", () =>
         zoomWheel(factor, { x: effectiveWidth() / 2, y: pane().height / 2 }),
       );
     },
-    fitWidth,
+    fitWidth() {
+      wakeHud();
+      fitWidth();
+    },
     closeHud() {
       if (!hudOpen()) return false;
       hudOpen.set(false);
@@ -1220,9 +1266,10 @@ export function PreviewCanvas(props: {
     if (loc) props.onLocate?.(loc);
   }
 
-  // Hide HUD smoothly on narrow panes when the Inspector drawer is open so it is never clipped.
-  const hudHidden = computed(() => inset() > 0 && pane().width > 0 && availableWidth() < 320);
-  const hudCompact = computed(() => pane().width > 0 && availableWidth() < 380);
+  // Hide HUD smoothly on narrow panes when the Inspector drawer is open so it is never clipped,
+  // or after pointer leaves the preview area for 1.5s.
+  const hudClipped = computed(() => inset() > 0 && pane().width > 0 && availableWidth() < 320);
+  const hudShown = computed(() => !hudClipped() && (hudVisible() || hudOpen()));
 
   const preflightLabel = () => {
     const c = counts();
@@ -1236,6 +1283,15 @@ export function PreviewCanvas(props: {
       ref={(r) => (paneView = r)}
       style={{ flex: 1, overflow: "hidden" }}
       class="bg-sidebar"
+      onMouseEnter={() => {
+        hudPointerInside.set(true);
+        clearHudFadeTimer();
+        hudVisible.set(true);
+      }}
+      onMouseLeave={() => {
+        hudPointerInside.set(false);
+        scheduleHudFade();
+      }}
       onLayout={(e) => {
         const prev = untracked(pane);
         const w = e.bounds.size.width;
@@ -1283,6 +1339,7 @@ export function PreviewCanvas(props: {
         style={{ flex: 1 }}
         onScrollDragStart={() => cancelPendingScroll()}
         onScroll={(e) => {
+          wakeHud();
           if (e.contentSize.height > 0) contentHeightLaidOut = e.contentSize.height;
           if (live().k !== 1) {
             commitZoom();
@@ -1314,7 +1371,8 @@ export function PreviewCanvas(props: {
           }}
           onWheel={(e) => {
             cancelPendingScroll();
-            if (isReader()) return;
+            wakeHud();
+            if (isReader() && !hasHud()) return;
             if (e.modifiers.control) {
               const steps = e.deltaMode === "lines" ? e.delta.y : e.delta.y / 40;
               zoomWheel(Math.pow(1.12, -steps), viewportAt(e.pagePosition));
@@ -1325,7 +1383,8 @@ export function PreviewCanvas(props: {
             }
           }}
           onPinch={(e) => {
-            if (isReader()) return;
+            if (isReader() && !hasHud()) return;
+            wakeHud();
             zoomPinch(e.delta, e.phase, viewportAt(e.pagePosition));
           }}
           onPress={(e) => {
@@ -1425,173 +1484,245 @@ export function PreviewCanvas(props: {
 
       {/* Unified floating HUD capsule */}
       <If when={hasHud()}>
-        <View
-          style={{
-            position: "absolute",
-            left: 0,
-            right: 0,
-            bottom: 16,
-            alignItems: "center",
-            pointerEvents: hudHidden() ? "none" : "box-none",
-            opacity: hudHidden() ? 0 : 1,
-            transform: `translateX(${-inset() / 2}px)`,
-            ...panelTransition(),
+        <PreviewHud
+          visible={hudShown()}
+          inset={inset()}
+          zoomPercent={zoom() > 0 ? Math.round(zoom() * live().k * resizeTransform().k * 100) : undefined}
+          canZoomOut={zoom() > MIN_ZOOM + 0.001}
+          canZoomIn={zoom() > 0 && zoom() < MAX_ZOOM - 0.001}
+          canFitWidth={zoom() > 0}
+          pageIndex={currentPage()}
+          pageCount={pages().length}
+          flagged={flagged()}
+          errorCount={counts().errors}
+          preflightLabel={preflightLabel()}
+          preflightOpen={hudOpen()}
+          onPreflightOpenChange={(open) => hudOpen.set(open)}
+          onZoomOut={() => {
+            wakeHud();
+            zoomWheel(1 / 1.25, { x: effectiveWidth() / 2, y: pane().height / 2 });
           }}
-        >
-          <View
-            style={{
-              height: CONTROL.lg,
-              flexDirection: "row",
-              alignItems: "center",
-              borderRadius: RADIUS.full,
-              borderWidth: 1,
-              paddingLeft: SPACE[4],
-              paddingRight: SPACE[4],
-              backdropFilter: "blur(12px)",
-              boxShadow: popoverShadow(),
-            }}
-            class="bg-popover/85 border-input/80"
-          >
-            {/* Zoom group */}
-            <If when={!hudCompact()}>
-              <HudButton
-                icon="minus"
-                disabled={zoom() === 0 || zoom() <= MIN_ZOOM + 0.001}
-                onPress={() => zoomWheel(1 / 1.25, { x: effectiveWidth() / 2, y: pane().height / 2 })}
-                tooltip={tip(t("preview.zoomOut"), "mod+minus")}
-              />
-            </If>
-            <View
-              onPress={() => zoom() > 0 && fitWidth()}
-              tooltip={tip(t("preview.fitWidth"), "mod+0")}
-              class={zoom() > 0 ? `hover:bg-accent active:bg-accent ${FOCUS_RING}` : ""}
-              style={{
-                height: CONTROL.sm,
-                minWidth: 42,
-                paddingLeft: SPACE[6],
-                paddingRight: SPACE[6],
-                borderRadius: RADIUS.full,
-                alignItems: "center",
-                justifyContent: "center",
-                ...colorTransition(),
-              }}
-            >
-              <Text style={{ textAlign: "center", fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-secondary-foreground">
-                {zoom() > 0 ? `${Math.round(zoom() * live().k * resizeTransform().k * 100)}%` : "–"}
-              </Text>
-            </View>
-            <If when={!hudCompact()}>
-              <HudButton
-                icon="plus"
-                disabled={zoom() === 0 || zoom() >= MAX_ZOOM - 0.001}
-                onPress={() => zoomWheel(1.25, { x: effectiveWidth() / 2, y: pane().height / 2 })}
-                tooltip={tip(t("preview.zoomIn"), "mod+plus")}
-              />
-            </If>
-
-            <View style={{ width: 1, height: 14, marginLeft: SPACE[4], marginRight: SPACE[4] }} class="bg-border" />
-
-            {/* Page group */}
-            <HudButton
-              icon="chevronLeft"
-              disabled={pages().length === 0 || currentPage() <= 0}
-              onPress={() => goPage(currentPage() - 1)}
-              tooltip={tip(t("preview.prevPage"))}
-            />
-            <Text style={{ minWidth: 44, textAlign: "center", fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-secondary-foreground">
-              {pages().length > 0 ? `${currentPage() + 1} / ${pages().length}` : "–"}
-            </Text>
-            <HudButton
-              icon="chevronRight"
-              disabled={pages().length === 0 || currentPage() >= pages().length - 1}
-              onPress={() => goPage(currentPage() + 1)}
-              tooltip={tip(t("preview.nextPage"))}
-            />
-
-            {/* Preflight diagnostics */}
-            <If when={flagged().length > 0}>
-              <View style={{ width: 1, height: 14, marginLeft: SPACE[4], marginRight: SPACE[4] }} class="bg-border" />
-              <Popover
-                open={hudOpen()}
-                onOpenChange={(e) => hudOpen.set(e.open)}
-                placement="top"
-                offset={8}
-                onPosition={(e) => hudPlacement.set(e.placement)}
-                onClose={() => hudPlacement.set("top")}
-                popupClass="bg-popover border border-border rounded-[10px] p-1.5"
-                popupStyle={{
-                  width: 360,
-                  maxHeight: 320,
-                  boxShadow: popoverShadow(),
-                  transformOrigin: anchorOrigin(hudPlacement(), "center"),
-                  opacity: 1,
-                  transform: overlayTransform(true),
-                  ...overlayTransition(true),
-                }}
-                popupStartingStyle={popupStartingStyle()}
-                popupEndingStyle={popupEndingStyle()}
-                trigger={
-                  <View
-                    testID="preflight-badge"
-                    style={{
-                      height: CONTROL.sm,
-                      paddingLeft: SPACE[8],
-                      paddingRight: SPACE[8],
-                      borderRadius: RADIUS.full,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: SPACE[4],
-                      ...colorTransition(),
-                    }}
-                    class={`hover:bg-accent active:bg-accent ${FOCUS_RING}`}
-                  >
-                    <View style={{ width: 6, height: 6, borderRadius: RADIUS.xs }} class={counts().errors > 0 ? "bg-destructive" : "bg-chart-4"} />
-                    <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class={counts().errors > 0 ? "text-destructive" : "text-chart-4"}>
-                      {preflightLabel()}
-                    </Text>
-                  </View>
-                }
-              >
-                <Scroll style={{ maxHeight: 308 }}>
-                  <Each of={flagged()} key={(_, i) => String(i)}>
-                    {(d) => (
-                      <View
-                        onPress={() => {
-                          hudOpen.set(false);
-                          const x = d();
-                          if (x.page != null && !x.file) goPage(x.page);
-                          else props.onDiagnostic?.(x);
-                        }}
-                        class={`hover:bg-accent active:bg-accent ${FOCUS_RING}`}
-                        style={{ paddingTop: SPACE[6], paddingBottom: SPACE[6], paddingLeft: SPACE[8], paddingRight: SPACE[8], borderRadius: RADIUS.sm, gap: SPACE[2] }}
-                      >
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-                          <View style={{ width: 6, height: 6, borderRadius: RADIUS.xs }} class={d().severity === "error" ? "bg-destructive" : "bg-chart-4"} />
-                          <TruncText style={{ numberOfLines: 2, textOverflow: "ellipsis", flex: 1, fontSize: FONT_SIZE.caption }} class="text-foreground">
-                            {d().message}
-                          </TruncText>
-                        </View>
-                        <If when={Boolean(d().file || d().page != null)}>
-                          <Text style={{ fontSize: FONT_SIZE.caption, marginLeft: SPACE[12], fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-                            {d().file ? `${d().file}${d().line ? `:${d().line}` : ""}` : t("preview.pageNumber", { page: d().page! + 1 })}
-                          </Text>
-                        </If>
-                      </View>
-                    )}
-                  </Each>
-                </Scroll>
-              </Popover>
-            </If>
-          </View>
-        </View>
+          onZoomIn={() => {
+            wakeHud();
+            zoomWheel(1.25, { x: effectiveWidth() / 2, y: pane().height / 2 });
+          }}
+          onFitWidth={() => {
+            wakeHud();
+            fitWidth();
+          }}
+          onPrevPage={() => {
+            wakeHud();
+            goPage(currentPage() - 1);
+          }}
+          onNextPage={() => {
+            wakeHud();
+            goPage(currentPage() + 1);
+          }}
+          onSelectDiagnostic={(d) => {
+            hudOpen.set(false);
+            if (d.page != null && !d.file) goPage(d.page);
+            else props.onDiagnostic?.(d);
+          }}
+        />
       </If>
     </View>
   );
 }
 
-function HudButton(props: { icon: IconName; onPress: () => void; disabled?: boolean; tooltip?: any }) {
+/** Unified floating preview HUD capsule shared across Studio, Contests, and TRD previews (Phase 8E-Craft D-9). */
+export function PreviewHud(props: {
+  visible: boolean;
+  inset: number;
+  zoomPercent: number | undefined;
+  canZoomOut: boolean;
+  canZoomIn: boolean;
+  canFitWidth: boolean;
+  pageIndex: number;
+  pageCount: number;
+  flagged: readonly PreviewDiagnostic[];
+  errorCount: number;
+  preflightLabel: string;
+  preflightOpen: boolean;
+  onPreflightOpenChange: (open: boolean) => void;
+  onZoomOut: () => void;
+  onZoomIn: () => void;
+  onFitWidth: () => void;
+  onPrevPage: () => void;
+  onNextPage: () => void;
+  onSelectDiagnostic: (d: PreviewDiagnostic) => void;
+}) {
+  const hudPlacement = signal<AnchorPlacement>("top");
   return (
     <View
+      testID="preview-hud"
+      style={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        bottom: 16,
+        alignItems: "center",
+        pointerEvents: props.visible ? "box-none" : "none",
+        opacity: props.visible ? 1 : 0,
+        transform: `translateX(${-props.inset / 2}px)`,
+        ...panelTransition(),
+      }}
+    >
+      <View
+        style={{
+          height: CONTROL.lg,
+          flexDirection: "row",
+          alignItems: "center",
+          borderRadius: RADIUS.full,
+          borderWidth: 1,
+          paddingLeft: SPACE[4],
+          paddingRight: SPACE[4],
+          backdropFilter: "blur(12px)",
+          boxShadow: popoverShadow(),
+        }}
+        class="bg-popover/85 border-input/80"
+      >
+        {/* Zoom group: always includes − / % / + / 适合宽度 */}
+        <HudButton
+          testID="preview-zoom-out"
+          icon="minus"
+          disabled={!props.canZoomOut}
+          onPress={props.onZoomOut}
+          tooltip={tip(t("preview.zoomOut"), "mod+minus")}
+        />
+        <Text
+          style={{ minWidth: 42, textAlign: "center", fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }}
+          class="text-secondary-foreground"
+        >
+          {props.zoomPercent !== undefined ? `${props.zoomPercent}%` : "–"}
+        </Text>
+        <HudButton
+          testID="preview-zoom-in"
+          icon="plus"
+          disabled={!props.canZoomIn}
+          onPress={props.onZoomIn}
+          tooltip={tip(t("preview.zoomIn"), "mod+plus")}
+        />
+        <View
+          testID="preview-fit-width"
+          disabled={!props.canFitWidth}
+          onPress={() => props.canFitWidth && props.onFitWidth()}
+          tooltip={tip(t("preview.fitWidth"), "mod+0")}
+          class={props.canFitWidth ? `hover:bg-accent active:bg-accent ${FOCUS_RING}` : ""}
+          style={{
+            height: CONTROL.sm,
+            paddingLeft: SPACE[8],
+            paddingRight: SPACE[8],
+            borderRadius: RADIUS.full,
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: props.canFitWidth ? 1 : 0.35,
+            ...colorTransition(),
+          }}
+        >
+          <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
+            {t("preview.fitWidth")}
+          </Text>
+        </View>
+
+        <View style={{ width: 1, height: 14, marginLeft: SPACE[4], marginRight: SPACE[4] }} class="bg-border" />
+
+        {/* Page group */}
+        <HudButton
+          testID="preview-prev-page"
+          icon="chevronLeft"
+          disabled={props.pageCount === 0 || props.pageIndex <= 0}
+          onPress={props.onPrevPage}
+          tooltip={tip(t("preview.prevPage"))}
+        />
+        <Text style={{ minWidth: 44, textAlign: "center", fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-secondary-foreground">
+          {props.pageCount > 0 ? `${props.pageIndex + 1} / ${props.pageCount}` : "–"}
+        </Text>
+        <HudButton
+          testID="preview-next-page"
+          icon="chevronRight"
+          disabled={props.pageCount === 0 || props.pageIndex >= props.pageCount - 1}
+          onPress={props.onNextPage}
+          tooltip={tip(t("preview.nextPage"))}
+        />
+
+        {/* Preflight diagnostics (hidden when there are no issues) */}
+        <If when={props.flagged.length > 0}>
+          <View style={{ width: 1, height: 14, marginLeft: SPACE[4], marginRight: SPACE[4] }} class="bg-border" />
+          <Popover
+            open={props.preflightOpen}
+            onOpenChange={(e) => props.onPreflightOpenChange(e.open)}
+            placement="top"
+            offset={8}
+            onPosition={(e) => hudPlacement.set(e.placement)}
+            onClose={() => hudPlacement.set("top")}
+            popupClass="bg-popover border border-border rounded-[10px] p-1.5"
+            popupStyle={{
+              width: 360,
+              maxHeight: 320,
+              boxShadow: popoverShadow(),
+              transformOrigin: anchorOrigin(hudPlacement(), "center"),
+              opacity: 1,
+              transform: overlayTransform(true),
+              ...overlayTransition(true),
+            }}
+            popupStartingStyle={popupStartingStyle()}
+            popupEndingStyle={popupEndingStyle()}
+            trigger={
+              <View
+                testID="preflight-badge"
+                style={{
+                  height: CONTROL.sm,
+                  paddingLeft: SPACE[8],
+                  paddingRight: SPACE[8],
+                  borderRadius: RADIUS.full,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: SPACE[4],
+                  ...colorTransition(),
+                }}
+                class={`hover:bg-accent active:bg-accent ${FOCUS_RING}`}
+              >
+                <View style={{ width: 6, height: 6, borderRadius: RADIUS.xs }} class={props.errorCount > 0 ? "bg-destructive" : "bg-chart-4"} />
+                <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class={props.errorCount > 0 ? "text-destructive" : "text-chart-4"}>
+                  {props.preflightLabel}
+                </Text>
+              </View>
+            }
+          >
+            <Scroll style={{ maxHeight: 308 }}>
+              <Each of={props.flagged} key={(_, i) => String(i)}>
+                {(d) => (
+                  <View
+                    onPress={() => props.onSelectDiagnostic(d())}
+                    class={`hover:bg-accent active:bg-accent ${FOCUS_RING}`}
+                    style={{ paddingTop: SPACE[6], paddingBottom: SPACE[6], paddingLeft: SPACE[8], paddingRight: SPACE[8], borderRadius: RADIUS.sm, gap: SPACE[2] }}
+                  >
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+                      <View style={{ width: 6, height: 6, borderRadius: RADIUS.xs }} class={d().severity === "error" ? "bg-destructive" : "bg-chart-4"} />
+                      <TruncText style={{ numberOfLines: 2, textOverflow: "ellipsis", flex: 1, fontSize: FONT_SIZE.caption }} class="text-foreground">
+                        {d().message}
+                      </TruncText>
+                    </View>
+                    <If when={Boolean(d().file || d().page != null)}>
+                      <Text style={{ fontSize: FONT_SIZE.caption, marginLeft: SPACE[12], fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
+                        {d().file ? `${d().file}${d().line ? `:${d().line}` : ""}` : t("preview.pageNumber", { page: d().page! + 1 })}
+                      </Text>
+                    </If>
+                  </View>
+                )}
+              </Each>
+            </Scroll>
+          </Popover>
+        </If>
+      </View>
+    </View>
+  );
+}
+
+function HudButton(props: { icon: IconName; onPress: () => void; disabled?: boolean; tooltip?: any; testID?: string }) {
+  return (
+    <View
+      testID={props.testID}
       disabled={props.disabled}
       onPress={() => !props.disabled && props.onPress()}
       tooltip={props.tooltip}

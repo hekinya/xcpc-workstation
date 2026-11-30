@@ -14,7 +14,7 @@ import {
 import { t } from "../i18n";
 import { FOCUS_RING, Segmented, TruncText } from "../kit";
 import { SectionEmpty } from "../layout";
-import { cardShadow, token } from "../theme";
+import { token } from "../theme";
 import { localizedTierLabel, readableNativeColor } from "./difficulty";
 import { isEn, zhEn } from "./locale";
 import {
@@ -24,7 +24,7 @@ import {
   type PlatformDifficultyStats,
 } from "./types";
 
-import { CONTROL, FONT_SIZE, FONT_WEIGHT, RADIUS, SPACE } from "../tokens";
+import { CONTROL, FONT_SIZE, FONT_WEIGHT, RADIUS, SPACE, TYPE } from "../tokens";
 const CHART_H = 180;
 
 /** Converts a trend period (`YYYY-MM`, `YYYY-Www`, or `YYYY-MM-DD`) into a local ms timestamp. */
@@ -277,23 +277,20 @@ export function DifficultyTrendCard(props: {
   return (
     <View
       testID="training-trend-chart"
-      class="bg-card border border-border"
       style={{
         flex: 1,
         minWidth: 320,
-        borderRadius: RADIUS.lg,
-        padding: SPACE[16],
         gap: SPACE[12],
-        boxShadow: cardShadow(),
       }}
     >
       {/* Header: "难度" + single right-side platform switcher (hidden when <= 1 platform) */}
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: SPACE[8] }}>
-        <Text style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
+        <Text style={TYPE.strong} class="text-foreground">
           {t("training.trend.title")}
         </Text>
         <If when={platforms().length > 1}>
           <Segmented
+            size="sm"
             items={platformItems()}
             value={activePlatformStats()?.platform ?? ""}
             onChange={(plat) => {
