@@ -1,11 +1,12 @@
-// Shared problem row (8D §5.1) for problem sheets, the skill inspector and domain recommendations:
-//   ○  P1000  Title            note        Optional   (hover / focus: library action)
-// No divider lines: rows are separated by height; hover highlights the whole row.
+// Shared problem row (Phase 8E §5 / B-7):
+//   [✓ or blank]  P1000  Title  [+]  note   [NativeDiff]  Optional
+// Whole row clickable: opens in library if ingested, else ingests (or opens external URL).
+// No hollow circle: solved shows a check, unsolved shows nothing.
 
 import { signal, Text, View } from "nsh";
 import { Icon } from "../Icon";
 import { resolveLocalized, t, type LocalizedText } from "../i18n";
-import { Chip, FOCUS_RING, IconBtn, RatingBadge, tip, TruncText } from "../kit";
+import { FOCUS_RING, IconBtn, RatingBadge, tip, TruncText } from "../kit";
 import { colorTransition, CONTROL, RADIUS, SPACE, TYPE } from "../tokens";
 
 export interface ProblemRowItem {
@@ -15,6 +16,9 @@ export interface ProblemRowItem {
   title: string;
   url?: string | null;
   rating?: number | null;
+  difficulty_label?: string | null;
+  difficulty_label_en?: string | null;
+  difficulty_color?: string | null;
   required: boolean;
   note?: LocalizedText | null;
   solved: boolean;
@@ -44,21 +48,28 @@ export function ProblemRow(props: {
   const synced = () => item().solved && item().solved_by_oj === true;
   const canToggle = () => !props.readOnly && !synced() && !!props.onToggleAc;
   const noteText = () => (props.dense ? "" : resolveLocalized(item().note));
-  const openTitle = () => {
+  const canIngest = () => !item().library_problem_id && !!props.onIngest && !props.readOnly;
+  const rowAction = (): (() => void) | undefined => {
     const it = item();
-    if (it.url) props.onOpenExternal?.(it.url);
-    else if (it.library_problem_id) props.onOpenLibrary?.(it.library_problem_id);
+    if (it.library_problem_id && props.onOpenLibrary) {
+      return () => props.onOpenLibrary?.(it.library_problem_id!);
+    }
+    if (!it.library_problem_id && props.onIngest && !props.readOnly) {
+      return () => props.onIngest?.();
+    }
+    if (it.url && props.onOpenExternal) {
+      return () => props.onOpenExternal?.(it.url!);
+    }
+    return undefined;
   };
-  const hasTrailing = () =>
-    (!!item().library_problem_id && !!props.onOpenLibrary) ||
-    (!item().library_problem_id && !!props.onIngest && !props.readOnly);
 
   return (
     <View
       testID={props.testID}
+      onPress={rowAction()}
       onFocusIn={() => focusWithin.set(true)}
       onFocusOut={() => focusWithin.set(false)}
-      class="group hover:bg-muted"
+      class={`group hover:bg-muted ${rowAction() ? FOCUS_RING : ""}`}
       style={{
         height: props.dense ? PROBLEM_ROW_DENSE_H : PROBLEM_ROW_H,
         paddingLeft: SPACE[4],
@@ -67,20 +78,26 @@ export function ProblemRow(props: {
         flexDirection: "row",
         alignItems: "center",
         gap: SPACE[8],
+        cursor: rowAction() ? "pointer" : undefined,
         ...colorTransition(),
       }}
     >
+      {/* Solved check slot (Phase 8E §5: no hollow circle for unsolved) */}
       <View
         testID={`${props.testID}-ac`}
         disabled={!canToggle()}
         onPress={canToggle() ? () => props.onToggleAc?.() : undefined}
-        tooltip={tip(
-          synced()
-            ? t("training.sheets.syncedAc")
-            : item().solved
-              ? t("training.sheets.undoAc")
-              : t("training.sheets.markAc"),
-        )}
+        tooltip={
+          canToggle() || synced()
+            ? tip(
+                synced()
+                  ? t("training.sheets.syncedAc")
+                  : item().solved
+                    ? t("training.sheets.undoAc")
+                    : t("training.sheets.markAc"),
+              )
+            : undefined
+        }
         class={canToggle() ? `hover:bg-accent ${FOCUS_RING}` : ""}
         style={{
           width: CONTROL.sm,
@@ -92,11 +109,9 @@ export function ProblemRow(props: {
           ...colorTransition(),
         }}
       >
-        <Icon
-          name={item().solved ? "circleCheck" : "circle"}
-          size="sm"
-          tone={item().solved ? "primary" : "muted-foreground"}
-        />
+        <If when={item().solved}>
+          <Icon name="check" size="sm" tone="chart-2" />
+        </If>
       </View>
 
       <If when={keyLabel()}>
@@ -108,17 +123,29 @@ export function ProblemRow(props: {
         </Text>
       </If>
 
-      <View
-        onPress={item().url || item().library_problem_id ? openTitle : undefined}
-        class={item().url || item().library_problem_id ? `${FOCUS_RING}` : ""}
-        style={{ flexShrink: 1, minWidth: 0, borderRadius: RADIUS.xs, cursor: item().url ? "pointer" : undefined }}
-      >
+      {/* Title + hover `+` right next to the title when not yet in library */}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4], flexShrink: 1, minWidth: 0 }}>
         <TruncText
-          style={[props.dense ? TYPE.caption : TYPE.body, { numberOfLines: 1, textOverflow: "ellipsis" }]}
+          style={[props.dense ? TYPE.caption : TYPE.body, { flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }]}
           class={item().solved ? "text-muted-foreground" : "text-foreground"}
         >
           {item().title || keyLabel()}
         </TruncText>
+        <If when={canIngest()}>
+          <View
+            class={focusWithin() ? "" : "opacity-0 group-hover:opacity-100"}
+            style={{ flexShrink: 0 }}
+          >
+            <IconBtn
+              testID={`${props.testID}-ingest`}
+              icon="plus"
+              size="sm"
+              tone="muted-foreground"
+              tooltip={tip(t("training.submissions.ingest"))}
+              onPress={() => props.onIngest?.()}
+            />
+          </View>
+        </If>
       </View>
 
       <View style={{ flex: 1, minWidth: 0 }}>
@@ -132,39 +159,20 @@ export function ProblemRow(props: {
         </If>
       </View>
 
-      <If when={item().rating != null}>
-        <RatingBadge rating={item().rating} platform={item().platform} />
+      <If when={item().rating != null || item().difficulty_label}>
+        <RatingBadge
+          rating={item().rating}
+          platform={item().platform}
+          label={item().difficulty_label}
+          labelEn={item().difficulty_label_en}
+          color={item().difficulty_color}
+        />
       </If>
 
       <If when={!item().required}>
         <Text style={[TYPE.micro, { flexShrink: 0 }]} class="text-muted-foreground">
           {t("training.sheets.optionalTag")}
         </Text>
-      </If>
-
-      <If when={hasTrailing()}>
-        <View
-          class={focusWithin() ? "" : "opacity-0 group-hover:opacity-100"}
-          style={{ flexDirection: "row", alignItems: "center", flexShrink: 0 }}
-        >
-          <If
-            when={item().library_problem_id && props.onOpenLibrary}
-            else={
-              <IconBtn
-                testID={`${props.testID}-ingest`}
-                icon="plus"
-                size="sm"
-                tooltip={tip(t("training.submissions.ingest"))}
-                onPress={() => props.onIngest?.()}
-              />
-            }
-          >
-            <Chip
-              label={item().has_editorial ? t("training.progression.hasEditorial") : t("training.submissions.open")}
-              onPress={() => props.onOpenLibrary?.(item().library_problem_id!)}
-            />
-          </If>
-        </View>
       </If>
     </View>
   );

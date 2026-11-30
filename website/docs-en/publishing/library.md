@@ -35,11 +35,14 @@ tags = ["greedy", "implementation"]
 platform = "codeforces"
 id = "1999A"
 url = "https://codeforces.com/problemset/problem/1999/A"
+difficulty = "800"
 
 [[source]]
 platform = "luogu"
 id = "CF1999A"
 ```
+
+> When ingesting a problem from the Training space, its native platform difficulty is written to `[[source]].difficulty` (a numeric string for `rating` platforms or a tier label such as `"入门"` for `tiers` platforms) instead of top-level `rating` (reserved for problem authors). When top-level `rating` is unset, the library displays the first source's native difficulty.
 
 Both the desktop app and CLI support creating a problem directly from an external OJ URL (automatically deduplicating against existing `[[source]]` entries):
 

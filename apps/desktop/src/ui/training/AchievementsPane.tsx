@@ -6,7 +6,7 @@ import { cleanup, colorScheme, computed, effect, Scroll, signal, Text, View } fr
 import { resolveLocalized, t } from "../i18n";
 import { Segmented, TruncText } from "../kit";
 import { FilterEmpty, PageLoading } from "../layout";
-import { cardShadow, hexTierPalette, token } from "../theme";
+import { cardShadow, token } from "../theme";
 import {
   colorTransition,
   FONT_SIZE,
@@ -16,7 +16,7 @@ import {
   SPACE,
   TYPE,
 } from "../tokens";
-import { HexBadge } from "./HexBadge";
+import { HexBadge, resolvedHexTierPalette } from "./HexBadge";
 import { isEn } from "./locale";
 import {
   filterAchievements,
@@ -46,7 +46,7 @@ function AchievementCard(props: {
 
   const unitText = () => resolveLocalized(a().unit);
 
-  const tierColors = () => hexTierPalette(badgeTier(), a().unlocked, colorScheme() === "dark");
+  const tierColors = () => resolvedHexTierPalette(badgeTier(), a().unlocked, colorScheme() === "dark");
 
   // Compute per-segment fill fraction (0..1) for multi-tier 4-slot progress bar
   const segments = () => {
@@ -65,11 +65,20 @@ function AchievementCard(props: {
     });
   };
 
+  const formatUnit = (rawUnit: string, count: number): string => {
+    if (!rawUnit) return "";
+    if (isEn() && count === 1 && rawUnit.endsWith("s") && !rawUnit.endsWith("ss")) {
+      return rawUnit.slice(0, -1);
+    }
+    return rawUnit;
+  };
+
   const progressLabel = () => {
     const cur = a();
-    const unit = unitText();
-    const suffix = unit ? ` ${unit}` : "";
+    const rawUnit = unitText();
     if (cur.next_threshold != null) {
+      const unit = formatUnit(rawUnit, cur.next_threshold);
+      const suffix = unit ? ` ${unit}` : "";
       return `${cur.current_value} / ${cur.next_threshold}${suffix}`;
     }
     if (cur.unlocked) {

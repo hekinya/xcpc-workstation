@@ -1,13 +1,10 @@
-// Rolling 12-month dual-mode training heatmap (Phase 6D §8.4):
-// Fixed to GitHub-style last 52-53 weeks ending today, with a single mode Segmented control
-// (daily distinct AC count vs daily max solved difficulty) and brand teal 5-step scale (§7).
+// Rolling 12-month training heatmap (Phase 8E B-3):
+// Fixed to GitHub-style past year (52-53 weeks ending today), brand teal 5-step count scale only.
+// Hovering/pinning a day reads "过题 N，最难：<平台> <原生难度>".
 
 import { Canvas, colorScheme, computed, signal, Text, View } from "nsh";
 import { t } from "../i18n";
-import { Segmented, TruncText } from "../kit";
-import { ratingTier } from "../logic";
-import { cardShadow, tierColor, token } from "../theme";
-import { readableNativeColor } from "./difficulty";
+import { cardShadow, token } from "../theme";
 import { isEn } from "./locale";
 import {
   buildRollingHeatmapGrid,
@@ -15,7 +12,6 @@ import {
   platformDisplayName,
   type HeatmapCell,
   type HeatmapGridDay,
-  type HeatmapMode,
 } from "./types";
 
 import { FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE, TYPE } from "../tokens";
@@ -51,7 +47,6 @@ export function HeatmapCard(props: {
   cells: readonly HeatmapCell[];
   endDate?: Date;
 }) {
-  const mode = signal<HeatmapMode>("count");
   const hovered = signal<HeatmapGridDay | undefined>(undefined);
   const pinned = signal<HeatmapGridDay | undefined>(undefined);
   const canvasWidth = signal(720);
@@ -81,11 +76,6 @@ export function HeatmapCard(props: {
   const totalAc = computed(() => grid().days.reduce((acc, d) => acc + d.acCount, 0));
   const activeDays = computed(() => grid().days.filter((d) => d.acCount > 0).length);
 
-  const modeItems = computed(() => [
-    { value: "count" as const, label: t("training.heatmap.modeCount"), testID: "heatmap-mode-count" },
-    { value: "rating" as const, label: t("training.heatmap.modeRating"), testID: "heatmap-mode-rating" },
-  ]);
-
   return (
     <View
       testID="training-heatmap-card"
@@ -97,7 +87,7 @@ export function HeatmapCard(props: {
         boxShadow: cardShadow(),
       }}
     >
-      {/* Header: title + rolling 12-month summary + single mode pill Segmented */}
+      {/* Header: title ("过去一年") + rolling 12-month summary */}
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: SPACE[8] }}>
         <View style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE[8] }}>
           <Text style={TYPE.strong} class="text-foreground">
@@ -107,12 +97,6 @@ export function HeatmapCard(props: {
             {t("training.heatmap.yearSummary", { ac: totalAc(), days: activeDays() })}
           </Text>
         </View>
-        <Segmented
-          items={modeItems()}
-          value={mode()}
-          onChange={(m) => mode.set(m)}
-          itemWidth={88}
-        />
       </View>
 
       {/* Canvas grid */}
@@ -134,7 +118,6 @@ export function HeatmapCard(props: {
           const dark = colorScheme() === "dark";
           const en = isEn();
           const g = grid();
-          const curMode = mode();
           const sel = activeDay();
           const { cellSize, step } = computeGridGeometry(size.width, g.weeks);
           const mutedText = token("muted-foreground");
@@ -166,12 +149,12 @@ export function HeatmapCard(props: {
             cx.fillText(label, 2, my);
           }
 
-          // Cells filling full width cleanly
+          // Cells filling full width cleanly (always 5-step brand teal count scale)
           const radius = Math.min(3, Math.max(1.5, cellSize * 0.22));
           for (const d of g.days) {
             const x = LEFT_LABEL_W + d.weekIndex * step;
             const y = TOP_LABEL_H + d.dayOfWeek * step;
-            cx.fillStyle = heatmapCellColor(d, curMode, dark);
+            cx.fillStyle = heatmapCellColor(d, "count", dark);
             cx.beginPath();
             cx.roundRect(x, y, cellSize, cellSize, radius);
             cx.fill();
@@ -187,11 +170,11 @@ export function HeatmapCard(props: {
         }}
       />
 
-      {/* Bottom detail strip (hovered/pinned day readout + compact legend; no static hint text) */}
+      {/* Bottom detail strip (hovered/pinned day readout + compact legend) */}
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[12], minHeight: LINE_HEIGHT.caption }}>
         <If when={activeDay()} else={<View />}>
           {(day) => {
-            const topLabel = () => {
+            const topDiff = () => {
               const d = day();
               const lbl = isEn() ? (d.topProblemLabelEn || d.topProblemLabel) : d.topProblemLabel;
               if (lbl && lbl.trim() !== "") return lbl;
@@ -199,112 +182,76 @@ export function HeatmapCard(props: {
               if (d.maxRating != null) return String(d.maxRating);
               return null;
             };
-            const topColor = () => {
+            const summaryLine = () => {
               const d = day();
-              const dark = colorScheme() === "dark";
-              if (d.topProblemColor) return readableNativeColor(d.topProblemColor, dark);
-              const plat = d.topProblemPlatform?.trim().toLowerCase() ?? "";
-              if ((!plat || plat === "codeforces" || plat === "local") && d.maxRating != null) {
-                return tierColor(ratingTier(d.maxRating));
+              const diff = topDiff();
+              if (d.acCount > 0 && diff) {
+                const plat = d.topProblemPlatform ? platformDisplayName(d.topProblemPlatform, isEn()) : "";
+                return t("training.heatmap.dayHardest", {
+                  count: d.acCount,
+                  platform: plat,
+                  difficulty: diff,
+                }).replace(/\s{2,}/g, " ").trim();
               }
-              return token("secondary-foreground");
-            };
-            const topSummary = () => {
-              const d = day();
-              const parts: string[] = [];
-              if (d.topProblemPlatform) parts.push(platformDisplayName(d.topProblemPlatform, isEn()));
-              if (d.topProblemKey) parts.push(d.topProblemKey);
-              if (d.topProblemTitle) parts.push(d.topProblemTitle);
-              return parts.join(" · ");
+              return t("training.heatmap.dayAc", { count: d.acCount });
             };
             return (
               <View testID="training-heatmap-detail" style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], flex: 1, minWidth: 0 }}>
                 <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"], flexShrink: 0 }} class="text-foreground">
                   {day().date}
                 </Text>
-                <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], flexShrink: 0 }} class="text-secondary-foreground">
-                  {t("training.heatmap.dayAc", { count: day().acCount })}
+                <Text
+                  testID="training-heatmap-readout"
+                  style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], flexShrink: 1 }}
+                  class="text-secondary-foreground"
+                >
+                  {summaryLine()}
                 </Text>
-                <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], flexShrink: 0 }} class="text-muted-foreground">
-                  {t("training.heatmap.daySubs", { count: day().submissionCount })}
-                </Text>
-                <If when={topSummary()}>
-                  <TruncText
-                    testID="training-heatmap-top-problem"
-                    style={{ fontSize: FONT_SIZE.caption, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
-                    class="text-secondary-foreground"
-                  >
-                    {topSummary()}
-                  </TruncText>
-                </If>
-                <If when={topLabel()}>
-                  <Text
-                    testID="training-heatmap-top-difficulty"
-                    style={{
-                      fontSize: FONT_SIZE.caption,
-                      fontWeight: FONT_WEIGHT.semibold,
-                      fontVariant: ["tabular-nums"],
-                      flexShrink: 0,
-                      color: topColor(),
-                    }}
-                  >
-                    {topLabel()!}
-                  </Text>
-                </If>
               </View>
             );
           }}
         </If>
 
-        {/* Legend */}
-        <If
-          when={mode() === "count"}
-          else={
-            <Text style={{ fontSize: FONT_SIZE.micro, flexShrink: 0 }} class="text-muted-foreground">
-              {t("training.heatmap.difficultyLegend")}
-            </Text>
-          }
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4], flexShrink: 0 }}>
-            <Text style={{ fontSize: FONT_SIZE.micro, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-              {t("training.heatmap.less")}
-            </Text>
-            <Each of={[0, 1, 2, 4, 6]} key={(v) => String(v)}>
-              {(sample) => {
-                const fakeDay: HeatmapGridDay = {
-                  date: "",
-                  weekIndex: 0,
-                  dayOfWeek: 0,
-                  month: 1,
-                  acCount: sample(),
-                  submissionCount: 1,
-                  maxRating: null,
-                  maxPriority: null,
-                  topProblemPlatform: null,
-                  topProblemKey: null,
-                  topProblemTitle: null,
-                  topProblemRawRating: null,
-                  topProblemLabel: null,
-                  topProblemLabelEn: null,
-                  topProblemColor: null,
-                };
-                return (
-                  <View
-                    style={{
-                      width: 10,
-                      height: 10,
-                      borderRadius: 2.5, // token-exempt: heatmap cell corner radius
-                      backgroundColor: heatmapCellColor(fakeDay, "count", colorScheme() === "dark"),
-                    }}
-                  />
-                );
-              }}
-            </Each>
-            <Text style={{ fontSize: FONT_SIZE.micro, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-              {t("training.heatmap.more")}
-            </Text>
-          </View>
-        </If>
+        {/* Legend (brand teal 5-step scale) */}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4], flexShrink: 0 }}>
+          <Text style={{ fontSize: FONT_SIZE.micro, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
+            {t("training.heatmap.less")}
+          </Text>
+          <Each of={[0, 1, 2, 4, 6]} key={(v) => String(v)}>
+            {(sample) => {
+              const fakeDay: HeatmapGridDay = {
+                date: "",
+                weekIndex: 0,
+                dayOfWeek: 0,
+                month: 1,
+                acCount: sample(),
+                submissionCount: 1,
+                maxRating: null,
+                maxPriority: null,
+                topProblemPlatform: null,
+                topProblemKey: null,
+                topProblemTitle: null,
+                topProblemRawRating: null,
+                topProblemLabel: null,
+                topProblemLabelEn: null,
+                topProblemColor: null,
+              };
+              return (
+                <View
+                  style={{
+                    width: 10,
+                    height: 10,
+                    borderRadius: 2.5, // token-exempt: heatmap cell corner radius
+                    backgroundColor: heatmapCellColor(fakeDay, "count", colorScheme() === "dark"),
+                  }}
+                />
+              );
+            }}
+          </Each>
+          <Text style={{ fontSize: FONT_SIZE.micro, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
+            {t("training.heatmap.more")}
+          </Text>
+        </View>
       </View>
     </View>
   );

@@ -7,8 +7,6 @@ title: 配置文件速查
 XCPC Workstation 采用**开放目录作为单一事实源**，所有工作区配置、题目元数据、比赛编排、算法模板与团队参考手册（TRD）均以标准 TOML 文件存储，天然适合 Git 版本管理与人工审阅。
 
 > **未知字段与注释保留策略**：Core 对 `workspace.toml`、`problem.toml`、`contest.toml`、`snippet.toml` 与 `trd.toml` 的写操作均基于语义级 `toml_edit` 原位修改并配合原子落盘（临时文件 + rename）。你在文件中手写的注释与自定义未知字段在桌面端、CLI 或 MCP 编辑后都会被完整保留。
->
-> 例外：`problem.toml` 中的 `[[source]]` 条目启用了 `deny_unknown_fields`，仅接受 `platform`、`id`、`url` 三个字段。
 
 ---
 
@@ -51,11 +49,11 @@ body-size = "11pt"
 | :--- | :--- | :--- | :--- |
 | `title` | `string` | 是 | 题目名称。 |
 | `group` | `string` | 否 | 所属持久化分组名称。 |
-| `rating` | `integer` | 否 | 题目难度分（非负整数）。 |
+| `rating` | `integer` | 否 | 题目难度分（非负整数，留给出题人自填；从外部 OJ 收入题库时不写入此字段）。 |
 | `tags` | `string[]` | 否 | 算法/题型标签列表。 |
 | `author` | `string` | 否 | 出题人信息。 |
 | `[limits]` | `table` | 否 | 时空与文件限制：`time`（如 `"1s"`）、`memory`（如 `"256MB"`）、`input`、`output`（省略或为空表示标准输入输出）。 |
-| `[[source]]` | `table[]` | 否 | 外部 OJ 身份标识：`platform`（必填）、`id`（必填）、`url`（可选）。严格校验仅允许此三字段。 |
+| `[[source]]` | `table[]` | 否 | 外部 OJ 身份标识：`platform`（必填）、`id`（必填）、`url`（可选）、`difficulty`（可选，平台原生难度字符串，如 `"1600"` 或 `"入门"`；收入题库时自动写入）。 |
 | `[template-options.<tpl>]` | `table` | 否 | 单题级模板参数覆写，按模板 ID 命名空间隔离。 |
 
 ### 题目构建与导出字段（可选）
@@ -289,13 +287,14 @@ tags = ["dp"]
 
 ## 7. `training/skill-states.toml`（技能节点手动状态覆写）
 
-位于 `training/skill-states.toml`（可选）。记录用户在桌面端技能树检查器或 `xcpc training skill-set` 中设置的手动状态覆写，以原子写入持久化，绝不修改 `problem.toml`。仅保存非 `auto` 条目；将节点恢复为 `auto` 时会自动移除对应键。
+位于 `training/skill-states.toml`（可选）。记录用户在桌面端技能树检查器（单节点或领域批量标记）、`xcpc training skill-set` 或 `xcpc training domain-set` 中设置的手动状态覆写，以原子写入持久化，绝不修改 `problem.toml`。仅保存非 `auto` 条目；将节点恢复为 `auto` 时会自动移除对应键与时间戳。
 
 ### 字段说明
 
 | 字段 | 类型 | 必填 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `[states]` | `table` | 否 | `<node_id> = "learning" \| "proficient"` 映射表。`"learning"` 将未接触节点标记为「学习中」；`"proficient"` 表示手动自评「熟练」（实绩达标后自动转为实绩熟练）。`auto` 状态不写入本文件。 |
+| `[states]` | `table` | 否 | `<node_id> = "learning" \| "proficient"` 映射表。`"learning"` 将未接触节点标记为「学习中」；`"proficient"` 表示手动标记「熟练」（全局计入点亮、熟练计数与成就）。`auto` 状态不写入本文件。 |
+| `[marked_at]` | `table` | 否 | `<node_id> = "<RFC 3339>"` 映射表，记录每个手动覆写的标记时间，供成就达成日期回溯使用（缺省旧条目回退取文件修改时间）。 |
 
 ### 最小示例
 
@@ -304,6 +303,10 @@ tags = ["dp"]
 [states]
 bbst = "learning"
 dsu = "proficient"
+
+[marked_at]
+bbst = "2026-11-28T10:00:00Z"
+dsu = "2026-11-28T10:05:00Z"
 ```
 
 ---

@@ -23,7 +23,6 @@ export interface SkillTreeSummary {
   total_nodes: number;
   lit_nodes: number;
   proficient_nodes: number;
-  proven_proficient_nodes: number;
   familiar_nodes: number;
   novice_nodes: number;
   learning_nodes: number;
@@ -87,6 +86,9 @@ export interface ProblemSheetItemState {
   title: string;
   url?: string | null;
   rating?: number | null;
+  difficulty_label?: string | null;
+  difficulty_label_en?: string | null;
+  difficulty_color?: string | null;
   required: boolean;
   note?: LocalizedText | null;
   solved: boolean;
@@ -711,6 +713,8 @@ export interface SheetSectionGroup {
   name: string;
   sections: ProblemSheetSectionState[];
   completed: number;
+  solvedItems: number;
+  totalItems: number;
 }
 
 /**
@@ -737,6 +741,8 @@ export function groupSheetSections(
     name,
     sections: secs,
     completed: secs.filter((s) => s.completed).length,
+    solvedItems: secs.reduce((sum, s) => sum + s.solved_items, 0),
+    totalItems: secs.reduce((sum, s) => sum + s.total_items, 0),
   });
   if (!sections.some((sec) => domainOf(sec) !== undefined)) {
     return sections.length > 0 ? [make("", "", [...sections])] : [];
@@ -841,48 +847,24 @@ export function romanTier(tier: number): string {
 
 // ── Optimistic Manual Skill Status Update ───────────────────────────────────
 
-/**
- * Applies a manual status change optimistically so the UI responds in 1 frame before the
- * Rust Core returns the recomputed `TrainingProgression`.
- */
-export function applyOptimisticSkillStatus(
+function recomputeProgressionCounts(
   prog: TrainingProgression,
-  nodeId: string,
-  status: SkillManualStatus,
+  nextNodes: SkillNodeState[],
 ): TrainingProgression {
-  const nextNodes = prog.nodes.map((n) => {
-    if (n.id !== nodeId) return n;
-    let level: MasteryLevel = n.proven_level;
-    let selfAssessed = false;
-    if (status === "learning") {
-      level = "learning";
-    } else if (status === "proficient") {
-      level = "proficient";
-      selfAssessed = n.proven_level !== "proficient";
-    }
-    return {
-      ...n,
-      manual_status: status,
-      level,
-      self_assessed: selfAssessed,
-      recommended_next: level === "untouched" ? n.recommended_next : false,
-    };
-  });
-
   let lit = 0;
   let proficient = 0;
-  let provenProficient = 0;
   let familiar = 0;
   let novice = 0;
   let learning = 0;
+  let inferred = 0;
   let untouched = 0;
   for (const n of nextNodes) {
     if (isLitLevel(n.level)) lit += 1;
     if (n.level === "proficient") proficient += 1;
-    if (n.proven_level === "proficient") provenProficient += 1;
     if (n.level === "familiar") familiar += 1;
     if (n.level === "novice") novice += 1;
     if (n.level === "learning") learning += 1;
+    if (n.inferred) inferred += 1;
     if (n.level === "untouched") untouched += 1;
   }
 
@@ -904,13 +886,121 @@ export function applyOptimisticSkillStatus(
       ...prog.tree_summary,
       lit_nodes: lit,
       proficient_nodes: proficient,
-      proven_proficient_nodes: provenProficient,
       familiar_nodes: familiar,
       novice_nodes: novice,
       learning_nodes: learning,
+      inferred_nodes: inferred,
       untouched_nodes: untouched,
     },
   };
+}
+
+/**
+ * Applies a manual status change optimistically so the UI responds in 1 frame before the
+ * Rust Core returns the recomputed `TrainingProgression`.
+ */
+export function applyOptimisticSkillStatus(
+  prog: TrainingProgression,
+  nodeId: string,
+  status: SkillManualStatus,
+): TrainingProgression {
+  const nextNodes = prog.nodes.map((n) => {
+    if (n.id !== nodeId) return n;
+    let level: MasteryLevel = n.proven_level;
+    let selfAssessed = false;
+    let inferred = n.inferred;
+    if (status === "learning") {
+      level = "learning";
+      inferred = false;
+    } else if (status === "proficient") {
+      level = "proficient";
+      selfAssessed = n.proven_level !== "proficient";
+      inferred = false;
+    }
+    return {
+      ...n,
+      manual_status: status,
+      level,
+      self_assessed: selfAssessed,
+      inferred,
+      recommended_next: level === "untouched" ? n.recommended_next : false,
+    };
+  });
+
+  return recomputeProgressionCounts(prog, nextNodes);
+}
+
+/**
+ * Applies a domain-wide manual status change optimistically (Phase 8E A-7).
+ */
+export function applyOptimisticDomainSkillStatus(
+  prog: TrainingProgression,
+  domainId: string,
+  status: SkillManualStatus,
+): TrainingProgression {
+  const nextNodes = prog.nodes.map((n) => {
+    if (n.domain !== domainId) return n;
+    if (status === "proficient") {
+      if (n.level === "proficient") return n;
+      return {
+        ...n,
+        manual_status: "proficient" as const,
+        level: "proficient" as const,
+        self_assessed: n.proven_level !== "proficient",
+        inferred: false,
+        recommended_next: false,
+      };
+    }
+    if (status === "auto") {
+      return {
+        ...n,
+        manual_status: "auto" as const,
+        level: n.proven_level,
+        self_assessed: false,
+      };
+    }
+    return {
+      ...n,
+      manual_status: status,
+      level: "learning" as const,
+      self_assessed: false,
+      inferred: false,
+      recommended_next: false,
+    };
+  });
+  return recomputeProgressionCounts(prog, nextNodes);
+}
+
+/**
+ * Finds the nearest downstream proven (familiar or proficient) skill node that triggered
+ * inference for `nodeId`, so the inspector can show "由「X」推断" (Phase 8E A-8).
+ */
+export function findInferredSourceNode(
+  allNodes: readonly SkillNodeState[],
+  nodeId: string,
+): SkillNodeState | undefined {
+  const childrenMap = new Map<string, SkillNodeState[]>();
+  for (const n of allNodes) {
+    for (const pre of n.prereqs) {
+      const list = childrenMap.get(pre);
+      if (list) list.push(n);
+      else childrenMap.set(pre, [n]);
+    }
+  }
+  const visited = new Set<string>([nodeId]);
+  const queue: string[] = [nodeId];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const child of childrenMap.get(cur) ?? []) {
+      if (visited.has(child.id)) continue;
+      visited.add(child.id);
+      if (child.proven_level === "familiar" || child.proven_level === "proficient") {
+        return child;
+      }
+      queue.push(child.id);
+    }
+  }
+  return undefined;
 }
 
 /** Builds a SubmissionsFilter when drilling down from a skill node inspector to Submissions tab. */

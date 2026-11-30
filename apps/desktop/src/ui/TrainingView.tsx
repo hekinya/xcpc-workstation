@@ -39,6 +39,7 @@ import {
   fetchTrainingProgression,
   markTrainingAchievementsSeen,
   ProgressionLoadError,
+  setTrainingDomainSkillStatus,
   setTrainingSkillStatus,
   showNewlyUnlockedAchievementsToast,
   toggleProblemSheetItemAc,
@@ -48,6 +49,7 @@ import {
   type UpsertSheetSectionPayload,
 } from "./training/progressionBridge";
 import {
+  applyOptimisticDomainSkillStatus,
   applyOptimisticSkillStatus,
   drilldownFromSkillNode,
   type ConfigFileIssue,
@@ -114,6 +116,12 @@ export interface TrainingViewProps {
   fetchProgression?: (preset?: string | null) => TrainingProgression | Promise<TrainingProgression | undefined> | undefined;
   setSkillStatus?: (
     nodeId: string,
+    status: SkillManualStatus,
+  ) =>
+    | { ok: boolean; data?: TrainingProgression; error?: string }
+    | Promise<{ ok: boolean; data?: TrainingProgression; error?: string }>;
+  setDomainSkillStatus?: (
+    domainId: string,
     status: SkillManualStatus,
   ) =>
     | { ok: boolean; data?: TrainingProgression; error?: string }
@@ -188,6 +196,8 @@ export function TrainingView(props: TrainingViewProps) {
   const manualLogOpen = signal(false);
   const syncing = signal(false);
   const reloadTick = signal(0);
+  const viewWidth = signal(1120);
+  const isNarrowToolbar = computed(() => viewWidth() < 960);
   let progressionReqSeq = 0;
   let pendingNotifyNew = false;
   let lastHandledRouteSeq = 0;
@@ -452,6 +462,24 @@ export function TrainingView(props: TrainingViewProps) {
     const run = props.setSkillStatus
       ? Promise.resolve(props.setSkillStatus(nodeId, status))
       : setTrainingSkillStatus(nodeId, status);
+    void run.then((res) => {
+      if (res.ok && res.data) {
+        applyProgressionData(res.data);
+      } else if (!res.ok) {
+        if (prev) progression.set(prev);
+        if (res.error) showToast({ tone: "issues", text: res.error });
+      }
+    });
+  };
+
+  const handleSetDomainSkillStatus = (domainId: string, status: SkillManualStatus) => {
+    const prev = progression();
+    if (prev) {
+      progression.set(applyOptimisticDomainSkillStatus(prev, domainId, status));
+    }
+    const run = props.setDomainSkillStatus
+      ? Promise.resolve(props.setDomainSkillStatus(domainId, status))
+      : setTrainingDomainSkillStatus(domainId, status);
     void run.then((res) => {
       if (res.ok && res.data) {
         applyProgressionData(res.data);
@@ -759,8 +787,8 @@ export function TrainingView(props: TrainingViewProps) {
     tab.set("submissions");
   };
 
-  const handleDrilldownBucket = (bucket: DifficultyBucket) => {
-    applyDrilldown(drilldownFromBucket(bucket));
+  const handleDrilldownBucket = (bucket: DifficultyBucket, platform?: string) => {
+    applyDrilldown(drilldownFromBucket(bucket, platform));
   };
 
   const handleDrilldownTag = (tag: string, minRating: number | null) => {
@@ -858,6 +886,11 @@ export function TrainingView(props: TrainingViewProps) {
   return (
     <View
       testID="training-view"
+      onLayout={(e) => {
+        if (e.bounds.size.width > 0 && Math.abs(e.bounds.size.width - viewWidth()) > 1) {
+          viewWidth.set(e.bounds.size.width);
+        }
+      }}
       style={{ flex: 1, height: "100%", minHeight: 0, overflow: "hidden", flexDirection: "column" }}
       class="bg-card"
     >
@@ -867,17 +900,17 @@ export function TrainingView(props: TrainingViewProps) {
           items={tabItems()}
           value={tab()}
           onChange={(next) => tab.set(next)}
-          itemWidth={isEn() ? 92 : 80}
+          autoWidth
           underline
         />
         <Spacer />
-        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], flexShrink: 0 }}>
           <If when={tab() === "overview" && !showingOnboarding()}>
             <Segmented
               items={windowItems()}
               value={windowVal()}
               onChange={(w) => windowVal.set(w)}
-              itemWidth={68}
+              autoWidth
             />
           </If>
 
@@ -897,7 +930,7 @@ export function TrainingView(props: TrainingViewProps) {
                     class={`border border-border bg-card hover:bg-muted active:bg-accent ${FOCUS_RING}`}
                     style={{
                       height: CONTROL.md,
-                      maxWidth: 180,
+                      maxWidth: isNarrowToolbar() ? 120 : 180,
                       paddingLeft: SPACE[8],
                       paddingRight: SPACE[8],
                       borderRadius: RADIUS.sm,
@@ -924,7 +957,7 @@ export function TrainingView(props: TrainingViewProps) {
               onChange={(sub) => {
                 progressionSubTab.set(sub);
               }}
-              itemWidth={isEn() ? 104 : 76}
+              autoWidth
             />
           </If>
 
@@ -952,7 +985,8 @@ export function TrainingView(props: TrainingViewProps) {
           <If when={!showingOnboarding()}>
             <Btn
               testID="training-manual-log-btn"
-              label={t("training.manualLog.button")}
+              label={isNarrowToolbar() ? undefined : t("training.manualLog.button")}
+              tooltip={isNarrowToolbar() ? tip(t("training.manualLog.button"), undefined, "bottom") : undefined}
               icon="plus"
               variant="primary"
               disabled={readOnly()}
@@ -1015,6 +1049,7 @@ export function TrainingView(props: TrainingViewProps) {
               onSelectDomain={(domId) => selectedDomainId.set(domId)}
               onSelectNode={(nodeId) => selectedNodeId.set(nodeId)}
               onSetNodeStatus={handleSetSkillStatus}
+              onSetDomainStatus={handleSetDomainSkillStatus}
               onToggleSheetItemAc={handleToggleSheetItemAc}
               onIngestSheetItem={handleIngestSheetItem}
               onOpenSheetSection={openSheetSection}

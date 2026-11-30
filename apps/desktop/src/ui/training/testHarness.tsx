@@ -8,10 +8,10 @@ import { languagePref } from "../i18n";
 import { TrainingView } from "../TrainingView";
 import { setOjPlatformsMetadata } from "./difficultyState";
 import { DifficultyTrendCard } from "./DifficultyTrendCard";
-import { OnboardingEmptyState } from "./OnboardingEmptyState";
 import { OverviewTab } from "./OverviewTab";
 import { ProgressionLoadError } from "./progressionBridge";
 import {
+  applyOptimisticDomainSkillStatus,
   applyOptimisticSkillStatus,
   type SkillManualStatus,
   type TrainingProgression,
@@ -230,7 +230,6 @@ function makeSampleProgression(): TrainingProgression {
       total_nodes: 4,
       lit_nodes: 2,
       proficient_nodes: 1,
-      proven_proficient_nodes: 1,
       familiar_nodes: 1,
       novice_nodes: 0,
       learning_nodes: 0,
@@ -620,6 +619,10 @@ function TrainingTestHarness() {
               liveProgression = applyOptimisticSkillStatus(liveProgression, nodeId, status);
               return { ok: true, data: liveProgression };
             }}
+            setDomainSkillStatus={(domainId: string, status: SkillManualStatus) => {
+              liveProgression = applyOptimisticDomainSkillStatus(liveProgression, domainId, status);
+              return { ok: true, data: liveProgression };
+            }}
             markAchievementsSeen={() => {
               markedSeenCount.set(markedSeenCount() + 1);
               liveProgression = {
@@ -770,8 +773,6 @@ function TrainingTestHarness() {
               },
             },
           ]);
-          const priorityLog = signal<string>("");
-          const savedHandleLog = signal<string>("");
           const nativePage: SubmissionsPage = {
             total: 1,
             offset: 0,
@@ -800,12 +801,6 @@ function TrainingTestHarness() {
           };
           return (
             <View style={{ flex: 1, height: "100%", minHeight: 0, overflow: "hidden", flexDirection: "column", gap: SPACE[8] }}>
-              <Text testID="harness-priority-log" style={{ fontSize: FONT_SIZE.micro }} class="text-foreground">
-                {priorityLog()}
-              </Text>
-              <Text testID="harness-handle-log" style={{ fontSize: FONT_SIZE.micro }} class="text-foreground">
-                {savedHandleLog()}
-              </Text>
               <DifficultyTrendCard
                 points={[]}
                 platformDifficulty={[
@@ -826,31 +821,6 @@ function TrainingTestHarness() {
                 onFilterChange={(next) => filter.set(next)}
                 onPageChange={() => {}}
                 onReload={() => {}}
-                onSetPriorityOverride={(plat, key, prio) => {
-                  priorityLog.set(`set:${plat}:${key}:${prio}`);
-                  return { ok: true };
-                }}
-                onResetPriorityOverride={(plat, key) => {
-                  priorityLog.set(`reset:${plat}:${key}`);
-                  return { ok: true };
-                }}
-              />
-              <OnboardingEmptyState
-                sources={[
-                  {
-                    id: "luogu",
-                    name: "洛谷",
-                    handle: "",
-                    handlePlaceholder: "输入 UID、用户名或主页链接",
-                    handlePlaceholderEn: "Enter UID, username or profile URL",
-                  },
-                ]}
-                onAccountConfigured={() => {}}
-                verifyPlugin={async (_id, _h) => ({ ok: true, handle: "12345", message: "ok" })}
-                setSyncHandle={(id, h) => {
-                  savedHandleLog.set(`saved:${id}:${h}`);
-                  return { ok: true };
-                }}
               />
             </View>
           );

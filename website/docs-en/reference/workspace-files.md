@@ -7,8 +7,6 @@ title: Configuration File Reference
 XCPC Workstation uses an **open directory as the single source of truth**. All workspace settings, problem metadata, contest definitions, Algorithm Snippets, and Team Reference Document (TRD) handbooks are stored as standard TOML files suited for Git version control and manual review.
 
 > **Preserving unknown fields and comments**: All Core writes to `workspace.toml`, `problem.toml`, `contest.toml`, `snippet.toml`, and `trd.toml` perform semantic in-place edits with `toml_edit` and atomic persistence (temporary file + rename). Hand-written comments and custom unknown fields are preserved when files are edited through the desktop app, CLI, or MCP.
->
-> Exception: `[[source]]` entries in `problem.toml` enforce `deny_unknown_fields` and accept only `platform`, `id`, and `url`.
 
 ---
 
@@ -51,11 +49,11 @@ Located at `problems/<slug>/problem.toml`. The directory name `<slug>` is the pe
 | :--- | :--- | :--- | :--- |
 | `title` | `string` | Yes | Problem title. |
 | `group` | `string` | No | Name of the persistent problem group. |
-| `rating` | `integer` | No | Problem difficulty rating (non-negative integer). |
+| `rating` | `integer` | No | Problem difficulty rating (non-negative integer, reserved for problem authors; left unset when ingesting from external OJs). |
 | `tags` | `string[]` | No | List of algorithm or topic tags. |
 | `author` | `string` | No | Author attribution. |
 | `[limits]` | `table` | No | Time, memory, and file I/O limits: `time` (e.g. `"1s"`), `memory` (e.g. `"256MB"`), `input`, `output` (omit or leave empty for standard I/O). |
-| `[[source]]` | `table[]` | No | External OJ identifiers: `platform` (required), `id` (required), `url` (optional). Strictly validated to allow only these three fields. |
+| `[[source]]` | `table[]` | No | External OJ identifiers: `platform` (required), `id` (required), `url` (optional), and `difficulty` (optional platform-native difficulty string such as `"1600"` or `"入门"`, populated automatically on OJ ingestion). |
 | `[template-options.<tpl>]` | `table` | No | Per-problem template option overrides, namespaced by template ID. |
 
 ### Problem Authoring & Export Fields (Optional)
@@ -289,13 +287,14 @@ tags = ["dp"]
 
 ## 7. `training/skill-states.toml` (Manual Skill Node Overrides)
 
-Located at `training/skill-states.toml` (optional). Stores manual status overrides set in the desktop skill tree inspector or via `xcpc training skill-set`, written atomically without modifying `problem.toml`. Only non-`auto` entries are persisted; setting a node back to `auto` removes its key.
+Located at `training/skill-states.toml` (optional). Stores manual status overrides set in the desktop skill tree inspector (single node or batch domain action), via `xcpc training skill-set`, or via `xcpc training domain-set`, written atomically without modifying `problem.toml`. Only non-`auto` entries are persisted; setting a node back to `auto` removes both its status and timestamp entries.
 
 ### Fields
 
 | Field | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `[states]` | `table` | No | Map of `<node_id> = "learning" \| "proficient"`. `"learning"` marks an untouched node as actively in progress; `"proficient"` marks a self-assessed proficient node (automatically upgraded to proven proficient once solves/sheets qualify). `auto` entries are omitted. |
+| `[states]` | `table` | No | Map of `<node_id> = "learning" \| "proficient"`. `"learning"` marks an untouched node as actively in progress; `"proficient"` marks a manually set proficient node (counted globally toward lit/proficient totals and achievements). `auto` entries are omitted. |
+| `[marked_at]` | `table` | No | Map of `<node_id> = "<RFC 3339>"` recording when each manual override was set, used for deterministic achievement unlock-date backtracking (legacy entries without a timestamp fall back to the file mtime). |
 
 ### Minimal Example
 
@@ -304,6 +303,10 @@ Located at `training/skill-states.toml` (optional). Stores manual status overrid
 [states]
 bbst = "learning"
 dsu = "proficient"
+
+[marked_at]
+bbst = "2026-11-28T10:00:00Z"
+dsu = "2026-11-28T10:05:00Z"
 ```
 
 ---

@@ -1,18 +1,27 @@
-// Settings -> Plugins management view (Phase 4 UX overhaul):
-// Two clean sections — "OJ 账号" (handle input with inline auto-verify/save slot,
-// sync controls with Toast feedback) and "工具与扩展" (clean plugin list, single
-// "安装插件…" menu, developer actions tucked into ⋯ overflow menus).
+// Settings -> Plugins management view (Phase 4 UX overhaul + Phase 8E-UI convergence):
+// Two clean sections — "OJ 账号" (shared OjAccountsCard with inline handle verify + auto-sync
+// + "添加 OJ…" picker, sync controls with single-slot Toast feedback; default priority UI removed)
+// and "工具与扩展" (clean tool/extension list, "安装插件…" filtering out oj_source plugins).
 
-import { colorScheme, computed, effect, signal, Text, View } from "nsh";
-import { Input, Switch } from "nsh/base";
-import type { PluginSummaryJs, PluginsOverviewJs } from "xcpc-workstation/native";
-import { t, type MessageKey } from "./i18n";
+import { computed, effect, signal, Text, View } from "nsh";
+import { Switch } from "nsh/base";
+import type { PluginsOverviewJs } from "xcpc-workstation/native";
+import { t } from "./i18n";
 import { Icon } from "./Icon";
-import { Btn, DelayedSpinner, FOCUS_RING, tip, TruncText } from "./kit";
+import { Btn, tip } from "./kit";
 import { Section, SectionEmpty, SectionRow } from "./layout";
 import { AppMenu, MoreTrigger, type MenuEntry } from "./Menu";
 import { DialogHeader, Modal } from "./Modal";
-import { openOjWebLoginWindow } from "./ojWebSession";
+import {
+  CredentialRows,
+  isOverridesBuiltin,
+  isPendingTrust,
+  OjAccountsCard,
+  PluginBadges,
+  pluginDescription,
+  presentSyncReportToast,
+  type ExtendedPluginSummary,
+} from "./OjAccountsCard";
 import { PluginRepoBrowserModal } from "./PluginRepoBrowserModal";
 import { PluginTrustModal } from "./PluginTrustModal";
 import {
@@ -22,134 +31,13 @@ import {
   pluginsRevision,
   preview,
   refresh,
-  refreshOjPlatformsMetadata,
   refreshPluginsOverview,
   setGlobalLastSyncedAt,
 } from "./store";
-import { MONO } from "./theme";
 import { showToast } from "./Toast";
 import { formatPluginError } from "./tools/pluginErrors";
-import {
-  localizedTierLabel,
-  parseJsonOpt,
-  readableNativeColor,
-  resolveHandlePlaceholder,
-  type DifficultySpec,
-  type OjMetaSpec,
-} from "./training/difficulty";
-import { ojPlatformsMetadataMap } from "./training/difficultyState";
-import { isEn, zhEn } from "./training/locale";
-
-import { CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE } from "./tokens";
-type ExtendedPluginSummary = PluginSummaryJs & {
-  pendingTrust?: boolean;
-  overridesBuiltin?: boolean;
-  hasNetwork?: boolean;
-};
-
-function isOverridesBuiltin(p: ExtendedPluginSummary): boolean {
-  return Boolean(p.overridesBuiltin || p.origin === "local_override");
-}
-
-function hasNetworkAccess(p: ExtendedPluginSummary): boolean {
-  return Boolean(p.hasNetwork || (p.domains && p.domains.length > 0));
-}
-
-function isPendingTrust(p: ExtendedPluginSummary): boolean {
-  return Boolean(p.pendingTrust);
-}
-
-function PluginBadges(props: { plugin: ExtendedPluginSummary; hideBuiltinNetwork?: boolean }) {
-  const p = () => props.plugin;
-  const showNetworkBadge = () =>
-    hasNetworkAccess(p()) && !(props.hideBuiltinNetwork && p().origin === "builtin");
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: SPACE[4] }}>
-      <If when={Boolean(p().isLinked)}>
-        <View
-          testID={`plugin-badge-linked-${p().id}`}
-          class="bg-muted border border-border"
-          style={{ paddingLeft: SPACE[4], paddingRight: SPACE[4], paddingTop: SPACE[2], paddingBottom: SPACE[2], borderRadius: RADIUS.xs }}
-          tooltip={p().linkTarget ? tip(p().linkTarget!) : undefined}
-        >
-          <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold }} class="text-secondary-foreground">
-            {t("tools.devLink")}
-          </Text>
-        </View>
-      </If>
-      <If when={isOverridesBuiltin(p())}>
-        <View
-          testID={`plugin-badge-override-${p().id}`}
-          class="bg-muted border border-border"
-          style={{ paddingLeft: SPACE[4], paddingRight: SPACE[4], paddingTop: SPACE[2], paddingBottom: SPACE[2], borderRadius: RADIUS.xs }}
-        >
-          <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold }} class="text-secondary-foreground">
-            {zhEn("覆写内置", "Overrides built-in")}
-          </Text>
-        </View>
-      </If>
-      <If when={showNetworkBadge()}>
-        <View
-          testID={`plugin-badge-network-${p().id}`}
-          class="bg-muted border border-border"
-          style={{ paddingLeft: SPACE[4], paddingRight: SPACE[4], paddingTop: SPACE[2], paddingBottom: SPACE[2], borderRadius: RADIUS.xs }}
-          tooltip={p().domains.length > 0 ? tip(p().domains.join(", ")) : undefined}
-        >
-          <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold }} class="text-secondary-foreground">
-            {zhEn("联网", "Network")}
-          </Text>
-        </View>
-      </If>
-      <If when={Boolean(p().capabilities?.includes("template"))}>
-        <View
-          testID={`plugin-badge-template-${p().id}`}
-          class="bg-muted border border-border"
-          style={{ paddingLeft: SPACE[4], paddingRight: SPACE[4], paddingTop: SPACE[2], paddingBottom: SPACE[2], borderRadius: RADIUS.xs }}
-        >
-          <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold }} class="text-secondary-foreground">
-            {zhEn("排版模板", "Template")}
-          </Text>
-        </View>
-      </If>
-      <If when={Boolean(p().workspaceWrite)}>
-        <View
-          testID={`plugin-badge-ws-write-${p().id}`}
-          class="bg-muted border border-border"
-          style={{ paddingLeft: SPACE[4], paddingRight: SPACE[4], paddingTop: SPACE[2], paddingBottom: SPACE[2], borderRadius: RADIUS.xs }}
-        >
-          <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold }} class="text-secondary-foreground">
-            {zhEn("工作区写入", "Workspace write")}
-          </Text>
-        </View>
-      </If>
-      <If when={isPendingTrust(p())}>
-        <View
-          testID={`plugin-badge-untrusted-${p().id}`}
-          class="bg-muted border border-destructive/40"
-          style={{ paddingLeft: SPACE[4], paddingRight: SPACE[4], paddingTop: SPACE[2], paddingBottom: SPACE[2], borderRadius: RADIUS.xs }}
-        >
-          <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold }} class="text-destructive">
-            {zhEn("待信任", "Untrusted")}
-          </Text>
-        </View>
-      </If>
-    </View>
-  );
-}
-
-const INPUT_CLASS =
-  "h-8 px-2.5 rounded-md border border-border bg-card text-[12.5px] text-foreground placeholder:text-muted-foreground focus:ring-1 focus:ring-inset focus:ring-ring transition-colors";
-
-const BUILTIN_DESC_KEYS: Record<string, MessageKey> = {
-  codeforces: "settings.plugins.desc.codeforces",
-  atcoder: "settings.plugins.desc.atcoder",
-};
-
-function pluginDescription(plugin: PluginSummaryJs): string {
-  const key = BUILTIN_DESC_KEYS[plugin.id];
-  if (key && plugin.origin === "builtin") return t(key);
-  return plugin.description.trim();
-}
+import { zhEn } from "./training/locale";
+import { FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, SPACE } from "./tokens";
 
 function formatSyncTime(iso?: string | null): string {
   if (!iso) return t("settings.plugins.neverSynced");
@@ -157,737 +45,6 @@ function formatSyncTime(iso?: string | null): string {
   if (Number.isNaN(d.getTime())) return iso;
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function CredentialRows(props: { plugin: PluginSummaryJs; onReload: () => void }) {
-  const p = () => props.plugin;
-  const credDrafts = signal<Record<string, string>>({});
-  const credSavedKey = signal<string | undefined>(undefined);
-
-  const saveCredential = (key: string) => {
-    const val = credDrafts()[key] ?? "";
-    const res = preview.setPluginCredential(p().id, key, val);
-    if (res.ok) {
-      credDrafts.set({ ...credDrafts(), [key]: "" });
-      credSavedKey.set(key);
-      setTimeout(() => {
-        if (credSavedKey() === key) credSavedKey.set(undefined);
-      }, 1600);
-      props.onReload();
-    } else if (res.error) {
-      showToast({ tone: "issues", text: res.error });
-    }
-  };
-
-  return (
-    <If when={p().credentials.length > 0}>
-      <View style={{ gap: SPACE[6] }}>
-        <Each of={p().credentials} key={(c) => c.name}>
-          {(cred) => {
-            const key = cred().name;
-            const val = () => credDrafts()[key] ?? "";
-            return (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
-                <TruncText
-                  style={{ fontSize: FONT_SIZE.caption, width: 72, flexShrink: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
-                  class="text-secondary-foreground"
-                >
-                  {cred().label}
-                </TruncText>
-                <Input
-                  class={INPUT_CLASS}
-                  style={{ flex: 1 }}
-                  masked={cred().secret}
-                  value={val()}
-                  placeholder={
-                    cred().hasValue
-                      ? t("settings.plugins.credentialSetPlaceholder")
-                      : cred().placeholder || t("settings.plugins.credentialEmptyPlaceholder")
-                  }
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  submitBehavior="blurAndSubmit"
-                  onChange={(e) => credDrafts.set({ ...credDrafts(), [key]: e.value })}
-                  onSubmit={() => saveCredential(key)}
-                  onBlur={() => {
-                    if (val().length > 0) saveCredential(key);
-                  }}
-                />
-                <View
-                  style={{
-                    width: 22,
-                    height: 22, // token-exempt: compact inline icon box
-                    alignItems: "center",
-                    justifyContent: "center",
-                    flexShrink: 0,
-                  }}
-                >
-                  <If when={credSavedKey() === key}>
-                    <Icon name="check" size="sm" tone="chart-2" />
-                  </If>
-                </View>
-              </View>
-            );
-          }}
-        </Each>
-      </View>
-    </If>
-  );
-}
-
-/** Section 1 row: one OJ platform with handle input, inline fixed-width verify status slot, fixed error slot, switch, and ⋯ menu. */
-const OJ_LABEL_COL_OFFSET = 210 + SPACE[12];
-
-function OjAccountRow(props: {
-  plugin: ExtendedPluginSummary;
-  first?: boolean;
-  onReload: () => void;
-  onRequestTrust: (plugin: ExtendedPluginSummary) => void;
-  onUnlinkOrRevert: (plugin: ExtendedPluginSummary) => void;
-  onRequestUninstall: (plugin: ExtendedPluginSummary) => void;
-}) {
-  const p = () => props.plugin;
-  const handleDraft = signal(p().handle ?? "");
-  const verifying = signal(false);
-  const verifyStatus = signal<{ ok: boolean; text: string } | undefined>(undefined);
-  let lastCommitted = (p().handle ?? "").trim();
-  let lastFailedDraft: string | undefined;
-
-  // Keep unedited handleDraft in sync when an account is updated externally (e.g. Training onboarding).
-  effect(() => {
-    const incomingRaw = p().handle ?? "";
-    const incoming = incomingRaw.trim();
-    if (incoming !== lastCommitted) {
-      if (handleDraft().trim() === lastCommitted) {
-        handleDraft.set(incomingRaw);
-        verifyStatus.set(undefined);
-        lastFailedDraft = undefined;
-      }
-      lastCommitted = incoming;
-    }
-  });
-
-  const toggleEnabled = (next: boolean) => {
-    const res = preview.setPluginEnabled(p().id, next);
-    if (res.ok) {
-      props.onReload();
-    } else if (res.error) {
-      showToast({ tone: "issues", text: res.error });
-    }
-  };
-
-  const exportBuiltin = () => {
-    const res = preview.exportBuiltinPlugin(p().id);
-    if (res.ok) {
-      showToast({ tone: "success", text: t("settings.plugins.exported") });
-      props.onReload();
-    } else if (res.error) {
-      showToast({ tone: "issues", text: res.error });
-    }
-  };
-
-  const commitAndVerify = async (force = false) => {
-    if (verifying()) return;
-    const trimmed = handleDraft().trim();
-    if (!force && (trimmed === lastCommitted || trimmed === lastFailedDraft)) return;
-
-    if (trimmed.length === 0) {
-      const saveRes = preview.setSyncHandle(p().id, "");
-      if (!saveRes.ok) {
-        if (saveRes.error) showToast({ tone: "issues", text: saveRes.error });
-        return;
-      }
-      lastCommitted = "";
-      lastFailedDraft = undefined;
-      verifyStatus.set(undefined);
-      props.onReload();
-      return;
-    }
-
-    verifying.set(true);
-    try {
-      // Verify the candidate handle BEFORE saving to sync_config.json so invalid handles are never persisted.
-      const res = await preview.verifyPlugin(p().id, trimmed);
-      if (res.ok) {
-        const normalized = res.handle?.trim() || trimmed;
-        const saveRes = preview.setSyncHandle(p().id, normalized);
-        if (!saveRes.ok) {
-          if (saveRes.error) showToast({ tone: "issues", text: saveRes.error });
-          return;
-        }
-        handleDraft.set(normalized);
-        lastCommitted = normalized;
-        lastFailedDraft = undefined;
-        verifyStatus.set({
-          ok: true,
-          text: res.message || t("settings.plugins.verifyOk"),
-        });
-        props.onReload();
-      } else {
-        lastFailedDraft = trimmed;
-        verifyStatus.set({
-          ok: false,
-          text: res.error || res.message || t("settings.plugins.verifyFailed"),
-        });
-      }
-    } catch (err) {
-      lastFailedDraft = trimmed;
-      verifyStatus.set({
-        ok: false,
-        text: err instanceof Error ? err.message : t("settings.plugins.verifyFailed"),
-      });
-    } finally {
-      verifying.set(false);
-    }
-  };
-
-  const errorText = () => {
-    const st = verifyStatus();
-    if (st && !st.ok) return st.text;
-    if (st && st.ok) return undefined;
-    return p().lastError || undefined;
-  };
-
-  const moreEntries = (): MenuEntry[] => {
-    const items: MenuEntry[] = [];
-    if (handleDraft().trim().length > 0) {
-      items.push({
-        id: "verify",
-        label: t("settings.plugins.reverify"),
-        icon: "rotateCcw",
-        disabled: verifying(),
-      });
-    }
-    if (p().origin === "builtin") {
-      items.push({
-        id: "export",
-        label: t("settings.plugins.exportLocalCopy"),
-        icon: "copy",
-      });
-    }
-    if (p().isLinked) {
-      items.push({
-        id: "unlink",
-        label: zhEn("取消开发链接", "Unlink dev plugin"),
-        icon: "x",
-      });
-    } else if (isOverridesBuiltin(p())) {
-      items.push({
-        id: "revert",
-        label: zhEn("恢复内置版本", "Restore built-in"),
-        icon: "rotateCcw",
-      });
-    } else if (p().origin === "local") {
-      items.push({
-        id: "uninstall",
-        label: zhEn("卸载", "Uninstall"),
-        icon: "trash",
-        destructive: true,
-      });
-    }
-    return items;
-  };
-
-  const desc = () => pluginDescription(p());
-  const ojMeta = () => parseJsonOpt<OjMetaSpec>(p().ojJson);
-  const webLogin = () => ojMeta()?.web_login ?? null;
-  const manualCredsOpen = signal(false);
-  const hasManualCred = () => p().credentials.some((c) => c.hasValue);
-  const handlePlaceholder = () =>
-    resolveHandlePlaceholder(ojMeta(), isEn(), t("settings.plugins.handlePlaceholder"));
-
-  const startWebLogin = () => {
-    const wl = webLogin();
-    if (!wl) return;
-    const opened = openOjWebLoginWindow({
-      pluginId: p().id,
-      pluginName: p().name,
-      webLogin: wl,
-      currentHandle: handleDraft().trim(),
-      onComplete: ({ extractedHandle }) => {
-        if (extractedHandle && handleDraft().trim().length === 0) {
-          handleDraft.set(extractedHandle);
-        }
-        props.onReload();
-        showToast({ tone: "success", text: zhEn("网页登录已就绪", "Web sign-in ready") });
-        if (handleDraft().trim().length > 0) {
-          void commitAndVerify(true);
-        }
-      },
-    });
-    if (!opened) {
-      showToast({
-        tone: "issues",
-        text: zhEn("当前环境不支持内置网页登录，请展开手动 Cookie 填写。", "Built-in web sign-in is unavailable here; use manual Cookie instead."),
-      });
-    }
-  };
-
-  const signOutWebLogin = () => {
-    const res = preview.setPluginWebLoggedIn(p().id, false);
-    if (res.ok) {
-      props.onReload();
-      showToast({ tone: "info", text: zhEn("已退出网页登录", "Signed out of web session") });
-    } else if (res.error) {
-      showToast({ tone: "issues", text: res.error });
-    }
-  };
-
-  return (
-    <View
-      style={{
-        paddingTop: SPACE[12],
-        paddingBottom: SPACE[8],
-        paddingLeft: SPACE[12],
-        paddingRight: SPACE[12],
-        gap: SPACE[6],
-        borderTopWidth: props.first ? 0 : 1,
-      }}
-      class="border-border"
-    >
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: SPACE[12] }}>
-        <View style={{ width: 210, minHeight: 32, justifyContent: "center", flexShrink: 0, gap: SPACE[2] }}>
-          <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: SPACE[6] }}>
-            <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
-              {p().name}
-            </Text>
-            <PluginBadges plugin={p()} hideBuiltinNetwork />
-          </View>
-          <If when={desc().length > 0}>
-            <TruncText
-              style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption, numberOfLines: 1, textOverflow: "ellipsis" }}
-              class="text-muted-foreground"
-            >
-              {desc()}
-            </TruncText>
-          </If>
-        </View>
-
-        {/* Handle input + fixed-height single-line error slot beneath it (zero vertical shift) */}
-        <View style={{ flex: 1, minWidth: 0, gap: SPACE[4] }}>
-          <View
-            style={{
-              height: CONTROL.lg,
-              borderRadius: RADIUS.sm,
-              borderWidth: 1,
-              flexDirection: "row",
-              alignItems: "center",
-              paddingLeft: SPACE[12],
-              paddingRight: SPACE[4],
-              gap: SPACE[4],
-            }}
-            class="border-border bg-card focus-within:border-primary focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring transition-colors"
-          >
-            <Input
-              testID={`oj-handle-${p().id}`}
-              class="bg-transparent text-foreground placeholder:text-muted-foreground"
-              style={{ flex: 1, height: CONTROL.md, fontSize: FONT_SIZE.caption }}
-              value={handleDraft()}
-              placeholder={handlePlaceholder()}
-              autoCapitalize="none"
-              autoCorrect={false}
-              submitBehavior="blurAndSubmit"
-              onChange={(e) => {
-                handleDraft.set(e.value);
-                lastFailedDraft = undefined;
-                if (verifyStatus() !== undefined) verifyStatus.set(undefined);
-              }}
-              onSubmit={() => void commitAndVerify(true)}
-              onBlur={() => void commitAndVerify(false)}
-            />
-            <View
-              testID={`oj-status-${p().id}`}
-              tooltip={verifyStatus() ? tip(verifyStatus()!.text) : undefined}
-              style={{
-                width: 22,
-                height: 22, // token-exempt: compact inline icon box
-                alignItems: "center",
-                justifyContent: "center",
-                flexShrink: 0,
-              }}
-            >
-              <If when={verifying()}>
-                <DelayedSpinner active={true} size={13} />
-              </If>
-              <If when={!verifying() && verifyStatus() !== undefined}>
-                <Icon
-                  name={verifyStatus()?.ok ? "check" : "circleAlert"}
-                  size="sm"
-                  tone={verifyStatus()?.ok ? "chart-2" : "destructive"}
-                />
-              </If>
-            </View>
-          </View>
-          <View style={{ height: 16, justifyContent: "center" }}>
-            <If when={!!errorText()}>
-              <TruncText
-                testID={`oj-error-${p().id}`}
-                style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption, numberOfLines: 1, textOverflow: "ellipsis" }}
-                class="text-destructive"
-                tooltip={tip(errorText()!)}
-              >
-                {errorText()}
-              </TruncText>
-            </If>
-          </View>
-        </View>
-
-        <View style={{ height: CONTROL.lg, flexDirection: "row", alignItems: "center", gap: SPACE[8], flexShrink: 0 }}>
-          <If
-            when={isPendingTrust(p())}
-            else={
-              <Switch
-                checked={p().enabled}
-                onChange={(e) => toggleEnabled(e.checked)}
-                trackClass="w-8 h-[18px] rounded-full bg-input checked:bg-primary transition-colors duration-[120ms]"
-                thumbClass="size-[14px] m-[2px] rounded-full bg-white shadow-sm checked:translate-x-[14px] transition-transform duration-[120ms]"
-              />
-            }
-          >
-            <Btn
-              testID={`plugin-trust-btn-${p().id}`}
-              variant="outline"
-              size="sm"
-              label={zhEn("确认信任", "Trust")}
-              onPress={() => props.onRequestTrust(p())}
-            />
-          </If>
-          <If when={moreEntries().length > 0}>
-            <AppMenu
-              align="end"
-              entries={moreEntries()}
-              onSelect={(id) => {
-                if (id === "verify") void commitAndVerify(true);
-                else if (id === "export") exportBuiltin();
-                else if (id === "unlink" || id === "revert") props.onUnlinkOrRevert(p());
-                else if (id === "uninstall") props.onRequestUninstall(p());
-              }}
-              trigger={<MoreTrigger testID={`oj-more-${p().id}`} />}
-            />
-          </If>
-        </View>
-      </View>
-
-      <If
-        when={!!webLogin() && !isPendingTrust(p())}
-        else={<CredentialRows plugin={p()} onReload={props.onReload} />}
-      >
-        <View style={{ paddingLeft: OJ_LABEL_COL_OFFSET, gap: SPACE[6] }}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: SPACE[8] }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
-              <If
-                when={p().webLoggedIn}
-                else={
-                  <Btn
-                    testID={`oj-weblogin-${p().id}`}
-                    variant="outline"
-                    size="sm"
-                    label={zhEn("网页登录", "Web Sign-in")}
-                    onPress={startWebLogin}
-                  />
-                }
-              >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
-                  <Icon name="check" size="sm" tone="chart-2" />
-                  <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
-                    {zhEn("网页已登录", "Signed in")}
-                  </Text>
-                </View>
-                <Btn
-                  testID={`oj-weblogin-relogin-${p().id}`}
-                  variant="ghost"
-                  size="sm"
-                  label={zhEn("重新登录", "Re-sign in")}
-                  onPress={startWebLogin}
-                />
-                <Btn
-                  testID={`oj-weblogin-signout-${p().id}`}
-                  variant="ghost"
-                  size="sm"
-                  label={zhEn("退出", "Sign out")}
-                  onPress={signOutWebLogin}
-                />
-              </If>
-              <If when={!p().webLoggedIn && hasManualCred()}>
-                <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
-                  {zhEn("已使用手动 Cookie", "Using manual Cookie")}
-                </Text>
-              </If>
-            </View>
-            <If when={p().credentials.length > 0}>
-              <View
-                testID={`oj-manual-cred-toggle-${p().id}`}
-                onPress={() => manualCredsOpen.set(!manualCredsOpen())}
-                class={`hover:text-foreground ${FOCUS_RING}`}
-                style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4], paddingVertical: SPACE[2] }}
-              >
-                <Icon name={manualCredsOpen() ? "chevronDown" : "chevronRight"} size="sm" tone="muted-foreground" />
-                <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
-                  {hasManualCred()
-                    ? zhEn("手动 Cookie（已设置）", "Manual Cookie (set)")
-                    : zhEn("手动 Cookie", "Manual Cookie")}
-                </Text>
-              </View>
-            </If>
-          </View>
-          <If when={manualCredsOpen()}>
-            <CredentialRows plugin={p()} onReload={props.onReload} />
-          </If>
-        </View>
-      </If>
-      <PlatformPrioritySection plugin={p()} onReload={props.onReload} />
-    </View>
-  );
-}
-
-/** Collapsible per-platform default difficulty priority editor for enabled OJ plugins declaring `[difficulty]`. */
-function PlatformPrioritySection(props: {
-  plugin: ExtendedPluginSummary;
-  onReload: () => void;
-}) {
-  const p = () => props.plugin;
-  const expanded = signal(false);
-  const offsetDraft = signal("");
-  const tierDrafts = signal<Record<string, string>>({});
-
-  const diffSpec = computed<DifficultySpec | null>(() => {
-    const parsed = parseJsonOpt<DifficultySpec>(p().difficultyJson);
-    if (parsed) return parsed;
-    return ojPlatformsMetadataMap().get(p().id.trim().toLowerCase())?.difficulty ?? null;
-  });
-
-  const userPriority = computed(
-    () => ojPlatformsMetadataMap().get(p().id.trim().toLowerCase())?.user_priority ?? null,
-  );
-
-  const hasCustomOverride = computed(() => {
-    const up = userPriority();
-    if (!up) return false;
-    return (
-      (up.offset != null && up.offset !== 0) ||
-      (up.tiers != null && Object.keys(up.tiers).length > 0)
-    );
-  });
-
-  effect(() => {
-    const spec = diffSpec();
-    const up = userPriority();
-    if (!spec) return;
-    if (spec.kind === "rating") {
-      offsetDraft.set(String(up?.offset ?? 0));
-    } else {
-      const next: Record<string, string> = {};
-      for (const tier of spec.tiers) {
-        if (tier.value == null) continue;
-        const k = String(tier.value);
-        const cur = up?.tiers?.[k] ?? tier.priority ?? 0;
-        next[k] = String(cur);
-      }
-      tierDrafts.set(next);
-    }
-  });
-
-  const saveRatingOffset = () => {
-    const raw = offsetDraft().trim();
-    if (!/^-?\d+$/.test(raw)) {
-      showToast({ tone: "issues", text: t("training.priority.invalidInteger") });
-      return;
-    }
-    const offset = Number.parseInt(raw, 10);
-    const res =
-      offset === 0
-        ? preview.resetPlatformDifficultyPriority(p().id)
-        : preview.setPlatformDifficultyPriority(p().id, JSON.stringify({ offset }));
-    if (!res.ok) {
-      showToast({ tone: "issues", text: res.error || t("training.priority.saveFailed") });
-      return;
-    }
-    refreshOjPlatformsMetadata();
-    refresh();
-    props.onReload();
-  };
-
-  const saveTierPriority = (tierValue: number, defaultPriority: number) => {
-    const k = String(tierValue);
-    const raw = (tierDrafts()[k] ?? "").trim();
-    if (!/^-?\d+$/.test(raw)) {
-      showToast({ tone: "issues", text: t("training.priority.invalidInteger") });
-      return;
-    }
-    const val = Number.parseInt(raw, 10);
-    const currentTiers: Record<string, number> = { ...(userPriority()?.tiers ?? {}) };
-    if (val === defaultPriority) {
-      delete currentTiers[k];
-    } else {
-      currentTiers[k] = val;
-    }
-    const res =
-      Object.keys(currentTiers).length === 0
-        ? preview.resetPlatformDifficultyPriority(p().id)
-        : preview.setPlatformDifficultyPriority(p().id, JSON.stringify({ tiers: currentTiers }));
-    if (!res.ok) {
-      showToast({ tone: "issues", text: res.error || t("training.priority.saveFailed") });
-      return;
-    }
-    refreshOjPlatformsMetadata();
-    refresh();
-    props.onReload();
-  };
-
-  const resetToDefault = () => {
-    const res = preview.resetPlatformDifficultyPriority(p().id);
-    if (!res.ok) {
-      showToast({ tone: "issues", text: res.error || t("training.priority.resetFailed") });
-      return;
-    }
-    refreshOjPlatformsMetadata();
-    refresh();
-    props.onReload();
-    showToast({ tone: "success", text: t("settings.plugins.priorityResetToast") });
-  };
-
-  return (
-    <If when={p().enabled ? diffSpec() : null}>
-      {(spec) => (
-        <View style={{ paddingLeft: 222, gap: SPACE[6] /* token-exempt: aligned with 222px OJ plugin label column */ }}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8] }}>
-            <View
-              testID={`oj-priority-toggle-${p().id}`}
-              onPress={() => expanded.set(!expanded())}
-              class={`hover:bg-muted ${FOCUS_RING}`}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: SPACE[6],
-                height: CONTROL.sm,
-                paddingLeft: SPACE[4],
-                paddingRight: SPACE[8],
-                borderRadius: RADIUS.xs,
-              }}
-            >
-              <Icon name={expanded() ? "chevronDown" : "chevronRight"} size="sm" tone="muted-foreground" />
-              <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-secondary-foreground">
-                {t("settings.plugins.defaultPriority")}
-              </Text>
-              <If when={hasCustomOverride()}>
-                <View style={{ width: 5, height: 5, borderRadius: RADIUS.full }} class="bg-primary" />
-              </If>
-            </View>
-            <If when={expanded() && hasCustomOverride()}>
-              <Btn
-                testID={`oj-priority-reset-${p().id}`}
-                label={t("settings.plugins.resetPriority")}
-                variant="ghost"
-                size="sm"
-                onPress={resetToDefault}
-              />
-            </If>
-          </View>
-
-          <If when={expanded()}>
-            <View
-              testID={`oj-priority-panel-${p().id}`}
-              class="bg-muted/40 border border-border"
-              style={{
-                borderRadius: RADIUS.sm,
-                padding: SPACE[12],
-                gap: SPACE[8],
-              }}
-            >
-              <Text style={{ fontSize: FONT_SIZE.micro }} class="text-muted-foreground">
-                {t("settings.plugins.priorityHint")}
-              </Text>
-              <If
-                when={spec().kind === "tiers"}
-                else={
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12] }}>
-                    <Text style={{ fontSize: FONT_SIZE.caption, width: 120 }} class="text-secondary-foreground">
-                      {t("settings.plugins.priorityOffset")}
-                    </Text>
-                    <View
-                      class="bg-card border border-border focus-within:border-primary"
-                      style={{
-                        width: 96,
-                        height: CONTROL.sm,
-                        borderRadius: RADIUS.xs,
-                        paddingLeft: SPACE[8],
-                        paddingRight: SPACE[8],
-                        justifyContent: "center",
-                      }}
-                    >
-                      <Input
-                        testID={`oj-priority-offset-${p().id}`}
-                        class="bg-transparent text-foreground"
-                        style={{ height: CONTROL.sm, fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }}
-                        value={offsetDraft()}
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        submitBehavior="blurAndSubmit"
-                        onChange={(e) => offsetDraft.set(e.value)}
-                        onSubmit={saveRatingOffset}
-                        onBlur={saveRatingOffset}
-                      />
-                    </View>
-                  </View>
-                }
-              >
-                <View style={{ gap: SPACE[6] }}>
-                  <Each of={spec().tiers.filter((tr) => tr.value != null)} key={(tr) => String(tr.value)}>
-                    {(tier) => {
-                      const k = () => String(tier().value!);
-                      const color = () => readableNativeColor(tier().color, colorScheme() === "dark");
-                      return (
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12] }}>
-                          <TruncText
-                            style={{
-                              width: 120,
-                              fontSize: FONT_SIZE.caption,
-                              fontWeight: FONT_WEIGHT.semibold,
-                              color: color(),
-                              numberOfLines: 1,
-                              textOverflow: "ellipsis",
-                            }}
-                          >
-                            {localizedTierLabel(tier(), isEn())}
-                          </TruncText>
-                          <View
-                            class="bg-card border border-border focus-within:border-primary"
-                            style={{
-                              width: 96,
-                              height: CONTROL.sm,
-                              borderRadius: RADIUS.xs,
-                              paddingLeft: SPACE[8],
-                              paddingRight: SPACE[8],
-                              justifyContent: "center",
-                            }}
-                          >
-                            <Input
-                              testID={`oj-priority-tier-${p().id}-${tier().value}`}
-                              class="bg-transparent text-foreground"
-                              style={{ height: CONTROL.sm, fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }}
-                              value={tierDrafts()[k()] ?? String(tier().priority ?? 0)}
-                              autoCapitalize="none"
-                              autoCorrect={false}
-                              submitBehavior="blurAndSubmit"
-                              onChange={(e) =>
-                                tierDrafts.set({ ...tierDrafts(), [k()]: e.value })
-                              }
-                              onSubmit={() => saveTierPriority(tier().value!, tier().priority ?? 0)}
-                              onBlur={() => saveTierPriority(tier().value!, tier().priority ?? 0)}
-                            />
-                          </View>
-                        </View>
-                      );
-                    }}
-                  </Each>
-                </View>
-              </If>
-            </View>
-          </If>
-        </View>
-      )}
-    </If>
-  );
 }
 
 /** Section 2 row: clean tool/extension row with status badges, trust confirmation, toggle switch and ⋯ overflow menu. */
@@ -1059,10 +216,10 @@ export function PluginsPane() {
   };
 
   const ojPlugins = computed(() =>
-    overview().plugins.filter((p) => p.capabilities.includes("oj_source")),
+    overview().plugins.filter((p) => p.capabilities.includes("oj_source")) as ExtendedPluginSummary[],
   );
   const toolPlugins = computed(() =>
-    overview().plugins.filter((p) => !p.capabilities.includes("oj_source")),
+    overview().plugins.filter((p) => !p.capabilities.includes("oj_source")) as ExtendedPluginSummary[],
   );
 
   const hasConfiguredAccount = computed(() =>
@@ -1087,29 +244,11 @@ export function PluginsPane() {
         showToast({ tone: "issues", text: report.error });
         return;
       }
-      const platforms = report.platforms ?? [];
-      if (platforms.length === 0) {
-        showToast({ tone: "info", text: t("settings.plugins.fillAccountFirst") });
-        return;
-      }
-      const failed = platforms.filter((p) => !p.ok);
-      if (failed.length > 0) {
-        showToast({
-          tone: "issues",
-          text: t("settings.plugins.syncPartialFailure", {
-            failed: failed.map((f) => f.platform).join(", "),
-          }),
-        });
-      } else {
-        const subs = platforms.reduce((acc, p) => acc + p.submissionsSynced, 0);
-        showToast({
-          tone: "success",
-          text:
-            subs > 0
-              ? t("settings.plugins.syncSuccessCount", { count: subs })
-              : t("settings.plugins.syncUpToDate"),
-        });
-      }
+      presentSyncReportToast(
+        report.platforms ?? [],
+        ojPlugins(),
+        () => syncOverviewFromStore(false),
+      );
     } catch (err) {
       showToast({
         tone: "issues",
@@ -1236,80 +375,69 @@ export function PluginsPane() {
 
   return (
     <View style={{ gap: SPACE[24] }}>
-      {/* Section 1: OJ Accounts & Sync */}
+      {/* Section 1: OJ Accounts & Sync (shared OjAccountsCard + Sync controls) */}
       <Section title={t("settings.plugins.ojAccountsSection")}>
-        <If when={ojPlugins().length === 0}>
-          <SectionEmpty message={t("settings.plugins.empty")} />
-        </If>
-        <Each
-          of={ojPlugins() as ExtendedPluginSummary[]}
-          key={(p) => `${p.id}:${p.origin}:${Boolean(p.pendingTrust)}`}
+        <OjAccountsCard
+          mode="settings"
+          plugins={ojPlugins()}
+          onReload={() => syncOverviewFromStore(false)}
+          onRequestTrust={(p) => pendingTrustPlugin.set(p)}
+          onUnlinkOrRevert={executeUninstall}
+          onRequestUninstall={(p) => pendingUninstall.set(p)}
         >
-          {(plugin) => (
-            <OjAccountRow
-              plugin={plugin()}
-              first={plugin().id === ojPlugins()[0]?.id}
-              onReload={() => syncOverviewFromStore(false)}
-              onRequestTrust={(p) => pendingTrustPlugin.set(p)}
-              onUnlinkOrRevert={executeUninstall}
-              onRequestUninstall={(p) => pendingUninstall.set(p)}
-            />
-          )}
-        </Each>
-
-        {/* Sync trigger & status row */}
-        <SectionRow
-          first={ojPlugins().length === 0}
-          trailing={
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-              <Btn
-                testID="plugins-sync-now"
-                label={syncing() ? t("settings.plugins.syncing") : t("settings.plugins.syncNow")}
-                variant="outline"
-                size="sm"
-                icon="rotateCcw"
-                disabled={syncing() || !hasConfiguredAccount()}
-                tooltip={!hasConfiguredAccount() ? tip(t("settings.plugins.fillAccountFirst")) : undefined}
-                onPress={() => void runManualSync(false)}
-              />
-              <AppMenu
-                align="end"
-                entries={syncMoreEntries()}
-                onSelect={(id) => {
-                  if (id === "fullSync") void runManualSync(true);
-                }}
-                trigger={<MoreTrigger testID="plugins-sync-more" />}
-              />
+          {/* Sync trigger & status row */}
+          <SectionRow
+            trailing={
+              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+                <Btn
+                  testID="plugins-sync-now"
+                  label={t("settings.plugins.syncNow")}
+                  variant="outline"
+                  size="sm"
+                  icon="rotateCcw"
+                  disabled={syncing() || !hasConfiguredAccount()}
+                  tooltip={!hasConfiguredAccount() ? tip(t("settings.plugins.fillAccountFirst")) : undefined}
+                  onPress={() => void runManualSync(false)}
+                />
+                <AppMenu
+                  align="end"
+                  entries={syncMoreEntries()}
+                  onSelect={(id) => {
+                    if (id === "fullSync") void runManualSync(true);
+                  }}
+                  trigger={<MoreTrigger testID="plugins-sync-more" />}
+                />
+              </View>
+            }
+          >
+            <View style={{ gap: SPACE[2] }}>
+              <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
+                {t("settings.plugins.syncNowLabel")}
+              </Text>
+              <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
+                {hasConfiguredAccount()
+                  ? t("settings.plugins.lastSyncedAt", { time: formatSyncTime(effectiveLastSyncedAt()) })
+                  : t("settings.plugins.fillAccountFirst")}
+              </Text>
             </View>
-          }
-        >
-          <View style={{ gap: SPACE[2] }}>
-            <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
-              {t("settings.plugins.syncNowLabel")}
-            </Text>
-            <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-              {hasConfiguredAccount()
-                ? t("settings.plugins.lastSyncedAt", { time: formatSyncTime(effectiveLastSyncedAt()) })
-                : t("settings.plugins.fillAccountFirst")}
-            </Text>
-          </View>
-        </SectionRow>
+          </SectionRow>
 
-        {/* Auto-sync toggle */}
-        <SectionRow
-          trailing={
-            <Switch
-              checked={overview().autoSyncOnStartup}
-              onChange={(e) => toggleAutoSync(e.checked)}
-              trackClass="w-8 h-[18px] rounded-full bg-input checked:bg-primary transition-colors duration-[120ms]"
-              thumbClass="size-[14px] m-[2px] rounded-full bg-white shadow-sm checked:translate-x-[14px] transition-transform duration-[120ms]"
-            />
-          }
-        >
-          <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
-            {t("settings.plugins.autoSyncLabel")}
-          </Text>
-        </SectionRow>
+          {/* Auto-sync toggle */}
+          <SectionRow
+            trailing={
+              <Switch
+                checked={overview().autoSyncOnStartup}
+                onChange={(e) => toggleAutoSync(e.checked)}
+                trackClass="w-8 h-[18px] rounded-full bg-input checked:bg-primary transition-colors duration-[120ms]"
+                thumbClass="size-[14px] m-[2px] rounded-full bg-white shadow-sm checked:translate-x-[14px] transition-transform duration-[120ms]"
+              />
+            }
+          >
+            <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
+              {t("settings.plugins.autoSyncLabel")}
+            </Text>
+          </SectionRow>
+        </OjAccountsCard>
       </Section>
 
       {/* Section 2: Tools & Extensions */}
@@ -1339,7 +467,7 @@ export function PluginsPane() {
           <SectionEmpty message={t("settings.plugins.empty")} />
         </If>
         <Each
-          of={toolPlugins() as ExtendedPluginSummary[]}
+          of={toolPlugins()}
           key={(p) => `${p.id}:${p.origin}:${p.enabled}:${Boolean(p.pendingTrust)}:${p.lastError ?? ""}`}
         >
           {(plugin) => (
@@ -1355,7 +483,7 @@ export function PluginsPane() {
         </Each>
       </Section>
 
-      {/* Third-party plugin trust confirmation modal (only for network domains / workspace read) */}
+      {/* Third-party plugin trust confirmation modal */}
       <PluginTrustModal
         plugin={pendingTrustPlugin()}
         onConfirm={confirmTrustPlugin}
@@ -1406,6 +534,7 @@ export function PluginsPane() {
 
       <PluginRepoBrowserModal
         open={repoBrowserOpen()}
+        filterKind="tools"
         onClose={() => repoBrowserOpen.set(false)}
         onInstalled={(id) => {
           const next = refreshPluginsOverview(false);

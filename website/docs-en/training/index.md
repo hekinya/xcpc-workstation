@@ -15,18 +15,18 @@ Training data synchronization is powered by built-in and third-party `oj_source`
 - **`codeforces`**: Syncs account profile, contest rating history, submissions, contest schedule, and login-free statement/sample import (gracefully degrading to metadata-only if rate-limited or challenged).
 - **`atcoder`**: Syncs account profile, contest rating history, submissions, contest schedule, and login-free statement/sample import (preferring English statements with Japanese fallback).
 
-To connect additional platforms (such as Luogu, NowCoder, or QOJ), install an official/community `oj_source` plugin or build your own (see [Plugin Ecosystem & Development](../plugins/index.md)).
+To connect additional platforms (such as Luogu, NowCoder, or QOJ), click **Add OJ…** at the bottom of the **OJ Accounts** card (in either the **Training** onboarding empty state or **Settings → Plugins**) to install official/community `oj_source` plugins directly—selecting one installs it, prompts for trust confirmation when needed, and focuses its handle input automatically—or build your own (see [Plugin Ecosystem & Development](../plugins/index.md)).
 
 ### Web Sign-in & Manual Cookie Auth
 
 Some external OJ platforms (such as Luogu, NowCoder, and QOJ) require a signed-in browser session (including `HttpOnly` or security-check cookies) to sync full submission histories. Desktop and CLI support two complementary flows:
 
-- **Built-in Desktop Web Sign-in (Recommended)**: When an `oj_source` plugin declares `[oj.web_login]` in `manifest.toml`, clicking **Web Sign-in** under **Settings → Plugins** opens a dedicated sign-in window. Once signed in (including CAPTCHA or anti-bot checks), completion is detected automatically (or confirmed via **I'm signed in**), and the handle/UID is auto-filled when empty. Subsequent syncs transparently proxy same-origin requests through a hidden desktop WebView so `HttpOnly` and session cookies work out of the box without copying headers.
+- **Built-in Desktop Web Sign-in (Recommended)**: When an `oj_source` plugin declares `[oj.web_login]` in `manifest.toml`, signing out displays a muted hint below the handle input ("Not signed in — public data only") that disappears once signed in. If a sync cannot fetch submissions because the session is unauthenticated, the bottom-right toast reports the platform-specific sign-in requirement with a direct **Sign in** action. Clicking **Web Sign-in** opens a dedicated sign-in window; once signed in (including CAPTCHA or anti-bot checks), completion is detected automatically (or confirmed via **I'm signed in**), and the handle/UID is auto-filled when empty. Subsequent syncs transparently proxy same-origin requests through a hidden desktop WebView so `HttpOnly` and session cookies work out of the box without copying headers.
 - **Manual Cookie (CLI / Advanced Fallback)**: Tucked inside the collapsible **Manual Cookie** section of the plugin card on desktop and stored in the OS keyring for both desktop and headless CLI usage. When both are present, an explicit manual Cookie takes precedence.
 
 ### Managing Account Handles
 
-Each platform maintains one primary account handle, stored in the global configuration file `<dataDir>/sync_config.json`. You can configure handles from the **Training** onboarding view, under **Settings → Plugins**, or via the CLI:
+Each platform maintains one primary account handle, stored in the global configuration file `<dataDir>/sync_config.json`. You can configure handles from the **Training** onboarding view (the **Connect OJ Accounts** card, paired with a quick **No OJ? Log a problem manually** link below it), under **Settings → Plugins**, or via the CLI. In the desktop app, once an account passes verification, the resolved identity (e.g. `handle (UID …)`) is shown beside the input and **the platform syncs automatically**, reporting progress and results via the bottom-right single-slot toast:
 
 ```bash
 # View the currently configured handle
@@ -124,5 +124,5 @@ training = false
 
 ## Next Steps
 
-- Explore the four dashboard views, interactive filters, and manual logging: [Dashboard Views & Manual Logging](./dashboard.md)
+- Explore the five dashboard views, interactive filters, and manual logging: [Dashboard Views & Manual Logging](./dashboard.md)
 - Reference all `xcpc sync` and `xcpc training` commands: [CLI Reference](../cli-mcp/cli.md)

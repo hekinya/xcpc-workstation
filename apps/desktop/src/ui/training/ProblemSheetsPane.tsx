@@ -463,7 +463,7 @@ export function ProblemSheetsPane(props: {
                           {group().name}
                         </TruncText>
                         <Text style={[TYPE.caption, { fontVariant: ["tabular-nums"], flexShrink: 0 }]} class="text-muted-foreground">
-                          {`${group().completed}/${group().sections.length}`}
+                          {`${group().solvedItems}/${group().totalItems}`}
                         </Text>
                       </View>
                     </If>
@@ -575,30 +575,12 @@ export function ProblemSheetsPane(props: {
                       </If>
                     </View>
 
-                    {/* One progress: counts (required vs total only when optional problems exist) + bar */}
+                    {/* Unified problem-count progress (Phase 8E A-6) */}
                     <View testID="sheets-progress" style={{ gap: SPACE[6] }}>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12] }}>
-                        <If
-                          when={hasOptional()}
-                          else={
-                            <Text style={[TYPE.caption, { fontVariant: ["tabular-nums"] }]} class="text-foreground">
-                              {`${sheet().solved_items} / ${sheet().total_items}`}
-                            </Text>
-                          }
-                        >
-                          <Text style={[TYPE.caption, { fontVariant: ["tabular-nums"] }]} class="text-foreground">
-                            {t("training.sheets.progressRequired", {
-                              done: sheet().solved_required_items,
-                              total: sheet().required_items,
-                            })}
-                          </Text>
-                          <Text style={[TYPE.caption, { fontVariant: ["tabular-nums"] }]} class="text-muted-foreground">
-                            {t("training.sheets.progressTotal", {
-                              done: sheet().solved_items,
-                              total: sheet().total_items,
-                            })}
-                          </Text>
-                        </If>
+                        <Text style={[TYPE.caption, { fontVariant: ["tabular-nums"] }]} class="text-foreground">
+                          {`${sheet().solved_items} / ${sheet().total_items}`}
+                        </Text>
                       </View>
                       <View class="bg-muted" style={{ height: 4, borderRadius: RADIUS.full, overflow: "hidden" }}>
                         <View class="bg-primary" style={{ width: `${totalPct()}%`, height: "100%", borderRadius: RADIUS.full }} />

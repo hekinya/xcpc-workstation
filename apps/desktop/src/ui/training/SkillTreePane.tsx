@@ -42,6 +42,7 @@ import {
   computeFitTransform,
   DAG_NODE_H,
   DAG_NODE_W,
+  findInferredSourceNode,
   layoutDomainDag,
   resolveBoundSections,
   sheetItemKey,
@@ -59,15 +60,12 @@ import {
 
 const DOMAIN_RAIL_W = 188;
 const INSPECTOR_W = 296;
-const NARROW_BREAKPOINT = 900;
+const NARROW_BREAKPOINT = 960;
 const DOT_GRID_STEP = 20;
 const MAX_RECENT_SHOWN = 3;
 const NODE_BAR_H = 3;
 
-function levelDisplayLabel(level: MasteryLevel, selfAssessed: boolean): string {
-  if (selfAssessed && level === "proficient") {
-    return t("training.progression.levelSelfAssessed");
-  }
+function levelDisplayLabel(level: MasteryLevel): string {
   switch (level) {
     case "untouched":
       return t("training.progression.levelUntouched");
@@ -82,16 +80,15 @@ function levelDisplayLabel(level: MasteryLevel, selfAssessed: boolean): string {
   }
 }
 
-/** Bar color by proven tier: novice light → familiar brand → proficient deep (8D §3.2). */
+/** Bar color by unified tier only (Phase 8E A-8: canvas does not distinguish proven/inferred/manual). */
 function proficiencyBarColor(node: SkillNodeState): string {
   const pal = skillTreePalette();
-  if (node.inferred) return pal.tealLight;
-  if (node.proficiency >= 85 || node.proven_level === "proficient") return pal.tealDeep;
-  if (node.proven_level === "familiar") return token("primary");
+  if (node.level === "proficient") return pal.tealDeep;
+  if (node.level === "familiar") return token("primary");
   return pal.tealLight;
 }
 
-/** One state, one border (8D §3.2): no extra badges, dots or legends. */
+/** One tier, one border (Phase 8E A-8): canvas never distinguishes proven / inferred / manual. */
 function nodeCardSurfaceStyle(node: SkillNodeState, selected: boolean): ViewStyle {
   const pal = skillTreePalette();
   const teal = token("primary");
@@ -102,16 +99,14 @@ function nodeCardSurfaceStyle(node: SkillNodeState, selected: boolean): ViewStyl
   let backgroundColor = token("card");
   let boxShadow = cardShadow();
 
-  if (node.level === "proficient" && node.self_assessed) {
-    borderColor = token("input");
-  } else if (node.level === "proficient") {
+  if (node.level === "proficient") {
     borderWidth = 1.5;
     borderColor = pal.tealDeep;
     boxShadow = `inset 0 0 0 1px ${pal.tealInner}, ${cardShadow()}`;
   } else if (node.level === "familiar") {
     borderWidth = 1.25;
     borderColor = teal;
-  } else if (node.level === "novice" || node.inferred) {
+  } else if (node.level === "novice") {
     borderColor = pal.tealLight;
   } else if (node.level === "learning") {
     borderWidth = 1.25;
@@ -144,9 +139,9 @@ function SkillNodeCard(props: {
   onHoverChange: (hovered: boolean) => void;
 }) {
   const n = () => props.node;
-  const quiet = () => n().level === "untouched" && !n().inferred && !n().recommended_next;
-  const barPct = () => (n().inferred ? 100 : Math.min(100, Math.max(0, n().proficiency)));
-  const selfAssessed = () => n().self_assessed && n().level === "proficient";
+  const quiet = () => n().level === "untouched" && !n().recommended_next;
+  const barPct = () =>
+    n().level === "proficient" ? 100 : Math.min(100, Math.max(0, n().proficiency));
 
   return (
     <View
@@ -186,11 +181,6 @@ function SkillNodeCard(props: {
         >
           {resolveLocalized(n().name) || n().id}
         </TruncText>
-        <If when={selfAssessed()}>
-          <View testID={`skill-node-self-${n().id}`} style={{ flexShrink: 0 }}>
-            <Icon name="circleCheck" size="sm" tone="secondary-foreground" />
-          </View>
-        </If>
       </View>
 
       {/* Bottom 3px proficiency bar, flush with the card edge (clipped by the rounded corners). */}
@@ -219,6 +209,7 @@ export function SkillTreePane(props: {
   onSelectDomain: (domainId: string) => void;
   onSelectNode: (nodeId: string | null) => void;
   onSetNodeStatus: (nodeId: string, status: SkillManualStatus) => void;
+  onSetDomainStatus?: (domainId: string, status: SkillManualStatus) => void;
   onToggleSheetItemAc?: (req: ToggleSheetItemAcRequest) => void;
   onIngestSheetItem?: (item: ProblemSheetItemState) => void;
   onOpenSheetSection?: (sheetId: string, sectionId: string) => void;
@@ -311,11 +302,25 @@ export function SkillTreePane(props: {
     { id: "auto", label: t("training.progression.markAuto"), checked: node.manual_status === "auto" },
   ];
 
+  const domainHasManualOverride = computed(() =>
+    domainNodes().some((n) => n.manual_status !== "auto"),
+  );
+
+  const domainMenuEntries = computed<MenuEntry[]>(() => {
+    const entries: MenuEntry[] = [
+      { id: "proficient", label: t("training.progression.markDomainProficient") },
+    ];
+    if (domainHasManualOverride()) {
+      entries.push({ id: "auto", label: t("training.progression.markAuto") });
+    }
+    return entries;
+  });
+
   const nextGapText = (node: SkillNodeState): string | null => {
-    if (node.inferred) return null;
+    if (node.inferred || node.level === "proficient") return null;
     const gap = node.next_level_gap;
     if (!gap) return null;
-    const level = levelDisplayLabel(gap.target_level, false);
+    const level = levelDisplayLabel(gap.target_level);
     if (gap.proficiency_needed > 0 && gap.required_items_remaining > 0) {
       return t("training.progression.nextGapBoth", {
         level,
@@ -332,8 +337,28 @@ export function SkillTreePane(props: {
     return null;
   };
 
-  const headerLevel = (node: SkillNodeState) =>
-    node.inferred ? t("training.progression.levelProficient") : levelDisplayLabel(node.level, node.self_assessed);
+  const headerLevel = (node: SkillNodeState) => levelDisplayLabel(node.level);
+
+  const nodeSourceText = (node: SkillNodeState): string | null => {
+    if (node.inferred) {
+      const src = findInferredSourceNode(allNodes(), node.id);
+      if (src) {
+        return t("training.progression.sourceInferredFrom", {
+          name: resolveLocalized(src.name) || src.id,
+        });
+      }
+      return t("training.progression.inferredNote");
+    }
+    if (node.manual_status !== "auto") {
+      return t("training.progression.sourceManual");
+    }
+    if (node.solves > 0) {
+      return node.solves === 1
+        ? t("training.progression.sourceSolvedOne")
+        : t("training.progression.sourceSolved", { count: node.solves });
+    }
+    return null;
+  };
 
   const summary = () => props.progression?.tree_summary;
   const overallPct = () => {
@@ -406,9 +431,30 @@ export function SkillTreePane(props: {
             <If when={activeDomain()}>
               {(dom) => (
                 <View style={{ gap: SPACE[4] }}>
-                  <Text style={TYPE.strong} class="text-foreground">
-                    {resolveLocalized(dom().name) || dom().id}
-                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[4] }}>
+                    <TruncText
+                      style={[TYPE.strong, { flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }]}
+                      class="text-foreground"
+                    >
+                      {resolveLocalized(dom().name) || dom().id}
+                    </TruncText>
+                    <If when={!props.readOnly && props.onSetDomainStatus}>
+                      <AppMenu
+                        entries={domainMenuEntries()}
+                        align="end"
+                        minWidth={176}
+                        onSelect={(id) => props.onSetDomainStatus?.(dom().id, id as SkillManualStatus)}
+                        trigger={
+                          <IconBtn
+                            testID="skill-domain-status-menu"
+                            icon="ellipsis"
+                            size="sm"
+                            tooltip={tip(t("training.progression.manualLabel"))}
+                          />
+                        }
+                      />
+                    </If>
+                  </View>
                   <Text style={[TYPE.caption, { fontVariant: ["tabular-nums"] }]} class="text-muted-foreground">
                     {t("training.progression.domainCoverage", { lit: dom().lit_nodes, total: dom().total_nodes })}
                   </Text>
@@ -440,6 +486,24 @@ export function SkillTreePane(props: {
                           onToggleAc={() => toggleItemAc({ ...rec(), solved: false })}
                           onOpenExternal={openExternal}
                           onOpenLibrary={props.onOpenProblemEditorial}
+                          onIngest={
+                            props.onIngestSheetItem
+                              ? () =>
+                                  props.onIngestSheetItem?.({
+                                    platform: rec().platform ?? null,
+                                    problem_key: rec().problem_key ?? null,
+                                    problem_id: rec().problem_id ?? null,
+                                    title: rec().title,
+                                    url: rec().url ?? null,
+                                    rating: null,
+                                    required: rec().required,
+                                    note: rec().note ?? null,
+                                    solved: false,
+                                    solved_by_oj: false,
+                                    has_editorial: false,
+                                  })
+                              : undefined
+                          }
                         />
                         <View
                           testID={`skill-rec-node-${rec().node_id}`}
@@ -503,33 +567,11 @@ export function SkillTreePane(props: {
                 />
               </View>
 
-              <If when={sel().manual_status !== "auto"}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-                  <Text testID="skill-manual-note" style={TYPE.caption} class="text-secondary-foreground">
-                    {sel().manual_status === "learning"
-                      ? t("training.progression.manualNoteLearning")
-                      : t("training.progression.manualNoteProficient")}
-                  </Text>
-                  <If when={!props.readOnly}>
-                    <View
-                      testID="skill-manual-undo"
-                      onPress={() => props.onSetNodeStatus(sel().id, "auto")}
-                      class={`hover:bg-muted ${FOCUS_RING}`}
-                      style={{ paddingLeft: SPACE[4], paddingRight: SPACE[4], borderRadius: RADIUS.xs, ...colorTransition() }}
-                    >
-                      <Text style={TYPE.caption} class="text-ring">
-                        {t("training.progression.manualUndo")}
-                      </Text>
-                    </View>
-                  </If>
-                </View>
-              </If>
-
               <View style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE[8], marginTop: SPACE[4] }}>
                 <Text testID="skill-inspector-level" style={TYPE.body} class="text-foreground">
                   {headerLevel(sel())}
                 </Text>
-                <If when={!sel().inferred}>
+                <If when={!sel().inferred && sel().level !== "proficient"}>
                   <Text
                     testID="skill-inspector-proficiency"
                     style={[TYPE.caption, { fontVariant: ["tabular-nums"] }]}
@@ -542,17 +584,43 @@ export function SkillTreePane(props: {
               <View class="bg-muted" style={{ height: 4, borderRadius: RADIUS.full, overflow: "hidden" }}>
                 <View
                   style={{
-                    width: `${sel().inferred ? 100 : Math.min(100, sel().proficiency)}%`,
+                    width: `${sel().level === "proficient" ? 100 : Math.min(100, sel().proficiency)}%`,
                     height: "100%",
                     borderRadius: RADIUS.full,
                     backgroundColor: proficiencyBarColor(sel()),
                   }}
                 />
               </View>
-              <If when={sel().inferred}>
-                <Text testID="skill-inspector-inferred" style={TYPE.caption} class="text-muted-foreground">
-                  {t("training.progression.inferredNote")}
-                </Text>
+              <If when={nodeSourceText(sel())}>
+                {(srcText) => (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+                    <Text
+                      testID={
+                        sel().inferred
+                          ? "skill-inspector-inferred"
+                          : sel().manual_status !== "auto"
+                            ? "skill-manual-note"
+                            : "skill-inspector-source"
+                      }
+                      style={[TYPE.caption, { fontVariant: ["tabular-nums"] }]}
+                      class="text-muted-foreground"
+                    >
+                      {srcText()}
+                    </Text>
+                    <If when={sel().manual_status !== "auto" && !props.readOnly}>
+                      <View
+                        testID="skill-manual-undo"
+                        onPress={() => props.onSetNodeStatus(sel().id, "auto")}
+                        class={`hover:bg-muted ${FOCUS_RING}`}
+                        style={{ paddingLeft: SPACE[4], paddingRight: SPACE[4], borderRadius: RADIUS.xs, ...colorTransition() }}
+                      >
+                        <Text style={TYPE.caption} class="text-ring">
+                          {t("training.progression.manualUndo")}
+                        </Text>
+                      </View>
+                    </If>
+                  </View>
+                )}
               </If>
               <If when={nextGapText(sel())}>
                 {(gapHint) => (
@@ -767,7 +835,7 @@ export function SkillTreePane(props: {
               flexDirection: "column",
             }}
           >
-            {/* Overall progress */}
+            {/* Overall progress (Phase 8E A-5: unified "点亮 x / N" + progress bar only) */}
             <View testID="skill-overall-header" style={{ padding: SPACE[12], paddingBottom: SPACE[8], gap: SPACE[6] }}>
               <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: SPACE[4] }}>
                 <TruncText
@@ -785,20 +853,6 @@ export function SkillTreePane(props: {
               </View>
               <View class="bg-muted" style={{ height: 4, borderRadius: RADIUS.full, overflow: "hidden" }}>
                 <View class="bg-primary" style={{ width: `${overallPct()}%`, height: "100%", borderRadius: RADIUS.full }} />
-              </View>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE[8] }}>
-                <Text style={[TYPE.caption, { fontVariant: ["tabular-nums"] }]} class="text-muted-foreground">
-                  {t("training.progression.countProficient", {
-                    // Inferred skills display as proficient (8D §6), so the three counts add up to lit.
-                    count: (summary()?.proficient_nodes ?? 0) + (summary()?.inferred_nodes ?? 0),
-                  })}
-                </Text>
-                <Text style={[TYPE.caption, { fontVariant: ["tabular-nums"] }]} class="text-muted-foreground">
-                  {t("training.progression.countFamiliar", { count: summary()?.familiar_nodes ?? 0 })}
-                </Text>
-                <Text style={[TYPE.caption, { fontVariant: ["tabular-nums"] }]} class="text-muted-foreground">
-                  {t("training.progression.countNovice", { count: summary()?.novice_nodes ?? 0 })}
-                </Text>
               </View>
             </View>
 

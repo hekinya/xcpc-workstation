@@ -3,8 +3,21 @@
 // locked (muted dashed), Bronze I, Silver II, Gold III, Max IV (brand teal double-ring).
 
 import { Canvas, colorScheme } from "nsh";
-import { hexTierPalette, SANS, token } from "../theme";
+import { hexTierPalette, SANS, token, type HexTierColors } from "../theme";
 import { romanTier } from "./progressionLogic";
+
+/** Tones down dark-mode Gold III brightness for visual restraint (Phase 8E §5). */
+export function resolvedHexTierPalette(tier: number, unlocked: boolean, dark: boolean): HexTierColors {
+  if (unlocked && dark && tier === 3) {
+    return {
+      stroke: "#D4A72C",
+      fill: "rgba(212,167,44,0.12)",
+      text: "#DFB84B",
+      doubleRing: false,
+    };
+  }
+  return hexTierPalette(tier, unlocked, dark);
+}
 
 function traceHexagon(
   cx: {
@@ -49,7 +62,7 @@ export function HexBadge(props: {
         const unlocked = props.unlocked;
         const tier = props.tier;
         const hiddenLocked = Boolean(props.hiddenLocked);
-        const colors = hexTierPalette(tier, unlocked, dark);
+        const colors = resolvedHexTierPalette(tier, unlocked, dark);
 
         const w = size.width;
         const h = size.height;

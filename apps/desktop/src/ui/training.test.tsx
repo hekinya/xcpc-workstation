@@ -3,6 +3,7 @@ import { resolveLocalized } from "./i18n";
 import { spaceName, windowTitle } from "./logic";
 import { goSpace, info, space } from "./store";
 import {
+  applyOptimisticDomainSkillStatus,
   applyOptimisticSkillStatus,
   computeChainHighlight,
   computeFitTransform,
@@ -10,6 +11,7 @@ import {
   drilldownFromSkillNode,
   filterAchievements,
   filterSheetSections,
+  findInferredSourceNode,
   formatNewlyUnlockedToastText,
   groupSheetSections,
   isValidSheetSlug,
@@ -25,8 +27,10 @@ import {
   resolveAccountRatingColor,
   resolveHandlePlaceholder,
   resolveNativeDifficulty,
+  resolveSourceDifficulty,
   type OjPlatformMetadata,
 } from "./training/difficulty";
+import { groupRatingBuckets400 } from "./training/DifficultyTrendCard";
 import {
   buildRollingHeatmapGrid,
   DEFAULT_SUBMISSIONS_FILTER,
@@ -34,10 +38,12 @@ import {
   drilldownFromTag,
   formatCountdown,
   formatDuration,
+  formatSubmissionTitle,
   formatTagLabel,
   groupContestsByTime,
   hasActiveSubmissionsFilter,
   heatmapCellColor,
+  isHiddenInternalTag,
   niceRatingTicks,
   niceXTickIndices,
   platformDisplayName,
@@ -234,9 +240,9 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(app.shows("id:training-kpi-streak")).toBe(true);
     expect(app.shows("id:training-kpi-today")).toBe(true);
     expect(app.shows("id:training-heatmap-card")).toBe(true);
-    expect(app.shows("id:heatmap-mode-count")).toBe(true);
-    expect(app.shows("id:heatmap-mode-rating")).toBe(true);
-    // Rolling 12-month heatmap has no year switcher and no static hover hint text
+    // Phase 8E B-3: heatmap has no mode switcher, no year switcher, and no static hover hint text
+    expect(app.shows("id:heatmap-mode-count")).toBe(false);
+    expect(app.shows("id:heatmap-mode-rating")).toBe(false);
     expect(app.shows("id:heatmap-year-2026")).toBe(false);
     expect(app.shows("id:heatmap-year-2025")).toBe(false);
     // Time-window selector lives in TrainingView Toolbar, not inside OverviewTab body
@@ -251,9 +257,10 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(topTexts).toContain("过题");
     expect(topTexts).toContain("连续");
     expect(topTexts).toContain("今日");
+    expect(topTexts).toContain("过去一年");
     expect(topTexts).not.toContain("悬停或点击方格查看当日明细");
 
-    // Compact unified Overview Band + rolling heatmap fits cleanly to bottom distributions on 960x980
+    // Merged Difficulty card + Tag distribution card on 960x980
     expect(app.shows("id:training-tags-card")).toBe(true);
     expect(app.shows("id:training-tags-header")).toBe(true);
     expect(topTexts).toContain("标签分布");
@@ -261,7 +268,7 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(topTexts).toContain("均难");
     expect(topTexts).toContain("动态规划");
     expect(topTexts).toContain("图论");
-    expect(topTexts).toContain("做出的题有多难");
+    expect(topTexts).toContain("难度");
   });
 
   test("TrainingView Toolbar shows time range ONLY on Overview and keeps last-synced out of permanent toolbar text", async () => {
@@ -313,7 +320,7 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(app.shows("id:training-trend-chart")).toBe(true);
   });
 
-  test("Overview renders dual-path onboarding (manual log + OJ handles) when unconfigured", async () => {
+  test("Overview renders single OJ-accounts onboarding card + manual-log link when unconfigured", async () => {
     const app = await open("./training/testHarness.tsx", {
       width: 960,
       height: 980,
@@ -321,20 +328,13 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     });
 
     expect(app.shows("id:training-overview-empty")).toBe(true);
-    expect(app.shows("id:training-onboarding-manual-card")).toBe(true);
-    expect(app.shows("id:training-onboarding-manual-log-btn")).toBe(true);
     expect(app.shows("id:training-onboarding-oj-card")).toBe(true);
-    expect(app.shows("id:training-onboarding-input-codeforces")).toBe(true);
-    expect(app.shows("id:training-onboarding-input-atcoder")).toBe(true);
-    expect(app.shows("id:training-onboarding-error-codeforces")).toBe(true);
-    expect(app.shows("id:training-onboarding-error-atcoder")).toBe(true);
+    expect(app.shows("id:training-onboarding-manual-log-btn")).toBe(true);
+    expect(app.shows("id:training-onboarding-manual-card")).toBe(false);
     expect(app.shows("id:training-kpi-window")).toBe(false);
-    const texts = app.texts();
-    expect(texts).toContain("手动记一题");
-    expect(texts).toContain("绑定 Codeforces / AtCoder 账号");
   });
 
-  test("SubmissionsTab displays local platform/verdict, hides AC in unsolved mode, and opens editorial", async () => {
+  test("SubmissionsTab uses single-row toolbar, platform-gated native difficulty filter, and opens editorial", async () => {
     const app = await open("./training/testHarness.tsx", {
       width: 960,
       height: 980,
@@ -342,40 +342,45 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     });
 
     expect(app.shows("id:training-submissions-scroll")).toBe(true);
-    expect(app.shows("id:submissions-mode-unsolved")).toBe(true);
-    expect(app.shows("id:submissions-verdict-AC")).toBe(true);
-    expect(app.shows("id:submissions-diff-menu")).toBe(true);
-    expect(app.shows("id:submissions-platform-local")).toBe(true);
+    expect(app.shows("id:submissions-mode-raw")).toBe(true);
+    expect(app.shows("id:submissions-mode-by-problem")).toBe(true);
+    // Phase 8E B-6: removed unsolved-only mode & sort dropdown
+    expect(app.shows("id:submissions-mode-unsolved")).toBe(false);
+    expect(app.shows("id:submissions-sort-menu")).toBe(false);
+    expect(app.shows("id:submissions-platform-menu")).toBe(true);
+    expect(app.shows("id:submissions-verdict-menu")).toBe(true);
+    // Difficulty filter hidden until a single platform is selected
+    expect(app.shows("id:submissions-diff-menu")).toBe(false);
     expect(app.shows("id:submission-ingest-tree-dp-note")).toBe(true);
-    // Row tags & local platform/verdict are localized in Chinese
+
     const initialTexts = app.texts();
     expect(initialTexts).toContain("贪心");
-    expect(initialTexts).toContain("本地");
     expect(initialTexts).toContain("尝试中");
     expect(initialTexts).not.toContain("greedy");
 
-    // Select AC first, then switch into 仅未过题: AC chip hides and verdict resets to ""
-    await app.press("id:submissions-verdict-AC");
-    await app.press("id:submissions-mode-unsolved");
-    expect(app.shows("id:submissions-verdict-AC")).toBe(false);
-    const afterUnsolved = app.texts().find((s) => s.startsWith("{")) ?? "{}";
-    const parsedUnsolved = JSON.parse(afterUnsolved) as {
-      byProblem: boolean;
-      unsolvedOnly: boolean;
-      verdict: string;
-    };
-    expect(parsedUnsolved.unsolvedOnly).toBe(true);
-    expect(parsedUnsolved.byProblem).toBe(true);
-    expect(parsedUnsolved.verdict).toBe("");
+    // Select "未通过" from result dropdown
+    await app.press("id:submissions-verdict-menu");
+    await app.press("未通过");
+    await new Promise((r) => setTimeout(r, 20));
+    const afterFailed = app.texts().find((s) => s.startsWith("{")) ?? "{}";
+    const parsedFailed = JSON.parse(afterFailed) as { unsolvedOnly: boolean; verdict: string };
+    expect(parsedFailed.unsolvedOnly).toBe(true);
+    expect(parsedFailed.verdict).toBe("");
 
-    // Open compact difficulty dropdown chip and select 1600–1999
+    // Select a single platform -> native difficulty dropdown appears
+    await app.press("id:submissions-platform-menu");
+    await app.press("Codeforces");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(app.shows("id:submissions-diff-menu")).toBe(true);
+
+    // Open compact difficulty dropdown chip and select CF native range 1600–1899
     await app.press("id:submissions-diff-menu");
-    await app.press("1600–1999");
+    await app.press("1600–1899");
     await new Promise((r) => setTimeout(r, 20));
     const afterDiff = app.texts().find((s) => s.startsWith("{")) ?? "{}";
     const parsedDiff = JSON.parse(afterDiff) as { minRating: number | null; maxRating: number | null };
     expect(parsedDiff.minRating).toBe(1600);
-    expect(parsedDiff.maxRating).toBe(1999);
+    expect(parsedDiff.maxRating).toBe(1899);
 
     // Click Open on an already-ingested problem and verify editorial handoff
     await app.press("id:submission-open-1900A");
@@ -626,7 +631,6 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
         total_nodes: 4,
         lit_nodes: 2,
         proficient_nodes: 1,
-        proven_proficient_nodes: 1,
         familiar_nodes: 1,
         novice_nodes: 0,
         learning_nodes: 0,
@@ -834,9 +838,9 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(JSON.stringify(layoutDomainDag(nodes))).toBe(JSON.stringify(lay));
   });
 
-  test("groupSheetSections groups by domain order, trails unbound sections and stays flat without domains", () => {
-    const sec = (id: string, nodes: string[], completed = false) =>
-      ({ id, name: id, skill_nodes: nodes, completed }) as unknown as ProblemSheetSectionState;
+  test("groupSheetSections groups by domain order, counts problems (solvedItems/totalItems), and stays flat without domains", () => {
+    const sec = (id: string, nodes: string[], completed = false, solved = 1, total = 3) =>
+      ({ id, name: id, skill_nodes: nodes, completed, solved_items: solved, total_items: total }) as unknown as ProblemSheetSectionState;
     const nodeById = new Map([
       ["n-dp", { domain: "dp" }],
       ["n-intro", { domain: "intro" }],
@@ -846,7 +850,7 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
       { id: "dp", name: "动态规划", order: 3 },
     ];
     const groups = groupSheetSections(
-      [sec("s1", ["n-dp"]), sec("s2", ["n-intro"], true), sec("s3", []), sec("s4", ["n-dp"])],
+      [sec("s1", ["n-dp"], false, 1, 4), sec("s2", ["n-intro"], true, 2, 2), sec("s3", [], false, 0, 1), sec("s4", ["n-dp"], false, 2, 5)],
       nodeById,
       domains,
       "其他",
@@ -855,6 +859,10 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(groups.map((g) => g.id)).toEqual(["intro", "dp", "other"]);
     expect(groups[1].sections.map((s) => s.id)).toEqual(["s1", "s4"]);
     expect(groups[0].completed).toBe(1);
+    expect(groups[0].solvedItems).toBe(2);
+    expect(groups[0].totalItems).toBe(2);
+    expect(groups[1].solvedItems).toBe(3);
+    expect(groups[1].totalItems).toBe(9);
 
     const flat = groupSheetSections([sec("x", []), sec("y", ["unknown"])], nodeById, domains, "其他", () => "");
     expect(flat.length).toBe(1);
@@ -1046,7 +1054,129 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(heatmapCellColor(cell, "rating", true)).toBe("#3498db");
   });
 
-  test("Phase 8E UI: native tier rendering, priority override modal, and verifyRes.handle writeback", async () => {
+  test("Phase 8E UI: native tier rendering, no priority override modal, and Phase 8E-UI pure helpers", async () => {
+    // Pure helpers: title dedup (B-6), 400-pt buckets (B-2), source difficulty (B-7), hidden tags (§5), domain batch & inferred source (A-7/A-8)
+    expect(formatSubmissionTitle({ problem_key: "165D", problem_title: "CF 165D - Beard Graph" })).toEqual({
+      keyPrefix: "",
+      title: "CF 165D - Beard Graph",
+    });
+    expect(formatSubmissionTitle({ problem_key: "1900A", problem_title: "Cover in Water" })).toEqual({
+      keyPrefix: "1900A",
+      title: "Cover in Water",
+    });
+
+    const grouped = groupRatingBuckets400([
+      { label: "800–999", min_rating: 800, max_rating: 999, ac_count: 5 },
+      { label: "1000–1199", min_rating: 1000, max_rating: 1199, ac_count: 3 },
+      { label: "1600–1799", min_rating: 1600, max_rating: 1799, ac_count: 7 },
+    ]);
+    expect(grouped.find((b) => b.label === "<1200")?.ac_count).toBe(8);
+    expect(grouped.find((b) => b.label === "1600–1999")?.ac_count).toBe(7);
+
+    expect(isHiddenInternalTag("*special")).toBe(true);
+    expect(isHiddenInternalTag("dp")).toBe(false);
+
+    const luoguMap = indexOjPlatformsMetadata([
+      {
+        plugin_id: "luogu",
+        name: "洛谷",
+        enabled: true,
+        difficulty: {
+          kind: "tiers",
+          tiers: [{ value: 1, label: "入门", label_en: "Beginner", color: "#fe4c61", priority: 800 }],
+        },
+      },
+    ]);
+    expect(resolveSourceDifficulty({ difficulty: "入门", platform: "luogu", metadataByPlatform: luoguMap, isEn: false })?.color).toBe("#fe4c61");
+    expect(resolveSourceDifficulty({ difficulty: "1900", platform: "codeforces", metadataByPlatform: luoguMap, isEn: false })?.text).toBe("1900");
+
+    const sampleNodes: SkillNodeState[] = [
+      {
+        id: "base",
+        domain: "ds",
+        name: { zh: "基础", en: "Base" },
+        layer: 0,
+        prereqs: [],
+        tags: [],
+        level: "proficient",
+        proven_level: "untouched",
+        manual_status: "auto",
+        self_assessed: false,
+        inferred: true,
+        recommended_next: false,
+        proficiency: 0,
+        proficiency_source: "none",
+        solves: 0,
+        max_rating: null,
+        bound_sections: [],
+        verified_snippets: [],
+        recent_problems: [],
+        next_level_gap: null,
+      },
+      {
+        id: "adv",
+        domain: "ds",
+        name: { zh: "线段树", en: "Segtree" },
+        layer: 1,
+        prereqs: ["base"],
+        tags: [],
+        level: "familiar",
+        proven_level: "familiar",
+        manual_status: "auto",
+        self_assessed: false,
+        inferred: false,
+        recommended_next: false,
+        proficiency: 65,
+        proficiency_source: "tags",
+        solves: 5,
+        max_rating: 2000,
+        bound_sections: [],
+        verified_snippets: [],
+        recent_problems: [],
+        next_level_gap: null,
+      },
+    ];
+    expect(findInferredSourceNode(sampleNodes, "base")?.id).toBe("adv");
+    const domProg: TrainingProgression = {
+      active_preset_id: "p",
+      active_preset_name: "P",
+      available_presets: [],
+      tree_summary: {
+        total_nodes: 2,
+        lit_nodes: 2,
+        proficient_nodes: 1,
+        familiar_nodes: 1,
+        novice_nodes: 0,
+        learning_nodes: 0,
+        inferred_nodes: 1,
+        untouched_nodes: 0,
+        verified_snippets_total: 0,
+      },
+      domains: [
+        {
+          id: "ds",
+          name: "DS",
+          order: 0,
+          total_nodes: 2,
+          lit_nodes: 2,
+          proficient_nodes: 1,
+          verified_snippets: 0,
+          has_recommended_next: false,
+          unique_solves: 5,
+        },
+      ],
+      nodes: sampleNodes,
+      recommended_next_ids: [],
+      recommended_problems: [],
+      sheets: [],
+      achievement_summary: { total_count: 0, unlocked_count: 0, earned_tiers: 0, total_tiers: 0, unread_count: 0 },
+      achievements: [],
+      newly_unlocked: [],
+    };
+    const domProficient = applyOptimisticDomainSkillStatus(domProg, "ds", "proficient");
+    expect(domProficient.tree_summary.proficient_nodes).toBe(2);
+    expect(domProficient.nodes.find((n) => n.id === "adv")?.manual_status).toBe("proficient");
+
     const app = await open("./training/testHarness.tsx", {
       width: 1120,
       height: 1100,
@@ -1059,25 +1189,8 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(app.shows("id:training-tier-bar-5")).toBe(true);
     expect(app.texts()).toContain("提高+/省选-");
 
-    // Clicking difficulty badge opens priority override modal, saves and resets override
-    await app.press("id:submission-diff-luogu-P1001");
-    await new Promise((r) => setTimeout(r, 20));
-    expect(app.shows("id:priority-override-modal")).toBe(true);
-    await app.press("id:priority-override-save");
-    await new Promise((r) => setTimeout(r, 20));
-    expect(app.texts()).toContain("set:luogu:P1001:2000");
-
-    // Re-open and reset override
-    await app.press("id:submission-diff-luogu-P1001");
-    await new Promise((r) => setTimeout(r, 20));
-    await app.press("id:priority-override-reset");
-    await new Promise((r) => setTimeout(r, 20));
-    expect(app.texts()).toContain("reset:luogu:P1001");
-
-    // OnboardingEmptyState writes back normalized verifyRes.handle ("12345")
-    await app.type("id:training-onboarding-input-luogu", "https://www.luogu.com.cn/user/12345");
-    await app.submit("id:training-onboarding-input-luogu");
-    await new Promise((r) => setTimeout(r, 40));
-    expect(app.texts()).toContain("saved:luogu:12345");
+    // Phase 8E B-1: difficulty badge is read-only and no priority override modal exists
+    expect(app.shows("id:submission-diff-luogu-P1001")).toBe(true);
+    expect(app.shows("id:priority-override-modal")).toBe(false);
   });
 });

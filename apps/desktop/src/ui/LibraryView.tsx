@@ -352,7 +352,9 @@ export function LibraryView(props: { active: boolean }) {
     let hasRating = false;
     let hasStatus = false;
     for (const p of all) {
-      if (!hasRating && p.rating != null) hasRating = true;
+      if (!hasRating && (p.rating != null || p.sources.some((s) => !!s.difficulty?.trim()))) {
+        hasRating = true;
+      }
       if (
         !hasStatus &&
         (p.packageStatus != null ||
@@ -1530,8 +1532,12 @@ function ProblemInspector(props: {
         <DetailHeader
           title={detail().title}
           badge={
-            detail().rating != null ? (
-              <RatingBadge rating={detail().rating} platform={detail().sources?.[0]?.platform} />
+            detail().rating != null || !!detail().sources?.[0]?.difficulty?.trim() ? (
+              <RatingBadge
+                rating={detail().rating}
+                sourceDifficulty={detail().sources?.[0]?.difficulty}
+                platform={detail().sources?.[0]?.platform}
+              />
             ) : undefined
           }
           second={

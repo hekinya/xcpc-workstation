@@ -14,31 +14,30 @@ Switching to the **Training** space in the desktop app presents five sub-views i
 
 ### 1. Overview
 
-The top of the Overview page provides a global time-window selector (**30 Days `30d`**, **90 Days `90d`**, **This Year `year`**, **All Time `all`**), followed by four data sections:
+The top of the Overview page provides a global time-window selector (**30 Days `30d`**, **90 Days `90d`**, **This Year `year`**, **All Time `all`**) that applies to **all Overview cards except the heatmap** (KPI Band, Rating History, Difficulty card, and Tag Distribution). When data in the selected window is too sparse to plot a trend line, the card displays a sparse-data notice instead of a degenerate axis. Below are four data sections:
 
 - **KPI Band**:
-  - Current rating for each configured OJ platform (with tier color indicator and max rating; unrated platforms display solved and submission counts);
+  - Current rating for each configured OJ platform (the rating number itself is tinted with the native tier color alongside max rating; unrated platforms display **Solved N**, and empty data renders `—` rather than `0`);
   - **Total Solved** and total submissions within the selected window;
   - **Streak** (consecutive active days) and longest historical streak;
   - **Today** solved count and submission count.
-- **Rolling 12-Month Dual-Mode Activity Heatmap**:
-  - Displays a rolling 52–53 week activity grid ending today (spanning across calendar years automatically);
-  - Switches between **Daily Count** (unique AC problems per day) and **Max Difficulty** (selects the daily winning AC by maximum three-tier z-index `effective_priority` and colors the cell using that problem's native platform difficulty color, with tooltip details for platform, problem key, and native difficulty label); hover or click any cell to inspect daily details.
-- **Rating History & Per-Platform Difficulty Trends**:
-  - **Rating History**: Plots per-platform contest rating trajectories (using each plugin's native `[rating]` color scale) with rank and rating delta per contest;
-  - **Per-Platform Difficulty Trends / Tier Distribution**: Computed independently per platform instead of mixing scales — continuous `rating` platforms (such as Codeforces and AtCoder) display native `P75 / P90 / median` percentile trends, while discrete `tiers` platforms display per-tier AC count distributions.
-- **Difficulty Distribution & Tag Distribution (Click to Drill Down)**:
-  - Left: bar chart of solved problems bucketed by unified rating range;
-  - Right: solved count and average rating by algorithm tag, with a minimum rating threshold filter (**All** / `≥ 1600` / `≥ 1900` / `≥ 2200`);
+- **Past-Year Activity Heatmap**:
+  - Displays a fixed rolling 52–53 week activity grid ending today (titled **Past Year**, unaffected by the top time-window selector, spanning across calendar years automatically);
+  - Shaded by daily unique AC count; hovering or clicking any cell shows the daily summary (`Solved N, Hardest: <Platform> <Native Difficulty>`).
+- **Rating History & Difficulty Card**:
+  - **Rating History**: Plots per-platform contest rating trajectories within the active window (using each plugin's native `[rating]` color scale with an auto-fitted vertical axis; platforms without rating history are excluded from the curve switcher);
+  - **Difficulty Card**: Combines difficulty distribution and difficulty trends into a single card with a platform switcher on the right of the header (hidden when only one platform is present). The upper chart shows native tier distribution for the selected platform (`rating` platforms bucketed in 400-point intervals; `tiers` platforms grouped by plugin tiers), and the lower chart plots `P90 / P75` trend lines.
+- **Tag Distribution (Click to Drill Down)**:
+  - Displays solved count and average difficulty by algorithm tag within the active window, filtering out internal raw tags (such as `*special`) and applying local tag mappings;
   - **Clicking any difficulty bar or tag row** navigates directly to the **Submissions** view with the corresponding filters pre-applied.
 
 ### 2. Progression (Algorithm Skill Tree, Problem Sheets & Milestone Achievements)
 
 Derived from full-history training data (independent of the Overview time-window filter), the Progression view provides a three-way **Skill Tree | Problem Sheets | Achievements** switcher in the top toolbar:
 
-- **Algorithm Skill Tree (Unified 0–100 Proficiency Model)**: Ships with the built-in `builtin:xcpc-default` **10-domain, 110-node** horizontal DAG reconstructed from StudyingFather's Luogu Problem List taxonomy. Every node uses a rating-independent **0–100 proficiency score**: when bound to problem sheet sections, required/optional completion drives proficiency (Path A); cross-platform tag solves accumulate via Path B; the higher value wins and receives a `+15` bonus from verified workspace **Algorithm Snippets** (`snippets/`), mapping to 5 levels (`untouched` / `learning` / `novice` / `familiar` / `proficient`). With no node selected, the right-hand inspector lists up to 3 concrete recommended problems (`recommended_problems`) for the current domain, drawn from in-progress or prerequisite-ready nodes, and at most one node per domain is marked as the next step on the canvas. A node whose downstream skills already reach `familiar` is shown as inferred proficient and is no longer recommended. Manual status overrides from the inspector's `⋯` menu (`auto` / `learning` / `proficient`) are written atomically to `training/skill-states.toml` without touching `problem.toml`. Workspaces can also switch presets or overlay custom nodes via `training/progression.toml` and declarative `training_pack` plugins.
-- **Problem Sheets**: Unifies three sheet sources — the built-in `builtin:sfoi-luogu` sheet (adapted from **StudyingFather**'s [SFOI-Team/luogu-problem-list](https://github.com/SFOI-Team/luogu-problem-list) v2.0, 110 sections and 725 problems, shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) and [SATA](https://github.com/zTrix/sata-license) with author attribution, source links, and license notice displayed in both the desktop UI and CLI), declarative `training_pack` plugin sheets, and editable workspace sheets (`training/sheets/*.toml`). Item AC states are derived at runtime from `oj_sync.db`, the workspace library, and `training/logs.jsonl`, supporting one-click local AC toggling, external problem links, library ingestion, and bidirectional navigation between sheet sections and skill tree nodes.
-- **Milestone Achievements**: Ships with **43** built-in declarative achievements (20 four-tier badges, 15 highlight milestones, and 8 hidden achievements — including 3 problem-sheet milestones — powered by 27 declarative metric primitives) with deterministic ascending-timestamp backtracking for exact unlock dates and trigger problems. Custom declarative achievements can be added via `training/progression.toml` or `training_pack` plugins.
+- **Algorithm Skill Tree (Unified 0–100 Proficiency & Single Counting Standard)**: Ships with the built-in `builtin:xcpc-default` **10-domain, 110-node** horizontal DAG reconstructed from StudyingFather's Luogu Problem List taxonomy. Every node uses a rating-independent **0–100 proficiency score**: when bound to problem sheet sections, required/optional completion drives proficiency (Path A); cross-platform tag solves accumulate via Path B; the higher value wins and receives a `+15` bonus from verified workspace **Algorithm Snippets** (`snippets/`), mapping to 5 levels (`untouched` / `learning` / `novice` / `familiar` / `proficient`). The Skill Tree, domain sidebar, Overview summary, and Achievements share a **single lit/proficient definition**: proven progress, inferred proficiency (triggered when downstream skills reach `familiar`), and manual `proficient` overrides all count toward lit/proficient totals and achievements. The domain sidebar and summary strip show **Lit x / 110** with a progress bar. Canvas node cards convey level only, while provenance ("Solved N problems", "Inferred from X", or "Manually marked") appears exclusively in the inspector. With no node selected, the inspector lists up to 3 concrete recommended problems (`recommended_problems`) for the current domain. Both single-node and domain inspector `⋯` menus support manual overrides—including **Mark Domain Proficient** and **Reset to Auto**—written atomically to `training/skill-states.toml` with RFC 3339 `marked_at` timestamps without touching `problem.toml`. Workspaces can also switch presets or overlay custom nodes via `training/progression.toml` and declarative `training_pack` plugins.
+- **Problem Sheets**: Unifies three sheet sources — the built-in `builtin:sfoi-luogu` sheet (adapted from **StudyingFather**'s [SFOI-Team/luogu-problem-list](https://github.com/SFOI-Team/luogu-problem-list) v2.0, 110 sections and 725 problems, shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) and [SATA](https://github.com/zTrix/sata-license) with author attribution, source links, and license notice displayed in both the desktop UI and CLI), declarative `training_pack` plugin sheets, and editable workspace sheets (`training/sheets/*.toml`). Sheet sidebar, section, and overall counters always count **solved problems / total problems** (independent of skill-tree inference). Item AC states are derived at runtime from `oj_sync.db`, the workspace library, and `training/logs.jsonl`; rows display native difficulty tier badges from synced metadata, and clicking a row opens an existing library problem or ingests an external one, alongside one-click local AC toggling, external problem links, and bidirectional navigation between sheet sections and skill tree nodes.
+- **Milestone Achievements**: Ships with **43** built-in declarative achievements (20 four-tier badges, 15 highlight milestones, and 8 hidden achievements — including 3 problem-sheet milestones — powered by 27 declarative metric primitives) with deterministic ascending-timestamp backtracking for exact unlock dates and trigger problems (including inferred and manual `marked_at` timestamps). Difficulty-threshold achievements (such as 1600+/1800+/2000+/2400+) evaluate `effective_priority` across all platforms and note `(CF xxxx+ equiv.)` in their descriptions. Custom declarative achievements can be added via `training/progression.toml` or `training_pack` plugins.
 
 #### Customizing the Skill Tree, Sheets & Achievements (`training/progression.toml`)
 
@@ -76,14 +75,13 @@ Aggregates schedules synced from all enabled `oj_source` plugins and groups them
 
 ### 4. Submissions & One-Click Library Ingestion
 
-Searches external submissions from `oj_sync.db` together with local records across three display modes and multi-dimensional filters:
+Searches external submissions from `oj_sync.db` together with local records in a compact single-row toolbar, ordered reverse-chronologically by submission time:
 
-- **Three modes**:
+- **Two modes**:
   - **Submissions (Raw)**: Lists all individual submissions in reverse chronological order;
-  - **By Problem**: Aggregates by `(platform, problem_key)`, showing the latest verdict, total attempt count, and solve status;
-  - **Unsolved only**: Automatically deduplicates by problem and filters to attempted problems without an AC, ideal for targeted upsolving.
-- **Filtering, Sorting & Per-Problem Priority Overrides**: Free-text search (problem key, title, or contest ID), platform filter, verdict (`AC`, `WA`, `TLE`, plus expandable `MLE`, `RE`, `CE`), platform-aware native difficulty filters (native tier picker for `tiers` platforms, native numeric range for `rating` platforms), tag filters carried over from Overview drill-downs, and sorting by submission time or cross-platform `effective_priority` (descending/ascending). You can also set or reset per-problem priority overrides (stored in `<dataDir>/oj_sync.db`, never in `problem.toml`).
-- **One-click Add to Library**: Hover any external problem not yet in your workspace and click **Add to Library**. Core deduplicates by `[[source]]`, populates the title, native difficulty value, and tags from `oj_sync.db` (using `[oj].slug_prefix` when declared), and calls the plugin's `fetchProblem` hook to atomically persist `statement.md` and `samples/01.{in,ans}` into the workspace (gracefully degrading to metadata-only if offline or challenged), with a direct link in the confirmation toast to jump to the **Editorial** tab in Studio. Problems already in the workspace display an **Open** action directly.
+  - **By Problem**: Aggregates by `(platform, problem_key)`, showing the latest verdict, total attempt count, and solve status.
+- **Compact Single-Row Filter Bar**: Provides free-text search (problem key, title, or contest ID), platform dropdown, verdict dropdown (**All** / **AC** / **Non-AC**), and tag filters carried over from Overview drill-downs. Native difficulty tier filtering appears automatically when a single platform is selected. (The desktop UI does not expose priority sorting or per-problem override controls; use `xcpc training submissions --unsolved` / `--sort-by` in the CLI when needed.)
+- **One-click Add to Library**: Hover any external problem not yet in your workspace and click **Add to Library**. Core deduplicates by `[[source]]`, writes the platform-native difficulty to `[[source]].difficulty` (a numeric string for `rating` platforms or tier label such as `"入门"` for `tiers` platforms) instead of top-level `rating` (reserved for authors), populates the title and tags from `oj_sync.db` (using `[oj].slug_prefix` when declared), and calls the plugin's `fetchProblem` hook to atomically persist `statement.md` (rewriting site-relative links to absolute source URLs) and `samples/01.{in,ans}` into the workspace (gracefully degrading to metadata-only if offline or challenged), with a direct link in the confirmation toast to jump to the **Editorial** tab in Studio. Problems already in the workspace display an **Open** action directly.
 
 ### 5. Editorials
 
@@ -108,7 +106,7 @@ The desktop **Log Problem** dialog supports three input workflows:
 
 ## `xcpc training` CLI Reference
 
-`xcpc training` provides 10 subcommands. All subcommands support the global `--json` flag for structured machine-readable output.
+`xcpc training` provides 11 subcommands. All subcommands support the global `--json` flag for structured machine-readable output.
 
 ### `xcpc training status` — Update a Workspace Problem's Training Status
 
@@ -236,15 +234,27 @@ xcpc training progression --preset builtin:xcpc-default --json
 
 ### `xcpc training skill-set` — Set or Clear a Skill Node's Manual Status
 
-Atomically updates `<workspace>/training/skill-states.toml` and prints the updated derived node state (blocked under `--read-only`):
+Atomically updates `<workspace>/training/skill-states.toml` (recording `marked_at`) and prints the updated derived node state (blocked under `--read-only`):
 
 ```bash
-# Mark nodes as learning or self-assessed proficient
+# Mark nodes as learning or proficient
 xcpc training skill-set dsu proficient
 xcpc training skill-set bbst learning
 
-# Revert to automatic derivation from solves, sheets, and verified snippets
+# Revert to automatic derivation
 xcpc training skill-set bbst auto
+```
+
+### `xcpc training domain-set` — Batch-Set or Clear a Domain's Manual Status
+
+Batch-updates manual overrides for all nodes in a skill domain that have not yet reached the target status, or clears all manual overrides in that domain (atomically updates `<workspace>/training/skill-states.toml`; blocked under `--read-only`):
+
+```bash
+# Mark all nodes in a domain as proficient
+xcpc training domain-set intro proficient
+
+# Clear all manual overrides in the domain and revert to automatic derivation
+xcpc training domain-set intro auto
 ```
 
 ### `xcpc training sheets` — Inspect & Manage Problem Sheets
@@ -270,7 +280,7 @@ xcpc training sheets add-item my-dp-sprint linear-dp \
 
 ### `xcpc training priority` — Manage Platform & Per-Problem Difficulty Priorities
 
-Inspect declared `[difficulty]` / `[rating]` / `[oj]` metadata across discovered `oj_source` plugins, customize platform-level default priorities (stored in `<dataDir>/sync_config.json`), or set per-problem z-index priority overrides (stored in `<dataDir>/oj_sync.db`, never mutating workspace content files; write subcommands are blocked under `--read-only`):
+Inspect declared `[difficulty]` / `[rating]` / `[oj]` metadata across discovered `oj_source` plugins, customize platform-level default priorities (stored in `<dataDir>/sync_config.json`), or set per-problem priority overrides (stored in `<dataDir>/oj_sync.db`, never mutating workspace content files; write subcommands are blocked under `--read-only`). This capability powers Core / CLI / MCP cross-platform ordering and achievement difficulty thresholds; the desktop UI displays native difficulty only and does not expose priority settings:
 
 ```bash
 # List OJ platforms' native difficulty scales and active platform-level overrides

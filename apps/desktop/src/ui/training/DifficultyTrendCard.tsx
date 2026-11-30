@@ -1,6 +1,8 @@
-// Solved problem difficulty trend: weekly / monthly AC difficulty P75 & P90 dual-line chart
-// built on nsh-o11y <TimeSeriesChart>. Matches bottom numeric label colors to legend colors
-// (P90 primary blue, P75 chart-2 green).
+// Merged "Difficulty" card (Phase 8E B-2 & B-4):
+// Header: "难度" + right-side platform switcher (hidden when <= 1 platform).
+// Upper: native difficulty distribution for the selected platform (400-pt buckets for rating,
+//        plugin tiers for tiers), clickable to drill down to Submissions.
+// Lower: P90 / P75 trend line (rating platforms); shows "这段时间数据太少" when < 2 points.
 
 import { colorScheme, computed, effect, signal, Text, View } from "nsh";
 import {
@@ -10,19 +12,20 @@ import {
   type SeriesOptions,
 } from "nsh-o11y";
 import { t } from "../i18n";
-import { Segmented, TruncText } from "../kit";
+import { FOCUS_RING, Segmented, TruncText } from "../kit";
 import { SectionEmpty } from "../layout";
 import { cardShadow, token } from "../theme";
 import { localizedTierLabel, readableNativeColor } from "./difficulty";
 import { isEn, zhEn } from "./locale";
 import {
   platformDisplayName,
+  type DifficultyBucket,
   type DifficultyTrendPoint,
   type PlatformDifficultyStats,
 } from "./types";
 
-import { FONT_SIZE, FONT_WEIGHT, RADIUS, SPACE } from "../tokens";
-const CHART_H = 210;
+import { CONTROL, FONT_SIZE, FONT_WEIGHT, RADIUS, SPACE } from "../tokens";
+const CHART_H = 180;
 
 /** Converts a trend period (`YYYY-MM`, `YYYY-Www`, or `YYYY-MM-DD`) into a local ms timestamp. */
 function periodToTimestampMs(period: string, fallbackIndex: number): number {
@@ -108,6 +111,30 @@ function aggregateMonthly(points: readonly DifficultyTrendPoint[]): DifficultyTr
     }));
 }
 
+/** Merges fine-grained rating buckets into clean 400-point bands (Phase 8E B-2). */
+export function groupRatingBuckets400(buckets: readonly DifficultyBucket[]): DifficultyBucket[] {
+  if (buckets.length === 0) return [];
+  const bands: { label: string; min_rating: number | null; max_rating: number | null; ac_count: number }[] = [
+    { label: "<1200", min_rating: null, max_rating: 1199, ac_count: 0 },
+    { label: "1200–1599", min_rating: 1200, max_rating: 1599, ac_count: 0 },
+    { label: "1600–1999", min_rating: 1600, max_rating: 1999, ac_count: 0 },
+    { label: "2000–2399", min_rating: 2000, max_rating: 2399, ac_count: 0 },
+    { label: "2400–2799", min_rating: 2400, max_rating: 2799, ac_count: 0 },
+    { label: "2800+", min_rating: 2800, max_rating: null, ac_count: 0 },
+  ];
+  for (const b of buckets) {
+    if (b.ac_count <= 0) continue;
+    const rep = b.min_rating ?? (b.max_rating != null ? b.max_rating : 0);
+    if (rep < 1200) bands[0].ac_count += b.ac_count;
+    else if (rep < 1600) bands[1].ac_count += b.ac_count;
+    else if (rep < 2000) bands[2].ac_count += b.ac_count;
+    else if (rep < 2400) bands[3].ac_count += b.ac_count;
+    else if (rep < 2800) bands[4].ac_count += b.ac_count;
+    else bands[5].ac_count += b.ac_count;
+  }
+  return bands;
+}
+
 /** Computes a 3-period moving average over nullable values (NaN for missing). */
 function smooth3(values: readonly (number | null | undefined)[]): number[] {
   return values.map((v, idx) => {
@@ -127,7 +154,9 @@ function smooth3(values: readonly (number | null | undefined)[]): number[] {
 
 export function DifficultyTrendCard(props: {
   points: readonly DifficultyTrendPoint[];
+  buckets?: readonly DifficultyBucket[];
   platformDifficulty?: readonly PlatformDifficultyStats[];
+  onSelectBucket?: (bucket: DifficultyBucket, platform?: string) => void;
 }) {
   const hoveredIdx = signal<number | undefined>(undefined);
   const selectedPlatform = signal<string>("");
@@ -150,6 +179,17 @@ export function DifficultyTrendCard(props: {
   });
 
   const isTiersPlatform = computed(() => activePlatformStats()?.kind === "tiers");
+
+  const activeBuckets = computed<DifficultyBucket[]>(() => {
+    const st = activePlatformStats();
+    const raw = st?.kind === "rating" && (st.buckets?.length ?? 0) > 0
+      ? st.buckets!
+      : (props.buckets ?? []);
+    return groupRatingBuckets400(raw);
+  });
+
+  const maxBucketAc = computed(() => Math.max(1, ...activeBuckets().map((b) => b.ac_count)));
+  const hasAnyBucketData = computed(() => activeBuckets().some((b) => b.ac_count > 0));
 
   const activeTrendSource = computed<readonly DifficultyTrendPoint[]>(() => {
     const st = activePlatformStats();
@@ -243,34 +283,181 @@ export function DifficultyTrendCard(props: {
         minWidth: 320,
         borderRadius: RADIUS.lg,
         padding: SPACE[16],
-        gap: SPACE[8],
+        gap: SPACE[12],
         boxShadow: cardShadow(),
       }}
     >
+      {/* Header: "难度" + single right-side platform switcher (hidden when <= 1 platform) */}
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: SPACE[8] }}>
-        <View style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE[8] }}>
-          <Text style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
-            {zhEn("做出的题有多难", "Solved Problem Difficulty")}
-          </Text>
-          <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
-            {isTiersPlatform()
-              ? zhEn("原生档位 AC 分布", "Native tier AC distribution")
-              : zhEn("90% / 75% 分位（月度平滑）", "90th / 75th pct (monthly)")}
-          </Text>
-        </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
-          <If when={platforms().length > 1}>
-            <Segmented
-              items={platformItems()}
-              value={activePlatformStats()?.platform ?? ""}
-              onChange={(plat) => {
-                selectedPlatform.set(plat);
-                hoveredIdx.set(undefined);
-              }}
-              autoWidth
-            />
+        <Text style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
+          {t("training.trend.title")}
+        </Text>
+        <If when={platforms().length > 1}>
+          <Segmented
+            items={platformItems()}
+            value={activePlatformStats()?.platform ?? ""}
+            onChange={(plat) => {
+              selectedPlatform.set(plat);
+              hoveredIdx.set(undefined);
+            }}
+            autoWidth
+          />
+        </If>
+      </View>
+
+      {/* Upper section: Native difficulty distribution (tiers for tiers-platform, 400-pt buckets for rating-platform) */}
+      <If
+        when={isTiersPlatform()}
+        else={
+          <If
+            when={hasAnyBucketData()}
+            else={<SectionEmpty message={t("training.chart.tooLittleData")} style={{ height: 120 }} />}
+          >
+            <View testID="training-buckets-card" style={{ gap: SPACE[4] }}>
+              <Each of={activeBuckets()} key={(b) => b.label}>
+                {(bucket, idx) => {
+                  const pct = () =>
+                    Math.max(bucket().ac_count > 0 ? 4 : 0, Math.round((bucket().ac_count / maxBucketAc()) * 100));
+                  const barOpacity = () => {
+                    const denom = Math.max(1, activeBuckets().length - 1);
+                    return 0.42 + 0.58 * (idx() / denom);
+                  };
+                  return (
+                    <View
+                      testID={`training-bucket-${bucket().label}`}
+                      onPress={
+                        bucket().ac_count > 0 && props.onSelectBucket
+                          ? () => props.onSelectBucket?.(bucket(), activePlatformStats()?.platform)
+                          : undefined
+                      }
+                      class={bucket().ac_count > 0 ? `hover:bg-muted/70 rounded-[6px] ${FOCUS_RING}` : ""}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: SPACE[8],
+                        paddingLeft: SPACE[6],
+                        paddingRight: SPACE[6],
+                        height: CONTROL.sm,
+                        opacity: bucket().ac_count > 0 ? 1 : 0.45,
+                      }}
+                    >
+                      <Text
+                        style={{ width: 78, fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }}
+                        class="text-secondary-foreground"
+                      >
+                        {bucket().label}
+                      </Text>
+                      <View style={{ flex: 1, height: 10, borderRadius: RADIUS.xs, overflow: "hidden" }} class="bg-muted">
+                        <View
+                          style={{
+                            width: `${pct()}%`,
+                            height: 10,
+                            borderRadius: RADIUS.xs,
+                            opacity: barOpacity(),
+                          }}
+                          class="bg-primary"
+                        />
+                      </View>
+                      <Text
+                        style={{ width: 36, textAlign: "right", fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }}
+                        class="text-secondary-foreground"
+                      >
+                        {String(bucket().ac_count)}
+                      </Text>
+                    </View>
+                  );
+                }}
+              </Each>
+            </View>
           </If>
-          <If when={!isTiersPlatform()}>
+        }
+      >
+        <If
+          when={tierDistribution().length > 0}
+          else={<SectionEmpty message={t("training.chart.tooLittleData")} style={{ height: CHART_H }} />}
+        >
+          <View testID="training-trend-tiers" style={{ gap: SPACE[6], paddingTop: SPACE[4] }}>
+            <Each of={tierDistribution()} key={(item) => String(item.value)}>
+              {(tier) => {
+                const pct = () =>
+                  tier().ac_count > 0 ? Math.max(4, Math.round((tier().ac_count / maxTierAc()) * 100)) : 0;
+                const barColor = () => readableNativeColor(tier().color, colorScheme() === "dark");
+                return (
+                  <View
+                    testID={`training-tier-bar-${tier().value}`}
+                    onPress={
+                      tier().ac_count > 0 && props.onSelectBucket
+                        ? () =>
+                            props.onSelectBucket?.(
+                              {
+                                label: localizedTierLabel(tier(), isEn()),
+                                min_rating: tier().value,
+                                max_rating: tier().value,
+                                ac_count: tier().ac_count,
+                              },
+                              activePlatformStats()?.platform,
+                            )
+                        : undefined
+                    }
+                    class={tier().ac_count > 0 ? `hover:bg-muted/70 rounded-[6px] ${FOCUS_RING}` : ""}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: SPACE[8],
+                      paddingLeft: SPACE[6],
+                      paddingRight: SPACE[6],
+                      height: CONTROL.sm,
+                      opacity: tier().ac_count > 0 ? 1 : 0.45,
+                    }}
+                  >
+                    <TruncText
+                      style={{
+                        width: 108,
+                        fontSize: FONT_SIZE.caption,
+                        fontWeight: FONT_WEIGHT.semibold,
+                        color: barColor(),
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {localizedTierLabel(tier(), isEn())}
+                    </TruncText>
+                    <View style={{ flex: 1, height: 10, borderRadius: RADIUS.xs, overflow: "hidden" }} class="bg-muted">
+                      <View
+                        style={{
+                          width: `${pct()}%`,
+                          height: 10,
+                          borderRadius: RADIUS.xs,
+                          backgroundColor: barColor(),
+                        }}
+                      />
+                    </View>
+                    <Text
+                      style={{
+                        width: 36,
+                        textAlign: "right",
+                        fontSize: FONT_SIZE.caption,
+                        fontVariant: ["tabular-nums"],
+                      }}
+                      class="text-secondary-foreground"
+                    >
+                      {String(tier().ac_count)}
+                    </Text>
+                  </View>
+                );
+              }}
+            </Each>
+          </View>
+        </If>
+      </If>
+
+      {/* Lower section: P90 / P75 trend line (rating platforms only) */}
+      <If when={!isTiersPlatform()}>
+        <View style={{ gap: SPACE[6], paddingTop: SPACE[8], borderTopWidth: 1 }} class="border-border">
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8] }}>
+            <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
+              {zhEn("P90 / P75 趋势", "P90 / P75 Trend")}
+            </Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
                 <View style={{ width: 8, height: 8, borderRadius: RADIUS.xs }} class="bg-primary" />
@@ -285,17 +472,12 @@ export function DifficultyTrendCard(props: {
                 </Text>
               </View>
             </View>
-          </If>
-        </View>
-      </View>
+          </View>
 
-      <If
-        when={isTiersPlatform()}
-        else={
           <If
-            when={ratedPoints().length > 0}
+            when={ratedPoints().length >= 2}
             else={
-              <SectionEmpty message={t("training.trend.empty")} style={{ height: CHART_H }} />
+              <SectionEmpty message={t("training.chart.tooLittleData")} style={{ height: CHART_H }} />
             }
           >
             <TimeSeriesChart
@@ -368,68 +550,7 @@ export function DifficultyTrendCard(props: {
               )}
             </If>
           </If>
-        }
-      >
-        <If
-          when={tierDistribution().length > 0}
-          else={<SectionEmpty message={t("training.trend.empty")} style={{ height: CHART_H }} />}
-        >
-          <View testID="training-trend-tiers" style={{ gap: SPACE[8], paddingTop: SPACE[4], minHeight: CHART_H, justifyContent: "center" }}>
-            <Each of={tierDistribution()} key={(item) => String(item.value)}>
-              {(tier) => {
-                const pct = () =>
-                  tier().ac_count > 0 ? Math.max(4, Math.round((tier().ac_count / maxTierAc()) * 100)) : 0;
-                const barColor = () => readableNativeColor(tier().color, colorScheme() === "dark");
-                return (
-                  <View
-                    testID={`training-tier-bar-${tier().value}`}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: SPACE[8],
-                      height: 22, // token-exempt: compact tier bar row
-                      opacity: tier().ac_count > 0 ? 1 : 0.45,
-                    }}
-                  >
-                    <TruncText
-                      style={{
-                        width: 108,
-                        fontSize: FONT_SIZE.caption,
-                        fontWeight: FONT_WEIGHT.semibold,
-                        color: barColor(),
-                        numberOfLines: 1,
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {localizedTierLabel(tier(), isEn())}
-                    </TruncText>
-                    <View style={{ flex: 1, height: 10, borderRadius: RADIUS.xs, overflow: "hidden" }} class="bg-muted">
-                      <View
-                        style={{
-                          width: `${pct()}%`,
-                          height: 10,
-                          borderRadius: RADIUS.xs,
-                          backgroundColor: barColor(),
-                        }}
-                      />
-                    </View>
-                    <Text
-                      style={{
-                        width: 36,
-                        textAlign: "right",
-                        fontSize: FONT_SIZE.caption,
-                        fontVariant: ["tabular-nums"],
-                      }}
-                      class="text-secondary-foreground"
-                    >
-                      {String(tier().ac_count)}
-                    </Text>
-                  </View>
-                );
-              }}
-            </Each>
-          </View>
-        </If>
+        </View>
       </If>
     </View>
   );

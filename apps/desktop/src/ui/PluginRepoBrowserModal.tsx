@@ -66,6 +66,8 @@ export function PluginRepoBrowserModal(props: {
   onClose: () => void;
   /** Optional capability filter (e.g. `"tool"` when opened from the Tools sidebar). */
   filterCapability?: string;
+  /** Optional category filter (`"tools"` hides `oj_source` plugins; `"oj"` keeps only `oj_source`). */
+  filterKind?: "all" | "tools" | "oj";
   /** Called right after a plugin is installed/updated so callers can switch to it. */
   onInstalled?: (pluginId: string) => void;
 }) {
@@ -102,6 +104,19 @@ export function PluginRepoBrowserModal(props: {
     busyStages.set(next);
   };
 
+  const matchesFilter = (entry: RepoPluginEntryJs): boolean => {
+    const caps = entry.capabilities ?? [];
+    if (props.filterKind === "tools") {
+      if (caps.includes("oj_source")) return false;
+    } else if (props.filterKind === "oj") {
+      if (!caps.includes("oj_source")) return false;
+    }
+    if (props.filterCapability) {
+      if (caps.length > 0 && !caps.includes(props.filterCapability)) return false;
+    }
+    return true;
+  };
+
   const loadAll = async () => {
     loading.set(true);
     repoErrors.set([]);
@@ -128,10 +143,7 @@ export function PluginRepoBrowserModal(props: {
           if (item.repoName && item.repoName.trim() && item.repoName.trim() !== item.repoUrl.trim()) {
             namesPatch[item.repoUrl.trim()] = item.repoName.trim();
           }
-          if (props.filterCapability) {
-            const caps = item.entry.capabilities ?? [];
-            if (caps.length > 0 && !caps.includes(props.filterCapability)) continue;
-          }
+          if (!matchesFilter(item.entry)) continue;
           collected.push({
             repoUrl: item.repoUrl,
             repoName: item.repoName || item.repoUrl,
@@ -187,10 +199,7 @@ export function PluginRepoBrowserModal(props: {
           }
           for (const entry of res.plugins ?? []) {
             if (seen.has(entry.id)) continue;
-            if (props.filterCapability) {
-              const caps = entry.capabilities ?? [];
-              if (caps.length > 0 && !caps.includes(props.filterCapability)) continue;
-            }
+            if (!matchesFilter(entry)) continue;
             seen.add(entry.id);
             collected.push({
               repoUrl: repo.url,
@@ -290,9 +299,12 @@ export function PluginRepoBrowserModal(props: {
         tone: "success",
         text: zhEn(`已信任并启用「${plugin.name}」`, `Trusted and enabled "${plugin.name}"`),
       });
+      props.onInstalled?.(plugin.id);
     } else if (res.error) {
       showToast({ tone: "issues", text: formatPluginError(res.error) });
     }
+    // End the flow cleanly instead of bouncing back to the repository browser modal.
+    props.onClose();
   };
 
   const cancelTrustPlugin = () => {
@@ -302,6 +314,7 @@ export function PluginRepoBrowserModal(props: {
       tone: "info",
       text: zhEn("插件已安装，待确认信任后可用", "Plugin installed; awaiting trust confirmation"),
     });
+    props.onClose();
   };
 
   const handleAddRepo = async () => {
@@ -346,6 +359,7 @@ export function PluginRepoBrowserModal(props: {
         open={props.open && !pendingTrustPlugin() && !pendingRemoveRepo()}
         onClose={props.onClose}
         width={560}
+        topOffset={72}
         testID="plugin-repo-browser-modal"
       >
         <View style={{ padding: SPACE[16], gap: SPACE[12] }}>
@@ -356,7 +370,9 @@ export function PluginRepoBrowserModal(props: {
                 title={
                   props.filterCapability === "tool"
                     ? zhEn("获取工具插件", "Browse Tool Plugins")
-                    : zhEn("插件仓库浏览与管理", "Plugin Repositories")
+                    : props.filterKind === "tools"
+                      ? zhEn("获取工具与扩展", "Browse Tools & Extensions")
+                      : zhEn("插件仓库浏览与管理", "Plugin Repositories")
                 }
                 description={zhEn(
                   "插件在独立沙箱中运行，安装后立即可用。",
@@ -632,7 +648,7 @@ export function PluginRepoBrowserModal(props: {
                           else={
                             <Btn
                               testID={`repo-install-${item().entry.id}`}
-                              variant={isUpdate() ? "outline" : "primary"}
+                              variant="outline"
                               size="sm"
                               disabled={Boolean(stage())}
                               label={

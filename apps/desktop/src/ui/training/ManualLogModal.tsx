@@ -361,8 +361,12 @@ export function ManualLogModal(props: ManualLogModalProps) {
                           <Text style={{ fontSize: FONT_SIZE.micro, fontVariant: ["tabular-nums"], flexShrink: 0 }} class="text-muted-foreground">
                             {prob().id}
                           </Text>
-                          <If when={prob().rating != null}>
-                            <RatingBadge rating={prob().rating} platform={prob().sources?.[0]?.platform} />
+                          <If when={prob().rating != null || !!prob().sources?.[0]?.difficulty}>
+                            <RatingBadge
+                              rating={prob().rating}
+                              sourceDifficulty={prob().sources?.[0]?.difficulty}
+                              platform={prob().sources?.[0]?.platform}
+                            />
                           </If>
                         </View>
                       </View>
@@ -374,7 +378,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
           </View>
         </View>
 
-        {/* Required: Status segmented control */}
+        {/* Required: Status segmented control (full-width matching inputs, Phase 8E §5) */}
         <View style={{ gap: SPACE[6] }}>
           <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
             {t("training.manualLog.statusLabel")}
@@ -383,7 +387,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
             items={statusItems()}
             value={status()}
             onChange={(next) => status.set(next)}
-            itemWidth={108}
+            fullWidth
           />
         </View>
 

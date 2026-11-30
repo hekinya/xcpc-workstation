@@ -248,14 +248,38 @@ export function hasActiveSubmissionsFilter(f: SubmissionsFilter): boolean {
 }
 
 /** Builds a submissions filter when drilling down from a difficulty bucket bar on Overview. */
-export function drilldownFromBucket(bucket: DifficultyBucket): SubmissionsFilter {
+export function drilldownFromBucket(bucket: DifficultyBucket, platform?: string): SubmissionsFilter {
   return {
     ...DEFAULT_SUBMISSIONS_FILTER,
     byProblem: true,
+    platform: platform ?? "",
     verdict: "AC",
     minRating: bucket.min_rating ?? null,
     maxRating: bucket.max_rating ?? null,
   };
+}
+
+/**
+ * Formats a submission row's key and title without repeating the problem key when
+ * `problem_title` already contains it (e.g. `CF 165D - Beard Graph`, Phase 8E B-6).
+ */
+export function formatSubmissionTitle(row: Pick<SubmissionViewRow, "problem_key" | "problem_title">): {
+  keyPrefix: string;
+  title: string;
+} {
+  const key = (row.problem_key ?? "").trim();
+  const title = (row.problem_title ?? "").trim();
+  if (!title) return { keyPrefix: "", title: key };
+  if (!key) return { keyPrefix: "", title };
+  const normKey = key.toLowerCase();
+  const normTitle = title.toLowerCase();
+  // Match either exact prefix/inclusion of key, or key with platform prefix stripped (e.g. "CF165D" vs "CF 165D")
+  const compactKey = normKey.replace(/\s+/g, "");
+  const compactTitle = normTitle.replace(/\s+/g, "");
+  if (normTitle.includes(normKey) || (compactKey.length >= 2 && compactTitle.includes(compactKey))) {
+    return { keyPrefix: "", title };
+  }
+  return { keyPrefix: key, title };
 }
 
 /** Builds a submissions filter when drilling down from a tag bar on Overview. */
@@ -355,41 +379,95 @@ export function formatIsoDateShort(iso: string | null | undefined): string {
 
 const TAG_ZH_LABELS: Record<string, string> = {
   dp: "动态规划",
+  "dynamic programming": "动态规划",
   graphs: "图论",
+  graph: "图论",
   trees: "树",
+  tree: "树",
   math: "数学",
   "data structures": "数据结构",
   greedy: "贪心",
   strings: "字符串",
+  string: "字符串",
   "binary search": "二分",
   implementation: "模拟",
+  simulation: "模拟",
   "constructive algorithms": "构造",
+  constructive: "构造",
   "number theory": "数论",
   combinatorics: "组合数学",
   geometry: "几何",
   flows: "网络流",
+  "network flow": "网络流",
   bitmasks: "位运算",
   "dfs and similar": "搜索",
+  search: "搜索",
+  dfs: "深度优先搜索",
+  bfs: "广度优先搜索",
   "two pointers": "双指针",
+  "2-pointers": "双指针",
   sortings: "排序",
+  sorting: "排序",
   "brute force": "暴力",
   "shortest paths": "最短路",
   dsu: "并查集",
+  "union find": "并查集",
   games: "博弈",
   probabilities: "概率",
+  probability: "概率",
   "divide and conquer": "分治",
   interactive: "交互",
   hashing: "哈希",
   matrices: "矩阵",
   fft: "FFT",
+  ntt: "NTT",
   "graph matchings": "图匹配",
+  "bipartite matching": "二分图匹配",
   "string suffix structures": "后缀结构",
+  "suffix array": "后缀数组",
   "ternary search": "三分",
   "meet-in-the-middle": "折半搜索",
   "2-sat": "2-SAT",
   "chinese remainder theorem": "中国剩余定理",
   "expression parsing": "表达式解析",
+  schedules: "调度",
+  "segment tree": "线段树",
+  "fenwick tree": "树状数组",
+  lca: "最近公共祖先",
+  scc: "强连通分量",
+  mst: "最小生成树",
+  "topological sort": "拓扑排序",
+  trie: "字典树",
+  kmp: "KMP",
+  "prefix sum": "前缀和",
+  "difference array": "差分",
+  discretization: "离散化",
+  "monotonic stack": "单调栈",
+  "monotonic queue": "单调队列",
+  heap: "堆",
+  knapsack: "背包",
+  "interval dp": "区间 DP",
+  "tree dp": "树形 DP",
+  "bitmask dp": "状压 DP",
+  "digit dp": "数位 DP",
+  "convex hull": "凸包",
+  "gaussian elimination": "高斯消元",
+  "linear basis": "线性基",
+  "inclusion-exclusion": "容斥原理",
+  "heavy-light decomposition": "重链剖分",
+  "centroid decomposition": "点分治",
+  "mo's algorithm": "莫队",
+  recursion: "递归",
+  "ad-hoc": "思维",
+  "ad hoc": "思维",
+  adhoc: "思维",
 };
+
+/** Returns true for raw internal OJ tags (such as Codeforces `*special`) that should be hidden in UI. */
+export function isHiddenInternalTag(tag: string): boolean {
+  const trimmed = tag.trim().toLowerCase();
+  return trimmed === "" || trimmed.startsWith("*");
+}
 
 /** Translates common OJ algorithm tags to concise Chinese in zh-CN; falls back to raw tag. */
 export function formatTagLabel(tag: string, isEn = false): string {

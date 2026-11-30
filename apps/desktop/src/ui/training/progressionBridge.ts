@@ -51,6 +51,10 @@ interface ProgressionBridgeHost {
     nodeId: string,
     status: SkillManualStatus,
   ) => Promise<ProgressionBridgeRes> | ProgressionBridgeRes;
+  trainingDomainSkillSet?: (
+    domainId: string,
+    status: SkillManualStatus,
+  ) => Promise<ProgressionBridgeRes> | ProgressionBridgeRes;
   trainingAchievementsMarkSeen?: () => Promise<{ ok: boolean; error?: string | null }> | { ok: boolean; error?: string | null };
   trainingSheetToggleAc?: (reqJson: string) => Promise<ProgressionBridgeRes> | ProgressionBridgeRes;
   trainingSheetCreate?: (reqJson: string) => Promise<ProgressionBridgeRes> | ProgressionBridgeRes;
@@ -146,6 +150,25 @@ export async function setTrainingSkillStatus(
       return { ok: false, error: t("training.progression.statusUpdateFailed") };
     }
     const res = await Promise.resolve(fn.call(preview, nodeId, status));
+    if (!res?.ok) {
+      return { ok: false, error: mapWriteError(res, "training.progression.statusUpdateFailed") };
+    }
+    return { ok: true, data: parseProgressionRes(res) };
+  } catch {
+    return { ok: false, error: t("training.progression.statusUpdateFailed") };
+  }
+}
+
+export async function setTrainingDomainSkillStatus(
+  domainId: string,
+  status: SkillManualStatus,
+): Promise<{ ok: boolean; data?: TrainingProgression; error?: string }> {
+  try {
+    const fn = bridgeHost().trainingDomainSkillSet;
+    if (typeof fn !== "function") {
+      return { ok: false, error: t("training.progression.statusUpdateFailed") };
+    }
+    const res = await Promise.resolve(fn.call(preview, domainId, status));
     if (!res?.ok) {
       return { ok: false, error: mapWriteError(res, "training.progression.statusUpdateFailed") };
     }

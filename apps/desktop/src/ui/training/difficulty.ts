@@ -260,6 +260,47 @@ export function resolveNativeDifficulty(params: {
 }
 
 /**
+ * Resolves native display label & color from a `[[source]].difficulty` string (Phase 8E B-7).
+ * Numeric strings (e.g. `"1900"`) delegate to `resolveNativeDifficulty`; tier labels (e.g. `"入门"`)
+ * match the platform's `[difficulty]` tiers to recover the native color and localized label.
+ */
+export function resolveSourceDifficulty(params: {
+  difficulty?: string | null;
+  platform?: string | null;
+  metadataByPlatform?: ReadonlyMap<string, OjPlatformMetadata>;
+  isEn?: boolean;
+}): ResolvedDifficultyBadge | null {
+  const raw = params.difficulty?.trim() ?? "";
+  if (!raw) return null;
+  if (/^-?\d+$/.test(raw)) {
+    return resolveNativeDifficulty({
+      rating: Number.parseInt(raw, 10),
+      platform: params.platform,
+      metadataByPlatform: params.metadataByPlatform,
+      isEn: params.isEn,
+    });
+  }
+  const platKey = params.platform?.trim().toLowerCase() ?? "";
+  const spec = platKey ? params.metadataByPlatform?.get(platKey)?.difficulty ?? null : null;
+  if (spec && spec.tiers.length > 0) {
+    const lower = raw.toLowerCase();
+    const matched = spec.tiers.find(
+      (t) =>
+        t.label.trim().toLowerCase() === lower ||
+        (t.label_en != null && t.label_en.trim().toLowerCase() === lower),
+    );
+    if (matched) {
+      return {
+        text: localizedTierLabel(matched, params.isEn ?? false),
+        color: matched.color,
+        isNativeColor: true,
+      };
+    }
+  }
+  return { text: raw, color: "#71717A", isNativeColor: true };
+}
+
+/**
  * Resolves the native account/contest rating color for `platform` using its effective `[rating]` spec.
  * Never falls back to Codeforces `ratingTier` for non-CF platforms.
  */

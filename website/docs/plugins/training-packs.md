@@ -286,11 +286,11 @@ min_rating = 2000
 
 #### `[nodes.thresholds]` 统一 0–100 熟练度阈值与 5 级命名
 
-每个节点并行计算**题单章节路径**（必做占 75%、选做占 25%，纯必做或纯选做按 100% 计）与**标签通用路径**（按无 Rating 15 分及分层分值累加），叠加已验证算法模板固定 `+15` 分（封顶 `100`）并取较高值，派生 5 级熟练度（`untouched` 未接触 / `learning` 学习中 / `novice` 入门 / `familiar` 掌握 / `proficient` 熟练）：
+每个节点并行计算**题单章节路径**（必做占 75%、选做占 25%，纯必做或纯选做按 100% 计）与**标签通用路径**（按无 Rating 15 分及分层分值累加），叠加已验证算法模板固定 `+15` 分（封顶 `100`）并取较高值，派生 5 级熟练度（`untouched` 未接触 / `learning` 学习中 / `novice` 入门 / `familiar` 熟悉 / `proficient` 熟练）：
 
 | 字段 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :---: | :--- |
-| `familiar_proficiency` | `u8` | `50` | 达到 `familiar`（掌握）所需的最低 0–100 熟练度分值。 |
+| `familiar_proficiency` | `u8` | `50` | 达到 `familiar`（熟悉）所需的最低 0–100 熟练度分值。 |
 | `proficient_proficiency` | `u8` | `85` | 达到 `proficient`（熟练）所需的最低 0–100 熟练度分值（同时存在必做与选做题的题单路径还要求必做题全部完成）。 |
 
 ### 4.2.1 `sheets/*.toml` 题单 Schema 与双向绑定
@@ -368,8 +368,8 @@ Rust Core 按事件时间戳升序遍历全量历史记录，确定性评估以�
 | `contest_count` | 累计统计 | 评分历史中的计分比赛场次。 | `platform` |
 | `editorial_count` | 累计统计 | 工作区中已撰写题解（`editorial.md`）的题目数。 | 无 |
 | `verified_snippet_count` | 累计统计 | 工作区中已通过验证的算法模板数量。 | 无 |
-| `skill_lit_count` | 累计统计 | 当前技能树中已点亮（`novice` / `familiar` / `proficient`）的节点数。 | `domain_id` |
-| `skill_proficient_count` | 累计统计 | 技能树中达到**实证熟练**（`proven_level == proficient`，不含手动自评）的节点数。 | 无 |
+| `skill_lit_count` | 累计统计 | 当前技能树中已点亮（`novice` / `familiar` / `proficient`，含实绩、推断与自评）的节点数。 | `domain_id` |
+| `skill_proficient_count` | 累计统计 | 技能树中达到熟练（`proficient`，含实绩、推断与手动自评）的节点数。 | 无 |
 | `distinct_languages` | 累计统计 | AC 提交中覆盖的不同归一化编程语言家族数（如 `c++`、`python`、`rust`）。 | 无 |
 | `distinct_platforms` | 累计统计 | 达到单平台最低 AC 题数的非本地 OJ 平台数。 | `min_ac_per_platform`（默认 `1`，须 `>= 1`） |
 | `max_daily_ac` | 累计统计 | 单个本地自然日内通过的最多去重题数。 | 无 |
@@ -377,7 +377,7 @@ Rust Core 按事件时间戳升序遍历全量历史记录，确定性评估以�
 | `max_rating_gain` | 累计统计 | 单场计分比赛的最大正 Rating 涨幅（`rating_after - rating_before`）。 | `platform` |
 | `longest_rating_gain_streak` | 累计统计 | 同一平台内连续获得正 Rating 涨幅的最长场次。 | `platform` |
 | `in_contest_ac` | 累计统计 | 比赛窗口期内赛中通过的去重题目数。 | `min_rating`, `platform` |
-| `all_domains_lit` | 累计统计 | 技能树所有领域中，实证点亮节点数的最小值（衡量均衡发展）。 | 无 |
+| `all_domains_lit` | 累计统计 | 技能树所有领域中，已点亮节点数（含实绩、推断与自评）的最小值（衡量均衡发展）。 | 无 |
 | `longest_clean_ac_streak` | 累计统计 | 连续首次提交即 AC（无前置非 AC 提交）的 OJ 同步题目数。 | 无 |
 | `max_monthly_active_days` | 累计统计 | 单个自然月（`YYYY-MM`）内有 AC 的最多不同本地天数。 | 无 |
 | `sheet_items_solved` | 累计统计 | 跨题单（或指定题单内）去重已 AC 的题单条目总数。 | `sheet_id` |
@@ -387,8 +387,8 @@ Rust Core 按事件时间戳升序遍历全量历史记录，确定性评估以�
 | `comeback_ac` | 事件匹配 | 在经历多次非 AC 尝试后首次通过的逆转事件次数。 | `min_failed_attempts`（默认 `1`，须 `>= 1`）, `min_rating` |
 | `post_contest_upsolve` | 事件匹配 | 赛中提交未过、赛后成功补题的事件次数。 | `within_days`（须 `>= 1`） |
 | `local_hour_ac` | 事件匹配 | 本地小时落在 `[hour_start, hour_end)` 窗口内的 AC 提交次数（支持跨午夜，如 `22..4`）。 | `hour_start`（`0..=23`）, `hour_end`（`0..=24`，且 `!= hour_start`）, `min_rating` |
-| `domain_fully_lit` | 事件匹配 | 整域所有节点均已实证点亮的非空领域数量。 | `domain_id` |
-| `domain_fully_proficient` | 事件匹配 | 整域所有节点均已实证熟练的非空领域数量。 | `domain_id` |
+| `domain_fully_lit` | 事件匹配 | 整域所有节点均已点亮（含实绩、推断与自评）的非空领域数量。 | `domain_id` |
+| `domain_fully_proficient` | 事件匹配 | 整域所有节点均已熟练（含实绩、推断与自评）的非空领域数量。 | `domain_id` |
 
 ### 4.5 全部 34 个白名单图标（`icon`）
 

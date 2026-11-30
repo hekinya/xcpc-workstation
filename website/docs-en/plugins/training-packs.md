@@ -368,8 +368,8 @@ Rust Core evaluates all 27 `snake_case` metrics deterministically in ascending c
 | `contest_count` | Cumulative | Rated contest participations in rating history. | `platform` |
 | `editorial_count` | Cumulative | Workspace problems with an `editorial.md`. | None |
 | `verified_snippet_count` | Cumulative | Verified Algorithm Snippets in the workspace. | None |
-| `skill_lit_count` | Cumulative | Lit skill nodes (`novice`, `familiar`, or `proficient`). | `domain_id` |
-| `skill_proficient_count` | Cumulative | Proven-proficient skill nodes (`proven_level == proficient`, excluding manual self-assessment). | None |
+| `skill_lit_count` | Cumulative | Lit skill nodes (`novice`, `familiar`, or `proficient`, including proven, inferred, and self-assessed). | `domain_id` |
+| `skill_proficient_count` | Cumulative | Proficient skill nodes (`proficient`, including proven, inferred, and manual self-assessment). | None |
 | `distinct_languages` | Cumulative | Distinct normalized programming language families across AC submissions (e.g. `c++`, `python`, `rust`). | None |
 | `distinct_platforms` | Cumulative | Distinct non-local OJ platforms meeting the minimum AC count. | `min_ac_per_platform` (default `1`, must be `>= 1`) |
 | `max_daily_ac` | Cumulative | Maximum deduplicated ACs within a single local calendar day. | None |
@@ -377,7 +377,7 @@ Rust Core evaluates all 27 `snake_case` metrics deterministically in ascending c
 | `max_rating_gain` | Cumulative | Largest single-contest positive rating gain (`rating_after - rating_before`). | `platform` |
 | `longest_rating_gain_streak` | Cumulative | Longest consecutive positive rating gains within a single platform. | `platform` |
 | `in_contest_ac` | Cumulative | Deduplicated problems solved during an official contest window. | `min_rating`, `platform` |
-| `all_domains_lit` | Cumulative | Minimum proven-lit node count across all domains in the active skill tree. | None |
+| `all_domains_lit` | Cumulative | Minimum lit node count (including proven, inferred, and self-assessed) across all domains in the active skill tree. | None |
 | `longest_clean_ac_streak` | Cumulative | Longest consecutive streak of OJ-synced problems solved on the first attempt (`0` prior non-AC submissions). | None |
 | `max_monthly_active_days` | Cumulative | Maximum distinct local AC days (`YYYY-MM-DD`) within any single calendar month (`YYYY-MM`). | None |
 | `sheet_items_solved` | Cumulative | Deduplicated solved items across all active problem sheets (or a single sheet). | `sheet_id` |
@@ -387,8 +387,8 @@ Rust Core evaluates all 27 `snake_case` metrics deterministically in ascending c
 | `comeback_ac` | Event | First AC after at least `min_failed_attempts` prior non-AC submissions. | `min_failed_attempts` (default `1`, must be `>= 1`), `min_rating` |
 | `post_contest_upsolve` | Event | Problems failed during a contest and solved after the contest ended. | `within_days` (must be `>= 1`) |
 | `local_hour_ac` | Event | AC submission events whose local hour falls in `[hour_start, hour_end)` (supports overnight wrap when `hour_start > hour_end`). | `hour_start` (`0..=23`), `hour_end` (`0..=24`, `!= hour_start`), `min_rating` |
-| `domain_fully_lit` | Event | Non-empty domains where every node is proven-lit. | `domain_id` |
-| `domain_fully_proficient` | Event | Non-empty domains where every node is proven-proficient. | `domain_id` |
+| `domain_fully_lit` | Event | Non-empty domains where every node is lit (proven, inferred, or self-assessed). | `domain_id` |
+| `domain_fully_proficient` | Event | Non-empty domains where every node is proficient (proven, inferred, or self-assessed). | `domain_id` |
 
 ### 4.5 All 34 Whitelisted `icon` Names
 

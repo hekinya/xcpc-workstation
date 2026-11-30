@@ -13,7 +13,7 @@ import { colorTransition, CONTROL, FONT_WEIGHT, inner, RADIUS, SPACE, TYPE } fro
 import { readableNativeColor, resolveAccountRatingColor } from "./difficulty";
 import { ojPlatformsMetadataMap } from "./difficultyState";
 import { DifficultyTrendCard } from "./DifficultyTrendCard";
-import { DistributionsRow } from "./DistributionsRow";
+import { TagDistributionCard } from "./DistributionsRow";
 import { HeatmapCard } from "./HeatmapCard";
 import { isEn, zhEn } from "./locale";
 import { OnboardingEmptyState, type OnboardingOjSource } from "./OnboardingEmptyState";
@@ -29,7 +29,7 @@ import {
 function OverviewMetricCell(props: {
   label: string;
   value: string;
-  dotColor?: string;
+  valueColor?: string;
   sub?: string;
   testID?: string;
 }) {
@@ -45,21 +45,15 @@ function OverviewMetricCell(props: {
       <Text style={TYPE.caption} class="text-muted-foreground">
         {props.label}
       </Text>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-        <Text style={TYPE.display} class="text-foreground">
-          {props.value}
-        </Text>
-        <If when={props.dotColor}>
-          <View
-            style={{
-              width: 6,
-              height: 6,
-              borderRadius: RADIUS.full,
-              backgroundColor: props.dotColor!,
-            }}
-          />
-        </If>
-      </View>
+      <Text
+        style={[
+          TYPE.display,
+          { fontVariant: ["tabular-nums"], ...(props.valueColor ? { color: props.valueColor } : {}) },
+        ]}
+        class={props.valueColor ? undefined : "text-foreground"}
+      >
+        {props.value}
+      </Text>
       <If when={props.sub}>
         <TruncText
           style={[TYPE.caption, { fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis" }]}
@@ -80,7 +74,7 @@ export function OverviewTab(props: {
   window: TimeWindow;
   tagMinRating: number | null;
   onTagMinRatingChange: (min: number | null) => void;
-  onDrilldownBucket: (bucket: DifficultyBucket) => void;
+  onDrilldownBucket: (bucket: DifficultyBucket, platform?: string) => void;
   onDrilldownTag: (tag: string, minRating: number | null) => void;
   onOpenSkillTree?: (opts?: { domainId?: string; nodeId?: string }) => void;
   onOpenAchievements?: () => void;
@@ -104,30 +98,6 @@ export function OverviewTab(props: {
     const cur = d();
     if (!cur) return false;
     return cur.rating_series.some((s) => s.points.length > 0);
-  };
-
-  const hasDifficultyTrend = () => {
-    const cur = d();
-    if (!cur) return false;
-    const hasPlatformStats = (cur.platform_difficulty ?? []).some(
-      (p) =>
-        (p.kind === "tiers" && (p.tier_distribution?.length ?? 0) > 0) ||
-        (p.kind === "rating" && (p.trend ?? []).some((pt) => pt.p75 != null || pt.p90 != null || pt.median != null)),
-    );
-    return hasPlatformStats || cur.difficulty_trend.some((p) => p.p75 != null || p.p90 != null);
-  };
-
-  const activeWindowLabel = () => {
-    switch (props.window) {
-      case "30d":
-        return t("training.window.30d");
-      case "90d":
-        return t("training.window.90d");
-      case "year":
-        return t("training.window.year");
-      case "all":
-        return t("training.window.all");
-    }
   };
 
   return (
@@ -167,7 +137,7 @@ export function OverviewTab(props: {
                 {(acc) => {
                   const curRating = () => acc().rating;
                   const maxRating = () => acc().max_rating;
-                  const dotColor = () => {
+                  const valueColor = () => {
                     const r = curRating();
                     if (r == null) return undefined;
                     const native = resolveAccountRatingColor(acc().platform, r, ojPlatformsMetadataMap());
@@ -177,17 +147,34 @@ export function OverviewTab(props: {
                     }
                     return undefined;
                   };
+                  const displayValue = () => {
+                    const r = curRating();
+                    if (r != null) return String(r);
+                    if (acc().solved_count > 0) {
+                      return zhEn(`过题 ${acc().solved_count}`, `${acc().solved_count} solved`);
+                    }
+                    return "—";
+                  };
+                  const displaySub = () => {
+                    if (curRating() != null) {
+                      if (maxRating() != null && maxRating()! > 0) {
+                        return t("training.kpi.maxRating", { rating: maxRating()! });
+                      }
+                      return acc().submission_count > 0
+                        ? t("training.kpi.subsCount", { count: acc().submission_count })
+                        : undefined;
+                    }
+                    return acc().submission_count > 0
+                      ? t("training.kpi.subsCount", { count: acc().submission_count })
+                      : undefined;
+                  };
                   return (
                     <OverviewMetricCell
                       testID={`training-account-${acc().platform}`}
                       label={platformDisplayName(acc().platform, isEn())}
-                      value={curRating() != null ? String(curRating()) : String(acc().solved_count)}
-                      dotColor={dotColor()}
-                      sub={
-                        maxRating() != null
-                          ? t("training.kpi.maxRating", { rating: maxRating()! })
-                          : t("training.kpi.subsCount", { count: acc().submission_count })
-                      }
+                      value={displayValue()}
+                      valueColor={valueColor()}
+                      sub={displaySub()}
                     />
                   );
                 }}
@@ -401,33 +388,28 @@ export function OverviewTab(props: {
           {(cur) => <HeatmapCard cells={cur().heatmap} />}
         </If>
 
-        {/* Rating curve (only when rating history exists) + Solved problem difficulty trend */}
-        <If when={d() && (hasRatingHistory() || hasDifficultyTrend())}>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[12] }}>
-            <If when={hasRatingHistory()}>
-              <RatingChartCard series={d()!.rating_series} />
-            </If>
-            <If when={hasDifficultyTrend() || hasRatingHistory()}>
-              <DifficultyTrendCard
-                points={d()!.difficulty_trend}
-                platformDifficulty={d()!.platform_difficulty}
-              />
-            </If>
-          </View>
+        {/* Rating curve (only when rating history exists) */}
+        <If when={d() && hasRatingHistory()}>
+          <RatingChartCard series={d()!.rating_series} />
         </If>
 
-        {/* Difficulty buckets + Tag distribution */}
+        {/* Merged Difficulty card (native distribution + P90/P75 trend) + Tag distribution */}
         <If when={d()}>
           {(cur) => (
-            <DistributionsRow
-              buckets={cur().difficulty_buckets}
-              tags={cur().tag_distribution}
-              windowLabel={activeWindowLabel()}
-              tagMinRating={props.tagMinRating}
-              onTagMinRatingChange={props.onTagMinRatingChange}
-              onSelectBucket={props.onDrilldownBucket}
-              onSelectTag={props.onDrilldownTag}
-            />
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[12] }}>
+              <DifficultyTrendCard
+                points={cur().difficulty_trend}
+                buckets={cur().difficulty_buckets}
+                platformDifficulty={cur().platform_difficulty}
+                onSelectBucket={props.onDrilldownBucket}
+              />
+              <TagDistributionCard
+                tags={cur().tag_distribution}
+                tagMinRating={props.tagMinRating}
+                onTagMinRatingChange={props.onTagMinRatingChange}
+                onSelectTag={props.onDrilldownTag}
+              />
+            </View>
           )}
         </If>
       </If>

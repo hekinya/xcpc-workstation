@@ -55,7 +55,7 @@ Core tool plugins available in the official repository:
 ### Desktop Management
 
 - **One-click installation & full-canvas workspace**: Switch to the **Tools** space in the left sidebar (`Ctrl+5` by default). From the empty state you can install recommended official tools in one click, or use **Manage Plugins** at the bottom of the sidebar to browse and install or update tools from subscribed repositories. The left plugin list collapses into a slim rail, and pure-Web tools render full-height with their own toolbar and canvas without stacking a redundant host header bar.
-- **Unified configuration & status**: Open **Settings → Plugins** to enable or disable installed plugins, review trust permissions, uninstall or restore built-in plugins, configure OJ accounts and OS-managed credentials, and manage third-party plugin repositories. Installing a plugin that declares sensitive permissions from a repository immediately opens a permission confirmation dialog so you can review and approve it on the spot.
+- **Unified configuration & status**: Open **Settings → Plugins** to manage **OJ Accounts** (install `oj_source` plugins via **Add OJ…** at the bottom of the card, configure handles, web sign-in, and OS-managed credentials) separately from **Tools & Extensions** (browse and install tool, template, and training pack plugins via **Install Plugin…**, toggle enabled state, review trust permissions, uninstall or restore built-in plugins, and manage third-party repositories). Installing a plugin that declares sensitive permissions opens a permission confirmation dialog and completes directly upon approval.
 
 ### CLI Management (`xcpc plugin`)
 

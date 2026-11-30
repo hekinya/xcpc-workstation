@@ -1,7 +1,7 @@
-// Training space View 3: Submissions Search & One-Click Ingest.
-// 3-way mode Segmented (Raw | By Problem | Unsolved Only), high-contrast filter chips
-// (platform when >1, core verdicts + expandable other errors, difficulty buckets, drilldown pills),
-// subtle hover ingest action & muted "已在题库" + "打开" landing on Editorial tab.
+// Training space View 3: Submissions Search & One-Click Ingest (Phase 8E B-1 & B-6).
+// Single-row toolbar: Search, Platform dropdown, Result dropdown (All / Passed / Not Passed),
+// native Difficulty dropdown (only when a single platform is selected), and right-side
+// 2-way "By Submission / By Problem" Segmented. Fixed chronological sort; no priority UI.
 
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
@@ -11,7 +11,6 @@ import { Icon } from "../Icon";
 import { Btn, FOCUS_RING, IconBtn, RatingBadge, Segmented, tip, TruncText } from "../kit";
 import { EmptyState, FilterEmpty } from "../layout";
 import { AppMenu, type MenuEntry } from "../Menu";
-import { DialogHeader, Modal } from "../Modal";
 import { colorTransition } from "../tokens";
 import { info, openStudio, preview, refresh } from "../store";
 import { cardShadow } from "../theme";
@@ -21,23 +20,22 @@ import { ojPlatformsMetadataMap } from "./difficultyState";
 import { isEn, zhEn } from "./locale";
 import {
   DEFAULT_SUBMISSIONS_FILTER,
+  formatSubmissionTitle,
   formatTagLabel,
   formatUnixDateTime,
   hasActiveSubmissionsFilter,
+  isHiddenInternalTag,
   platformDisplayName,
   verdictDisplayLabel,
   verdictTone,
   type SubmissionsFilter,
   type SubmissionsPage,
-  type SubmissionsSortBy,
   type SubmissionViewRow,
 } from "./types";
 
 import { CONTROL, FONT_SIZE, FONT_WEIGHT, RADIUS, SPACE } from "../tokens";
-type SubmissionMode = "raw" | "byProblem" | "unsolved";
-
-const CORE_VERDICTS = ["", "AC", "WA", "TLE"] as const;
-const OTHER_VERDICTS = ["MLE", "RE", "CE"] as const;
+type SubmissionMode = "raw" | "byProblem";
+type ResultFilterKind = "all" | "passed" | "failed";
 
 interface DifficultyPreset {
   id: string;
@@ -56,30 +54,28 @@ const DIFFICULTY_PRESETS: readonly DifficultyPreset[] = [
   { id: "2400", labelZh: "2400+", labelEn: "2400+", minRating: 2400, maxRating: null },
 ];
 
-/** High-contrast filter pill: unmistakable selected vs unselected states without using brand fill. */
-function FilterChip(props: {
+function DropdownChip(props: {
+  testID: string;
   label: string;
   active: boolean;
-  onPress: () => void;
-  testID?: string;
 }) {
   return (
     <View
       testID={props.testID}
-      onPress={props.onPress}
       class={
         props.active
           ? `bg-accent border border-foreground/40 active:opacity-90 ${FOCUS_RING}`
           : `bg-transparent border border-border/70 hover:bg-muted/80 active:bg-accent ${FOCUS_RING}`
       }
       style={{
-        height: CONTROL.sm,
+        height: CONTROL.md,
         paddingLeft: SPACE[8],
-        paddingRight: SPACE[8],
+        paddingRight: SPACE[6],
         borderRadius: RADIUS.sm,
         flexDirection: "row",
         alignItems: "center",
-        justifyContent: "center",
+        gap: SPACE[4],
+        flexShrink: 0,
         ...colorTransition(),
       }}
     >
@@ -93,6 +89,11 @@ function FilterChip(props: {
       >
         {props.label}
       </Text>
+      <Icon
+        name="chevronDown"
+        size="sm"
+        tone={props.active ? "foreground" : "muted-foreground"}
+      />
     </View>
   );
 }
@@ -105,84 +106,33 @@ export function SubmissionsTab(props: {
   onPageChange: (offset: number) => void;
   onReload: () => void;
   onOpenProblem?: (id: string, opts?: { initialTab?: "statement" | "editorial" }) => void;
-  onSetPriorityOverride?: (platform: string, problemKey: string, priority: number) => { ok: boolean; error?: string | null };
-  onResetPriorityOverride?: (platform: string, problemKey: string) => { ok: boolean; error?: string | null };
 }) {
   const ingestingKey = signal<string | undefined>(undefined);
   const hoveredRowKey = signal<string | undefined>(undefined);
-  const showOtherVerdicts = signal<boolean>(false);
-  const priorityTarget = signal<SubmissionViewRow | undefined>(undefined);
-  const priorityDraft = signal<string>("");
-  const priorityError = signal<string>("");
-
-  const openPriorityEditor = (row: SubmissionViewRow) => {
-    priorityTarget.set(row);
-    priorityDraft.set(row.effective_priority != null ? String(row.effective_priority) : "");
-    priorityError.set("");
-  };
-
-  const closePriorityEditor = () => {
-    priorityTarget.set(undefined);
-    priorityError.set("");
-  };
-
-  const savePriorityOverride = () => {
-    const target = priorityTarget();
-    if (!target) return;
-    const raw = priorityDraft().trim();
-    if (!/^-?\d+$/.test(raw)) {
-      priorityError.set(t("training.priority.invalidInteger"));
-      return;
-    }
-    const value = Number.parseInt(raw, 10);
-    const res = props.onSetPriorityOverride
-      ? props.onSetPriorityOverride(target.platform, target.problem_key, value)
-      : preview.setProblemPriorityOverride(target.platform, target.problem_key, value);
-    if (!res.ok) {
-      priorityError.set(res.error || t("training.priority.saveFailed"));
-      return;
-    }
-    closePriorityEditor();
-    props.onReload();
-    showToast({ tone: "success", text: t("training.priority.savedToast") });
-  };
-
-  const resetPriorityOverride = () => {
-    const target = priorityTarget();
-    if (!target) return;
-    const res = props.onResetPriorityOverride
-      ? props.onResetPriorityOverride(target.platform, target.problem_key)
-      : preview.resetProblemPriorityOverride(target.platform, target.problem_key);
-    if (!res.ok) {
-      priorityError.set(res.error || t("training.priority.resetFailed"));
-      return;
-    }
-    closePriorityEditor();
-    props.onReload();
-    showToast({ tone: "success", text: t("training.priority.resetToast") });
-  };
 
   const patch = (partial: Partial<SubmissionsFilter>) => {
-    props.onFilterChange({ ...props.filter, ...partial });
+    props.onFilterChange({ ...props.filter, ...partial, sortBy: "submitted_at" });
   };
 
-  const currentMode = (): SubmissionMode => {
-    if (props.filter.unsolvedOnly) return "unsolved";
-    if (props.filter.byProblem) return "byProblem";
-    return "raw";
-  };
+  const currentMode = (): SubmissionMode => (props.filter.byProblem ? "byProblem" : "raw");
 
   const setMode = (mode: SubmissionMode) => {
-    if (mode === "raw") {
-      patch({ byProblem: false, unsolvedOnly: false });
-    } else if (mode === "byProblem") {
-      patch({ byProblem: true, unsolvedOnly: false });
+    patch({ byProblem: mode === "byProblem" });
+  };
+
+  const currentResultFilter = (): ResultFilterKind => {
+    if (props.filter.unsolvedOnly) return "failed";
+    if (props.filter.verdict.trim().toUpperCase() === "AC") return "passed";
+    return "all";
+  };
+
+  const setResultFilter = (kind: string) => {
+    if (kind === "passed") {
+      patch({ verdict: "AC", unsolvedOnly: false });
+    } else if (kind === "failed") {
+      patch({ verdict: "", unsolvedOnly: true });
     } else {
-      patch({
-        byProblem: true,
-        unsolvedOnly: true,
-        verdict: props.filter.verdict === "AC" ? "" : props.filter.verdict,
-      });
+      patch({ verdict: "", unsolvedOnly: false });
     }
   };
 
@@ -270,7 +220,6 @@ export function SubmissionsTab(props: {
   const modeItems = computed(() => [
     { value: "raw" as const, label: t("training.submissions.modeRaw"), testID: "submissions-mode-raw" },
     { value: "byProblem" as const, label: t("training.submissions.modeByProblem"), testID: "submissions-mode-by-problem" },
-    { value: "unsolved" as const, label: t("training.submissions.unsolvedOnly"), testID: "submissions-mode-unsolved" },
   ]);
 
   const effectivePlatforms = computed(() => {
@@ -282,17 +231,62 @@ export function SubmissionsTab(props: {
     return [...set].sort();
   });
 
-  const showPlatformCol = computed(() => effectivePlatforms().length > 1);
-
-  const visibleCoreVerdicts = computed(() =>
-    props.filter.unsolvedOnly ? CORE_VERDICTS.filter((v) => v !== "AC") : CORE_VERDICTS,
-  );
+  // Single-platform context enables native difficulty filter (Phase 8E B-6).
+  const singleActivePlatform = computed(() => {
+    const p = props.filter.platform.trim().toLowerCase();
+    if (p) return p;
+    const all = effectivePlatforms();
+    return all.length === 1 ? all[0].trim().toLowerCase() : "";
+  });
 
   const selectedPlatformSpec = computed(() => {
-    const plat = props.filter.platform.trim().toLowerCase();
+    const plat = singleActivePlatform();
     if (!plat) return null;
     return ojPlatformsMetadataMap().get(plat)?.difficulty ?? null;
   });
+
+  const platformMenuEntries = computed<MenuEntry[]>(() => [
+    {
+      id: "",
+      label: t("training.submissions.allPlatforms"),
+      checked: props.filter.platform === "",
+    },
+    ...effectivePlatforms().map((plat) => ({
+      id: plat,
+      label: platformDisplayName(plat, isEn()),
+      checked: props.filter.platform === plat,
+    })),
+  ]);
+
+  const platformChipLabel = () =>
+    props.filter.platform
+      ? platformDisplayName(props.filter.platform, isEn())
+      : t("training.submissions.allPlatforms");
+
+  const resultMenuEntries = computed<MenuEntry[]>(() => [
+    {
+      id: "all",
+      label: t("training.submissions.allVerdicts"),
+      checked: currentResultFilter() === "all",
+    },
+    {
+      id: "passed",
+      label: t("training.submissions.verdictPassed"),
+      checked: currentResultFilter() === "passed",
+    },
+    {
+      id: "failed",
+      label: t("training.submissions.verdictFailed"),
+      checked: currentResultFilter() === "failed",
+    },
+  ]);
+
+  const resultChipLabel = () => {
+    const cur = currentResultFilter();
+    if (cur === "passed") return t("training.submissions.verdictPassed");
+    if (cur === "failed") return t("training.submissions.verdictFailed");
+    return t("training.submissions.allVerdicts");
+  };
 
   const activeDifficultyPresets = computed<readonly DifficultyPreset[]>(() => {
     const spec = selectedPlatformSpec();
@@ -402,44 +396,6 @@ export function SubmissionsTab(props: {
     patch({ minRating: preset.minRating, maxRating: preset.maxRating });
   };
 
-  const sortMenuEntries = computed<MenuEntry[]>(() => [
-    {
-      id: "submitted_at",
-      label: t("training.submissions.sortRecent"),
-      checked: props.filter.sortBy === "submitted_at",
-    },
-    {
-      id: "priority_desc",
-      label: t("training.submissions.sortPriorityDesc"),
-      checked: props.filter.sortBy === "priority_desc",
-    },
-    {
-      id: "priority_asc",
-      label: t("training.submissions.sortPriorityAsc"),
-      checked: props.filter.sortBy === "priority_asc",
-    },
-  ]);
-
-  const sortChipLabel = () => {
-    switch (props.filter.sortBy) {
-      case "priority_desc":
-        return t("training.submissions.sortPriorityDesc");
-      case "priority_asc":
-        return t("training.submissions.sortPriorityAsc");
-      default:
-        return t("training.submissions.sortRecent");
-    }
-  };
-
-  const selectSortBy = (id: string) => {
-    if (id === "submitted_at" || id === "priority_desc" || id === "priority_asc") {
-      patch({ sortBy: id as SubmissionsSortBy });
-    }
-  };
-
-  const otherVerdictActive = () =>
-    (OTHER_VERDICTS as readonly string[]).includes(props.filter.verdict);
-
   const activeFilterCount = computed(() => hasActiveSubmissionsFilter(props.filter));
   const rangeStart = () => (props.page.total === 0 ? 0 : props.page.offset + 1);
   const rangeEnd = () => Math.min(props.page.total, props.page.offset + props.page.items.length);
@@ -451,7 +407,7 @@ export function SubmissionsTab(props: {
       testID="training-submissions-root"
       style={{ flex: 1, height: "100%", minHeight: 0, overflow: "hidden", flexDirection: "column" }}
     >
-      {/* Filter toolbar */}
+      {/* Single-row filter toolbar (Phase 8E B-6) */}
       <View
         class="border-b border-border bg-card/50"
         style={{
@@ -459,243 +415,136 @@ export function SubmissionsTab(props: {
           paddingBottom: SPACE[12],
           paddingLeft: SPACE[20],
           paddingRight: SPACE[20],
+          flexDirection: "row",
+          alignItems: "center",
+          flexWrap: "wrap",
           gap: SPACE[8],
           flexShrink: 0,
         }}
       >
-        {/* Row 1: Search + 3-way mode Segmented (Raw | By Problem | Unsolved Only) + clear */}
-        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: SPACE[8] }}>
-          <View
-            class="bg-card border border-border focus-within:border-input"
-            style={{
-              width: 240,
-              height: CONTROL.md,
-              borderRadius: RADIUS.sm,
-              paddingLeft: SPACE[8],
-              paddingRight: SPACE[6],
-              flexDirection: "row",
-              alignItems: "center",
-              gap: SPACE[6],
-            }}
-          >
-            <Icon name="search" size="sm" tone="muted-foreground" />
-            <Input
-              testID="submissions-search"
-              class="bg-transparent text-foreground placeholder:text-muted-foreground"
-              style={{ flex: 1, height: CONTROL.sm, fontSize: FONT_SIZE.caption }}
-              value={props.filter.search}
-              placeholder={t("training.submissions.searchPlaceholder")}
-              autoCapitalize="none"
-              autoCorrect={false}
-              onChange={(e) => patch({ search: e.value })}
-            />
-            <If when={props.filter.search.length > 0}>
-              <IconBtn icon="x" size="sm" tone="muted-foreground" onPress={() => patch({ search: "" })} />
-            </If>
-          </View>
-
-          <Segmented
-            items={modeItems()}
-            value={currentMode()}
-            onChange={setMode}
-            itemWidth={86}
+        <View
+          class="bg-card border border-border focus-within:border-input"
+          style={{
+            width: 220,
+            height: CONTROL.md,
+            borderRadius: RADIUS.sm,
+            paddingLeft: SPACE[8],
+            paddingRight: SPACE[6],
+            flexDirection: "row",
+            alignItems: "center",
+            gap: SPACE[6],
+          }}
+        >
+          <Icon name="search" size="sm" tone="muted-foreground" />
+          <Input
+            testID="submissions-search"
+            class="bg-transparent text-foreground placeholder:text-muted-foreground"
+            style={{ flex: 1, height: CONTROL.sm, fontSize: FONT_SIZE.caption }}
+            value={props.filter.search}
+            placeholder={t("training.submissions.searchPlaceholder")}
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChange={(e) => patch({ search: e.value })}
           />
-
-          <View style={{ flex: 1 }} />
-
-          <If when={activeFilterCount()}>
-            <Btn
-              testID="submissions-clear-filters"
-              label={t("training.submissions.clearFilters")}
-              icon="filterX"
-              variant="ghost"
-              onPress={clearFilters}
-            />
+          <If when={props.filter.search.length > 0}>
+            <IconBtn icon="x" size="sm" tone="muted-foreground" onPress={() => patch({ search: "" })} />
           </If>
         </View>
 
-        {/* Row 2: Platform chips (only when >1) + Core Verdict chips + Difficulty filter + active drilldown pills */}
-        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: SPACE[6] }}>
-          {/* Platforms (hidden when only 1 platform) */}
-          <If when={effectivePlatforms().length > 1}>
-            <FilterChip
-              testID="submissions-platform-all"
-              label={t("training.submissions.allPlatforms")}
-              active={props.filter.platform === ""}
-              onPress={() => patch({ platform: "", minRating: null, maxRating: null })}
-            />
-            <Each of={effectivePlatforms()} key={(p) => p}>
-              {(plat) => (
-                <FilterChip
-                  testID={`submissions-platform-${plat()}`}
-                  label={platformDisplayName(plat(), isEn())}
-                  active={props.filter.platform === plat()}
-                  onPress={() =>
-                    patch({
-                      platform: props.filter.platform === plat() ? "" : plat(),
-                      minRating: null,
-                      maxRating: null,
-                    })
-                  }
-                />
-              )}
-            </Each>
-            <View style={{ width: 8 }} />
-          </If>
-
-          {/* Core Verdicts (hides AC in unsolved-only mode) */}
-          <Each of={visibleCoreVerdicts()} key={(v) => v || "all"}>
-            {(v) => (
-              <FilterChip
-                testID={`submissions-verdict-${v() || "all"}`}
-                label={v() === "" ? t("training.submissions.allVerdicts") : v()}
-                active={props.filter.verdict === v()}
-                onPress={() => patch({ verdict: v() })}
-              />
-            )}
-          </Each>
-
-          {/* Expandable Other Errors (MLE / RE / CE) */}
-          <If
-            when={showOtherVerdicts() || otherVerdictActive()}
-            else={
-              <FilterChip
-                testID="submissions-verdict-other-toggle"
-                label={zhEn("其他错误", "Other")}
-                active={false}
-                onPress={() => showOtherVerdicts.set(true)}
+        {/* Platform dropdown (hidden when <= 1 platform) */}
+        <If when={effectivePlatforms().length > 1}>
+          <AppMenu
+            entries={platformMenuEntries()}
+            onSelect={(plat) => patch({ platform: plat, minRating: null, maxRating: null })}
+            minWidth={140}
+            trigger={
+              <DropdownChip
+                testID="submissions-platform-menu"
+                label={platformChipLabel()}
+                active={props.filter.platform !== ""}
               />
             }
-          >
-            <Each of={OTHER_VERDICTS} key={(v) => v}>
-              {(v) => (
-                <FilterChip
-                  testID={`submissions-verdict-${v()}`}
-                  label={v()}
-                  active={props.filter.verdict === v()}
-                  onPress={() => patch({ verdict: props.filter.verdict === v() ? "" : v() })}
-                />
-              )}
-            </Each>
-          </If>
+          />
+        </If>
 
-          <View style={{ width: 8 }} />
+        {/* Result dropdown (All / Passed / Not Passed) */}
+        <AppMenu
+          entries={resultMenuEntries()}
+          onSelect={setResultFilter}
+          minWidth={124}
+          trigger={
+            <DropdownChip
+              testID="submissions-verdict-menu"
+              label={resultChipLabel()}
+              active={currentResultFilter() !== "all"}
+            />
+          }
+        />
 
-          {/* Compact difficulty dropdown chip (keeps all filters on one row at 960px) */}
+        {/* Native difficulty dropdown: shown ONLY when a single platform is active */}
+        <If when={singleActivePlatform() !== ""}>
           <AppMenu
             entries={difficultyMenuEntries()}
             onSelect={selectDifficultyPreset}
             minWidth={148}
             trigger={
-              <View
+              <DropdownChip
                 testID="submissions-diff-menu"
-                class={
-                  hasDifficultyFilter()
-                    ? `bg-accent border border-foreground/40 active:opacity-90 ${FOCUS_RING}`
-                    : `bg-transparent border border-border/70 hover:bg-muted/80 active:bg-accent ${FOCUS_RING}`
-                }
-                style={{
-                  height: CONTROL.sm,
-                  paddingLeft: SPACE[8],
-                  paddingRight: SPACE[6],
-                  borderRadius: RADIUS.sm,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: SPACE[4],
-                  ...colorTransition(),
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: FONT_SIZE.caption,
-                    fontWeight: FONT_WEIGHT.semibold,
-                    fontVariant: ["tabular-nums"],
-                  }}
-                  class={hasDifficultyFilter() ? "text-foreground" : "text-muted-foreground"}
-                >
-                  {difficultyChipLabel()}
-                </Text>
-                <Icon
-                  name="chevronDown"
-                  size="sm"
-                  tone={hasDifficultyFilter() ? "foreground" : "muted-foreground"}
-                />
-              </View>
+                label={difficultyChipLabel()}
+                active={hasDifficultyFilter()}
+              />
             }
           />
+        </If>
 
-          {/* Compact sort dropdown chip (Recent / Priority ↓ / Priority ↑) */}
-          <AppMenu
-            entries={sortMenuEntries()}
-            onSelect={selectSortBy}
-            minWidth={156}
-            trigger={
-              <View
-                testID="submissions-sort-menu"
-                class={
-                  props.filter.sortBy !== "submitted_at"
-                    ? `bg-accent border border-foreground/40 active:opacity-90 ${FOCUS_RING}`
-                    : `bg-transparent border border-border/70 hover:bg-muted/80 active:bg-accent ${FOCUS_RING}`
-                }
-                style={{
-                  height: CONTROL.sm,
-                  paddingLeft: SPACE[8],
-                  paddingRight: SPACE[6],
-                  borderRadius: RADIUS.sm,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: SPACE[4],
-                  ...colorTransition(),
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: FONT_SIZE.caption,
-                    fontWeight: FONT_WEIGHT.semibold,
-                  }}
-                  class={props.filter.sortBy !== "submitted_at" ? "text-foreground" : "text-muted-foreground"}
-                >
-                  {sortChipLabel()}
-                </Text>
-                <Icon
-                  name="chevronDown"
-                  size="sm"
-                  tone={props.filter.sortBy !== "submitted_at" ? "foreground" : "muted-foreground"}
-                />
-              </View>
-            }
-          />
-
-          <If when={props.filter.tag !== ""}>
-            <View
-              testID="submissions-active-tag-chip"
-              onPress={() => patch({ tag: "" })}
-              class={`bg-accent border border-foreground/40 active:opacity-90 ${FOCUS_RING}`}
+        <If when={props.filter.tag !== ""}>
+          <View
+            testID="submissions-active-tag-chip"
+            onPress={() => patch({ tag: "" })}
+            class={`bg-accent border border-foreground/40 active:opacity-90 ${FOCUS_RING}`}
+            style={{
+              height: CONTROL.md,
+              paddingLeft: SPACE[8],
+              paddingRight: SPACE[6],
+              borderRadius: RADIUS.sm,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: SPACE[4],
+              ...colorTransition(),
+            }}
+          >
+            <Text
               style={{
-                height: CONTROL.sm,
-                paddingLeft: SPACE[8],
-                paddingRight: SPACE[6],
-                borderRadius: RADIUS.sm,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: SPACE[4],
-                ...colorTransition(),
+                fontSize: FONT_SIZE.caption,
+                fontWeight: FONT_WEIGHT.semibold,
+                fontVariant: ["tabular-nums"],
               }}
+              class="text-foreground"
             >
-              <Text
-                style={{
-                  fontSize: FONT_SIZE.caption,
-                  fontWeight: FONT_WEIGHT.semibold,
-                  fontVariant: ["tabular-nums"],
-                }}
-                class="text-foreground"
-              >
-                {`#${formatTagLabel(props.filter.tag, isEn())}`}
-              </Text>
-              <Icon name="x" size="sm" tone="foreground" />
-            </View>
-          </If>
-        </View>
+              {`#${formatTagLabel(props.filter.tag, isEn())}`}
+            </Text>
+            <Icon name="x" size="sm" tone="foreground" />
+          </View>
+        </If>
+
+        <If when={activeFilterCount()}>
+          <Btn
+            testID="submissions-clear-filters"
+            label={t("training.submissions.clearFilters")}
+            icon="filterX"
+            variant="ghost"
+            onPress={clearFilters}
+          />
+        </If>
+
+        <View style={{ flex: 1 }} />
+
+        <Segmented
+          items={modeItems()}
+          value={currentMode()}
+          onChange={setMode}
+          autoWidth
+        />
       </View>
 
       {/* Submissions list */}
@@ -763,24 +612,17 @@ export function SubmissionsTab(props: {
                         ...colorTransition(),
                       }}
                     >
-                      {/* Platform (hidden when only 1 platform exists) */}
-                      <If when={showPlatformCol()}>
-                        <View style={{ width: 76, flexShrink: 0 }}>
-                          <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
-                            {platformDisplayName(row().platform, isEn())}
-                          </Text>
-                        </View>
-                      </If>
-
-                      {/* Problem key + title */}
+                      {/* Problem key + title (deduplicated; no separate platform column, Phase 8E B-6) */}
                       <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
                         <View style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE[6], minWidth: 0 }}>
-                          <Text
-                            style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"], flexShrink: 0 }}
-                            class="text-secondary-foreground"
-                          >
-                            {row().problem_key}
-                          </Text>
+                          <If when={formatSubmissionTitle(row()).keyPrefix !== ""}>
+                            <Text
+                              style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"], flexShrink: 0 }}
+                              class="text-secondary-foreground"
+                            >
+                              {formatSubmissionTitle(row()).keyPrefix}
+                            </Text>
+                          </If>
                           <TruncText
                             onPress={row().problem_url ? () => openExternal(row().problem_url) : undefined}
                             style={{
@@ -793,36 +635,32 @@ export function SubmissionsTab(props: {
                             }}
                             class={row().problem_url ? `text-foreground hover:text-ring ${FOCUS_RING}` : "text-foreground"}
                           >
-                            {row().problem_title || row().problem_key}
+                            {formatSubmissionTitle(row()).title}
                           </TruncText>
                         </View>
-                        <If when={row().tags.length > 0}>
+                        <If when={row().tags.filter((tg) => !isHiddenInternalTag(tg)).length > 0}>
                           <TruncText
                             style={{ fontSize: FONT_SIZE.micro, numberOfLines: 1, textOverflow: "ellipsis" }}
                             class="text-muted-foreground"
                           >
-                            {row().tags.slice(0, 4).map((tag) => formatTagLabel(tag, isEn())).join("  ")}
+                            {row()
+                              .tags.filter((tg) => !isHiddenInternalTag(tg))
+                              .slice(0, 4)
+                              .map((tag) => formatTagLabel(tag, isEn()))
+                              .join("  ")}
                           </TruncText>
                         </If>
                       </View>
 
-                      {/* Difficulty (click to set or reset per-problem priority override) */}
+                      {/* Native difficulty badge (read-only; no priority override modal, Phase 8E B-1) */}
                       <View
                         testID={`submission-diff-${row().platform}-${row().problem_key}`}
-                        onPress={() => openPriorityEditor(row())}
-                        tooltip={tip(
-                          row().priority_overridden
-                            ? t("training.priority.overriddenHint")
-                            : t("training.priority.clickToOverride"),
-                        )}
-                        class={`hover:opacity-85 ${FOCUS_RING}`}
                         style={{
                           minWidth: 56,
                           maxWidth: 112,
                           alignItems: "center",
                           justifyContent: "center",
                           flexShrink: 0,
-                          borderRadius: RADIUS.xs,
                         }}
                       >
                         <RatingBadge
@@ -831,7 +669,6 @@ export function SubmissionsTab(props: {
                           label={row().difficulty_label}
                           labelEn={row().difficulty_label_en}
                           color={row().difficulty_color}
-                          overridden={row().priority_overridden}
                         />
                       </View>
 
@@ -935,103 +772,6 @@ export function SubmissionsTab(props: {
           </View>
         </If>
       </Scroll>
-
-      {/* Per-problem priority override modal */}
-      <If when={priorityTarget()}>
-        {(target) => (
-          <Modal
-            open={true}
-            testID="priority-override-modal"
-            onClose={closePriorityEditor}
-            width={380}
-          >
-            <DialogHeader icon="activity" title={t("training.priority.modalTitle")} />
-            <View style={{ padding: SPACE[16], gap: SPACE[12] }}>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8] }}>
-                <TruncText
-                  style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
-                  class="text-foreground"
-                >
-                  {`${platformDisplayName(target().platform, isEn())} ${target().problem_key}${target().problem_title ? ` · ${target().problem_title}` : ""}`}
-                </TruncText>
-                <RatingBadge
-                  rating={target().raw_rating}
-                  platform={target().platform}
-                  label={target().difficulty_label}
-                  labelEn={target().difficulty_label_en}
-                  color={target().difficulty_color}
-                  overridden={target().priority_overridden}
-                />
-              </View>
-
-              <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
-                {t("training.priority.modalHint")}
-              </Text>
-
-              <View style={{ gap: SPACE[6] }}>
-                <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-secondary-foreground">
-                  {t("training.priority.weightLabel")}
-                </Text>
-                <View
-                  class="bg-card border border-border focus-within:border-input"
-                  style={{
-                    height: CONTROL.md,
-                    borderRadius: RADIUS.sm,
-                    paddingLeft: SPACE[8],
-                    paddingRight: SPACE[8],
-                    justifyContent: "center",
-                  }}
-                >
-                  <Input
-                    testID="priority-override-input"
-                    class="bg-transparent text-foreground placeholder:text-muted-foreground"
-                    style={{ height: CONTROL.sm, fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }}
-                    value={priorityDraft()}
-                    placeholder={t("training.priority.weightPlaceholder")}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    onChange={(e) => {
-                      priorityDraft.set(e.value);
-                      if (priorityError()) priorityError.set("");
-                    }}
-                    onSubmit={savePriorityOverride}
-                  />
-                </View>
-                <If when={priorityError()}>
-                  <Text style={{ fontSize: FONT_SIZE.caption }} class="text-destructive">
-                    {priorityError()}
-                  </Text>
-                </If>
-              </View>
-
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8], paddingTop: SPACE[4] }}>
-                <If when={target().priority_overridden} else={<View />}>
-                  <Btn
-                    testID="priority-override-reset"
-                    label={t("training.priority.resetDefault")}
-                    variant="ghost"
-                    onPress={resetPriorityOverride}
-                  />
-                </If>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-                  <Btn
-                    testID="priority-override-cancel"
-                    label={t("common.cancel")}
-                    variant="outline"
-                    onPress={closePriorityEditor}
-                  />
-                  <Btn
-                    testID="priority-override-save"
-                    label={t("common.save")}
-                    variant="primary"
-                    onPress={savePriorityOverride}
-                  />
-                </View>
-              </View>
-            </View>
-          </Modal>
-        )}
-      </If>
     </View>
   );
 }

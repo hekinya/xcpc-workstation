@@ -222,7 +222,7 @@ module.exports = {
   - `short_name`：可选平台短名称（如 `"QOJ"`），用于训练看板、筛选标签与图表 Tab；缺省时回退到插件 `name`。
   - `slug_prefix`：通过 URL 收录题目时生成建议 ID 的前缀（`1..=16` 位小写字母/数字/`-`，缺省回退插件 ID）。
   - `[oj.web_login]`（可选）：声明桌面端内置 WebView 网页登录配置（`login_url`、可选 `origin`、`check_js`、`extract_handle_js`）。用户通过网页登录后，`host.session.isLoggedIn()` 返回 `true`，未显式附带 `Cookie` 请求头的同源 `host.http.fetch` 将自动由桌面端隐藏 WebView 代理执行（完整保留 `HttpOnly` 与会话 Cookie）；手动 Cookie 仍作为 CLI/高级回退保留。
-- **三层排序/叠放优先级（z-index）**：跨平台提交排序与热力图「难度模式」叠放严格按 **1. 单题用户覆写（`<dataDir>/oj_sync.db`）→ 2. 平台级用户覆写（`<dataDir>/sync_config.json`）→ 3. 插件 `[difficulty]` 默认优先级** 计算 `effective_priority`；界面始终展示平台原生标签与配色，不展示任何换算分。
+- **三层排序优先级**：Core、CLI（`xcpc training priority` / `submissions --sort-by`）与 MCP 仍按 **1. 单题用户覆写（`<dataDir>/oj_sync.db`）→ 2. 平台级用户覆写（`<dataDir>/sync_config.json`）→ 3. 插件 `[difficulty]` 默认优先级** 计算 `effective_priority`，用于跨平台排序、热力图悬停当日最难题判定与成就难度阈值；桌面端始终仅展示平台原生标签与配色，不展示任何换算分，也不暴露优先级配置 UI。
 
 ### `oj_source` 钩子契约速查
 

@@ -25,7 +25,7 @@
 ### 模式 A：OJ 数据源插件（`oj_source`）
 
 - 在 `manifest.toml` 中声明 `capabilities = ["oj_source"]` 与 `[permissions].domains`，并可声明原生题目难度体系 `[difficulty]`（`kind = "rating"` 或 `kind = "tiers"`）、可选账号/比赛 Rating 色阶 `[rating]`（未声明且 `[difficulty].kind == "rating"` 时自动复用 `[difficulty]`）、`[oj]`（`short_name` / `handle_placeholder` / `handle_placeholder_en` / `slug_prefix`）以及桌面端内置网页登录 `[oj.web_login]`（`login_url` / `origin` / `check_js` / `extract_handle_js`）。
-- 运行在 Core QuickJS 沙箱内，通过 `host.http.fetch`（支持 `responseType: "text" | "base64"`；当插件启用 `[oj.web_login]` 且未显式设置 `Cookie` 请求头时，桌面端自动通过隐藏同源 WebView 代理以携带 `HttpOnly`/反爬 Cookie）、`host.html.select`、`host.credentials.get`、`host.session.isLoggedIn()`、`host.kv` 等宿主能力同步账号、提交记录、Rating 历史与比赛列表。插件直接上报平台原生 `raw_rating`（不再实现 `normalizeRating` 换算）；跨平台排序与热力图叠放由宿主按**三层优先级（z-index）链**解析：单题覆写（`oj_sync.db`）→ 平台级用户覆写（`sync_config.json`）→ 插件 `[difficulty]` 默认优先级。
+- 运行在 Core QuickJS 沙箱内，通过 `host.http.fetch`（支持 `responseType: "text" | "base64"`；当插件启用 `[oj.web_login]` 且未显式设置 `Cookie` 请求头时，桌面端自动通过隐藏同源 WebView 代理以携带 `HttpOnly`/反爬 Cookie）、`host.html.select`、`host.credentials.get`、`host.session.isLoggedIn()`、`host.kv` 等宿主能力同步账号、提交记录、Rating 历史与比赛列表。插件直接上报平台原生 `raw_rating`（不再实现 `normalizeRating` 换算）；Core、CLI 与 MCP 中的跨平台排序、热力图当日最难题判定及成就难度阈值由宿主按**三层优先级链**解析：单题覆写（`oj_sync.db`）→ 平台级用户覆写（`sync_config.json`）→ 插件 `[difficulty]` 默认优先级（桌面端界面仅展示平台原生难度，不暴露优先级配置 UI）。
 - 导出契约见 [`OjSourcePlugin`](../packages/plugin-sdk/host.d.ts)。主仓库内置的 `codeforces` 与 `atcoder` 即为此模式。
 
 ### 模式 B：无头表单工具（Headless `tool`）
@@ -521,7 +521,7 @@ function syncSummary(ctx) {
 module.exports = { verify, syncSummary };
 ```
 
-> **原生难度与三层优先级（z-index）**：自 SDK `v0.4.0` 起已移除 `normalizeRating`，插件只需在 `manifest.toml` 声明 `[difficulty]`（连续 `kind = "rating"` 或离散 `kind = "tiers"`）与可选 `[rating]`，并在 `OjSubmission` / `OjProblemDetail` 中原样上报 `raw_rating`。展示徽章始终使用平台原生标签与颜色；跨平台排序和热力图难度模式按 **单题覆写（`oj_sync.db`）→ 用户平台级覆写（`sync_config.json`）→ 插件 `[difficulty]` 默认值** 解析整数权重 `effective_priority`（绝不作为换算分展示，也不写入工作区内容文件）。
+> **原生难度与三层优先级**：自 SDK `v0.4.0` 起已移除 `normalizeRating`，插件只需在 `manifest.toml` 声明 `[difficulty]`（连续 `kind = "rating"` 或离散 `kind = "tiers"`）与可选 `[rating]`，并在 `OjSubmission` / `OjProblemDetail` 中原样上报 `raw_rating`。桌面端始终使用平台原生标签与颜色展示难度，不暴露优先级配置或单题覆写界面；Core、CLI（`xcpc training priority` / `submissions --sort-by`）与 MCP 仍按 **单题覆写（`oj_sync.db`）→ 用户平台级覆写（`sync_config.json`）→ 插件 `[difficulty]` 默认值** 解析整数权重 `effective_priority`，用于跨平台排序、热力图当日最难题判定与成就难度阈值（绝不作为换算分展示，也不写入工作区内容文件）。
 >
 > 完整 OJ 导出钩子（`verify` / `syncAccount` / `syncSummary` / `syncSubmissions` / `fetchContests` / `parseProblemUrl` / `fetchProblem`）、`[difficulty]` / `[rating]` / `[oj]` 清单说明，以及 `commands`、`importer`、`exporter`、`workspace_read`/`workspace_write`、`host.render`、`host.archive` 参考见 [`website/docs/plugins/oj-and-extensions.md`](../website/docs/plugins/oj-and-extensions.md)。
 

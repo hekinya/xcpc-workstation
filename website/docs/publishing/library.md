@@ -35,11 +35,14 @@ tags = ["greedy", "implementation"]
 platform = "codeforces"
 id = "1999A"
 url = "https://codeforces.com/problemset/problem/1999/A"
+difficulty = "800"
 
 [[source]]
 platform = "luogu"
 id = "CF1999A"
 ```
+
+> 从训练空间一键收入题库时，平台原生难度会写入 `[[source]].difficulty`（评分制写数值字符串，分档制写档位名如 `"入门"`），不再覆写顶层 `rating`（留给出题人自行设定）；当题目未设置顶层 `rating` 时，题库列表会自动展示首个来源的原生难度。
 
 桌面端与 CLI 还支持直接通过外部 OJ 链接创建题目（自动按 `[[source]]` 去重，避免重复建题）：
 

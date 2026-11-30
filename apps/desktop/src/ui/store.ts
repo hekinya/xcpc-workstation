@@ -695,7 +695,7 @@ export async function pickWorkspace() {
 }
 
 /** A folder to make a workspace in: opens it when it already is one. */
-export async function newWorkspace(template?: string) {
+export async function newWorkspace(template?: string, opts?: { initialSpace?: Space }) {
   const picked = await preview.pickFolder({
     title: t("dialog.pickFolder.title"),
     buttonLabel: t("dialog.pickFolder.button"),
@@ -706,10 +706,14 @@ export async function newWorkspace(template?: string) {
     return;
   }
   if (picked.isWorkspace && picked.workspaceRoot) {
-    adopt(preview.openWorkspace(picked.workspaceRoot, false), t("ctx.openWorkspace"));
+    if (adopt(preview.openWorkspace(picked.workspaceRoot, false), t("ctx.openWorkspace")) && opts?.initialSpace) {
+      goSpace(opts.initialSpace);
+    }
     return;
   }
-  adopt(preview.initWorkspace(picked.path, template ?? null), t("ctx.newWorkspace"));
+  if (adopt(preview.initWorkspace(picked.path, template ?? null), t("ctx.newWorkspace")) && opts?.initialSpace) {
+    goSpace(opts.initialSpace);
+  }
 }
 
 /** Opens a workspace from the recent list. */
@@ -737,6 +741,7 @@ export async function openExampleWorkspace(template?: string) {
   }
   if (adopt(next, t("ctx.openExampleWorkspace"))) {
     brandReplayOpen.set(false);
+    goSpace("problems");
     const preferredId = template === "cnoi-classic" ? "oi-mock" : "welcome-round";
     const welcome = next.contests.find((c) => c.id === preferredId) ?? next.contests[0];
     if (welcome) {

@@ -54,8 +54,11 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
   const pinnedIdx = signal<number | undefined>(undefined);
   const chartW = signal(500);
 
+  // Only platforms with rating history enter the platform switcher (Phase 8E B-4).
+  const nonEmptySeries = computed(() => props.series.filter((s) => s.points.length > 0));
+
   effect(() => {
-    const list = props.series;
+    const list = nonEmptySeries();
     if (list.length === 0) return;
     if (!list.some((s) => s.platform === selectedPlatform())) {
       selectedPlatform.set(list[0].platform);
@@ -65,7 +68,7 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
   });
 
   const activeSeries = computed(() => {
-    const list = props.series;
+    const list = nonEmptySeries();
     return list.find((s) => s.platform === selectedPlatform()) ?? list[0];
   });
 
@@ -127,8 +130,8 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
       if (p.rating_after < lo) lo = p.rating_after;
       if (p.rating_after > hi) hi = p.rating_after;
     }
-    const minY = Math.max(0, Math.floor((lo - 150) / 200) * 200);
-    const maxY = Math.max(minY + 400, Math.ceil((hi + 150) / 200) * 200);
+    const minY = Math.floor((lo - 100) / 200) * 200;
+    const maxY = Math.max(minY + 400, Math.ceil((hi + 100) / 200) * 200);
     return { minY, maxY };
   });
 
@@ -176,7 +179,7 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
   };
 
   const platformItems = computed(() =>
-    props.series.map((s) => ({
+    nonEmptySeries().map((s) => ({
       value: s.platform,
       label: platformDisplayName(s.platform, isEn()),
       testID: `rating-platform-${s.platform}`,
@@ -200,7 +203,7 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
         <Text style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
           {t("training.rating.title")}
         </Text>
-        <If when={props.series.length > 1}>
+        <If when={nonEmptySeries().length > 1}>
           <Segmented
             items={platformItems()}
             value={activeSeries()?.platform ?? ""}
@@ -215,9 +218,12 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
       </View>
 
       <If
-        when={points().length > 0}
+        when={points().length >= 2}
         else={
-          <SectionEmpty message={t("training.rating.empty")} style={{ height: CHART_H }} />
+          <SectionEmpty
+            message={points().length === 0 ? t("training.rating.empty") : t("training.chart.tooLittleData")}
+            style={{ height: CHART_H }}
+          />
         }
       >
         <Canvas
@@ -308,8 +314,8 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
                 }
               }
 
-              // Dot ONLY on hover/pin (or single-point chart)
-              const sel = inspectedIndex() ?? (pts.length === 1 ? 0 : undefined);
+              // Dot ONLY on hover/pin
+              const sel = inspectedIndex();
               if (sel !== undefined && sel < pts.length) {
                 const p = pts[sel];
                 const x = xOfIndex(sel, pts.length, size.width);

@@ -12,6 +12,7 @@ import {
   hexToSoftBg,
   readableNativeColor,
   resolveNativeDifficulty,
+  resolveSourceDifficulty,
   type OjPlatformMetadata,
 } from "./training/difficulty";
 import { ojPlatformsMetadataMap } from "./training/difficultyState";
@@ -392,21 +393,33 @@ export function RatingBadge(props: {
   label?: string | null;
   labelEn?: string | null;
   color?: string | null;
+  sourceDifficulty?: string | null;
   metadataByPlatform?: ReadonlyMap<string, OjPlatformMetadata>;
-  overridden?: boolean;
 }) {
   const isDark = () => colorScheme() === "dark";
   const isEn = () => locale() === "en";
-  const resolved = () =>
-    resolveNativeDifficulty({
+  const resolved = () => {
+    const metaMap = props.metadataByPlatform ?? ojPlatformsMetadataMap();
+    const direct = resolveNativeDifficulty({
       rating: props.rating,
       platform: props.platform,
       label: props.label,
       labelEn: props.labelEn,
       color: props.color,
-      metadataByPlatform: props.metadataByPlatform ?? ojPlatformsMetadataMap(),
+      metadataByPlatform: metaMap,
       isEn: isEn(),
     });
+    if (direct) return direct;
+    if (props.sourceDifficulty) {
+      return resolveSourceDifficulty({
+        difficulty: props.sourceDifficulty,
+        platform: props.platform,
+        metadataByPlatform: metaMap,
+        isEn: isEn(),
+      });
+    }
+    return null;
+  };
   const bg = () => {
     const r = resolved();
     if (!r) return "transparent";
@@ -442,16 +455,6 @@ export function RatingBadge(props: {
       >
         {resolved()?.text ?? ""}
       </Text>
-      {props.overridden ? (
-        <View
-          style={{
-            width: 4,
-            height: 4,
-            borderRadius: RADIUS.full,
-            backgroundColor: fg(),
-          }}
-        />
-      ) : null}
     </View>
   );
 }
@@ -533,15 +536,33 @@ export function Segmented<T extends string>(props: {
   itemWidth?: number;
   /** Size each segment to its label width instead of forcing a uniform fixed slot width. */
   autoWidth?: boolean;
+  /** Stretch to fill parent container width, dividing space equally across items. */
+  fullWidth?: boolean;
   underline?: boolean;
   centered?: boolean;
   disabled?: boolean;
 }) {
   const fixedW = props.itemWidth ?? 56;
+  const trackWidth = signal(0);
+  const measuredSlots = signal<Record<string, { x: number; width: number }>>({});
   const itemWidths = () =>
     props.autoWidth ? props.items.map((i) => estimateSegmentedItemWidth(i.label)) : props.items.map(() => fixedW);
   const index = () => Math.max(0, props.items.findIndex((i) => i.value === props.value));
+  const activeKey = () => props.items[index()]?.value;
+  const fullSlotW = () => {
+    const count = Math.max(1, props.items.length);
+    const innerW = Math.max(0, trackWidth() - (props.underline ? 0 : SPACE[2] * 2 + 2));
+    return innerW > 0 ? innerW / count : fixedW;
+  };
   const indicatorOffset = () => {
+    const key = activeKey();
+    if (props.autoWidth && key && measuredSlots()[key]) {
+      const slot = measuredSlots()[key];
+      return props.underline ? slot.x : Math.max(0, slot.x - SPACE[2]);
+    }
+    if (props.fullWidth) {
+      return index() * fullSlotW();
+    }
     const widths = itemWidths();
     const idx = index();
     let offset = 0;
@@ -549,17 +570,29 @@ export function Segmented<T extends string>(props: {
     return offset;
   };
   const indicatorWidth = () => {
+    const key = activeKey();
+    if (props.autoWidth && key && measuredSlots()[key]) {
+      return measuredSlots()[key].width;
+    }
+    if (props.fullWidth) {
+      return fullSlotW();
+    }
     const widths = itemWidths();
     return widths[index()] ?? fixedW;
   };
   const totalWidth = () => itemWidths().reduce((acc, v) => acc + v, 0);
   const trackStyle = (): ViewStyle =>
     props.underline
-      ? { flexDirection: "row", alignSelf: "stretch", alignItems: "stretch", opacity: props.disabled ? 0.5 : 1 }
+      ? {
+          flexDirection: "row",
+          alignSelf: "stretch",
+          alignItems: "stretch",
+          ...(props.fullWidth ? { width: "100%" } : {}),
+          opacity: props.disabled ? 0.5 : 1,
+        }
       : {
           flexDirection: "row",
-          width: totalWidth() + SPACE[2] * 2 + 2,
-          flexShrink: 0,
+          ...(props.fullWidth ? { width: "100%" } : { width: totalWidth() + SPACE[2] * 2 + 2, flexShrink: 0 }),
           ...(props.centered ? { alignSelf: "center" } : {}),
           height: CONTROL.md,
           padding: SPACE[2],
@@ -570,7 +603,15 @@ export function Segmented<T extends string>(props: {
         };
   const dark = () => colorScheme() === "dark";
   return (
-    <View style={trackStyle()} class={props.underline ? undefined : dark() ? "bg-background border-border" : "bg-muted border-border"}>
+    <View
+      onLayout={(e) => {
+        if (props.fullWidth && e.bounds.size.width > 0 && Math.abs(e.bounds.size.width - trackWidth()) > 0.5) {
+          trackWidth.set(e.bounds.size.width);
+        }
+      }}
+      style={trackStyle()}
+      class={props.underline ? undefined : dark() ? "bg-background border-border" : "bg-muted border-border"}
+    >
       <View
         style={{
           position: "absolute",
@@ -594,11 +635,21 @@ export function Segmented<T extends string>(props: {
       <Each of={props.items} key={(i) => i.value}>
         {(item) => {
           const active = () => item().value === props.value;
-          const slotWidth = () => (props.autoWidth ? estimateSegmentedItemWidth(item().label) : fixedW);
+          const slotWidth = () => (props.autoWidth ? undefined : fixedW);
           return (
             <View
               testID={item().testID}
               disabled={props.disabled}
+              onLayout={(e) => {
+                if (!props.autoWidth) return;
+                const val = item().value;
+                const prev = measuredSlots()[val];
+                const nx = e.bounds.origin.x;
+                const nw = e.bounds.size.width;
+                if (nw > 0 && (!prev || Math.abs(prev.x - nx) > 0.5 || Math.abs(prev.width - nw) > 0.5)) {
+                  measuredSlots.set({ ...measuredSlots(), [val]: { x: nx, width: nw } });
+                }
+              }}
               onPress={() => {
                 if (!props.disabled) props.onChange(item().value);
               }}
@@ -615,7 +666,11 @@ export function Segmented<T extends string>(props: {
                         : `hover:bg-background/60 active:bg-accent/60 rounded-[6px] ${FOCUS_RING}`
               }
               style={{
-                width: slotWidth(),
+                ...(props.fullWidth
+                  ? { flex: 1, minWidth: 0 }
+                  : props.autoWidth
+                    ? { paddingLeft: SPACE[12], paddingRight: SPACE[12], flexShrink: 0 }
+                    : { width: slotWidth() }),
                 ...(props.underline ? { marginTop: SPACE[6], marginBottom: SPACE[6] } : {}),
                 alignItems: "center",
                 justifyContent: "center",
