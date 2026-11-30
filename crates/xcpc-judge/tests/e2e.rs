@@ -938,6 +938,17 @@ main = true
     )
     .unwrap();
     assert_eq!(v_bad, "tests/validator/invalid/01.in");
+    let c_ok =
+        create_package_source(&ws, "mut-pkg", PackageSourceKind::CheckerSelfTestOk, "01").unwrap();
+    assert_eq!(c_ok, "tests/checker/ok-01/out");
+    let c_wa = create_package_source(
+        &ws,
+        "mut-pkg",
+        PackageSourceKind::CheckerSelfTestWa,
+        "wa-01",
+    )
+    .unwrap();
+    assert_eq!(c_wa, "tests/checker/wa-01/out");
 
     let insp = inspect_package(&ws, "mut-pkg").unwrap();
     assert!(
@@ -950,6 +961,20 @@ main = true
             .self_test_files
             .contains(&"tests/validator/invalid/01.in".to_owned())
     );
+    assert!(insp.files.checker_self_tests.contains(&"ok-01".to_owned()));
+    assert!(insp.files.checker_self_tests.contains(&"wa-01".to_owned()));
+    for fname in ["in", "out", "ans"] {
+        assert!(
+            insp.files
+                .self_test_files
+                .contains(&format!("tests/checker/ok-01/{fname}"))
+        );
+        assert!(
+            insp.files
+                .self_test_files
+                .contains(&format!("tests/checker/wa-01/{fname}"))
+        );
+    }
 
     // 3. set_solution_config: set expect/tags on brute, then switch main to brute.
     set_solution_config(

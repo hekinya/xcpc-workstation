@@ -1023,6 +1023,8 @@ export const zhCN = {
   "build.tests.addGenerator": "生成批次",
   "build.tests.addValidSelfTest": "有效校验自测",
   "build.tests.addInvalidSelfTest": "无效校验自测",
+  "build.tests.addCheckerOkSelfTest": "通过评测自测",
+  "build.tests.addCheckerWaSelfTest": "不通过评测自测",
   "build.tests.inputTab": "输入",
   "build.tests.sampleAnsTab": "手写样例输出",
   "build.tests.stdOutTab": "标程输出",

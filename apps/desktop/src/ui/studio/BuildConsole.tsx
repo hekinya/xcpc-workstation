@@ -688,6 +688,9 @@ export function BuildConsole(props: {
   );
   const isSubtaskProblem = computed(() => subtasks().length > 0);
   const judgeMode = computed(() => judgeModeOf(isInteractive(), inspection()?.checker));
+  const hasCustomChecker = computed(
+    () => inspection()?.checker === "checker.cpp" || !!inspection()?.files?.custom_checker,
+  );
   const typeSummary = computed(() =>
     problemTypeSummary({
       interactive: isInteractive(),
@@ -1038,14 +1041,31 @@ export function BuildConsole(props: {
     selection.set({ kind: "testGroup", groupId: `rule:${res.ruleIndex}`, testIndex: targetIndex });
   }
 
-  function handleAddSelfTest(kind: "validator_self_test_valid" | "validator_self_test_invalid") {
+  function handleAddSelfTest(
+    kind:
+      | "validator_self_test_valid"
+      | "validator_self_test_invalid"
+      | "checker_self_test_ok"
+      | "checker_self_test_wa",
+  ) {
     if (props.readOnly) return;
-    const existing =
-      kind === "validator_self_test_valid"
-        ? (inspection()?.files?.validator_self_tests_valid ?? [])
-        : (inspection()?.files?.validator_self_tests_invalid ?? []);
-    const nextNum = String(existing.length + 1).padStart(2, "0");
-    const stem = `${nextNum}-${kind === "validator_self_test_valid" ? "valid" : "invalid"}`;
+    let stem: string;
+    if (kind === "validator_self_test_valid" || kind === "validator_self_test_invalid") {
+      const existing =
+        kind === "validator_self_test_valid"
+          ? (inspection()?.files?.validator_self_tests_valid ?? [])
+          : (inspection()?.files?.validator_self_tests_invalid ?? []);
+      const suffix = kind === "validator_self_test_valid" ? "valid" : "invalid";
+      let n = existing.length + 1;
+      while (existing.includes(`${String(n).padStart(2, "0")}-${suffix}.in`)) n += 1;
+      stem = `${String(n).padStart(2, "0")}-${suffix}`;
+    } else {
+      const prefix = kind === "checker_self_test_ok" ? "ok-" : "wa-";
+      const existing = (inspection()?.files?.checker_self_tests ?? []).filter((d) => d.startsWith(prefix));
+      let n = existing.length + 1;
+      while (existing.includes(`${prefix}${String(n).padStart(2, "0")}`)) n += 1;
+      stem = `${prefix}${String(n).padStart(2, "0")}`;
+    }
     const res = preview.createPackageSource(props.problemId, kind, stem);
     if (!res.ok) {
       notice.set({ code: res.code, error: res.error, context: t("ctx.updatePackage") });
@@ -1662,8 +1682,15 @@ export function BuildConsole(props: {
                             icon: "sparkles",
                             disabled: (inspection()?.files?.generators?.length ?? 0) === 0,
                           },
+                          { separator: true, id: "sep-self-tests" },
                           { id: "valid", label: t("build.tests.addValidSelfTest"), icon: "shieldCheck" },
                           { id: "invalid", label: t("build.tests.addInvalidSelfTest"), icon: "triangleAlert" },
+                          ...(hasCustomChecker()
+                            ? [
+                                { id: "checker_ok", label: t("build.tests.addCheckerOkSelfTest"), icon: "scale" },
+                                { id: "checker_wa", label: t("build.tests.addCheckerWaSelfTest"), icon: "circleAlert" },
+                              ]
+                            : []),
                         ] as MenuEntry[]
                       }
                       onSelect={(id) => {
@@ -1673,6 +1700,8 @@ export function BuildConsole(props: {
                           addGenModalOpen.set(true);
                         } else if (id === "valid") handleAddSelfTest("validator_self_test_valid");
                         else if (id === "invalid") handleAddSelfTest("validator_self_test_invalid");
+                        else if (id === "checker_ok") handleAddSelfTest("checker_self_test_ok");
+                        else if (id === "checker_wa") handleAddSelfTest("checker_self_test_wa");
                       }}
                       trigger={
                         <IconBtn
@@ -1794,6 +1823,18 @@ export function BuildConsole(props: {
                               label: t("build.tests.addInvalidSelfTest"),
                               onSelect: () => handleAddSelfTest("validator_self_test_invalid"),
                             },
+                            ...(hasCustomChecker()
+                              ? [
+                                  {
+                                    label: t("build.tests.addCheckerOkSelfTest"),
+                                    onSelect: () => handleAddSelfTest("checker_self_test_ok"),
+                                  },
+                                  {
+                                    label: t("build.tests.addCheckerWaSelfTest"),
+                                    onSelect: () => handleAddSelfTest("checker_self_test_wa"),
+                                  },
+                                ]
+                              : []),
                           ]
                         : []),
                     ],

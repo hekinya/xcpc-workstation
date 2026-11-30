@@ -1025,6 +1025,8 @@ export const en: Record<MessageKey, string> = {
   "build.tests.addGenerator": "Generator Batch",
   "build.tests.addValidSelfTest": "Valid Validator Self-test",
   "build.tests.addInvalidSelfTest": "Invalid Validator Self-test",
+  "build.tests.addCheckerOkSelfTest": "Passing Checker Self-test",
+  "build.tests.addCheckerWaSelfTest": "Failing Checker Self-test",
   "build.tests.inputTab": "Input",
   "build.tests.sampleAnsTab": "Sample Answer",
   "build.tests.stdOutTab": "Std Output",

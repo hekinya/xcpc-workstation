@@ -2792,6 +2792,23 @@ fn package_inspect_init_and_sandboxed_file_resolution() {
     assert!(state.delete_self_test("sum", &self_created.rel_path).ok);
     assert!(!state.delete_self_test("sum", "../problem.toml").ok);
 
+    // Checker self-test creates in/out/ans and cleans up cleanly.
+    let chk_ok = state.create_package_source("sum", "checker_self_test_ok", "ok-99");
+    assert!(chk_ok.ok);
+    assert_eq!(chk_ok.rel_path, "tests/checker/ok-99/out");
+    let chk_wa = state.create_package_source("sum", "checker_self_test_wa", "99");
+    assert!(chk_wa.ok);
+    assert_eq!(chk_wa.rel_path, "tests/checker/wa-99/out");
+    for case in ["ok-99", "wa-99"] {
+        for fname in ["in", "out", "ans"] {
+            assert!(
+                state
+                    .delete_self_test("sum", &format!("tests/checker/{case}/{fname}"))
+                    .ok
+            );
+        }
+    }
+
     // Delete generator with referencing test rules removes both.
     let gen_ref = state.add_generator_test("sum", "gen_random", "-n 10 {i}", 2, Some("tmp"), None);
     assert!(gen_ref.ok);

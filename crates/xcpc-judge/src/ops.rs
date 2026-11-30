@@ -195,6 +195,8 @@ pub enum PackageSourceKind {
     CustomChecker,
     ValidatorSelfTestValid,
     ValidatorSelfTestInvalid,
+    CheckerSelfTestOk,
+    CheckerSelfTestWa,
     Grader,
     SampleGrader,
     GraderHeader,
@@ -1744,6 +1746,34 @@ pub fn create_package_source(
     let ident = slug_to_c_ident(slug);
     let has_interactor = find_interactor_source(&prob_dir).is_some();
 
+    if matches!(
+        kind,
+        PackageSourceKind::CheckerSelfTestOk | PackageSourceKind::CheckerSelfTestWa
+    ) {
+        let is_ok = kind == PackageSourceKind::CheckerSelfTestOk;
+        let prefix = if is_ok { "ok-" } else { "wa-" };
+        let stem = validate_safe_stem(name, "checker self-test")?;
+        let dir_name = if stem.starts_with(prefix) {
+            stem.to_owned()
+        } else {
+            format!("{prefix}{stem}")
+        };
+        let files = [
+            ("in", "1 2\n"),
+            ("out", if is_ok { "3\n" } else { "4\n" }),
+            ("ans", "3\n"),
+        ];
+        for (fname, content) in files {
+            let rel = format!("tests/checker/{dir_name}/{fname}");
+            let abs = prob_dir.join(&rel);
+            if !abs.exists() {
+                let ws_rel = format!("{}/{rel}", problem.dir);
+                ws.write(&ws_rel, content.as_bytes())?;
+            }
+        }
+        return Ok(format!("tests/checker/{dir_name}/out"));
+    }
+
     let (rel_in_prob, template, solution_stem): (String, String, Option<String>) = match kind {
         PackageSourceKind::Solution => {
             let stem = validate_safe_stem(name.strip_suffix(".cpp").unwrap_or(name), "solution")?;
@@ -1792,6 +1822,9 @@ pub fn create_package_source(
                 "-1 2\n".to_owned(),
                 None,
             )
+        }
+        PackageSourceKind::CheckerSelfTestOk | PackageSourceKind::CheckerSelfTestWa => {
+            unreachable!("handled above")
         }
         PackageSourceKind::Grader => {
             let tmpl = if has_interactor {

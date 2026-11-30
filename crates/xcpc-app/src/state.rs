@@ -3949,6 +3949,8 @@ impl State {
             "validator_self_test_invalid" => {
                 xcpc_judge::PackageSourceKind::ValidatorSelfTestInvalid
             }
+            "checker_self_test_ok" => xcpc_judge::PackageSourceKind::CheckerSelfTestOk,
+            "checker_self_test_wa" => xcpc_judge::PackageSourceKind::CheckerSelfTestWa,
             "grader" => xcpc_judge::PackageSourceKind::Grader,
             "sample_grader" => xcpc_judge::PackageSourceKind::SampleGrader,
             "grader_header" => xcpc_judge::PackageSourceKind::GraderHeader,

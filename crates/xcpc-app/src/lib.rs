@@ -900,7 +900,8 @@ impl AppController {
     }
 
     /// Creates a new boilerplate package source file (`solution`, `generator`, `validator`,
-    /// `custom_checker`, `validator_self_test_valid`, `validator_self_test_invalid`).
+    /// `custom_checker`, `validator_self_test_valid`, `validator_self_test_invalid`,
+    /// `checker_self_test_ok`, `checker_self_test_wa`).
     pub fn create_package_source(
         &self,
         slug: String,
