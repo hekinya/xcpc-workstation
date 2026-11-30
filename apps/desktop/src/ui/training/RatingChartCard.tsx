@@ -2,16 +2,16 @@
 // - Metric tabs act as the section title: one per OJ with a Rating, showing tier dot + platform
 //   name / current Rating / 最高 N, sorted by current Rating, equal widths, wrapping when they do
 //   not fit; the selected one has an indicator bar. No rated OJ at all -> nothing renders.
-// - Curve: real-time horizontal axis (whole-year ticks), low-opacity tier bands behind it (only
-//   inside the visible range, no horizontal grid), foreground line, last point in its tier color.
-//   An OJ without declared tiers falls back to a plain grid. Hover / pin reads one contest.
+// - Curve (Phase 8F-Refine R2): real-time horizontal axis (whole-year ticks), brand-color line over
+//   a brand fill fading to transparent, hairline grid. Tiers are not painted as bands: the
+//   vertical axis is ticked at the tier cutoffs inside the range, each with a short tier-color
+//   mark. OJs without declared tiers use round rating ticks. Hover / pin reads one contest.
 
 import { Canvas, colorScheme, computed, effect, signal, Text, View } from "nsh";
 import { t } from "../i18n";
 import { FOCUS_RING, TruncText } from "../kit";
 import { SectionEmpty } from "../layout";
 import { ratingTier } from "../logic";
-import { withAlpha } from "../oklch";
 import { SANS, tierColor, token } from "../theme";
 import { buildPlatformRatingBands, matchRatingTier, readableNativeColor } from "./difficulty";
 import { ojPlatformsMetadataMap } from "./difficultyState";
@@ -28,7 +28,6 @@ const PAD_T = 12;
 const PAD_B = 22;
 const TAB_MIN_W = 168;
 const TAB_GAP = SPACE[8];
-const BAND_ALPHA = 0.1;
 
 /** The tier color (graphics only) of `rating` on `platform`, or `undefined` without declared tiers. */
 function tierColorFor(platform: string, rating: number): string | undefined {
@@ -151,7 +150,7 @@ export function RatingChartCard(props: {
                     hoveredIdx.set(undefined);
                     pinnedIdx.set(undefined);
                   }}
-                  class={`hover:bg-muted ${FOCUS_RING}`}
+                  class={`group ${FOCUS_RING}`}
                   style={{
                     width: tabWidth(),
                     paddingTop: SPACE[8],
@@ -168,7 +167,10 @@ export function RatingChartCard(props: {
                         style={{ width: SPACE[6], height: SPACE[6], borderRadius: RADIUS.full, backgroundColor: dot(), flexShrink: 0 }}
                       />
                     </If>
-                    <TruncText style={[TYPE.caption, { numberOfLines: 1, textOverflow: "ellipsis" }]} class="text-secondary-foreground">
+                    <TruncText
+                      style={[TYPE.caption, { numberOfLines: 1, textOverflow: "ellipsis" }]}
+                      class="text-secondary-foreground group-hover:text-ring"
+                    >
                       {platformDisplayName(acc().platform, isEn())}
                     </TruncText>
                   </View>
@@ -245,41 +247,59 @@ export function RatingChartCard(props: {
                 const plotR = w - PAD_R;
                 const muted = token("muted-foreground");
                 const border = token("border");
-                const fg = token("foreground");
+                const primary = token("primary");
                 const card = token("card");
-                const platform = active()?.platform ?? "";
 
                 cx.clearRect(0, 0, w, size.height);
                 cx.font = `${FONT_SIZE.micro - 0.5}px ${SANS}`;
 
-                // Tier bands (clipped to the visible range) or a plain grid without declared tiers.
-                const tierBands = bands();
-                const ticks = niceRatingTicks(min, max);
-                if (tierBands.length > 0) {
-                  for (const b of tierBands) {
-                    const lo = Math.max(min, b.min);
-                    const hi = Math.min(max, b.max);
-                    if (hi <= lo) continue;
-                    cx.fillStyle = withAlpha(b.color, BAND_ALPHA);
-                    cx.fillRect(PAD_L, yOf(hi), plotR - PAD_L, yOf(lo) - yOf(hi));
-                  }
-                } else {
-                  cx.strokeStyle = border;
-                  cx.lineWidth = 1;
-                  for (const v of ticks) {
-                    cx.beginPath();
-                    cx.moveTo(PAD_L, yOf(v));
-                    cx.lineTo(plotR, yOf(v));
-                    cx.stroke();
-                  }
-                }
-                cx.fillStyle = muted;
+                // Ticks at the tier cutoffs inside the range (each with a tier-color mark), or round ticks.
+                const cutoffs = bands()
+                  .filter((b) => Number.isFinite(b.min) && b.min > min && b.min < max)
+                  .map((b) => ({ v: b.min, color: b.color as string | undefined }));
+                // Round ticks fill the range the cutoffs leave empty (e.g. above the top tier).
+                const round = niceRatingTicks(min, max)
+                  .filter((v) => cutoffs.every((c) => Math.abs(c.v - v) >= (max - min) / 12))
+                  .map((v) => ({ v, color: undefined as string | undefined }));
+                const ticks = cutoffs.length >= 2 ? [...cutoffs, ...round] : round;
+                cx.lineWidth = 1;
                 cx.textAlign = "right";
                 cx.textBaseline = "middle";
-                for (const v of ticks) cx.fillText(String(v), PAD_L - 8, yOf(v));
+                for (const tick of ticks) {
+                  const y = Math.round(yOf(tick.v)) + 0.5;
+                  cx.strokeStyle = border;
+                  cx.globalAlpha = 0.7;
+                  cx.beginPath();
+                  cx.moveTo(PAD_L, y);
+                  cx.lineTo(plotR, y);
+                  cx.stroke();
+                  cx.globalAlpha = 1;
+                  if (tick.color) {
+                    cx.fillStyle = tick.color;
+                    cx.fillRect(PAD_L - 4, y - 0.5 - 3, 2, 6);
+                  }
+                  cx.fillStyle = muted;
+                  cx.fillText(String(tick.v), PAD_L - 10, y);
+                }
 
-                // Curve in the foreground color.
-                cx.strokeStyle = fg;
+                // Brand fill fading to transparent under the curve, then the brand line.
+                const x0 = xOf(pts[0].at, w);
+                const x1 = xOf(pts[pts.length - 1].at, w);
+                // Theme tokens are not always hex, so fade via globalAlpha + a stop at the card color.
+                const fill = cx.createLinearGradient(0, PAD_T, 0, CHART_H - PAD_B);
+                fill.addColorStop(0, primary);
+                fill.addColorStop(1, card);
+                cx.fillStyle = fill;
+                cx.globalAlpha = 0.16;
+                cx.beginPath();
+                cx.moveTo(x0, CHART_H - PAD_B);
+                pts.forEach((p) => cx.lineTo(xOf(p.at, w), yOf(p.rating_after)));
+                cx.lineTo(x1, CHART_H - PAD_B);
+                cx.closePath();
+                cx.fill();
+                cx.globalAlpha = 1;
+
+                cx.strokeStyle = primary;
                 cx.lineWidth = 1.75;
                 cx.lineJoin = "round";
                 cx.lineCap = "round";
@@ -290,7 +310,7 @@ export function RatingChartCard(props: {
                 });
                 cx.stroke();
 
-                // Hairline on inspect; the dot sits on the inspected (or last) point in its tier color.
+                // Hairline on inspect; the brand dot sits on the inspected (or last) point.
                 const sel = hoveredIdx() ?? pinnedIdx();
                 const dotIdx = sel !== undefined && sel < pts.length ? sel : pts.length - 1;
                 const dp = pts[dotIdx];
@@ -303,7 +323,7 @@ export function RatingChartCard(props: {
                   cx.lineTo(dx, CHART_H - PAD_B);
                   cx.stroke();
                 }
-                cx.fillStyle = tierColorFor(platform, dp.rating_after) ?? fg;
+                cx.fillStyle = primary;
                 cx.beginPath();
                 cx.arc(dx, yOf(dp.rating_after), sel !== undefined ? 4.5 : 3.5, 0, Math.PI * 2);
                 cx.fill();

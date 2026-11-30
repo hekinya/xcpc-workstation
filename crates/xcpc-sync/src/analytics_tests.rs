@@ -404,15 +404,22 @@ fn dashboard_analytics_kpis_windows_heatmap_streaks_trend_buckets_tags_and_backl
             .iter()
             .any(|p| p.period == "2025-01")
     );
-    // November 2026: 1999F 2700 (Nov 4), 1999E 2400 (Nov 22), plus Nov 23-24 ACs 1100, 1600, 2000.
+    // Trailing 6-month window: Jan 2025 carries the line through Jun 2025, then it pauses.
+    let periods: Vec<&str> = dash30
+        .difficulty_trend
+        .iter()
+        .map(|p| p.period.as_str())
+        .collect();
+    assert!(periods.contains(&"2025-06"));
+    assert!(!periods.contains(&"2025-07"));
+    // November 2026 window: Nov ACs 2700, 2400, 1100, 1600, 2000 plus September's 1400.
     let nov = dash30
         .difficulty_trend
         .iter()
         .find(|p| p.period == "2026-11")
         .expect("2026-11 present");
-    assert_eq!(nov.ac_count, 5);
-    assert_eq!(nov.rated_ac_count, 5);
-    assert_eq!(nov.median, Some(2000));
+    assert_eq!(nov.ac_count, 6);
+    assert_eq!(nov.rated_ac_count, 6);
     assert!(nov.p25.unwrap() <= nov.median.unwrap());
     assert!(nov.p75.unwrap() >= nov.median.unwrap());
 
@@ -478,7 +485,9 @@ fn dashboard_analytics_kpis_windows_heatmap_streaks_trend_buckets_tags_and_backl
             .iter()
             .all(|p| !p.period.contains("-W"))
     );
-    assert_eq!(dash_year.difficulty_trend.len(), 3); // 2025-01, 2026-09 and 2026-11 (full history)
+    // Full history, one point per month whose trailing 6-month window has ACs:
+    // 2025-01..=2025-06 and 2026-09..=2026-11.
+    assert_eq!(dash_year.difficulty_trend.len(), 9);
 }
 
 #[test]

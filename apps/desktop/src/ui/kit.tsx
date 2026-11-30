@@ -316,7 +316,8 @@ export function Btn(props: {
   const isPrimary = variant === "primary";
   const size = props.size ?? "md";
   const height = CONTROL[size];
-  const iconOnly = props.label === undefined && !props.children;
+  // Reactive: a label that appears later (e.g. a toolbar widening) must widen the button too.
+  const iconOnly = () => props.label === undefined && !props.children;
   const padLeft = props.icon ? BTN_ICON_PAD_LEFT[size] : BTN_PAD_X[size];
   const padRight = BTN_PAD_X[size];
   return (
@@ -334,7 +335,7 @@ export function Btn(props: {
           height,
           flexShrink: 0,
           // An icon alone makes a square.
-          ...(iconOnly ? { width: height } : { paddingLeft: padLeft, paddingRight: padRight }),
+          ...(iconOnly() ? { width: height } : { paddingLeft: padLeft, paddingRight: padRight }),
           borderRadius: RADIUS.sm,
           flexDirection: "row",
           alignItems: "center",

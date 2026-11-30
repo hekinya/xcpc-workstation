@@ -942,26 +942,9 @@ pub fn compute_training_dashboard_with_resolver(
             .map(Vec::as_slice)
             .unwrap_or(&[]);
 
-        // Monthly trend over full history: median and P25–P75 band of native difficulty values.
-        let trend: Vec<DifficultyTrendPoint> = platform_trend_periods
-            .remove(&plat)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(period, probs)| {
-                let ac_count = probs.len() as u64;
-                let mut ratings: Vec<i64> = probs.into_values().flatten().collect();
-                ratings.sort_unstable();
-                let rated_ac_count = ratings.len() as u64;
-                DifficultyTrendPoint {
-                    period,
-                    p25: percentile_i64(&ratings, 0.25),
-                    p75: percentile_i64(&ratings, 0.75),
-                    median: percentile_i64(&ratings, 0.50),
-                    ac_count,
-                    rated_ac_count,
-                }
-            })
-            .collect();
+        // Monthly trend over full history, each point over the trailing window (Phase 8F-Refine).
+        let trend =
+            rolling_difficulty_trend(platform_trend_periods.remove(&plat).unwrap_or_default());
 
         match kind {
             DifficultyKind::Tiers => {
@@ -2295,6 +2278,58 @@ pub(crate) fn platform_problem_key(platform: &str, problem_key: &str) -> String 
     } else {
         format!("{abbrev} {problem_key}")
     }
+}
+
+/// Months in the trailing window behind each difficulty-trend point.
+const TREND_WINDOW_MONTHS: i64 = 6;
+
+/// `YYYY-MM` -> months since year 0 (`None` for anything else).
+fn month_index(period: &str) -> Option<i64> {
+    let (y, m) = period.split_once('-')?;
+    let (y, m): (i64, i64) = (y.parse().ok()?, m.parse().ok()?);
+    (1..=12).contains(&m).then_some(y * 12 + (m - 1))
+}
+
+/// One point per month from the first to the last month with ACs; each point takes the median
+/// and P25–P75 of every distinct problem solved in the trailing [`TREND_WINDOW_MONTHS`] months,
+/// so sparse months neither break the line nor make it jump.
+fn rolling_difficulty_trend(
+    periods: BTreeMap<String, HashMap<String, Option<i64>>>,
+) -> Vec<DifficultyTrendPoint> {
+    let by_month: BTreeMap<i64, HashMap<String, Option<i64>>> = periods
+        .into_iter()
+        .filter_map(|(period, probs)| month_index(&period).map(|idx| (idx, probs)))
+        .collect();
+    let (Some(&first), Some(&last)) = (by_month.keys().next(), by_month.keys().next_back()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for idx in first..=last {
+        let mut window: HashMap<&str, Option<i64>> = HashMap::new();
+        for (_, probs) in by_month.range(idx - TREND_WINDOW_MONTHS + 1..=idx) {
+            for (key, rating) in probs {
+                let slot = window.entry(key.as_str()).or_insert(None);
+                if slot.is_none() {
+                    *slot = *rating;
+                }
+            }
+        }
+        if window.is_empty() {
+            continue;
+        }
+        let ac_count = window.len() as u64;
+        let mut ratings: Vec<i64> = window.into_values().flatten().collect();
+        ratings.sort_unstable();
+        out.push(DifficultyTrendPoint {
+            period: format!("{:04}-{:02}", idx.div_euclid(12), idx.rem_euclid(12) + 1),
+            p25: percentile_i64(&ratings, 0.25),
+            p75: percentile_i64(&ratings, 0.75),
+            median: percentile_i64(&ratings, 0.50),
+            ac_count,
+            rated_ac_count: ratings.len() as u64,
+        });
+    }
+    out
 }
 
 /// Empty buckets for the unified rating bands (Phase 8F-Refine G-2), in ascending order.

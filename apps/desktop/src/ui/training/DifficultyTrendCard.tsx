@@ -2,9 +2,10 @@
 // native terms (R-1), platform switch on the right of the caption sub-title:
 // - Distribution: unified rating bands (G-2, from Core) or the platform's native tiers; one brand
 //   color, length = count; hover darkens, click drills into 提交.
-// - Trend: monthly median line over a P25–P75 band, full history (not the time window), months
-//   with too few rated problems are skipped; the readout appears only while hovering. Tiers
-//   platforms label the vertical axis with their tier names.
+// - Trend: monthly points, each over the trailing 6 months (computed in Core), drawn as a median
+//   line over a soft P25–P75 band across the full history (not the time window); points with too
+//   few rated problems are skipped, no point markers; the readout appears only while hovering.
+//   Tiers platforms label the vertical axis with their tier names.
 
 import { Canvas, computed, effect, signal, Text, View } from "nsh";
 import { t } from "../i18n";
@@ -30,8 +31,8 @@ const PAD_L = 44;
 const PAD_R = 8;
 const PAD_T = 8;
 const PAD_B = 20;
-/** Months with fewer rated problems than this are not drawn (too noisy to read a median). */
-export const MIN_TREND_SAMPLES = 3;
+/** Points whose 6-month window has fewer rated problems than this are not drawn. */
+export const MIN_TREND_SAMPLES = 5;
 
 /** `YYYY-MM` -> local ms timestamp of the month start. */
 function monthStartMs(period: string): number | null {
@@ -274,7 +275,13 @@ export function DifficultyTrendCard(props: {
                     {pt().period}
                   </Text>
                   <Text style={[TYPE.caption, { fontVariant: ["tabular-nums"] }]} class="text-secondary-foreground">
-                    {`${zhEn("中位", "Median")} ${fmt(pt().median)} · P25–P75 ${fmt(pt().p25)}–${fmt(pt().p75)} · ${t("training.trend.ratedAc", { count: pt().rated_ac_count })}`}
+                    {`${zhEn("中位", "Median")} ${fmt(pt().median)}`}
+                  </Text>
+                  <Text style={[TYPE.caption, { fontVariant: ["tabular-nums"] }]} class="text-muted-foreground">
+                    {`P25–P75 ${fmt(pt().p25)}–${fmt(pt().p75)}`}
+                  </Text>
+                  <Text style={[TYPE.caption, { fontVariant: ["tabular-nums"] }]} class="text-muted-foreground">
+                    {t("training.trend.ratedAc", { count: pt().rated_ac_count })}
                   </Text>
                 </>
               )}
@@ -329,7 +336,7 @@ export function DifficultyTrendCard(props: {
                   else runs.push([p]);
                 }
                 cx.fillStyle = primary;
-                cx.globalAlpha = 0.14;
+                cx.globalAlpha = 0.1;
                 for (const run of runs) {
                   if (run.length < 2) continue;
                   cx.beginPath();
@@ -348,14 +355,10 @@ export function DifficultyTrendCard(props: {
                 cx.lineWidth = 2;
                 cx.lineJoin = "round";
                 cx.lineCap = "round";
-                cx.fillStyle = primary;
+                cx.lineWidth = 1.75;
                 for (const run of runs) {
+                  if (run.length < 2) continue;
                   cx.beginPath();
-                  if (run.length === 1) {
-                    cx.arc(xOf(run[0].ms, w), yOf(run[0].median!), 2.5, 0, Math.PI * 2);
-                    cx.fill();
-                    continue;
-                  }
                   run.forEach((p, i) => {
                     if (i === 0) cx.moveTo(xOf(p.ms, w), yOf(p.median!));
                     else cx.lineTo(xOf(p.ms, w), yOf(p.median!));

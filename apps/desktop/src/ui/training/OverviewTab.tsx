@@ -1,5 +1,5 @@
 // Training space View 1: Overview (Phase 8F-Refine §3) — a panoramic dashboard, top to bottom:
-// header (cross-OJ numbers) → progress band (点亮 · 下一题 · 成就) → heatmap → 难度与标签 →
+// header (cross-OJ numbers) → progress band (点亮 / 下一题 / 成就) → heatmap → 难度与标签 →
 // OJ section. Unified data first, OJ-specific last; recent to long-term. No rules or cards:
 // sections are separated by space (48) and titled by `SectionTitle` (O-1).
 
@@ -8,7 +8,7 @@ import { Preview } from "xcpc-workstation/native";
 import { resolveLocalized, t } from "../i18n";
 import { FOCUS_RING, Segmented, TruncText } from "../kit";
 import { showToast } from "../Toast";
-import { colorTransition, inner, LINE_HEIGHT, RADIUS, SPACE, TYPE } from "../tokens";
+import { LINE_HEIGHT, RADIUS, SPACE, TYPE } from "../tokens";
 import { DifficultyTrendCard } from "./DifficultyTrendCard";
 import { TagDistributionCard } from "./DistributionsRow";
 import { HeatmapCard } from "./HeatmapCard";
@@ -19,13 +19,11 @@ import type { TrainingProgression } from "./progressionLogic";
 import { RatingChartCard } from "./RatingChartCard";
 import type { DifficultyBucket, TimeWindow, TrainingDashboardData } from "./types";
 
-const BAND_RADIUS = RADIUS.md;
-const BAND_PAD = SPACE[4];
 
 /** One header cell: caption label, display number, caption sub line. 0 looks like any number. */
 function HeaderMetric(props: { label: string; value: string; sub: string; testID?: string }) {
   return (
-    <View testID={props.testID} style={{ flex: 1, minWidth: 0, gap: SPACE[4] }}>
+    <View testID={props.testID} style={{ flex: 1, minWidth: 0, gap: SPACE[4], alignItems: "center" }}>
       <Text style={TYPE.caption} class="text-muted-foreground">
         {props.label}
       </Text>
@@ -42,32 +40,27 @@ function HeaderMetric(props: { label: string; value: string; sub: string; testID
   );
 }
 
-/** One progress-band segment: a single click target, hover darkens. */
+/** One progress-band column: a single click target; hover only tints its primary text (no blocks). */
 function BandSegment(props: { label: string; onPress?: () => void; testID?: string; children?: JSX.Element }) {
   return (
     <View
       testID={props.testID}
       onPress={props.onPress}
-      class={props.onPress ? `hover:bg-accent ${FOCUS_RING}` : undefined}
-      style={{
-        flex: 1,
-        minWidth: 0,
-        paddingTop: SPACE[8],
-        paddingBottom: SPACE[8],
-        paddingLeft: SPACE[12],
-        paddingRight: SPACE[12],
-        borderRadius: inner(BAND_RADIUS, BAND_PAD),
-        gap: SPACE[4],
-        ...colorTransition(),
-      }}
+      class={props.onPress ? `group ${FOCUS_RING}` : undefined}
+      style={{ flex: 1, minWidth: 0, gap: SPACE[4], alignItems: "center", borderRadius: RADIUS.xs }}
     >
       <Text style={TYPE.caption} class="text-muted-foreground">
         {props.label}
       </Text>
-      <View style={{ height: LINE_HEIGHT.strong, flexDirection: "row", alignItems: "center", gap: SPACE[8], minWidth: 0 }}>{props.children}</View>
+      <View style={{ height: LINE_HEIGHT.strong, maxWidth: "100%", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: SPACE[8], minWidth: 0 }}>
+        {props.children}
+      </View>
     </View>
   );
 }
+
+/** The clickable text of a band column: foreground, link color while its column is hovered. */
+const BAND_LINK = "text-foreground group-hover:text-ring";
 
 function ProgressBand(props: {
   progression: TrainingProgression;
@@ -105,16 +98,12 @@ function ProgressBand(props: {
   };
 
   return (
-    <View
-      testID="training-progression-strip"
-      class="bg-muted"
-      style={{ flexDirection: "row", padding: BAND_PAD, gap: BAND_PAD, borderRadius: BAND_RADIUS }}
-    >
+    <View testID="training-progression-strip" style={{ flexDirection: "row", gap: SPACE[24] }}>
       <BandSegment testID="progression-strip-skills" label={zhEn("点亮", "Lit")} onPress={openSkills}>
-        <Text style={[TYPE.strong, { fontVariant: ["tabular-nums"], flexShrink: 0 }]} class="text-foreground">
+        <Text style={[TYPE.strong, { fontVariant: ["tabular-nums"], flexShrink: 0 }]} class={BAND_LINK}>
           {`${lit()} / ${total()}`}
         </Text>
-        <View style={{ flex: 1, height: SPACE[4], borderRadius: RADIUS.full, overflow: "hidden" }} class="bg-border">
+        <View style={{ width: 96, flexShrink: 1, height: SPACE[4], borderRadius: RADIUS.full, overflow: "hidden" }} class="bg-muted">
           <View class="bg-primary" style={{ width: `${total() > 0 ? (lit() / total()) * 100 : 0}%`, height: SPACE[4] }} />
         </View>
       </BandSegment>
@@ -130,11 +119,11 @@ function ProgressBand(props: {
         >
           {(rec) => (
             <>
-              <TruncText style={[TYPE.body, { flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }]} class="text-foreground">
+              <TruncText style={[TYPE.body, { flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }]} class={BAND_LINK}>
                 {[rec().problem_key ?? rec().problem_id, rec().title].filter(Boolean).join(" ")}
               </TruncText>
               <TruncText style={[TYPE.caption, { flexShrink: 2, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }]} class="text-muted-foreground">
-                {`· ${resolveLocalized(rec().node_name) || rec().node_id}`}
+                {resolveLocalized(rec().node_name) || rec().node_id}
               </TruncText>
             </>
           )}
@@ -142,7 +131,7 @@ function ProgressBand(props: {
       </BandSegment>
 
       <BandSegment testID="progression-strip-achievements" label={zhEn("成就", "Achievements")} onPress={props.onOpenAchievements}>
-        <Text style={[TYPE.strong, { fontVariant: ["tabular-nums"], flexShrink: 0 }]} class="text-foreground">
+        <Text style={[TYPE.strong, { fontVariant: ["tabular-nums"], flexShrink: 0 }]} class={BAND_LINK}>
           {`${ach().unlocked_count} / ${ach().total_count}`}
         </Text>
         <If when={latest()}>
@@ -164,6 +153,8 @@ export function OverviewTab(props: {
   onWindowChange?: (w: TimeWindow) => void;
   onDrilldownBucket: (bucket: DifficultyBucket, platform?: string) => void;
   onDrilldownTag: (tag: string) => void;
+  /** Skill-tree alias of an OJ tag (`segtree` -> 线段树). */
+  tagName?: (tag: string) => string | undefined;
   onOpenSkillTree?: (opts?: { domainId?: string; nodeId?: string }) => void;
   onOpenAchievements?: () => void;
   onAccountConfigured?: () => void;
@@ -259,7 +250,7 @@ export function OverviewTab(props: {
                   />
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[32] }}>
                     <DifficultyTrendCard platformDifficulty={cur().platform_difficulty} onSelectBucket={props.onDrilldownBucket} />
-                    <TagDistributionCard tags={cur().tag_distribution} onSelectTag={props.onDrilldownTag} />
+                    <TagDistributionCard tags={cur().tag_distribution} onSelectTag={props.onDrilldownTag} tagName={props.tagName} />
                   </View>
                 </View>
 

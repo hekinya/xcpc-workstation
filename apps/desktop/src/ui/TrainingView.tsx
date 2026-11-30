@@ -27,7 +27,7 @@ import { showToast } from "./Toast";
 import { AchievementsPane } from "./training/AchievementsPane";
 import { ContestsTab } from "./training/ContestsTab";
 import { EditorialsTab } from "./training/EditorialsTab";
-import { zhEn } from "./training/locale";
+import { isEn, zhEn } from "./training/locale";
 import { ManualLogModal } from "./training/ManualLogModal";
 import { parseJsonOpt, type OjMetaSpec } from "./training/difficulty";
 import type { OnboardingOjSource } from "./training/OnboardingEmptyState";
@@ -70,6 +70,7 @@ import {
   drilldownFromBucket,
   drilldownFromTag,
   formatSyncTimestamp,
+  formatTagLabel,
   type ContestCalendarItem,
   type DifficultyBucket,
   type EditorialFilter,
@@ -790,7 +791,8 @@ export function TrainingView(props: TrainingViewProps) {
     applyDrilldown(drilldownFromBucket(bucket, platform));
   };
 
-  // P-1: OJ tags read through the skill tree's existing aliases (`segtree` -> 线段树).
+  // P-1 / R2-4: OJ tags read through the built-in tag names first (generic tags: `math` -> 数学),
+  // then the skill tree's aliases for specific ones (`segtree` -> 线段树), else as the OJ wrote them.
   const skillTagNames = computed(() => {
     const map = new Map<string, string>();
     for (const node of progression()?.nodes ?? []) {
@@ -803,6 +805,11 @@ export function TrainingView(props: TrainingViewProps) {
     }
     return map;
   });
+  const tagDisplayName = (tag: string): string | undefined => {
+    const builtin = formatTagLabel(tag, isEn());
+    if (builtin !== tag) return builtin;
+    return isEn() ? undefined : skillTagNames().get(tag.trim().toLowerCase());
+  };
 
   const handleDrilldownTag = (tag: string) => {
     applyDrilldown(drilldownFromTag(tag));
@@ -880,7 +887,7 @@ export function TrainingView(props: TrainingViewProps) {
   });
 
   const syncTooltipLabel = () =>
-    `${t("training.sync")} · ${t("settings.plugins.lastSyncedAt", {
+    `${t("training.sync")}　${t("settings.plugins.lastSyncedAt", {
       time: formatSyncTimestamp(
         globalLastSyncedAt() ?? dashboard()?.last_synced_at,
         t("settings.plugins.neverSynced"),
@@ -961,6 +968,7 @@ export function TrainingView(props: TrainingViewProps) {
             onWindowChange={(w) => windowVal.set(w)}
             onDrilldownBucket={handleDrilldownBucket}
             onDrilldownTag={handleDrilldownTag}
+            tagName={tagDisplayName}
             onOpenSkillTree={openSkillTree}
             onOpenAchievements={openAchievements}
             onOpenManualLog={() => manualLogOpen.set(true)}
@@ -1103,7 +1111,7 @@ export function TrainingView(props: TrainingViewProps) {
             onPageChange={(nextOffset) => subOffset.set(nextOffset)}
             onReload={() => reloadTick.set(reloadTick() + 1)}
             onOpenProblem={props.onOpenProblem}
-            tagName={(tag) => skillTagNames().get(tag.trim().toLowerCase())}
+            tagName={tagDisplayName}
           />
         </If>
 

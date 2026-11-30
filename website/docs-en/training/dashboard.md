@@ -16,14 +16,14 @@ Switching to the **Training** space in the desktop app presents five sub-views i
 
 The Overview is a panoramic dashboard, top to bottom: **header → progress band → heatmap → Difficulty & Tags → OJ section** (cross-platform numbers first, per-OJ data last; recent to long-term). Sections are separated by whitespace only.
 
-- **Header**: three columns — **Solved** (all-time, with "+N in 30 days"), **Streak** (N days, with the longest streak), and **Today** (solved, with today's submission count). These numbers are fixed and never follow the time window; zero is shown like any other number.
-- **Progress band**: **Lit x / y** with a progress bar opens the Skill Tree on the next node to light; **Next** (problem key, title · topic) opens the problem on its OJ; **Achievements x / y** with the latest unlock opens the Achievements page.
+- **Header**: three centered columns — **Solved** (all-time, with "+N in 30 days"), **Streak** (N days, with the longest streak), and **Today** (solved, with today's submission count). These numbers are fixed and never follow the time window; zero is shown like any other number.
+- **Progress band**: **Lit x / y** with a progress bar opens the Skill Tree on the next node to light; **Next** (problem key, title, and topic) opens the problem on its OJ; **Achievements x / y** with the latest unlock opens the Achievements page.
 - **Past-Year Heatmap**: a rolling 52–53 week grid ending today with Monday-start weeks. Shades adapt to your own P25 / P50 / P75 daily solve counts over the past year, with a "Less → More" legend. The readout row shows today by default and switches to the hovered or pinned day (`Solved N, Hardest: <Platform> <Native Difficulty>`).
 - **Difficulty & Tags**: the time window on the right of the section title — **90 Days `90d`**, **Past Year `year`**, **All Time `all`** (default All) — **only affects the difficulty bars and the tag table**.
-  - **Difficulty**: switch platforms on the right of the sub-title (only platforms with difficulty data are listed); each platform is shown in its native terms. `rating` platforms (Codeforces, AtCoder, …) share one set of bands, `<1200 / 1200–1599 / 1600–1999 / 2000–2399 / 2400–2799 / 2800+`, while `tiers` platforms (such as Luogu) use the plugin's native tiers. Bars use a single brand color and their length shows the count. Below, a monthly trend draws the **median line over a P25–P75 band** across the full history; months with too few rated problems are skipped, and values appear on hover.
-  - **Tags**: solved count per tag across platforms; the first 10 rows show by default and **Show all** expands in place.
+  - **Difficulty**: switch platforms on the right of the sub-title (only platforms with difficulty data are listed); each platform is shown in its native terms. `rating` platforms (Codeforces, AtCoder, …) share one set of bands, `<1200 / 1200–1599 / 1600–1999 / 2000–2399 / 2400–2799 / 2800+`, while `tiers` platforms (such as Luogu) use the plugin's native tiers. Bars use a single brand color and their length shows the count. Below, the trend has one point per month, each summarizing the **past 6 months** of solves as a **median line over a P25–P75 band**; the line is continuous across the full history, and values appear on hover.
+  - **Tags**: solved count per tag across platforms; the list matches the height of the Difficulty block and scrolls inside to show every tag.
   - **Clicking any difficulty bar or tag row** opens **Submissions** with the matching filters.
-- **OJ section**: one metric tab per platform with a rating (tier dot + platform name / current rating / max rating, sorted by current rating). Below it, the selected platform's rating curve uses a real-time axis over the tier bands declared in the plugin's `[rating]`; hover or click to read a contest's name, rank, and delta. The section is hidden when no platform has a rating.
+- **OJ section**: one metric tab per platform with a rating (tier dot + platform name / current rating / max rating, sorted by current rating). Below it, the selected platform's rating curve uses a real-time axis with vertical ticks at the tier cutoffs declared in the plugin's `[rating]`; hover or click to read a contest's name, rank, and delta. The section is hidden when no platform has a rating.
 
 ### 2. Progression (Algorithm Skill Tree, Problem Sheets & Milestone Achievements)
 
@@ -158,7 +158,7 @@ Common options:
 
 ### `xcpc training dashboard` — Query Dashboard Metrics
 
-Outputs per-platform account summaries, KPIs, streak stats, heatmap data, rating curves (full history), the monthly difficulty trend (median and P25–P75, full history), unified difficulty bands, and tag distribution.
+Outputs per-platform account summaries, KPIs, streak stats, heatmap data, rating curves (full history), the monthly difficulty trend (median and P25–P75 over a trailing 6-month window, full history), unified difficulty bands, and tag distribution.
 
 ```bash
 # Default all-time window

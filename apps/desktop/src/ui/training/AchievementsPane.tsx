@@ -169,8 +169,8 @@ function AchievementCard(props: {
                         width: `${Math.round(seg().frac * 100)}%`,
                         height: "100%",
                         borderRadius: RADIUS.full,
-                        // P-2: brand color while climbing, foreground once every tier is earned.
-                        backgroundColor: a().current_tier >= a().max_tier ? token("foreground") : token("primary"),
+                        // P-2: one progress color everywhere; 满阶 is told by the badge and 「已满阶」.
+                        backgroundColor: token("primary"),
                       }}
                     />
                   </If>

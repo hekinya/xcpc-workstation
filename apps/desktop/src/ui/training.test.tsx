@@ -142,10 +142,10 @@ describe("Training space helpers & drill-down state", () => {
 
   test("difficulty trend skips months with too few rated problems", () => {
     const pts = drawableTrend([
-      { period: "2026-01", median: 1500, p25: 1400, p75: 1600, ac_count: 9, rated_ac_count: 9 },
+      { period: "2026-01", median: 1500, p25: 1400, p75: 1600, ac_count: 9, rated_ac_count: MIN_TREND_SAMPLES },
       { period: "2026-02", median: 1700, ac_count: 2, rated_ac_count: MIN_TREND_SAMPLES - 1 },
       { period: "2026-03", median: null, ac_count: 5, rated_ac_count: 0 },
-      { period: "2026-04", median: 1800, p25: 1600, p75: 1900, ac_count: 4, rated_ac_count: 4 },
+      { period: "2026-04", median: 1800, p25: 1600, p75: 1900, ac_count: 6, rated_ac_count: 6 },
     ]);
     expect(pts.map((p) => p.period)).toEqual(["2026-01", "2026-04"]);
   });
@@ -259,7 +259,8 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(topTexts).not.toContain("均难");
     expect(topTexts).toContain("难度与标签");
     expect(topTexts).toContain("1600–1999");
-    expect(topTexts).toContain("动态规划");
+    // Without skill-tree aliases, tags show as the OJ wrote them (R2-4).
+    expect(topTexts).toContain("dp");
     expect(app.shows("id:training-tags-card")).toBe(true);
     // O-6: only OJs with a Rating get a metric tab (luogu has none).
     expect(app.shows("id:training-rating-chart")).toBe(true);

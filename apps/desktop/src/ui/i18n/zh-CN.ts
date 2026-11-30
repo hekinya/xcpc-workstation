@@ -1730,7 +1730,7 @@ export const zhCN = {
   "training.kpi.longestStreak": "最长 {count} 天",
 
   "training.heatmap.title": "过去一年",
-  "training.heatmap.yearSummary": "{ac} 题 · 活跃 {days} 天",
+  "training.heatmap.yearSummary": "{ac} 题　活跃 {days} 天",
   "training.heatmap.modeCount": "每日题数",
   "training.heatmap.modeRating": "每日最高难度",
   "training.heatmap.hoverHint": "悬停或点击方格查看当日明细",
@@ -1756,7 +1756,6 @@ export const zhCN = {
   "training.tags.title": "标签",
   "training.tags.filterAll": "全部",
   "training.tags.empty": "当前筛选下暂无标签统计",
-  "training.tags.showAll": "显示全部 {count} 个",
 
   "training.contests.allPlatforms": "全部平台",
   "training.contests.includeFinished": "显示已结束",

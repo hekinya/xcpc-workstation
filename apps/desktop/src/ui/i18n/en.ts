@@ -1732,7 +1732,7 @@ export const en: Record<MessageKey, string> = {
   "training.kpi.longestStreak": "Longest {count}d",
 
   "training.heatmap.title": "Past Year",
-  "training.heatmap.yearSummary": "{ac} solved · {days} active days",
+  "training.heatmap.yearSummary": "{ac} solved, {days} active days",
   "training.heatmap.modeCount": "Daily Count",
   "training.heatmap.modeRating": "Max Difficulty",
   "training.heatmap.hoverHint": "Hover or click a day to inspect details",
@@ -1758,7 +1758,6 @@ export const en: Record<MessageKey, string> = {
   "training.tags.title": "Tags",
   "training.tags.filterAll": "All",
   "training.tags.empty": "No tag stats for this filter",
-  "training.tags.showAll": "Show all {count}",
 
   "training.contests.allPlatforms": "All Platforms",
   "training.contests.includeFinished": "Show finished",

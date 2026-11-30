@@ -462,7 +462,7 @@ function ContestPanel(props: { id: string; active: boolean }) {
 
   const hasRated = computed(() => items().some((x) => x.item.rating != null));
   const canDrag = () => !viewOnly() && items().length > 1;
-  // P-3: 「日期 · 副标题」; the language shows only when it is not the default (中文).
+  // P-3: date, then subtitle, spaced (no separators); the language shows only when not the default (中文).
   const metaItems = computed(() =>
     [detail().date?.trim() ?? "", detail().location?.trim() ?? "", detail().language === "english" ? "English" : ""].filter(Boolean),
   );
@@ -705,9 +705,15 @@ function ContestPanel(props: { id: string; active: boolean }) {
             >
               <View style={{ paddingTop: SPACE[12], paddingLeft: GUTTER, paddingRight: GUTTER, paddingBottom: SPACE[24], gap: SPACE[16] }}>
                 <If when={metaItems().length > 0}>
-                  <Text style={{ ...TYPE.caption, fontVariant: ["tabular-nums"], paddingLeft: SPACE[8] }} class="text-muted-foreground">
-                    {metaItems().join(" · ")}
-                  </Text>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: SPACE[12], rowGap: SPACE[2], paddingLeft: SPACE[8] }}>
+                    <Each of={metaItems()} key="index">
+                      {(meta) => (
+                        <Text style={{ ...TYPE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
+                          {meta()}
+                        </Text>
+                      )}
+                    </Each>
+                  </View>
                 </If>
                 <View ref={(v) => reorder.container(v)}>
                   <Each of={items()} key={(x) => x.item.id}>
