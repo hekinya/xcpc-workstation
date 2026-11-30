@@ -506,7 +506,7 @@ export function SlashPopover(props: {
         testID={`slash-item-${cmd.id}`}
         onPress={() => props.onSelect(cmd)}
         onMouseEnter={(e) => handlePointerHover(index(), e.pagePosition)}
-        class={active() ? `bg-accent ${FOCUS_RING}` : `hover:bg-muted/70 ${FOCUS_RING}`}
+        class={active() ? `bg-accent ${FOCUS_RING}` : `hover:bg-accent ${FOCUS_RING}`}
         style={{
           height: ROW_HEIGHT,
           paddingLeft: SPACE[8],
@@ -700,7 +700,7 @@ export function SlashPopover(props: {
                         onPress={() => props.onSelect(cmd())}
                         onMouseEnter={(e) => handlePointerHover(idx(), e.pagePosition)}
                         tooltip={tip(slashCommandLabel(cmd()), cmd().shortcut)}
-                        class={active() ? `bg-accent ${FOCUS_RING}` : `hover:bg-muted/75 ${FOCUS_RING}`}
+                        class={active() ? `bg-accent ${FOCUS_RING}` : `hover:bg-accent ${FOCUS_RING}`}
                         style={{
                           flex: 1,
                           height: CONTROL.lg,

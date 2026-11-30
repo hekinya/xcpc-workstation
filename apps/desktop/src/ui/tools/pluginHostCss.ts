@@ -16,7 +16,7 @@ export const HOST_WEBVIEW_BASE_CSS = [
   `:where(button){font-family:inherit;white-space:nowrap;}`,
   `:where(input,textarea,select){font-family:inherit;}`,
   `:where(select){appearance:none;-webkit-appearance:none;padding-right:24px;background-image:${CHEVRON_LIGHT};background-repeat:no-repeat;background-position:right 7px center;background-size:12px 12px;cursor:pointer;}`,
-  `:root[data-theme="dark"] :where(select){background-image:${CHEVRON_DARK};}`,
+  `:where(:root[data-theme="dark"] select){background-image:${CHEVRON_DARK};background-repeat:no-repeat;}`,
   `:where(*){scrollbar-width:thin;scrollbar-color:rgba(120,120,130,0.32) transparent;}`,
   `::-webkit-scrollbar{width:6px;height:6px;}`,
   `::-webkit-scrollbar-track{background:transparent;}`,

@@ -340,7 +340,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
                         <View
                           testID={`manual-log-suggestion-${prob().id}`}
                           onPress={() => pickWorkspaceProblem(prob())}
-                          class={`hover:bg-muted active:bg-accent ${FOCUS_RING}`}
+                          class={`hover:bg-accent active:bg-accent ${FOCUS_RING}`}
                           style={{
                             paddingTop: SPACE[8],
                             paddingBottom: SPACE[8],

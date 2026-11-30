@@ -175,7 +175,10 @@ function Folder(props: { path: string; note?: string }) {
       <Icon name="folder" size="lg" />
       <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
-          <TruncText style={{ numberOfLines: 1, textOverflow: "ellipsis", flexShrink: 1, fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold }}>
+          <TruncText
+            style={{ numberOfLines: 1, textOverflow: "ellipsis", flexShrink: 1, fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold }}
+            class="text-foreground"
+          >
             {pathBase(props.path)}
           </TruncText>
           {props.note && (
@@ -363,7 +366,9 @@ function WorkspacePane(props: { active: boolean }) {
         >
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
             <Icon name="bot" size="lg" />
-            <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body }}>{t("settings.mcp.hint")}</Text>
+            <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body }} class="text-foreground">
+              {t("settings.mcp.hint")}
+            </Text>
           </View>
         </SectionRow>
         <View

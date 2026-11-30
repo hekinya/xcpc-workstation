@@ -84,7 +84,7 @@ export function ErrorDisplay(props: {
             {props.onDismiss && (
               <View
                 onPress={() => props.onDismiss!()}
-                class={`hover:bg-muted active:bg-accent ${FOCUS_RING}`}
+                class={`hover:bg-accent active:bg-accent ${FOCUS_RING}`}
                 style={{
                   width: 18,
                   height: 18, // token-exempt: compact inline icon badge box

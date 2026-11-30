@@ -568,10 +568,10 @@ function TrainingTestHarness() {
     <View style={{ flex: 1, height: "100%", minHeight: 0, overflow: "hidden", flexDirection: "column" }} class="bg-background">
       <If when={mode() === "shell"}>
         <View style={{ flex: 1, height: "100%", minHeight: 0, overflow: "hidden", flexDirection: "column" }}>
-          <Text testID="harness-manual-log-payload" style={{ fontSize: FONT_SIZE.micro }}>
+          <Text testID="harness-manual-log-payload" style={{ fontSize: FONT_SIZE.micro }} class="text-foreground">
             {submittedManualLog()}
           </Text>
-          <Text testID="harness-shell-opened" style={{ fontSize: FONT_SIZE.micro }}>
+          <Text testID="harness-shell-opened" style={{ fontSize: FONT_SIZE.micro }} class="text-foreground">
             {openedRecord()}
           </Text>
           <TrainingView
@@ -603,7 +603,7 @@ function TrainingTestHarness() {
 
       <If when={mode() === "shell-populated"}>
         <View style={{ flex: 1, height: "100%", minHeight: 0, overflow: "hidden", flexDirection: "column" }}>
-          <Text testID="harness-marked-seen" style={{ fontSize: FONT_SIZE.micro }}>
+          <Text testID="harness-marked-seen" style={{ fontSize: FONT_SIZE.micro }} class="text-foreground">
             {`seen:${markedSeenCount()}`}
           </Text>
           <TrainingView
@@ -727,10 +727,10 @@ function TrainingTestHarness() {
 
       <If when={mode() === "submissions"}>
         <View style={{ flex: 1, height: "100%", minHeight: 0, overflow: "hidden", flexDirection: "column" }}>
-          <Text testID="harness-filter-state" style={{ fontSize: FONT_SIZE.micro }}>
+          <Text testID="harness-filter-state" style={{ fontSize: FONT_SIZE.micro }} class="text-foreground">
             {JSON.stringify(filter())}
           </Text>
-          <Text testID="harness-opened-state" style={{ fontSize: FONT_SIZE.micro }}>
+          <Text testID="harness-opened-state" style={{ fontSize: FONT_SIZE.micro }} class="text-foreground">
             {openedRecord()}
           </Text>
           <SubmissionsTab

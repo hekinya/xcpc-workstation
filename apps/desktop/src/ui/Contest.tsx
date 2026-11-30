@@ -181,8 +181,8 @@ export function UnfreezeDialog() {
                   {(d) => (
                     <View style={{ gap: SPACE[2] }}>
                       <View style={{ flexDirection: "row", gap: SPACE[8] }}>
-                        <Text style={{ fontSize: FONT_SIZE.body, fontVariant: ["tabular-nums"], width: 16, fontWeight: FONT_WEIGHT.semibold }}>{d().label}</Text>
-                        <Text style={{ fontSize: FONT_SIZE.body, flex: 1 }}>{d().kinds.map(diffKind).join(t("diff.listSeparator"))}</Text>
+                        <Text style={{ fontSize: FONT_SIZE.body, fontVariant: ["tabular-nums"], width: 16, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">{d().label}</Text>
+                        <Text style={{ fontSize: FONT_SIZE.body, flex: 1 }} class="text-foreground">{d().kinds.map(diffKind).join(t("diff.listSeparator"))}</Text>
                       </View>
                       <Each of={d().changedFiles.slice(0, 6)} key={(f) => f}>
                         {(f) => (

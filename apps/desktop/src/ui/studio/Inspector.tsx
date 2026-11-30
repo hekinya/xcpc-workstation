@@ -603,7 +603,7 @@ function ContestInfoTab(props: {
         <View class="border border-border bg-muted/40" style={{ borderRadius: RADIUS.md, padding: SPACE[12], gap: SPACE[6] }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
             <Icon name={archived() ? "folder" : frozen() ? "lock" : "stamp"} size="sm" tone={archived() || frozen() ? "secondary-foreground" : "foreground"} />
-            <Text style={{ flex: 1, fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }}>
+            <Text style={{ flex: 1, fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
               {archived() ? (frozen() ? t("contests.archivedAndFinalized") : t("contests.archived")) : frozen() ? t("contests.finalized") : t("contests.unfinalized")}
             </Text>
             <If

@@ -62,7 +62,9 @@ function Field(props: {
   return (
     <View style={{ gap: SPACE[6] }}>
       <View style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE[8] }}>
-        <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }}>{props.label}</Text>
+        <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
+          {props.label}
+        </Text>
         {(props.error || props.hint) && (
           <TruncText style={{ flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis", fontSize: FONT_SIZE.caption }} class={props.error ? "text-destructive" : "text-muted-foreground"}>
             {props.error ?? props.hint}
@@ -218,7 +220,9 @@ function NewProblem(props: { addTo?: string }) {
     >
       <View style={{ gap: SPACE[6] }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
-          <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }}>{t("dialogs.newProblem.urlLabel")}</Text>
+          <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
+            {t("dialogs.newProblem.urlLabel")}
+          </Text>
           <DelayedSpinner active={resolvingUrl()} size={12} />
           <If when={!resolvingUrl() && !!urlError()}>
             <TruncText style={{ flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis", fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
@@ -1426,7 +1430,9 @@ function BatchExport(props: { open: boolean; problemIds: readonly string[] }) {
 
       <View style={{ gap: SPACE[12] }}>
         <View style={{ gap: SPACE[6] }}>
-          <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }}>{t("dialogs.batchExport.formatLabel")}</Text>
+          <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
+            {t("dialogs.batchExport.formatLabel")}
+          </Text>
           <Segmented<ExportFormat>
             items={[
               { value: "domjudge", label: t("dialogs.batchExport.formatDomjudge") },
@@ -1452,7 +1458,9 @@ function BatchExport(props: { open: boolean; problemIds: readonly string[] }) {
               />
               <View style={{ flexDirection: "row", gap: SPACE[16] }}>
                 <View style={{ gap: SPACE[6] }}>
-                  <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }}>{t("dialogs.batchExport.pdfLangLabel")}</Text>
+                  <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
+                    {t("dialogs.batchExport.pdfLangLabel")}
+                  </Text>
                   <Segmented<PdfLang>
                     items={[
                       { value: "chinese", label: t("dialogs.batchExport.pdfLangZh") },
@@ -1464,7 +1472,9 @@ function BatchExport(props: { open: boolean; problemIds: readonly string[] }) {
                   />
                 </View>
                 <View style={{ gap: SPACE[6] }}>
-                  <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }}>{t("dialogs.batchExport.pdfBookLabel")}</Text>
+                  <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
+                    {t("dialogs.batchExport.pdfBookLabel")}
+                  </Text>
                   <Segmented<PdfBook>
                     items={[
                       { value: "statements", label: t("dialogs.batchExport.pdfBookStatements") },

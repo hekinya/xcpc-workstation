@@ -87,7 +87,7 @@ function FilterOptionPill(props: { label: string; active: boolean; onPress: () =
       class={
         props.active
           ? `bg-accent border border-primary/40 text-foreground ${FOCUS_RING}`
-          : `bg-muted/60 border border-transparent hover:bg-muted text-secondary-foreground ${FOCUS_RING}`
+          : `bg-accent/45 border border-transparent hover:bg-accent text-secondary-foreground ${FOCUS_RING}`
       }
       style={{
         height: CONTROL.sm,
@@ -115,7 +115,7 @@ function SortRadioRow(props: { label: string; selected: boolean; onPress: () => 
     <View
       testID={props.testID}
       onPress={props.onPress}
-      class={`hover:bg-muted active:bg-accent ${FOCUS_RING}`}
+      class={`hover:bg-accent active:bg-accent ${FOCUS_RING}`}
       style={{
         height: CONTROL.lg,
         paddingLeft: SPACE[8],

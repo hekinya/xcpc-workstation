@@ -15,6 +15,7 @@ import {
 } from "./store";
 import { computeTableColumnSpecs, isMonoTableCell } from "./tools/OutputRenderer";
 import { classifyPluginUiError, formatPluginError } from "./tools/pluginErrors";
+import { HOST_WEBVIEW_BASE_CSS } from "./tools/pluginHostCss";
 import {
   buildThemeCssVars,
   injectPluginHtml,
@@ -105,6 +106,9 @@ describe("Phase 4C/4D Pure Tools space & WebView Plugin Bridge", () => {
     expect(injected).toContain("window.chrome.webview.postMessage");
     expect(injected).toContain("margin:0;padding:0;");
     expect(injected).toContain(":where(select)");
+    expect(HOST_WEBVIEW_BASE_CSS).toContain(':where(:root[data-theme="dark"] select){background-image:');
+    expect(HOST_WEBVIEW_BASE_CSS).toContain("background-repeat:no-repeat;}");
+    expect(HOST_WEBVIEW_BASE_CSS).not.toContain(':root[data-theme="dark"] :where(select)');
     expect(injected).toContain("::-webkit-scrollbar");
     expect(injected).not.toContain("SPACE[0]");
     expect(isTrustedPluginUrl("")).toBe(true);

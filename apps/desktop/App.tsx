@@ -539,7 +539,7 @@ function App() {
                   <View
                     testID="import-warnings-dismiss"
                     onPress={() => importWarnings.set(undefined)}
-                    class="hover:bg-muted active:bg-accent focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+                    class="hover:bg-accent active:bg-accent focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
                     style={{
                       width: 18,
                       height: 18, // token-exempt: compact inline icon badge box

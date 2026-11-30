@@ -61,7 +61,9 @@ export function tip(label: string, keys?: string, side?: TooltipSide): JSX.Eleme
       }}
       class="bg-popover border-border"
     >
-      <Text style={{ fontSize: FONT_SIZE.caption }}>{label}</Text>
+      <Text style={{ fontSize: FONT_SIZE.caption }} class="text-foreground">
+        {label}
+      </Text>
       {keys && <Kbd keys={keys} />}
     </Tooltip>
   );
@@ -85,7 +87,9 @@ export function truncTip(label: string): JSX.Element {
       }}
       class="bg-popover border-border"
     >
-      <Text style={{ fontSize: FONT_SIZE.caption, numberOfLines: 4, textOverflow: "ellipsis" }}>{label}</Text>
+      <Text style={{ fontSize: FONT_SIZE.caption, numberOfLines: 4, textOverflow: "ellipsis" }} class="text-foreground">
+        {label}
+      </Text>
     </Tooltip>
   );
 }
@@ -94,6 +98,60 @@ function flattenTextStyle(style: StyleProp<TextStyle>): TextStyle {
   if (!style) return {};
   if (Array.isArray(style)) return Object.assign({}, ...style.map((s) => flattenTextStyle(s as StyleProp<TextStyle>)));
   return style as TextStyle;
+}
+
+const NON_COLOR_TEXT_CLASSES = new Set([
+  "text-xs",
+  "text-sm",
+  "text-base",
+  "text-lg",
+  "text-xl",
+  "text-2xl",
+  "text-3xl",
+  "text-4xl",
+  "text-5xl",
+  "text-6xl",
+  "text-7xl",
+  "text-8xl",
+  "text-9xl",
+  "text-left",
+  "text-center",
+  "text-right",
+  "text-justify",
+  "text-start",
+  "text-end",
+  "text-ellipsis",
+  "text-clip",
+  "text-wrap",
+  "text-nowrap",
+  "text-balance",
+  "text-pretty",
+]);
+
+function isTextColorToken(token: string): boolean {
+  // Variant-prefixed classes (e.g. `hover:text-foreground`) do not set the base color.
+  if (token.includes(":") || !token.startsWith("text-")) return false;
+  if (NON_COLOR_TEXT_CLASSES.has(token)) return false;
+  // Arbitrary font-size values like `text-[13px]` or `text-[0.875rem]` are not colors.
+  if (/^text-\[(?:\d|\.|length:)/.test(token)) return false;
+  return token.length > "text-".length;
+}
+
+/**
+ * Resolve the class string for `<TruncText>`: if neither `cls` (base text color utility) nor
+ * `style` (`color`) sets an explicit foreground color, default to `text-foreground` so NSH's
+ * `<Text>` never falls back to `#000000` in dark mode.
+ */
+export function resolveTruncTextClass(cls?: string, style?: StyleProp<TextStyle>): string {
+  const inlineColor = flattenTextStyle(style).color;
+  if (typeof inlineColor === "string" && inlineColor.trim().length > 0) {
+    return cls ?? "";
+  }
+  const tokens = cls ? cls.trim().split(/\s+/).filter(Boolean) : [];
+  if (tokens.some(isTextColorToken)) {
+    return cls ?? "";
+  }
+  return tokens.length > 0 ? `${cls!.trim()} text-foreground` : "text-foreground";
 }
 
 /**
@@ -134,11 +192,12 @@ export function TruncText(props: {
     if (b.width <= 0 || p.width <= 0 || !label()) return false;
     return multiLine() ? p.height > b.height + 0.5 : p.width > b.width + 0.5;
   };
+  const textClass = () => resolveTruncTextClass(props.class, props.style);
   return (
     <>
       <Text
         style={props.style}
-        class={props.class}
+        class={textClass()}
         testID={props.testID}
         onPress={props.onPress}
         onLayout={(e) => box.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
@@ -186,10 +245,11 @@ export function TruncText(props: {
 type Variant = "primary" | "outline" | "ghost" | "danger";
 
 export const FOCUS_RING = "focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring";
+export const SOLID_FOCUS_RING = "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-foreground/85";
 
 const VARIANT: Record<Variant, { box: string; disabledBox: string; text: string }> = {
   primary: {
-    box: `bg-primary hover:bg-sidebar-primary active:opacity-90 ${FOCUS_RING}`,
+    box: `bg-primary hover:bg-sidebar-primary active:opacity-90 ${SOLID_FOCUS_RING}`,
     disabledBox: "bg-primary",
     text: "text-primary-foreground",
   },
@@ -204,7 +264,7 @@ const VARIANT: Record<Variant, { box: string; disabledBox: string; text: string 
     text: "text-foreground",
   },
   danger: {
-    box: `bg-chart-5 hover:opacity-90 active:opacity-80 ${FOCUS_RING}`,
+    box: `bg-chart-5 hover:opacity-90 active:opacity-80 ${SOLID_FOCUS_RING}`,
     disabledBox: "bg-chart-5",
     text: "text-primary-foreground",
   },

@@ -571,13 +571,13 @@ function PaletteBody() {
       searchClass="flex-1 text-[14px] bg-transparent placeholder:text-muted-foreground"
       searchStyle={{ height: SEARCH_ROW, fontSize: FONT_SIZE.strong }}
       listClass="max-h-[440px] px-1.5 py-1.5"
-      itemClass="h-9 px-2.5 rounded-[6px] flex-row items-center focus:bg-accent hover:bg-muted transition-colors"
+      itemClass="h-9 px-2.5 rounded-[6px] flex-row items-center focus:bg-accent hover:bg-accent transition-colors"
       groupClass="px-2.5 pt-2.5 pb-1 text-[11.5px] text-muted-foreground"
       separatorClass="h-px mx-1 my-1 bg-border"
       renderItem={(entry: CommandEntry) => (
         <View style={{ width: rowWidth(), flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
           <View style={{ width: 18, alignItems: "center", flexShrink: 0 }}>{lead(entry.id)}</View>
-          <TruncText style={{ numberOfLines: 1, textOverflow: "ellipsis", flexShrink: 1, fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.strong }}>
+          <TruncText style={{ numberOfLines: 1, textOverflow: "ellipsis", flexShrink: 1, fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.strong }} class="text-foreground">
             {entry.label}
           </TruncText>
           {meta(entry.id) && (

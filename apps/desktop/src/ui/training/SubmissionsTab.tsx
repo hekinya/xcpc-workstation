@@ -195,12 +195,20 @@ export function SubmissionsTab(props: {
     if (!res.ok && res.error) showToast({ tone: "issues", text: res.error });
   };
 
-  const verdictBadgeClass = (verdict: string) => {
+  const verdictBadgeBgClass = (verdict: string) => {
     const tone = verdictTone(verdict);
-    if (tone === "ac") return "bg-chart-2/15 text-chart-2";
-    if (tone === "wa") return "bg-destructive/12 text-destructive";
-    if (tone === "tle" || tone === "attempted") return "bg-chart-4/15 text-chart-4";
-    return "bg-muted text-secondary-foreground";
+    if (tone === "ac") return "bg-chart-2/15";
+    if (tone === "wa") return "bg-destructive/12";
+    if (tone === "tle" || tone === "attempted") return "bg-chart-4/15";
+    return "bg-muted";
+  };
+
+  const verdictBadgeTextClass = (verdict: string) => {
+    const tone = verdictTone(verdict);
+    if (tone === "ac") return "text-chart-2";
+    if (tone === "wa") return "text-destructive";
+    if (tone === "tle" || tone === "attempted") return "text-chart-4";
+    return "text-secondary-foreground";
   };
 
   const modeItems = computed(() => [
@@ -597,10 +605,10 @@ export function SubmissionsTab(props: {
                       >
                         <View style={{ flex: 1, flexDirection: "row", justifyContent: "flex-end" }}>
                           <View
-                            class={verdictBadgeClass(row().verdict)}
+                            class={verdictBadgeBgClass(row().verdict)}
                             style={{ height: 20, paddingLeft: SPACE[6], paddingRight: SPACE[6], borderRadius: RADIUS.xs, justifyContent: "center" }} // token-exempt: compact verdict badge height
                           >
-                            <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }}>
+                            <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }} class={verdictBadgeTextClass(row().verdict)}>
                               {verdictDisplayLabel(row().verdict, isEn())}
                             </Text>
                           </View>

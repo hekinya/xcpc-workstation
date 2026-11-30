@@ -77,7 +77,7 @@ export function AppMenu(props: {
               disabled={item().disabled}
               closeOnSelect={!props.stayOpen}
               onSelect={() => setTimeout(() => props.onSelect(item().id), 0)}
-              class={item().disabled ? "" : "hover:bg-muted focus:bg-muted active:bg-accent"}
+              class={item().disabled ? "" : "hover:bg-accent focus:bg-accent active:bg-accent"}
               style={
                 {
                   height: CONTROL.lg,
