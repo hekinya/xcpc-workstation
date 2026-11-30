@@ -1091,12 +1091,13 @@ export function SkillTreePane(props: {
               </Each>
             </View>
 
-            {/* Bottom-center floating frosted zoom HUD: [ - | 100% | + | 适配 ] */}
+            {/* Bottom-center floating frosted zoom HUD: centered in the visible canvas area (Phase 8E §5) */}
             <View
+              testID="skill-zoom-hud-wrap"
               style={{
                 position: "absolute",
                 left: 0,
-                right: 0,
+                right: narrowMode() && Boolean(selectedNode()) ? INSPECTOR_W : 0,
                 bottom: SPACE[16],
                 alignItems: "center",
                 pointerEvents: "box-none",

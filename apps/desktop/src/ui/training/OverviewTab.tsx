@@ -135,8 +135,14 @@ export function OverviewTab(props: {
             >
               <Each of={cur().accounts} key={(a) => a.platform}>
                 {(acc) => {
-                  const curRating = () => acc().rating;
-                  const maxRating = () => acc().max_rating;
+                  const curRating = () => {
+                    const r = acc().rating;
+                    return r != null && r > 0 ? r : null;
+                  };
+                  const maxRating = () => {
+                    const m = acc().max_rating;
+                    return m != null && m > 0 ? m : null;
+                  };
                   const valueColor = () => {
                     const r = curRating();
                     if (r == null) return undefined;
@@ -157,7 +163,7 @@ export function OverviewTab(props: {
                   };
                   const displaySub = () => {
                     if (curRating() != null) {
-                      if (maxRating() != null && maxRating()! > 0) {
+                      if (maxRating() != null) {
                         return t("training.kpi.maxRating", { rating: maxRating()! });
                       }
                       return acc().submission_count > 0

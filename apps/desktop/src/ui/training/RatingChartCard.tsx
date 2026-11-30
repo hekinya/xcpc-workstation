@@ -7,7 +7,7 @@ import { t } from "../i18n";
 import { Segmented, TruncText } from "../kit";
 import { SectionEmpty } from "../layout";
 import { ratingTier } from "../logic";
-import { cardShadow, tierColor, token, type Tier } from "../theme";
+import { cardShadow, tierColor, token } from "../theme";
 import { matchRatingTier, readableNativeColor } from "./difficulty";
 import { ojPlatformsMetadataMap } from "./difficultyState";
 import { isEn } from "./locale";
@@ -20,16 +20,6 @@ import {
 } from "./types";
 
 import { FONT_SIZE, FONT_WEIGHT, RADIUS, SPACE } from "../tokens";
-
-const TIER_STRIP_RANGES: readonly { min: number; max: number; tier: Tier }[] = [
-  { min: 0, max: 1200, tier: "newbie" },
-  { min: 1200, max: 1400, tier: "pupil" },
-  { min: 1400, max: 1600, tier: "specialist" },
-  { min: 1600, max: 1900, tier: "expert" },
-  { min: 1900, max: 2100, tier: "candidate_master" },
-  { min: 2100, max: 2400, tier: "master" },
-  { min: 2400, max: 5000, tier: "grandmaster" },
-];
 
 const TIER_THRESHOLDS = [1200, 1400, 1600, 1900, 2100, 2400] as const;
 function formatUnixDateShort(sec: number): string {
@@ -98,23 +88,6 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
     }
     if (activePlatformKey() === "codeforces") {
       return [...TIER_THRESHOLDS];
-    }
-    return [];
-  });
-
-  const activeStripRanges = computed<{ min: number; max: number; color: string }[]>(() => {
-    const spec = activeRatingSpec();
-    const dark = colorScheme() === "dark";
-    if (spec && spec.tiers.length > 0) {
-      const sorted = [...spec.tiers].sort((a, b) => a.min - b.min);
-      return sorted.map((tier, idx) => ({
-        min: tier.min,
-        max: idx + 1 < sorted.length ? sorted[idx + 1].min : Math.max(tier.min + 1500, 5000),
-        color: readableNativeColor(tier.color, dark),
-      }));
-    }
-    if (activePlatformKey() === "codeforces") {
-      return TIER_STRIP_RANGES.map((b) => ({ min: b.min, max: b.max, color: tierColor(b.tier) }));
     }
     return [];
   });
@@ -266,18 +239,7 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
               cx.fillText(String(v), PAD_L - 8, y);
             }
 
-            // 3pt vertical tier color strip along the left edge of the Y-axis (§7)
-            for (const band of activeStripRanges()) {
-              const bLo = Math.max(minY, band.min);
-              const bHi = Math.min(maxY, band.max);
-              if (bHi <= bLo) continue;
-              const yTop = yOfRating(bHi, minY, maxY);
-              const yBot = yOfRating(bLo, minY, maxY);
-              cx.fillStyle = band.color;
-              cx.fillRect(PAD_L - 3, yTop, 3, Math.max(0, yBot - yTop));
-            }
-
-            // Tier-colored segmented polyline (§7: rating color lives on the curve, not background bands)
+            // Tier-colored segmented polyline (Phase 8E §3: no left-edge vertical tier bar)
             const thresholds = activeThresholds();
             if (pts.length > 0) {
               cx.lineWidth = 2;

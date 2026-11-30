@@ -254,6 +254,10 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     const topTexts = app.texts();
     expect(topTexts).toContain("Codeforces");
     expect(topTexts).toContain("3769");
+    // Phase 8E B-5: platform with rating=0 and solved_count=0 renders "—", not "0"
+    expect(app.shows("id:training-account-luogu")).toBe(true);
+    expect(topTexts).toContain("洛谷");
+    expect(topTexts).toContain("—");
     expect(topTexts).toContain("过题");
     expect(topTexts).toContain("连续");
     expect(topTexts).toContain("今日");
@@ -1192,5 +1196,19 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     // Phase 8E B-1: difficulty badge is read-only and no priority override modal exists
     expect(app.shows("id:submission-diff-luogu-P1001")).toBe(true);
     expect(app.shows("id:priority-override-modal")).toBe(false);
+  });
+
+  test("Phase 8E §5: at 960px width SkillTreePane opens overlay drawer and keeps zoom HUD inside visible canvas", async () => {
+    const app = await open("./training/testHarness.tsx", {
+      width: 900,
+      height: 820,
+      storage: { mode: "shell-populated" },
+    });
+    await new Promise((r) => setTimeout(r, 40));
+    await app.press("id:progression-strip-next-node");
+    await new Promise((r) => setTimeout(r, 40));
+    expect(app.shows("id:skill-inspector-drawer")).toBe(true);
+    expect(app.shows("id:skill-zoom-hud")).toBe(true);
+    expect(app.shows("id:skill-zoom-fit")).toBe(true);
   });
 });

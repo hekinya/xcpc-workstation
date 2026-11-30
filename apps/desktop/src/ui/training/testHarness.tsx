@@ -44,6 +44,16 @@ function makeSampleDashboard(): TrainingDashboardData {
         submission_count: 2400,
         updated_at: "2026-11-24T12:00:00Z",
       },
+      {
+        platform: "luogu",
+        handle: "1",
+        rating: 0,
+        max_rating: 0,
+        rank: null,
+        solved_count: 0,
+        submission_count: 0,
+        updated_at: "2026-11-24T12:00:00Z",
+      },
     ],
     kpi: {
       today_ac: 2,
