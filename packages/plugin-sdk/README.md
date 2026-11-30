@@ -14,10 +14,15 @@ If you scaffold a project with `xcpc plugin init <dir> --vite`, this dependency 
 
 | Subpath | Purpose |
 | :--- | :--- |
-| `@xcpc-workstation/plugin-sdk/host` | QuickJS sandbox `host` global types (`http`, `credentials`, `html`, `kv`, unified `workspace` read/write, `render.{svgToPng,svgToRgba,renderTypst,renderMath}`, `archive.{listZip,readZip,createZip}`, `crypto.sha256`, `highlight`), plugin module contracts (`OjSourcePlugin`, `ToolPlugin`, `CommandPlugin`, `ImporterPlugin`, `ExporterPlugin`), and declarative `training_pack` schema types (`SkillTreeDef`, `ProblemSheetDef`, `ProblemSheetSpec`, `AchievementDef`, `MasteryLevel`, `AchievementMetric`). |
+| `@xcpc-workstation/plugin-sdk/host` | QuickJS sandbox `host` global types (`http`, `credentials`, `html`, `kv`, unified `workspace` read/write, `render.{svgToPng,svgToRgba,renderTypst,renderMath}`, `archive.{listZip,readZip,createZip}`, `crypto.sha256`, `highlight`), plugin module contracts (`OjSourcePlugin`, `OjAccountSync`, `OjSubmission`, `OjProblemDetail`, `DifficultySpec`, `RatingSpec`, `OjMetaSpec`, `ToolPlugin`, `CommandPlugin`, `ImporterPlugin`, `ExporterPlugin`), and declarative `training_pack` schema types (`SkillTreeDef`, `ProblemSheetDef`, `ProblemSheetSpec`, `AchievementDef`, `MasteryLevel`, `AchievementMetric`). |
 | `@xcpc-workstation/plugin-sdk/ui` | Typed `window.xcpc` WebView capability bridge (`XcpcBridge`, including `workspace` read/write, `render.{renderTypst,renderMath}`, `files.{saveBinary,pickFiles}`) and `getXcpc()` helper. |
 | `@xcpc-workstation/plugin-sdk/vite` | Zero-config `xcpcPlugin(options?)` Vite plugin: bundles WebView UI into a single self-contained IIFE `dist/ui.html`, compiles `src/index.ts` to `dist/index.js` with QuickJS sandbox guardrails, and copies `manifest.toml`. |
-| `@xcpc-workstation/plugin-sdk/manifest.schema.json` | JSON Schema for `manifest.toml` editor validation and completion (including `template` plugins, `training_pack` plugins, `[[templates]]`, `[[skill_trees]]`, `[[problem_sheets]]`, `[[achievement_packs]]`, `font_dirs`, and `permissions.workspace_write`). |
+| `@xcpc-workstation/plugin-sdk/manifest.schema.json` | JSON Schema for `manifest.toml` editor validation and completion (including `oj_source` declarative `[difficulty]`, `[rating]`, `[oj]`, `template` plugins, `training_pack` plugins, `[[templates]]`, `[[skill_trees]]`, `[[problem_sheets]]`, `[[achievement_packs]]`, `font_dirs`, and `permissions.workspace_write`). |
+
+## Breaking Changes in `v0.4.0`
+
+- **Removed `OjSourcePlugin.normalizeRating`**: Cross-platform difficulty conversion is replaced by declarative native scales in `manifest.toml` (`[difficulty]`, optional `[rating]`, and optional `[oj]`) paired with the host's three-tier z-index priority system. `oj_source` plugins now report native `raw_rating` values in `OjSubmission` and `OjProblemDetail` without converting ratings.
+- **Aligned `OjSourcePlugin` & OJ payload types with Core**: `OjSubmission`, `OjProblemDetail`, `OjAccountSync`, `OjContest`, `ParsedProblemUrl`, `syncSubmissions(ctx, cursor?)`, `fetchContests(ctx)`, and `fetchProblem(ctx, id)` now match the Rust QuickJS runtime contract in `xcpc-plugin`.
 
 ## Minimal Vite Configuration
 

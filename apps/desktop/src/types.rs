@@ -1694,6 +1694,13 @@ pub struct PluginSummaryJs {
     pub handle: Option<String>,
     #[prop(skip_none)]
     pub last_error: Option<String>,
+    #[prop(skip_none)]
+    pub difficulty_json: Option<String>,
+    #[prop(skip_none)]
+    pub rating_json: Option<String>,
+    #[prop(skip_none)]
+    pub oj_json: Option<String>,
+    pub web_logged_in: bool,
 }
 
 /// Subscribed decentralized plugin repository entry.
@@ -1714,6 +1721,35 @@ pub struct PluginsOverviewJs {
     pub last_synced_at: Option<String>,
     #[prop(skip_none)]
     pub error: Option<String>,
+}
+
+/// Pending same-origin WebView fetch request handed off to the desktop UI thread.
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct WebFetchRequestJs {
+    pub id: String,
+    pub plugin_id: String,
+    pub url: String,
+    pub method: String,
+    pub headers_json: String,
+    #[prop(skip_none)]
+    pub body: Option<String>,
+    pub timeout_ms: u32,
+    pub response_type: String,
+}
+
+impl From<xcpc_app::WebFetchRequestJs> for WebFetchRequestJs {
+    fn from(v: xcpc_app::WebFetchRequestJs) -> Self {
+        Self {
+            id: v.id,
+            plugin_id: v.plugin_id,
+            url: v.url,
+            method: v.method,
+            headers_json: v.headers_json,
+            body: v.body,
+            timeout_ms: v.timeout_ms,
+            response_type: v.response_type,
+        }
+    }
 }
 
 /// Result of exporting a built-in plugin to `<dataDir>/plugins/<id>/`.
@@ -1815,6 +1851,8 @@ pub struct VerifyPluginResultJs {
     #[prop(skip_none)]
     pub message: Option<String>,
     #[prop(skip_none)]
+    pub handle: Option<String>,
+    #[prop(skip_none)]
     pub error: Option<String>,
 }
 
@@ -1866,6 +1904,8 @@ pub struct TrainingSubmissionsQueryJs {
     pub tag: Option<String>,
     #[prop(skip_none)]
     pub search: Option<String>,
+    #[prop(skip_none)]
+    pub sort_by: Option<String>,
     #[prop(skip_none)]
     pub limit: Option<u32>,
     #[prop(skip_none)]
@@ -4321,6 +4361,10 @@ impl From<xcpc_app::PluginSummaryJs> for PluginSummaryJs {
             credentials: v.credentials.into_iter().map(Into::into).collect(),
             handle: v.handle,
             last_error: v.last_error,
+            difficulty_json: v.difficulty_json,
+            rating_json: v.rating_json,
+            oj_json: v.oj_json,
+            web_logged_in: v.web_logged_in,
         }
     }
 }
@@ -4348,6 +4392,10 @@ impl From<PluginSummaryJs> for xcpc_app::PluginSummaryJs {
             credentials: v.credentials.into_iter().map(Into::into).collect(),
             handle: v.handle,
             last_error: v.last_error,
+            difficulty_json: v.difficulty_json,
+            rating_json: v.rating_json,
+            oj_json: v.oj_json,
+            web_logged_in: v.web_logged_in,
         }
     }
 }
@@ -4581,6 +4629,7 @@ impl From<xcpc_app::VerifyPluginResultJs> for VerifyPluginResultJs {
         Self {
             ok: v.ok,
             message: v.message,
+            handle: v.handle,
             error: v.error,
         }
     }
@@ -4591,6 +4640,7 @@ impl From<VerifyPluginResultJs> for xcpc_app::VerifyPluginResultJs {
         Self {
             ok: v.ok,
             message: v.message,
+            handle: v.handle,
             error: v.error,
         }
     }
@@ -4661,6 +4711,7 @@ impl From<xcpc_app::TrainingSubmissionsQueryJs> for TrainingSubmissionsQueryJs {
             max_rating: v.max_rating,
             tag: v.tag,
             search: v.search,
+            sort_by: v.sort_by,
             limit: v.limit,
             offset: v.offset,
         }
@@ -4678,6 +4729,7 @@ impl From<TrainingSubmissionsQueryJs> for xcpc_app::TrainingSubmissionsQueryJs {
             max_rating: v.max_rating,
             tag: v.tag,
             search: v.search,
+            sort_by: v.sort_by,
             limit: v.limit,
             offset: v.offset,
         }

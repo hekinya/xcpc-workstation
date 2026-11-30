@@ -45,8 +45,8 @@ pub use crate::types::{
     SaveReportResultJs, SaveResult, SourceLocationJs, SyncReportJs, TagCountJs, TestCasePreviewJs,
     ThemeColorEntryJs, ThemeOverridesJs, ToolchainStatusJs, TraceExportResultJs, TraceStatusJs,
     TrainingSubmissionsQueryJs, UnfreezeDiffResultJs, UnfreezeProblemDiffJs, VerifyPluginResultJs,
-    WatchEventJs, WorkspaceContest, WorkspaceFacets, WorkspaceFile, WorkspaceInfo, WorkspaceItem,
-    WorkspaceProblem,
+    WatchEventJs, WebFetchRequestJs, WorkspaceContest, WorkspaceFacets, WorkspaceFile,
+    WorkspaceInfo, WorkspaceItem, WorkspaceProblem,
 };
 
 /// The crate's UI set (`nsh.json` `"rust"`).
@@ -70,9 +70,9 @@ impl Preview {
     /// legacy `last-workspace`). Pass `process.dataDir` for persistence; `null` disables it.
     pub fn new(data_dir: Option<String>) -> Self {
         linux_chrome::strip_titlebar_icon_once();
-        Preview {
-            app: xcpc_app::AppController::new(data_dir),
-        }
+        let app = xcpc_app::AppController::new(data_dir);
+        app.enable_web_session_bridge();
+        Preview { app }
     }
 
     /// The workspace of the test fixture `contest-zh`.
@@ -2265,6 +2265,46 @@ impl Preview {
         self.app.set_plugin_enabled(id, enabled).into()
     }
 
+    /// Marks whether a plugin has an active desktop WebView login session.
+    pub fn set_plugin_web_logged_in(&self, id: String, logged_in: bool) -> ActionResult {
+        self.app.set_plugin_web_logged_in(id, logged_in).into()
+    }
+
+    /// Waits up to 1.5s for the next queued WebView proxy fetch request from a plugin.
+    pub async fn next_web_fetch_request(this: Instance<Self>) -> Option<WebFetchRequestJs> {
+        if this.is_disposed() {
+            return None;
+        }
+        blocking(|| xcpc_app::DesktopWebSessionBridge::global().wait_next_request(1500))
+            .await
+            .ok()
+            .flatten()
+            .map(Into::into)
+    }
+
+    /// Completes a queued WebView proxy fetch request with the response from `<WebView>.evaluate`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn resolve_web_fetch_request(
+        &self,
+        id: String,
+        ok: bool,
+        status: u32,
+        headers_json: String,
+        body: String,
+        body_base64: Option<String>,
+        error: Option<String>,
+    ) {
+        xcpc_app::DesktopWebSessionBridge::global().resolve_request(
+            &id,
+            ok,
+            status.min(u16::MAX as u32) as u16,
+            &headers_json,
+            body,
+            body_base64,
+            error,
+        );
+    }
+
     /// Explicitly trusts a plugin awaiting permission confirmation (`pendingTrust = false`).
     pub fn trust_plugin(&self, id: String) -> ActionResult {
         self.app.trust_plugin(id).into()
@@ -2479,6 +2519,7 @@ impl Preview {
             return VerifyPluginResultJs {
                 ok: false,
                 message: None,
+                handle: None,
                 error: Some("preview disposed".into()),
             };
         }
@@ -2488,6 +2529,7 @@ impl Preview {
             .unwrap_or_else(|e| VerifyPluginResultJs {
                 ok: false,
                 message: None,
+                handle: None,
                 error: Some(format!("verify plugin failed: {e}")),
             })
     }
@@ -2657,6 +2699,64 @@ impl Preview {
     /// `library_problem_id` from the open workspace.
     pub fn training_submissions(&self, query: TrainingSubmissionsQueryJs) -> JsonReportResultJs {
         self.app.training_submissions(query.into()).into()
+    }
+
+    /// Returns JSON metadata for all discovered `oj_source` plugins (`[difficulty]`, `[rating]`,
+    /// `[oj]`) combined with the user's platform-level `difficulty_priorities`.
+    pub fn oj_platforms_metadata(&self) -> JsonReportResultJs {
+        self.app.oj_platforms_metadata().into()
+    }
+
+    /// Returns JSON `{ "platforms": { ... } }` from `sync_config.json` `difficulty_priorities`.
+    pub fn get_platform_difficulty_priorities(&self) -> JsonReportResultJs {
+        self.app.get_platform_difficulty_priorities().into()
+    }
+
+    /// Updates a platform's default difficulty priority override in `<dataDir>/sync_config.json`.
+    pub fn set_platform_difficulty_priority(
+        &self,
+        platform: String,
+        priority_json: String,
+    ) -> ActionResult {
+        self.app
+            .set_platform_difficulty_priority(platform, priority_json)
+            .into()
+    }
+
+    /// Resets a platform's difficulty priority override in `<dataDir>/sync_config.json`.
+    pub fn reset_platform_difficulty_priority(&self, platform: String) -> ActionResult {
+        self.app.reset_platform_difficulty_priority(platform).into()
+    }
+
+    /// Lists per-problem priority overrides stored in `<dataDir>/oj_sync.db`.
+    pub fn list_problem_priority_overrides(&self, platform: Option<String>) -> JsonReportResultJs {
+        self.app.list_problem_priority_overrides(platform).into()
+    }
+
+    /// Sets a per-problem priority override in `<dataDir>/oj_sync.db`.
+    pub fn set_problem_priority_override(
+        &self,
+        platform: String,
+        problem_key: String,
+        priority: f64,
+    ) -> ActionResult {
+        if !priority.is_finite() {
+            return ActionResult::err("invalid", "priority must be a finite integer");
+        }
+        self.app
+            .set_problem_priority_override(platform, problem_key, priority.round() as i64)
+            .into()
+    }
+
+    /// Deletes a per-problem priority override from `<dataDir>/oj_sync.db`.
+    pub fn reset_problem_priority_override(
+        &self,
+        platform: String,
+        problem_key: String,
+    ) -> ActionResult {
+        self.app
+            .reset_problem_priority_override(platform, problem_key)
+            .into()
     }
 
     /// Ingests an external OJ problem (by URL or `(platform, problemKey)`) into the open

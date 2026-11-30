@@ -385,7 +385,7 @@ export function EditorialsTab(props: EditorialsTabProps) {
                               {item().title || item().problemId}
                             </TruncText>
                             <If when={item().rating != null}>
-                              <RatingBadge rating={item().rating} />
+                              <RatingBadge rating={item().rating} platform={primarySource()?.platform} />
                             </If>
                           </View>
 
@@ -461,7 +461,11 @@ export function EditorialsTab(props: EditorialsTabProps) {
                     <View style={{ borderBottomWidth: 1 }} class="border-border">
                       <DetailHeader
                         title={cur().title || cur().problemId}
-                        badge={cur().rating != null ? <RatingBadge rating={cur().rating} /> : undefined}
+                        badge={
+                          cur().rating != null ? (
+                            <RatingBadge rating={cur().rating} platform={cur().sources?.[0]?.platform} />
+                          ) : undefined
+                        }
                         second={
                           cur().tags.length > 0 || cur().sources.length > 0 ? (
                             <>

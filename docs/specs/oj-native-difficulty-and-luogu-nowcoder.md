@@ -1,6 +1,6 @@
 # Spec：插件原生难度与优先级体系（含 Luogu / NowCoder 外部插件支持）
 
-> 状态：已对齐（2026-11-30 `/grill-me` 对齐，待实现）
+> 状态：已排期（2026-11-30 `/grill-me` 规格与排期对齐，纳入 **Phase 8E**，`v0.8.0-beta.3` → `v0.8.0` 正式版收口）
 > 关联文档：[phase-4-training-and-ecosystem.md](./phase-4-training-and-ecosystem.md)、[phase-4d-plugin-sdk-and-ecosystem.md](./phase-4d-plugin-sdk-and-ecosystem.md)、[plugin-development.md](../plugin-development.md)、[design-system.md](../design-system.md)
 
 ---
@@ -266,31 +266,38 @@ placeholder = "粘贴浏览器请求头中的 Cookie 字符串"
 
 ---
 
-## 5. 分阶段落地计划与验收清单
+## 5. 分阶段落地计划与验收清单（Phase 8E）
 
-### 阶段 1：主仓库底座改造（`2026-11-19-statement`）
+> 排期归属：**Phase 8E**（`v0.8.0-beta.2` 之后），拆分为 **8E-1 → 8E-2 → 8E-3** 三步推进；8E-2 收口升级 `@xcpc-workstation/plugin-sdk` 至 **`v0.4.0`** 并切出 **`v0.8.0-beta.3`**；8E-3 完成 `luogu` 与 `nowcoder` 两款外部插件实机联调后，同步发布 `xcpc-plugins` 与主仓库 **`v0.8.0` 正式版**。
+
+### 8E-1：Core / CLI / MCP 底座与内置插件迁移（`2026-11-19-statement`）
 
 1. **`xcpc-plugin`**：
    - `manifest.rs` 新增 `[difficulty]`、`[rating]`、`[oj]` 结构、解析、校验与导出投影；
-   - `oj.rs` 移除 `normalize_rating`；
+   - `oj.rs` 与 `manager.rs`（脚手架与 `xcpc plugin check`）移除 `normalize_rating` / `normalizeRating`；
    - 更新内置 `codeforces` 与 `atcoder` 的 `manifest.toml` 与 `atcoder/index.js`。
 2. **`xcpc-sync`**：
    - `config.rs` 新增 `difficulty_priorities` 配置及原子读写；
    - `db.rs` 新增 `problem_priority_overrides` 表与 CRUD；
    - 新增统一的 `effective_priority` 解析器与平台原生难度查询；
-   - `scheduler.rs` 移除 `normalizeRating` 调用，读取插件 `[oj].slug_prefix`；
+   - `scheduler.rs` / `ingest.rs` 移除 `normalizeRating` 调用，读取插件 `[oj].slug_prefix`；
    - `analytics.rs` / `progression.rs` 切换为原生难度 + `effective_priority` 排序/热力图 z-index 叠放 + 按平台独立的难度趋势/档位分布。
-3. **`xcpc-app` / `xcpc-mcp` / `apps/desktop`**：
-   - 暴露平台默认优先级与单题优先级覆写的 Core API、CLI 命令与 MCP 工具；
-   - 桌面端：`RatingBadge` / `SubmissionsTab` / `OverviewTab` / 热力图 / 筛选器接入插件 `[difficulty]` 与 `[rating]`；
-   - 桌面端：`OnboardingEmptyState` 与 `PluginsPane` 接入 `[oj].handle_placeholder`、`verifyRes.handle` 规范化回填与平台默认优先级配置；提交列表支持单题优先级覆写与重置。
-4. **SDK 与文档同步**：
-   - 更新 `packages/plugin-sdk/{manifest.schema.json,host.d.ts,README.md}`；
+3. **`xcpc-app` / `xcpc-mcp`**：
+   - 暴露平台默认优先级与单题优先级覆写的 Core API、CLI 命令与 MCP 工具，跑通全量 Rust 单测与集成测试。
+
+### 8E-2：桌面端 UI、SDK `v0.4.0` 与文档收口（完成后切 `v0.8.0-beta.3`）
+
+1. **桌面端 UI（`apps/desktop`）**：
+   - `RatingBadge` / `SubmissionsTab` / `OverviewTab` / 热力图 / 筛选器 / 题库 / 题单 / 成长检查器接入插件 `[difficulty]` 与 `[rating]`；
+   - `OnboardingEmptyState` 与 `PluginsPane` 接入 `[oj].handle_placeholder`、`verifyRes.handle` 规范化回填与平台默认优先级配置；
+   - 提交列表与题目详情支持单题优先级覆写与一键重置。
+2. **SDK 与文档同步**：
+   - `@xcpc-workstation/plugin-sdk` 升级至 **`v0.4.0`**，同步更新 `packages/plugin-sdk/{manifest.schema.json,host.d.ts,README.md}`；
    - 更新 `docs/plugin-development.md` 与双语文档站 `website/docs/`、`website/docs-en/`；
-   - 通过全量本地门禁（`cargo fmt`、`cargo clippy`、`cargo test`、`nsh check && nsh test`、`python3 scripts/check-plugin-docs.py`）。
+   - 通过全量本地门禁（`cargo fmt`、`cargo clippy`、`cargo test`、`nsh check && nsh test`、`python3 scripts/check-plugin-docs.py`），切出 `v0.8.0-beta.3`。
 
-### 阶段 2：外部插件落地（`../xcpc-plugins`）
+### 8E-3：外部插件落地与双仓联调验收（同步转正 `v0.8.0`）
 
-1. 实现 `plugins/luogu/`（`manifest.toml`、`index.js`、离线 Fixture 单测）；
-2. 实现 `plugins/nowcoder/`（`manifest.toml`、`index.js`、离线 Fixture 单测）；
-3. 更新 `registry.toml` 并通过仓库校验脚本，联动主仓库完成端到端安装、同步与 UI 验收。
+1. **先实现 `plugins/luogu/`**（`manifest.toml`、`index.js`、离线 Fixture 单测），实机验证 `tiers` 难度体系、无 Cookie 降级与 `builtin:sfoi-luogu` 题单自动点亮；
+2. **再实现 `plugins/nowcoder/`**（`manifest.toml`、`index.js`、离线 Fixture 单测），实机验证 `tiers` 题库难度 + `[rating]` 账号色阶双段模式与主页 URL UID 回填；
+3. 更新 `../xcpc-plugins/registry.toml`、`../xcpc-plugins/README.md` 与 `xcpc-plugin-sdk.tgz`（`v0.4.0`）并通过仓库校验脚本；两款插件全部端到端验收通过后，同步发布 `xcpc-plugins` 与主仓库 **`v0.8.0` 正式版**。

@@ -1,6 +1,7 @@
 pub mod analytics;
 pub mod config;
 pub mod db;
+pub mod difficulty;
 pub mod error;
 pub mod ingest;
 pub mod progression;
@@ -12,20 +13,22 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use analytics::{
     ContestCalendarItem, ContestsQuery, DifficultyBucket, DifficultyTrendPoint, EditorialQuery,
-    EditorialQueryResult, HeatmapCell, PlatformAccountMetric, PlatformRatingSeries, RatingPoint,
-    SubmissionViewRow, SubmissionsPage, SubmissionsQuery, TagStat, TimeWindow, TrainingDashboard,
-    TrainingDashboardQuery, TrainingKpi, WorkspaceBacklogItem, compute_training_dashboard,
-    query_contests, query_submissions, query_training_editorials,
+    EditorialQueryResult, HeatmapCell, PlatformAccountMetric, PlatformDifficultyStats,
+    PlatformRatingSeries, PlatformTierCount, RatingPoint, SubmissionViewRow, SubmissionsPage,
+    SubmissionsQuery, TagStat, TimeWindow, TrainingDashboard, TrainingDashboardQuery, TrainingKpi,
+    WorkspaceBacklogItem, compute_training_dashboard, compute_training_dashboard_with_resolver,
+    query_contests, query_submissions, query_submissions_with_resolver, query_training_editorials,
 };
-pub use config::{CONFIG_FILENAME, SyncConfig};
+pub use config::{CONFIG_FILENAME, PlatformDifficultyPriority, SyncConfig};
 pub use db::{
     CachedAccount, CachedContest, CachedProblemMeta, CachedRatingChange, CachedSubmission,
-    CachedSummary, DB_FILENAME, SeenAchievementRow, SyncDb,
+    CachedSummary, DB_FILENAME, ProblemPriorityOverride, SeenAchievementRow, SyncDb,
 };
+pub use difficulty::{DifficultyResolver, NativeDifficultyDisplay};
 pub use error::{ConfigFileIssue, Result, SyncError};
 pub use ingest::{
     IngestProblemRequest, IngestProblemResult, ManualLogRequest, ManualLogResult, ingest_problem,
-    log_training_record,
+    log_training_record, persist_resolved_statement_and_samples,
 };
 pub use progression::{
     AchievementState, AchievementSummary, AchievementTierUnlock, MatchedProblemRef,
@@ -38,7 +41,7 @@ pub use progression::{
 };
 pub use scheduler::{
     PlatformSyncReport, ResolvedProblemUrl, SyncEngine, SyncOptions, SyncReport,
-    suggest_problem_slug,
+    suggest_problem_slug, suggest_problem_slug_with_prefix,
 };
 pub use sheets::{
     BoundSheetSectionRef, LoadedProblemSheet, PluginProblemSheet, ProblemSheetItemState,

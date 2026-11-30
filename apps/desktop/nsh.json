@@ -6,7 +6,8 @@
   "rust": ".",
   "capabilities": {
     "webview": {
-      "hosts": []
+      "hosts": [],
+      "runtimeOrigin": true
     },
     "clipboard": true,
     "statusBar": true,

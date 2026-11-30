@@ -31,13 +31,6 @@ function mapVerdict(verdict) {
   }
 }
 
-function normalizeRating(raw) {
-  if (raw == null || typeof raw !== "number" || !Number.isFinite(raw)) {
-    return null;
-  }
-  return Math.round(raw);
-}
-
 function verify(ctx) {
   const handle = String((ctx && ctx.handle) || "").trim();
   if (!handle) {
@@ -177,7 +170,6 @@ function syncSubmissions(ctx, cursor) {
         problem_title: String(prob.name || problem_key),
         problem_url,
         raw_rating,
-        normalized_rating: normalizeRating(raw_rating),
         tags: Array.isArray(prob.tags) ? prob.tags.map(String) : [],
         verdict: mapVerdict(row.verdict),
         language: row.programmingLanguage ? String(row.programmingLanguage) : null,
@@ -250,11 +242,350 @@ function parseProblemUrl(rawUrl) {
   return null;
 }
 
+function decodeHtmlEntities(str) {
+  if (!str) return "";
+  return String(str)
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = parseInt(dec, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+    })
+    .replace(/&amp;/gi, "&");
+}
+
+function resolveCfUrl(href) {
+  const s = String(href || "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) return s;
+  if (s.startsWith("//")) return "https:" + s;
+  if (s.startsWith("/")) return "https://codeforces.com" + s;
+  return "https://codeforces.com/" + s;
+}
+
+function convertCfMathDelimiters(text) {
+  // Single-pass left-to-right scanner so adjacent inline math like
+  // `$$$a_i := a_i \oplus a_{i+1}$$$$$$^{\text{*}}$$$` closes the first inline span
+  // on the first 3 `$` and opens the next inline span on the remaining 3 `$`,
+  // instead of misparsing the middle `$$$$$$` as a display-math delimiter.
+  let out = "";
+  let i = 0;
+  const n = text.length;
+  let mode = 0; // 0 = outside, 1 = inline ($$$), 2 = display ($$$$$$)
+  let buf = "";
+
+  while (i < n) {
+    if (text[i] === "$") {
+      let run = 0;
+      while (i + run < n && text[i + run] === "$") run++;
+
+      if (mode === 0) {
+        if (run >= 6) {
+          mode = 2;
+          buf = "";
+          i += 6;
+          continue;
+        }
+        if (run >= 3) {
+          mode = 1;
+          buf = "";
+          i += 3;
+          continue;
+        }
+        out += text.slice(i, i + run);
+        i += run;
+        continue;
+      }
+
+      if (mode === 1) {
+        if (run >= 3) {
+          const tex = buf.trim().replace(/\s{2,}/g, " ");
+          if (tex) {
+            if (out.endsWith("$")) out += " ";
+            out += "$" + tex + "$";
+          }
+          buf = "";
+          mode = 0;
+          i += 3;
+          continue;
+        }
+        buf += text.slice(i, i + run);
+        i += run;
+        continue;
+      }
+
+      // mode === 2 (display)
+      if (run >= 6) {
+        const tex = buf.trim();
+        out += tex ? "\n$$\n" + tex + "\n$$\n" : "";
+        buf = "";
+        mode = 0;
+        i += 6;
+        continue;
+      }
+      buf += text.slice(i, i + run);
+      i += run;
+      continue;
+    }
+
+    if (mode === 0) {
+      out += text[i];
+    } else {
+      buf += text[i];
+    }
+    i++;
+  }
+
+  // Unclosed delimiter fallback: preserve original text verbatim.
+  if (mode === 1) out += "$$$" + buf;
+  else if (mode === 2) out += "$$$$$$" + buf;
+  return out;
+}
+
+function cfHtmlToMd(html) {
+  if (!html) return "";
+  let s = String(html);
+  s = s.replace(/<script[\s\S]*?<\/script>/gi, "");
+  s = s.replace(/<style[\s\S]*?<\/style>/gi, "");
+  s = s.replace(/<div[^>]*class="[^"]*section-title[^"]*"[^>]*>[\s\S]*?<\/div>/gi, "");
+
+  // Protect <pre> blocks first
+  const preBlocks = [];
+  s = s.replace(/<pre[^>]*>([\s\S]*?)<\/pre>/gi, (_, inner) => {
+    const text = decodeHtmlEntities(
+      inner.replace(/<br\s*\/?>/gi, "\n").replace(/<\/div>/gi, "\n").replace(/<[^>]+>/g, "")
+    ).replace(/\r\n/g, "\n");
+    const token = "\u0000PRE" + preBlocks.length + "\u0000";
+    preBlocks.push("\n```\n" + text.replace(/^\n+|\n+$/g, "") + "\n```\n");
+    return token;
+  });
+
+  // Images & links
+  s = s.replace(/<img[^>]*src=["']([^"']+)["'][^>]*>/gi, (_, src) => {
+    return "![](" + resolveCfUrl(src) + ")";
+  });
+  s = s.replace(/<a[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_, href, text) => {
+    const label = decodeHtmlEntities(text.replace(/<[^>]+>/g, "")).trim();
+    const target = resolveCfUrl(href);
+    return label ? "[" + label + "](" + target + ")" : target;
+  });
+
+  // Codeforces TeX font-style spans
+  s = s.replace(/<span[^>]*class="[^"]*tex-font-style-tt[^"]*"[^>]*>([\s\S]*?)<\/span>/gi, (_, inner) => {
+    const code = decodeHtmlEntities(inner.replace(/<[^>]+>/g, ""));
+    return "`" + code + "`";
+  });
+  s = s.replace(/<span[^>]*class="[^"]*tex-font-style-bf[^"]*"[^>]*>([\s\S]*?)<\/span>/gi, (_, inner) => {
+    return "**" + inner.trim() + "**";
+  });
+  s = s.replace(/<span[^>]*class="[^"]*tex-font-style-it[^"]*"[^>]*>([\s\S]*?)<\/span>/gi, (_, inner) => {
+    return "*" + inner.trim() + "*";
+  });
+
+  // Standard inline tags
+  s = s.replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, (_, inner) => {
+    const code = decodeHtmlEntities(inner.replace(/<[^>]+>/g, ""));
+    return "`" + code + "`";
+  });
+  s = s.replace(/<(?:strong|b)[^>]*>([\s\S]*?)<\/(?:strong|b)>/gi, (_, inner) => {
+    return "**" + inner.trim() + "**";
+  });
+  s = s.replace(/<(?:em|i)[^>]*>([\s\S]*?)<\/(?:em|i)>/gi, (_, inner) => {
+    return "*" + inner.trim() + "*";
+  });
+
+  // Lists & block structure (keep list items tight)
+  s = s.replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_, inner) => {
+    const item = inner
+      .replace(/<\/?p[^>]*>/gi, "")
+      .replace(/\s*\n+\s*/g, " ")
+      .trim();
+    return "\n- " + item;
+  });
+  s = s.replace(/<ul[^>]*>|<ol[^>]*>/gi, "\n");
+  s = s.replace(/<\/(?:ul|ol)>/gi, "\n\n");
+  s = s.replace(/<br\s*\/?>/gi, "\n");
+  s = s.replace(/<\/(?:p|div|blockquote|h[1-6])>/gi, "\n\n");
+  s = s.replace(/<[^>]+>/g, "");
+  s = decodeHtmlEntities(s);
+
+  // Convert Codeforces MathJax delimiters with a left-to-right scanner
+  s = convertCfMathDelimiters(s);
+
+  for (let i = 0; i < preBlocks.length; i++) {
+    s = s.replace("\u0000PRE" + i + "\u0000", preBlocks[i]);
+  }
+
+  return s
+    .replace(/\r\n/g, "\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function extractCfSamplePre(preHtml) {
+  if (!preHtml) return "";
+  let s = String(preHtml);
+  // New Codeforces wraps each line inside `<div class="test-example-line ...">...</div>`.
+  if (/test-example-line/i.test(s)) {
+    const lines = [];
+    const re = /<div[^>]*class="[^"]*test-example-line[^"]*"[^>]*>([\s\S]*?)<\/div>/gi;
+    let m;
+    while ((m = re.exec(s)) !== null) {
+      const line = decodeHtmlEntities(m[1].replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, ""));
+      lines.push(line);
+    }
+    if (lines.length > 0) {
+      return lines.join("\n").replace(/\r\n/g, "\n");
+    }
+  }
+  s = s.replace(/<br\s*\/?>/gi, "\n").replace(/<\/div>/gi, "\n").replace(/<[^>]+>/g, "");
+  return decodeHtmlEntities(s).replace(/\r\n/g, "\n").replace(/^\n+|\n+$/g, "");
+}
+
+function fetchProblem(_ctx, problemId) {
+  const pid = String(problemId || "").trim().toUpperCase();
+  const m = pid.match(/^(\d+)([A-Z][A-Z0-9]*)$/);
+  if (!m) {
+    return null;
+  }
+  const contestId = m[1];
+  const index = m[2];
+  const contestNum = Number(contestId);
+  const url =
+    contestNum >= 100000
+      ? "https://codeforces.com/gym/" + contestId + "/problem/" + index
+      : "https://codeforces.com/problemset/problem/" + contestId + "/" + index;
+
+  let res;
+  try {
+    res = host.http.fetch({
+      url,
+      method: "GET",
+      headers: {
+        "User-Agent": "XCPC-Workstation/0.8",
+        Accept: "text/html,application/xhtml+xml",
+      },
+    });
+  } catch (_) {
+    return null;
+  }
+
+  // Graceful degradation on Cloudflare 403 / non-200: return null so cached metadata is kept.
+  if (!res || res.status < 200 || res.status >= 300 || !res.body) {
+    return null;
+  }
+  const html = String(res.body);
+  const stmtNodes = host.html.select(html, ".problem-statement");
+  if (stmtNodes.length === 0) {
+    return null;
+  }
+  const stmtHtml = stmtNodes[0].html;
+
+  // Title
+  let title = pid;
+  const titleNodes = host.html.select(stmtHtml, ".header .title");
+  if (titleNodes.length > 0) {
+    const raw = decodeHtmlEntities(titleNodes[0].text || "")
+      .replace(/^[A-Za-z0-9]+\.\s*/, "")
+      .trim();
+    if (raw) title = raw;
+  }
+
+  // Tags & rating from sidebar `.tag-box`
+  const tags = [];
+  let raw_rating = null;
+  const tagNodes = host.html.select(html, ".tag-box");
+  for (const tn of tagNodes) {
+    const text = decodeHtmlEntities(tn.text || "").trim();
+    if (!text) continue;
+    const rm = text.match(/^\*(\d+)$/);
+    if (rm) {
+      raw_rating = Number(rm[1]);
+    } else if (!tags.includes(text)) {
+      tags.push(text);
+    }
+  }
+
+  // Statement sections
+  const mdParts = [];
+  // Direct child divs of `.problem-statement`: the legend/body is the first unnamed div after `.header`.
+  const directDivs = host.html.select(html, ".problem-statement > div");
+  for (const d of directDivs) {
+    const cls = String((d.attrs && d.attrs.class) || "");
+    if (
+      /\b(?:header|input-specification|output-specification|interaction|sample-tests|note)\b/.test(
+        cls
+      )
+    ) {
+      continue;
+    }
+    const bodyMd = cfHtmlToMd(d.html);
+    if (bodyMd) {
+      mdParts.push(bodyMd);
+    }
+  }
+
+  const inputNodes = host.html.select(stmtHtml, ".input-specification");
+  if (inputNodes.length > 0) {
+    const md = cfHtmlToMd(inputNodes[0].html);
+    if (md) mdParts.push("## Input\n\n" + md);
+  }
+
+  const outputNodes = host.html.select(stmtHtml, ".output-specification");
+  if (outputNodes.length > 0) {
+    const md = cfHtmlToMd(outputNodes[0].html);
+    if (md) mdParts.push("## Output\n\n" + md);
+  }
+
+  const interactionNodes = host.html.select(stmtHtml, ".interaction");
+  if (interactionNodes.length > 0) {
+    const md = cfHtmlToMd(interactionNodes[0].html);
+    if (md) mdParts.push("## Interaction\n\n" + md);
+  }
+
+  const noteNodes = host.html.select(stmtHtml, ".note");
+  if (noteNodes.length > 0) {
+    const md = cfHtmlToMd(noteNodes[0].html);
+    if (md) mdParts.push("## Notes\n\n" + md);
+  }
+
+  // Paired samples from `.sample-tests`
+  const samples = [];
+  const inPres = host.html.select(stmtHtml, ".sample-tests .input pre");
+  const outPres = host.html.select(stmtHtml, ".sample-tests .output pre");
+  const count = Math.min(inPres.length, outPres.length);
+  for (let i = 0; i < count; i++) {
+    samples.push({
+      input: extractCfSamplePre(inPres[i].html),
+      output: extractCfSamplePre(outPres[i].html),
+    });
+  }
+
+  return {
+    problem_id: pid,
+    title,
+    url,
+    raw_rating,
+    normalized_rating: null,
+    tags,
+    statement_md: mdParts.length > 0 ? mdParts.join("\n\n") : null,
+    samples,
+  };
+}
+
 module.exports = {
   verify,
   syncAccount,
   syncSubmissions,
   fetchContests,
-  normalizeRating,
   parseProblemUrl,
+  fetchProblem,
 };

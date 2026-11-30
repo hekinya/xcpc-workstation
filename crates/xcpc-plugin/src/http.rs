@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::io::Read;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
 use base64::Engine;
@@ -272,5 +272,44 @@ impl HttpClient for MockHttpClient {
             )));
         }
         Ok(resp.body.into_bytes())
+    }
+}
+
+/// Optional desktop host bridge that proxies same-origin plugin HTTP fetches through an
+/// authenticated WebView session (preserving `HttpOnly` and anti-bot cookies transparently).
+pub trait WebSessionProxy: Send + Sync {
+    /// Returns `true` when `plugin_id` has an active WebView login session on this host.
+    fn is_logged_in(&self, plugin_id: &str) -> bool;
+
+    /// Executes `req` inside the WebView session for `plugin_id`.
+    /// Returns `Ok(None)` when the proxy declines to handle the request and the runtime
+    /// should fall back to its standard `HttpClient`.
+    fn try_fetch(&self, plugin_id: &str, req: &HttpRequest) -> Result<Option<HttpResponse>>;
+}
+
+fn web_session_proxy_slot() -> &'static RwLock<Option<Arc<dyn WebSessionProxy>>> {
+    static SLOT: OnceLock<RwLock<Option<Arc<dyn WebSessionProxy>>>> = OnceLock::new();
+    SLOT.get_or_init(|| RwLock::new(None))
+}
+
+/// Installs or clears the process-wide desktop `WebSessionProxy`.
+pub fn set_web_session_proxy(proxy: Option<Arc<dyn WebSessionProxy>>) {
+    if let Ok(mut guard) = web_session_proxy_slot().write() {
+        *guard = proxy;
+    }
+}
+
+/// Returns `true` when a desktop `WebSessionProxy` is active and reports `plugin_id` as logged in.
+pub fn web_session_is_logged_in(plugin_id: &str) -> bool {
+    let proxy = web_session_proxy_slot().read().ok().and_then(|g| g.clone());
+    proxy.is_some_and(|p| p.is_logged_in(plugin_id))
+}
+
+/// Attempts to execute `req` through the active desktop `WebSessionProxy`.
+pub fn try_web_session_fetch(plugin_id: &str, req: &HttpRequest) -> Result<Option<HttpResponse>> {
+    let proxy = web_session_proxy_slot().read().ok().and_then(|g| g.clone());
+    match proxy {
+        Some(p) if p.is_logged_in(plugin_id) => p.try_fetch(plugin_id, req),
+        _ => Ok(None),
     }
 }

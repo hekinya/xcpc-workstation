@@ -2,7 +2,7 @@
 // Inline empty-state onboarding when unconfigured, unified Overview Band (OJ Ratings + 3 KPIs in one card),
 // rolling 12-month dual-mode heatmap, Rating trajectory, difficulty trend, and distributions with drilldown.
 
-import { Scroll, Text, View } from "nsh";
+import { colorScheme, Scroll, Text, View } from "nsh";
 import { Preview } from "xcpc-workstation/native";
 import { resolveLocalized, t } from "../i18n";
 import { FOCUS_RING, TruncText } from "../kit";
@@ -10,10 +10,12 @@ import { ratingTier } from "../logic";
 import { cardShadow, tierColor } from "../theme";
 import { showToast } from "../Toast";
 import { colorTransition, CONTROL, FONT_WEIGHT, inner, RADIUS, SPACE, TYPE } from "../tokens";
+import { readableNativeColor, resolveAccountRatingColor } from "./difficulty";
+import { ojPlatformsMetadataMap } from "./difficultyState";
 import { DifficultyTrendCard } from "./DifficultyTrendCard";
 import { DistributionsRow } from "./DistributionsRow";
 import { HeatmapCard } from "./HeatmapCard";
-import { zhEn } from "./locale";
+import { isEn, zhEn } from "./locale";
 import { OnboardingEmptyState, type OnboardingOjSource } from "./OnboardingEmptyState";
 import type { TrainingProgression } from "./progressionLogic";
 import { RatingChartCard } from "./RatingChartCard";
@@ -107,7 +109,12 @@ export function OverviewTab(props: {
   const hasDifficultyTrend = () => {
     const cur = d();
     if (!cur) return false;
-    return cur.difficulty_trend.some((p) => p.p75 != null || p.p90 != null);
+    const hasPlatformStats = (cur.platform_difficulty ?? []).some(
+      (p) =>
+        (p.kind === "tiers" && (p.tier_distribution?.length ?? 0) > 0) ||
+        (p.kind === "rating" && (p.trend ?? []).some((pt) => pt.p75 != null || pt.p90 != null || pt.median != null)),
+    );
+    return hasPlatformStats || cur.difficulty_trend.some((p) => p.p75 != null || p.p90 != null);
   };
 
   const activeWindowLabel = () => {
@@ -160,12 +167,22 @@ export function OverviewTab(props: {
                 {(acc) => {
                   const curRating = () => acc().rating;
                   const maxRating = () => acc().max_rating;
+                  const dotColor = () => {
+                    const r = curRating();
+                    if (r == null) return undefined;
+                    const native = resolveAccountRatingColor(acc().platform, r, ojPlatformsMetadataMap());
+                    if (native) return readableNativeColor(native, colorScheme() === "dark");
+                    if (acc().platform.trim().toLowerCase() === "codeforces") {
+                      return tierColor(ratingTier(r));
+                    }
+                    return undefined;
+                  };
                   return (
                     <OverviewMetricCell
                       testID={`training-account-${acc().platform}`}
-                      label={platformDisplayName(acc().platform)}
+                      label={platformDisplayName(acc().platform, isEn())}
                       value={curRating() != null ? String(curRating()) : String(acc().solved_count)}
-                      dotColor={curRating() != null ? tierColor(ratingTier(curRating())) : undefined}
+                      dotColor={dotColor()}
                       sub={
                         maxRating() != null
                           ? t("training.kpi.maxRating", { rating: maxRating()! })
@@ -391,7 +408,10 @@ export function OverviewTab(props: {
               <RatingChartCard series={d()!.rating_series} />
             </If>
             <If when={hasDifficultyTrend() || hasRatingHistory()}>
-              <DifficultyTrendCard points={d()!.difficulty_trend} />
+              <DifficultyTrendCard
+                points={d()!.difficulty_trend}
+                platformDifficulty={d()!.platform_difficulty}
+              />
             </If>
           </View>
         </If>

@@ -20,7 +20,9 @@ use xcpc_domain::{
 };
 use xcpc_storage::Workspace;
 
+use crate::config::SyncConfig;
 use crate::db::{CachedContest, CachedRatingChange, CachedSubmission, SyncDb};
+use crate::difficulty::DifficultyResolver;
 use crate::error::{ConfigFileIssue, Result, SyncError};
 use crate::sheets::{
     BoundSheetSectionRef, LoadedProblemSheet, PluginProblemSheet, ProblemSheetItemState,
@@ -84,6 +86,8 @@ pub struct ProgressionOptions {
     pub now_unix: Option<i64>,
     /// Optional explicit verified snippets list (when `None`, auto-scanned from `workspace`).
     pub verified_snippets_override: Option<Vec<VerifiedSnippetRecord>>,
+    /// Optional difficulty resolver (when `None`, defaults to built-in plugin specs + `oj_sync.db` overrides).
+    pub difficulty_resolver: Option<DifficultyResolver>,
 }
 
 /// Resolved 3-tier definitions (base preset -> plugin overlays -> workspace `training/progression.toml`).
@@ -148,6 +152,14 @@ pub struct MatchedProblemRef {
     pub url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_priority: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty_label_en: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty_color: Option<String>,
     pub solved_at: i64,
     pub solved_date: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -634,12 +646,27 @@ pub fn compute_progression(
     );
 
     // 4. Skill tree attribution & unified 0–100 proficiency derivation.
+    let fallback_resolver = if opts.difficulty_resolver.is_none() {
+        Some(DifficultyResolver::from_builtin_and_db(
+            &SyncConfig::default(),
+            db,
+        )?)
+    } else {
+        None
+    };
+    let difficulty_resolver = opts
+        .difficulty_resolver
+        .as_ref()
+        .or(fallback_resolver.as_ref())
+        .expect("difficulty resolver initialized");
+
     let tree_eval = evaluate_skill_tree(
         &resolved.tree,
         &skill_states,
         &history.solved_problems,
         &verified_snippets,
         &sheets_eval,
+        difficulty_resolver,
     );
 
     // 4b. Concrete problem-level next-step recommendations (Phase 8C §5.1).
@@ -868,7 +895,7 @@ fn build_full_history(
             }
         }
 
-        let rating = sub.normalized_rating.or(sub.raw_rating);
+        let rating = sub.raw_rating;
         let is_ac = is_ac_verdict(&sub.verdict);
 
         let entry = scans.entry(canonical.clone()).or_insert_with(|| ProbScan {
@@ -1718,6 +1745,7 @@ fn evaluate_skill_tree(
     solved_problems: &[SolvedProblem],
     verified_snippets: &[VerifiedSnippetRecord],
     sheets_eval: &SheetsEval,
+    resolver: &DifficultyResolver,
 ) -> SkillTreeEval {
     // 1. Build tag -> node indices lookup.
     let mut tag_to_nodes: HashMap<String, Vec<usize>> = HashMap::new();
@@ -1793,10 +1821,13 @@ fn evaluate_skill_tree(
         for idx in matched_indices {
             let def = &tree.nodes[idx];
             let (_, proficient_min) = node_thresholds(def.thresholds.as_ref());
+            let eff_prio =
+                resolver.resolve_priority(&prob.platform, &prob.problem_key, prob.rating);
+            let display = resolver.resolve_display(&prob.platform, prob.rating);
             node_tag_solves[idx] += 1;
-            node_tag_weight_sum[idx] =
-                node_tag_weight_sum[idx].saturating_add(tag_problem_weight(prob.rating));
-            if let Some(r) = prob.rating {
+            node_tag_weight_sum[idx] = node_tag_weight_sum[idx]
+                .saturating_add(tag_problem_weight(eff_prio.or(prob.rating)));
+            if let Some(r) = eff_prio.or(prob.rating) {
                 node_max_rating[idx] = Some(node_max_rating[idx].map_or(r, |cur| cur.max(r)));
             }
             let snippet_bonus_active =
@@ -1821,6 +1852,10 @@ fn evaluate_skill_tree(
                 title: prob.title.clone(),
                 url: prob.url.clone(),
                 rating: prob.rating,
+                effective_priority: eff_prio,
+                difficulty_label: display.as_ref().map(|d| d.label.clone()),
+                difficulty_label_en: display.as_ref().and_then(|d| d.label_en.clone()),
+                difficulty_color: display.as_ref().map(|d| d.color.clone()),
                 solved_at: prob.first_ac_at,
                 solved_date: unix_secs_to_ymd_str(prob.first_ac_at),
                 library_problem_id: prob.library_problem_id.clone(),

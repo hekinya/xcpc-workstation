@@ -21,6 +21,13 @@ import {
   type TrainingProgression,
 } from "./training/progressionLogic";
 import {
+  indexOjPlatformsMetadata,
+  resolveAccountRatingColor,
+  resolveHandlePlaceholder,
+  resolveNativeDifficulty,
+  type OjPlatformMetadata,
+} from "./training/difficulty";
+import {
   buildRollingHeatmapGrid,
   DEFAULT_SUBMISSIONS_FILTER,
   drilldownFromBucket,
@@ -951,5 +958,126 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(app.shows("id:progression-error-retry")).toBe(true);
     expect(app.shows("id:progression-error-reveal")).toBe(true);
     expect(app.shows("id:training-skill-tree-pane")).toBe(false);
+  });
+
+  test("Phase 8E: native difficulty resolution never falls back to CF scale for other platforms", () => {
+    const luoguMeta: OjPlatformMetadata = {
+      plugin_id: "luogu",
+      name: "洛谷",
+      enabled: true,
+      difficulty: {
+        kind: "tiers",
+        tiers: [
+          { value: 1, label: "入门", label_en: "Beginner", color: "#fe4c61", priority: 800 },
+          { value: 5, label: "提高+/省选-", label_en: "Medium+/Provincial-", color: "#3498db", priority: 2000 },
+        ],
+      },
+      oj: {
+        handle_placeholder: "输入 UID",
+        handle_placeholder_en: "Enter UID",
+      },
+    };
+    const nowcoderMeta: OjPlatformMetadata = {
+      plugin_id: "nowcoder",
+      name: "牛客",
+      enabled: true,
+      difficulty: {
+        kind: "tiers",
+        tiers: [{ value: 3, label: "3星", label_en: "3★", color: "#f59e0b", priority: 1700 }],
+      },
+      rating: {
+        tiers: [
+          { min: 0, label: "灰名", color: "#808080" },
+          { min: 1800, label: "黄名", color: "#eab308" },
+        ],
+      },
+    };
+    const map = indexOjPlatformsMetadata([luoguMeta, nowcoderMeta]);
+
+    // Luogu discrete tier renders localized label + native color
+    const lgZh = resolveNativeDifficulty({ rating: 5, platform: "luogu", metadataByPlatform: map, isEn: false });
+    expect(lgZh?.text).toBe("提高+/省选-");
+    expect(lgZh?.color).toBe("#3498db");
+    expect(lgZh?.isNativeColor).toBe(true);
+
+    const lgEn = resolveNativeDifficulty({ rating: 5, platform: "luogu", metadataByPlatform: map, isEn: true });
+    expect(lgEn?.text).toBe("Medium+/Provincial-");
+
+    // Unknown non-CF platform without metadata uses neutral native color, never CF tierToken
+    const unknownPlat = resolveNativeDifficulty({ rating: 5, platform: "atcoder", metadataByPlatform: map, isEn: false });
+    expect(unknownPlat?.text).toBe("5");
+    expect(unknownPlat?.isNativeColor).toBe(true);
+    expect(unknownPlat?.color).toBe("#71717A");
+
+    // Account rating color uses [rating] spec on NowCoder, and returns null on Luogu (no [rating])
+    expect(resolveAccountRatingColor("nowcoder", 1900, map)).toBe("#eab308");
+    expect(resolveAccountRatingColor("luogu", 1900, map)).toBeNull();
+
+    // Handle placeholder localization
+    expect(resolveHandlePlaceholder(luoguMeta.oj, false, "fallback")).toBe("输入 UID");
+    expect(resolveHandlePlaceholder(luoguMeta.oj, true, "fallback")).toBe("Enter UID");
+    expect(resolveHandlePlaceholder(null, false, "fallback")).toBe("fallback");
+  });
+
+  test("Phase 8E: z-index heatmapCellColor uses topProblemColor directly in difficulty mode", () => {
+    const grid = buildRollingHeatmapGrid(
+      [
+        {
+          date: "2026-11-24",
+          ac_count: 2,
+          submission_count: 4,
+          max_rating: 5,
+          max_priority: 2000,
+          top_problem_platform: "luogu",
+          top_problem_key: "P1001",
+          top_problem_title: "Blue Problem",
+          top_problem_raw_rating: 5,
+          top_problem_label: "提高+/省选-",
+          top_problem_color: "#3498db",
+        },
+      ],
+      new Date(2026, 10, 24),
+    );
+    const cell = grid.days.find((d) => d.date === "2026-11-24")!;
+    expect(cell.topProblemPlatform).toBe("luogu");
+    expect(cell.topProblemKey).toBe("P1001");
+    expect(cell.topProblemLabel).toBe("提高+/省选-");
+    expect(heatmapCellColor(cell, "rating", false)).toBe("#3498db");
+    expect(heatmapCellColor(cell, "rating", true)).toBe("#3498db");
+  });
+
+  test("Phase 8E UI: native tier rendering, priority override modal, and verifyRes.handle writeback", async () => {
+    const app = await open("./training/testHarness.tsx", {
+      width: 1120,
+      height: 1100,
+      storage: { mode: "native-difficulty" },
+    });
+    await new Promise((r) => setTimeout(r, 40));
+
+    // Native tier distribution rendered in DifficultyTrendCard and native tier badge in SubmissionsTab
+    expect(app.shows("id:training-trend-tiers")).toBe(true);
+    expect(app.shows("id:training-tier-bar-5")).toBe(true);
+    expect(app.texts()).toContain("提高+/省选-");
+
+    // Clicking difficulty badge opens priority override modal, saves and resets override
+    await app.press("id:submission-diff-luogu-P1001");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(app.shows("id:priority-override-modal")).toBe(true);
+    await app.press("id:priority-override-save");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(app.texts()).toContain("set:luogu:P1001:2000");
+
+    // Re-open and reset override
+    await app.press("id:submission-diff-luogu-P1001");
+    await new Promise((r) => setTimeout(r, 20));
+    await app.press("id:priority-override-reset");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(app.texts()).toContain("reset:luogu:P1001");
+
+    // OnboardingEmptyState writes back normalized verifyRes.handle ("12345")
+    await app.type("id:training-onboarding-input-luogu", "https://www.luogu.com.cn/user/12345");
+    await app.submit("id:training-onboarding-input-luogu");
+    await new Promise((r) => setTimeout(r, 40));
+    expect(app.texts()).toContain("saved:luogu:12345");
   });
 });

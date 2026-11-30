@@ -455,17 +455,7 @@ impl SyncEngine {
         }
 
         if client.supports("syncSubmissions")? {
-            let mut batch = client.sync_submissions(&oj_ctx, cursor.as_deref())?;
-            let supports_normalize = client.supports("normalizeRating")?;
-            if supports_normalize {
-                for sub in &mut batch.submissions {
-                    if sub.normalized_rating.is_none()
-                        && let Some(raw) = sub.raw_rating
-                    {
-                        sub.normalized_rating = client.normalize_rating(raw)?;
-                    }
-                }
-            }
+            let batch = client.sync_submissions(&oj_ctx, cursor.as_deref())?;
             submissions_synced =
                 db.upsert_submissions(platform_id, &batch.submissions, synced_at)?;
             if let Some(next_cursor) = batch.next_cursor.filter(|c| !c.trim().is_empty()) {
@@ -502,6 +492,24 @@ impl SyncEngine {
             &self.http_client,
             &self.credentials,
             url,
+            false,
+        )
+    }
+
+    /// Resolves `url` and always calls `fetchProblem` (even when title is already cached)
+    /// so full `statement_md` and `samples` are available for workspace persistence.
+    pub fn resolve_problem_url_with_statement(
+        &self,
+        url: &str,
+    ) -> Result<Option<ResolvedProblemUrl>> {
+        let pm = self.plugin_manager();
+        resolve_problem_url_with_manager(
+            &pm,
+            &self.data_dir,
+            &self.http_client,
+            &self.credentials,
+            url,
+            true,
         )
     }
 }
@@ -512,8 +520,17 @@ pub(crate) fn resolve_problem_url_with_manager(
     http_client: &Arc<dyn HttpClient>,
     credentials: &Arc<dyn CredentialStore>,
     url: &str,
+    include_statement: bool,
 ) -> Result<Option<ResolvedProblemUrl>> {
-    resolve_problem_url_inner(pm, data_dir, http_client, credentials, url, true)
+    resolve_problem_url_inner(
+        pm,
+        data_dir,
+        http_client,
+        credentials,
+        url,
+        true,
+        include_statement,
+    )
 }
 
 /// Offline-safe URL resolver: parses known OJ URLs via enabled `oj_source` plugins and
@@ -537,7 +554,7 @@ pub(crate) fn resolve_problem_url_offline(
     }
     let http: Arc<dyn HttpClient> = Arc::new(OfflineHttpClient);
     let creds: Arc<dyn CredentialStore> = Arc::new(SystemKeyringStore::new());
-    resolve_problem_url_inner(pm, data_dir, &http, &creds, url, false)
+    resolve_problem_url_inner(pm, data_dir, &http, &creds, url, false, false)
 }
 
 fn resolve_problem_url_inner(
@@ -547,6 +564,7 @@ fn resolve_problem_url_inner(
     credentials: &Arc<dyn CredentialStore>,
     url: &str,
     fetch_remote: bool,
+    include_statement: bool,
 ) -> Result<Option<ResolvedProblemUrl>> {
     let trimmed = url.trim();
     if trimmed.is_empty() {
@@ -595,12 +613,14 @@ fn resolve_problem_url_inner(
 
         let mut title = cached.as_ref().and_then(|m| m.title.clone());
         let mut raw_rating = cached.as_ref().and_then(|m| m.raw_rating);
-        let mut normalized_rating = cached.as_ref().and_then(|m| m.normalized_rating);
         let mut tags = cached.as_ref().map(|m| m.tags.clone()).unwrap_or_default();
         let mut statement_md = None;
         let mut samples = Vec::new();
 
-        if fetch_remote && title.is_none() && client.supports("fetchProblem")? {
+        if fetch_remote
+            && (include_statement || title.is_none())
+            && client.supports("fetchProblem")?
+        {
             let oj_ctx = OjContext {
                 handle: config
                     .handle_for(&parsed.platform)
@@ -608,7 +628,7 @@ fn resolve_problem_url_inner(
                     .to_string(),
             };
             if let Ok(Some(detail)) = client.fetch_problem(&oj_ctx, &parsed.problem_id) {
-                if !detail.title.trim().is_empty() {
+                if title.is_none() && !detail.title.trim().is_empty() {
                     title = Some(detail.title);
                 }
                 if raw_rating.is_none() {
@@ -616,15 +636,6 @@ fn resolve_problem_url_inner(
                         .raw_rating
                         .filter(|v| v.is_finite())
                         .map(|v| v.round() as i64);
-                }
-                if normalized_rating.is_none() {
-                    normalized_rating = detail.normalized_rating;
-                }
-                if normalized_rating.is_none()
-                    && let Some(raw) = detail.raw_rating
-                    && client.supports("normalizeRating")?
-                {
-                    normalized_rating = client.normalize_rating(raw).ok().flatten();
                 }
                 if tags.is_empty() && !detail.tags.is_empty() {
                     tags = detail.tags;
@@ -640,7 +651,7 @@ fn resolve_problem_url_inner(
                         title: title.clone(),
                         url: detail.url.or_else(|| Some(parsed.url.clone())),
                         raw_rating,
-                        normalized_rating,
+                        normalized_rating: None,
                         tags: tags.clone(),
                         updated_at: now_rfc3339_utc(),
                     });
@@ -648,7 +659,14 @@ fn resolve_problem_url_inner(
             }
         }
 
-        let suggested_slug = suggest_problem_slug(&parsed.platform, &parsed.problem_id);
+        let slug_prefix = loaded
+            .info
+            .manifest
+            .oj
+            .as_ref()
+            .and_then(|oj| oj.slug_prefix.as_deref());
+        let suggested_slug =
+            suggest_problem_slug_with_prefix(slug_prefix, &parsed.platform, &parsed.problem_id);
 
         return Ok(Some(ResolvedProblemUrl {
             platform: parsed.platform,
@@ -659,7 +677,7 @@ fn resolve_problem_url_inner(
             suggested_slug,
             title,
             raw_rating,
-            normalized_rating,
+            normalized_rating: None,
             tags,
             statement_md,
             samples,
@@ -675,9 +693,26 @@ fn resolve_problem_url_inner(
 /// - `("codeforces", "1999A")` -> `"cf-1999a"`
 /// - `("atcoder", "abc350_a")` -> `"atcoder-abc350-a"`
 pub fn suggest_problem_slug(platform: &str, problem_key: &str) -> String {
-    let prefix_raw = match platform.trim().to_ascii_lowercase().as_str() {
-        "codeforces" => "cf".to_string(),
-        other => sanitize_slug_segment(other),
+    suggest_problem_slug_with_prefix(None, platform, problem_key)
+}
+
+/// Suggests a clean problem directory slug using an optional plugin-declared `[oj].slug_prefix`
+/// (falling back to the platform ID when absent).
+pub fn suggest_problem_slug_with_prefix(
+    slug_prefix: Option<&str>,
+    platform: &str,
+    problem_key: &str,
+) -> String {
+    let prefix_raw = match slug_prefix
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(sanitize_slug_segment)
+    {
+        Some(custom) if !custom.is_empty() => custom,
+        _ => match platform.trim().to_ascii_lowercase().as_str() {
+            "codeforces" => "cf".to_string(),
+            other => sanitize_slug_segment(other),
+        },
     };
     let key_clean = sanitize_slug_segment(problem_key);
 

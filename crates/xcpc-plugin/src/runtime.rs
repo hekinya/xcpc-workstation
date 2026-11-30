@@ -109,6 +109,7 @@ const HOST_BOOTSTRAP_JS: &str = r#"
 (function() {
   const _httpFetch = globalThis.__xcpc_http_fetch;
   const _credGet = globalThis.__xcpc_cred_get;
+  const _sessionIsLoggedIn = globalThis.__xcpc_session_is_logged_in;
   const _htmlSelect = globalThis.__xcpc_html_select;
   const _kvGet = globalThis.__xcpc_kv_get;
   const _kvSet = globalThis.__xcpc_kv_set;
@@ -128,6 +129,7 @@ const HOST_BOOTSTRAP_JS: &str = r#"
 
   delete globalThis.__xcpc_http_fetch;
   delete globalThis.__xcpc_cred_get;
+  delete globalThis.__xcpc_session_is_logged_in;
   delete globalThis.__xcpc_html_select;
   delete globalThis.__xcpc_kv_get;
   delete globalThis.__xcpc_kv_set;
@@ -156,6 +158,11 @@ const HOST_BOOTSTRAP_JS: &str = r#"
       get(key) {
         const val = _credGet(String(key));
         return val === undefined ? null : val;
+      },
+    }),
+    session: Object.freeze({
+      isLoggedIn() {
+        return Boolean(_sessionIsLoggedIn());
       },
     }),
     html: Object.freeze({
@@ -636,6 +643,45 @@ fn register_native_bridges<'js>(
                 }
             }
 
+            // If no explicit Cookie header was provided (manual Cookie takes precedence)
+            // and this plugin has an active desktop WebView session matching the request's origin,
+            // proxy the same-origin fetch through the WebView so HttpOnly / cf_clearance cookies apply.
+            let has_explicit_cookie = headers.keys().any(|k| k.eq_ignore_ascii_case("cookie"));
+            if !has_explicit_cookie
+                && let Some(wl) = manifest.oj.as_ref().and_then(|o| o.web_login.as_ref())
+                && let Some(wl_origin) = wl.effective_origin()
+                && let Ok(wl_url) = Url::parse(&wl_origin)
+            {
+                let same_origin = url.scheme().eq_ignore_ascii_case(wl_url.scheme())
+                    && url
+                        .host_str()
+                        .zip(wl_url.host_str())
+                        .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
+                    && url.port_or_known_default() == wl_url.port_or_known_default();
+                if same_origin {
+                    let proxy_req = HttpRequest {
+                        url: url.to_string(),
+                        method: parsed.method.clone(),
+                        headers: headers.clone(),
+                        body: parsed.body.clone(),
+                        timeout_ms: parsed.timeout_ms,
+                        response_type: parsed.response_type,
+                    };
+                    match crate::http::try_web_session_fetch(&manifest.id, &proxy_req) {
+                        Ok(Some(resp)) => {
+                            return serde_json::to_string(&resp)
+                                .map_err(|e| Exception::throw_message(&ctx, &e.to_string()));
+                        }
+                        Ok(None) => {}
+                        Err(e) => {
+                            let msg = e.to_string();
+                            *last_err.lock().unwrap() = Some(e);
+                            return Err(Exception::throw_message(&ctx, &msg));
+                        }
+                    }
+                }
+            }
+
             const MAX_REDIRECTS: usize = 5;
             let mut current_url = url;
             let mut current_method = parsed.method;
@@ -767,6 +813,18 @@ fn register_native_bridges<'js>(
         .map_err(|e| PluginError::JsError(e.to_string()))?;
         globals
             .set("__xcpc_cred_get", func)
+            .map_err(|e| PluginError::JsError(e.to_string()))?;
+    }
+
+    // 2b. host.session.isLoggedIn
+    {
+        let plugin_id = host_ctx.manifest.id.clone();
+        let func = Function::new(ctx.clone(), move || -> bool {
+            crate::http::web_session_is_logged_in(&plugin_id)
+        })
+        .map_err(|e| PluginError::JsError(e.to_string()))?;
+        globals
+            .set("__xcpc_session_is_logged_in", func)
             .map_err(|e| PluginError::JsError(e.to_string()))?;
     }
 

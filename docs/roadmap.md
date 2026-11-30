@@ -429,44 +429,59 @@
 
 **不做**：CMS / IOI TPS 等新外部 OJ 导出格式、CMS 专用命名管道 / FIFO `argv` 协议、C++ 以外语言的函数式 ABI 联编、自动将 `grader/*.h` 签名注入 `statement.md`、提交答案题与自定义 Judger。
 
-## Phase 8：个人训练成长体系——算法技能树与里程碑成就（待实施，目标 v0.8.0）
+## Phase 8：个人训练成长体系、三层题单与插件原生难度（进行中，v0.8.0-beta.2 已发布，目标 v0.8.0）
 
-2026-11-29 `/grill-me` 对齐确认并正式排期（在 `v0.7.1` 函数式交互题完全闭环后集中推进），详细规格见 [specs/training-progression-skill-tree-and-achievements.md](./specs/training-progression-skill-tree-and-achievements.md)。按 **8A → 8B → 8C** 三步连续落地，8B 完成后可先切 `v0.8.0-beta.1` 实机验收，8C 收口后转正发布 `v0.8.0`：
+2026-11-29 `/grill-me` 对齐确认并正式排期（在 `v0.7.1` 函数式交互题完全闭环后集中推进），详细规格见 [specs/training-progression-skill-tree-and-achievements.md](./specs/training-progression-skill-tree-and-achievements.md)、[specs/phase-8c-problem-sheets-and-proficiency.md](./specs/phase-8c-problem-sheets-and-proficiency.md)、[specs/phase-8d-progression-ui-polish.md](./specs/phase-8d-progression-ui-polish.md) 与 [specs/oj-native-difficulty-and-luogu-nowcoder.md](./specs/oj-native-difficulty-and-luogu-nowcoder.md)。**8A–8D** 已随 `v0.8.0-beta.1` / `v0.8.0-beta.2` 落地，**8E** 为 `v0.8.0` 正式版收口阶段：
 
-### Phase 8A：Core 引擎、默认 64 节点图谱与 CLI / MCP
+### Phase 8A：Core 引擎、默认图谱与 CLI / MCP（已完成，v0.8.0-beta.1）
 
-- `xcpc-domain` 落地三级统一声明式 TOML Schema、DAG 环检测、内置 `builtin:xcpc-default` 7 大领域 64 节点图谱与 18 项内置成就（10 阶梯实绩 + 5 显式高光彩蛋 + 3 隐藏彩蛋）；
+- `xcpc-domain` 落地三级统一声明式 TOML Schema、DAG 环检测、内置 `builtin:xcpc-default` 9 域 109 节点图谱与 40 项内置成就（18 项阶梯成就 + 14 项显式高光彩蛋 + 8 项隐藏彩蛋）；
 - `xcpc-sync` 实现全量历史归因（严守 CF 粗标签不污染细子节点、单向汇总不变量）、已验证 `snippets/` 加分联动、5 档熟练度推导（区分实绩与自评）、软前置「推荐下一步」、声明式成就求值器与真实达成日期回溯，以及 `oj_sync.db` 本地 `training_achievement_seen` 游标表（首次静默零轰炸）；
 - 支持工作区可选 `training/progression.toml` 与原子写入 `training/skill-states.toml`（永不写入 `problem.toml`）；
 - `xcpc-app` / `xcpc-mcp` 落地 `xcpc training progression` / `skill-set` 与 MCP `get_training_progression` / `set_skill_status`（遵守 `--read-only`）。
 
-### Phase 8B：桌面端「成长」界面与总览联动（完成后可切 `v0.8.0-beta.1`）
+### Phase 8B：桌面端「成长」界面与总览联动（已完成，v0.8.0-beta.1）
 
 - 训练 52pt 顶栏新增「成长」Tab（含 `5pt` 未阅红点）与 `[ 技能树 | 成就 ]` 分段及条件预设下拉框；
 - 实现零抖动三栏精密分栏「技能树」（左 `188px` 领域轨 + 中点阵蓝图横向 DAG 画布，全包围阶梯描边节点、纯 GPU `transform` 平移缩放、悬浮 HUD 与 `140ms` 悬停脉络高亮 + 右 `296px` 固定检查器与手动状态切换/提交钻取）；
 - 实现「成就」精密六边形线性徽记与一卡多阶网格（含筛选、隐藏彩蛋与一次性低幅度描边微光）；
 - 在「总览」页插入 `48px` 极薄「成长摘要条」，接入主动同步 / 记一题 / 模板验收后的单槽右下角合并 Toast 与中英双语 i18n。
 
-### Phase 8C：纯声明式 `TrainingPack` 插件生态与文档收口（转正 `v0.8.0`）
+### Phase 8C：纯声明式 `TrainingPack` 插件生态、三层题单与统一熟练度模型（已完成，v0.8.0-beta.1 / beta.2）
 
-- `xcpc-plugin` 新增 `PluginCapability::TrainingPack`（复用 Phase 7A 纯声明式无 JS、免 `pending_trust` 信任门模式，内置体量/路径/无环护栏），打通 `preset` 切换、`overlay` 叠加与插件禁用安全回退；
-- 扩展 `xcpc plugin init --kind training-pack`、`xcpc plugin check` 与 `xcpc plugin pack`；
-- `@xcpc-workstation/plugin-sdk` 增量升级至 `v0.3.1`（仅 `manifest.schema.json` 与文档增量，仓库内以脚手架与集成测试完成闭环验收，不在主仓额外维护示例包），同步更新 `docs/plugin-development.md` 与中英双语 `website/` 文档。
+- `xcpc-plugin` 新增 `PluginCapability::TrainingPack`（复用 Phase 7A 纯声明式无 JS、免 `pending_trust` 信任门模式，内置体量/路径/无环护栏），打通 `preset` 切换、`overlay` 叠加与插件禁用安全回退，扩展 `xcpc plugin init --kind training-pack` / `check` / `pack`；
+- 落地内置 `builtin:sfoi-luogu` 精选题单、`training_pack` 插件题单与工作区 `training/sheets/*.toml` 三层题单体系及统一 0–100 熟练度模型（含下游技能反推熟练度）；
+- `@xcpc-workstation/plugin-sdk` 增量升级至 `v0.3.1`，同步更新 `docs/plugin-development.md` 与中英双语 `website/` 文档。
 
-### Phase 8D：成长视图 UI/UX 收敛（转正 `v0.8.0` 前）
+### Phase 8D：成长视图 UI/UX 收敛（已完成，v0.8.0-beta.2）
 
-2026-11-30 linux-cua 实机走查 + `/grill-me` 对齐，规格见 [specs/phase-8d-progression-ui-polish.md](./specs/phase-8d-progression-ui-polish.md)：推荐单一归属（删除顶部推荐条）、删除 `col` 改为自动分层布局、节点卡只留名字与熟练度细条、检查器重排、题单统一题目行与去线、由后续技能推断熟练、加载失败结构化降级、成就文案与铜阶配色收敛。按 Core → 技能树 → 题单 → 其余四步落地。
+2026-11-30 linux-cua 实机走查 + `/grill-me` 对齐，规格见 [specs/phase-8d-progression-ui-polish.md](./specs/phase-8d-progression-ui-polish.md)：推荐单一归属（删除顶部推荐条）、删除 `col` 改为自动分层布局、节点卡只留名字与熟练度细条、检查器重排、题单统一题目行与去线、由后续技能推断熟练、加载失败结构化降级、成就文案与铜阶配色收敛。
 
-**不做**（Phase 8 整体）：全局 RPG 经验值/人物等级数值体系、桌面端可视化拖拽式技能树编辑器、技能树/成就插件 QuickJS 脚本钩子、社交排行榜/好友对比/年度海报、混入出题/验题/定稿等创作者指标、初次或后台静默同步弹窗轰炸及礼花粒子动画。
+### Phase 8E：插件原生难度与优先级体系（含 Luogu / NowCoder 外部插件）（待实施，目标 v0.8.0-beta.3 → v0.8.0）
+
+2026-11-30 `/grill-me` 规格与排期双对齐，详细规格见 [specs/oj-native-difficulty-and-luogu-nowcoder.md](./specs/oj-native-difficulty-and-luogu-nowcoder.md)。在 `v0.8.0` 正式版前完成 `oj_source` 跨平台难度模型收敛（移除 `normalizeRating` 破坏性变更），并打通 `builtin:sfoi-luogu` 题单与牛客竞赛同步。按 **8E-1 → 8E-2 → 8E-3** 三步推进：
+
+1. **8E-1：Core / CLI / MCP 底座与内置插件迁移（主仓库）**：
+   - `xcpc-plugin` 新增 `manifest.toml` `[difficulty]` / `[rating]` / `[oj]` 解析与校验，移除 `normalizeRating` 契约与调用，迁移内置 `codeforces` / `atcoder` 插件并更新 `xcpc plugin init/check`；
+   - `xcpc-sync` 落地三层 `effective_priority`（单题 `oj_sync.db` `problem_priority_overrides` > 平台 `<dataDir>/sync_config.json` `difficulty_priorities` > 插件 `[difficulty]` 默认），改造 `scheduler` / `ingest` / `analytics` / `progression`（原生难度展示 + `effective_priority` 排序与热力图 z-index 叠放 + 按平台独立难度趋势/档位分布）；
+   - `xcpc-app` / `xcpc-mcp` 暴露平台默认优先级与单题优先级覆写的 Core API、CLI 与 MCP 工具，通过全量 Rust 单测与集成测试。
+2. **8E-2：桌面端 UI、SDK `v0.4.0` 与文档收口（完成后切 `v0.8.0-beta.3`）**：
+   - 桌面端 `RatingBadge`、提交列表、总览热力图/趋势图、题库/题单/成长检查器接入原生 `[difficulty]` 与 `[rating]` 色阶及按平台切换的筛选器；
+   - `OnboardingEmptyState` 与 `PluginsPane` 接入 `[oj].handle_placeholder`、`verifyRes.handle` 规范化回填与平台默认优先级编辑区；提交列表与题目详情支持单题优先级覆写与一键重置；
+   - `@xcpc-workstation/plugin-sdk` 升级至 **`v0.4.0`**（`manifest.schema.json`、`host.d.ts`、`README.md`），同步更新 `docs/plugin-development.md` 与中英双语 `website/`，通过全量本地门禁后切出 `v0.8.0-beta.3`。
+3. **8E-3：外部插件 `luogu` / `nowcoder` 落地与实机联调（同步转正 `v0.8.0`）**：
+   - 在独立仓库 `../xcpc-plugins` 按「**先 `luogu`**（验证 `tiers` 模式与 `builtin:sfoi-luogu` 题单自动点亮）→ **后 `nowcoder`**（验证 `tiers` 难度 + `[rating]` 账号色阶双段）」顺序实现完整 `oj_source` 插件（均配离线 Fixture 单测与可选 `cookie` 凭据）；
+   - 登记至 `registry.toml`，同步更新 `xcpc-plugins/README.md` 与 `xcpc-plugin-sdk.tgz`（`v0.4.0`），两款插件均完成端到端安装、同步与 UI 实机验收后，同步发布 `xcpc-plugins` 与主仓库 **`v0.8.0` 正式版**。
+
+**不做**（Phase 8 整体）：全局 RPG 经验值/人物等级数值体系、桌面端可视化拖拽式技能树编辑器、技能树/成就插件 QuickJS 脚本钩子、社交排行榜/好友对比/年度海报、混入出题/验题/定稿等创作者指标、初次或后台静默同步弹窗轰炸及礼花粒子动画、将 `luogu`/`nowcoder` 内置进主仓库、跨平台官方难度换算公式、把优先级写入工作区内容文件（`problem.toml` 等）。
 
 ## 待定与远期（尚未排期）
 
 - **极简领域化 Git 与离线盲验流转（原 Phase 8，2026-11-29 确认延后至远期）**（规格见 [specs/workspace-vcs-and-handoff.md](./specs/workspace-vcs-and-handoff.md)）：当前需求边界与交互形态仍不够明确，暂移出近期排期。保留两步方案供后续重评——极薄离线流转（`crates/xcpc-packages` 白名单脱敏盲验包 ZIP 导出与 `xcpc import dir` 单题目录安全合入）与极简领域化 Git 主干闭环（系统 `git` CLI 轻量 wrapper `crates/xcpc-vcs`、顶栏版本状态胶囊与按题归组提交、工作室历史源码 `DiffView` 与安全恢复、只读 MCP 查询），坚持零新增主导航、零新增配置字段，不做 `libgit2`/`gix`、分支管理 UI、三方冲突合并编辑器、历史 PDF 视觉 Diff 与 Git 托管平台 PR API。
 - **Vello 预览渲染引擎与 `nsh-gpu` 零拷贝演进（原 Phase 6H，2026-11-28 确认整体延后）**（规格见 [specs/phase-6h-vello-preview.md](./specs/phase-6h-vello-preview.md)）：保留两阶段设计（`xcpc-engine` 可选 feature `vello-preview` 解耦 Sparse Strips 转换器与按页矢量场景缓存 → 接入 `nsh-gpu` `<GpuPageView>` 零拷贝直连，撤掉 512px 分块瓦片与 48 MiB `PIXELS` 缓存）。**重启前置条件**：上游 `longbridge/nsh` 合入 Windows D3D12 `GpuView` 后端且 `nsh-gpu` 与 Vello 对齐同一 `wgpu` 主版本后再统一评估重启。
 - **远期（原候选 Phase 3E）：Lemon-like 本地比赛求解器与 XCPC 反作弊审计**（概念 Spec 见 [specs/local-contest-solver-concept.md](./specs/local-contest-solver-concept.md)，2026-11-24 确认排到远期）：定义开放提交归档协议（`submissions.jsonl` + `codes/`，兼容传统 Lemon 选手目录），Linux 原生轻量沙箱（`bwrap` / namespace + 断网 + 只读工作目录，fail-closed）运行不可信选手代码，支持 ICPC / OI / IOI 赛制与断点续测；引入三道防线反作弊与分层审计模型，产出离线 HTML 成绩单与审计报告、CSV 及 XCPCIO / Resolver 滚榜 JSON。
-- **更多社区 OJ 插件**（洛谷 / 牛客 / QOJ / LeetCode 等，基于 Phase 4A 的 `oj_source` + `credentials` 插件协议按需扩展，无需宿主硬编码）。
+- **更多社区 OJ 插件**（QOJ / LeetCode / VJudge 等，基于 `oj_source` + `[difficulty]`/`[rating]`/`[oj]` + `credentials` 插件协议按需扩展，无需宿主硬编码）。
 - **Competitive Companion（`:10043`）按需监听**（若后续有从杂牌 OJ 批量抓样例的刚需，可作为默认关闭的可选开关独立补充）。
-- **题单（`sheets/*.toml`）**。
 - DOMjudge / Hydro 包的导入，以及 FPS / QOJ 包的导入导出。
 - 双语并排校对与语义级 Diff。
 - 更多主题预设和定制体系。

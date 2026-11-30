@@ -9,3 +9,53 @@ capabilities = ["oj_source"]
 [permissions]
 domains = ["codeforces.com"]
 workspace_read = false
+
+[oj]
+handle_placeholder = "输入 Codeforces 用户名"
+handle_placeholder_en = "Enter Codeforces handle"
+slug_prefix = "cf"
+
+[difficulty]
+kind = "rating"
+
+[[difficulty.tiers]]
+min = 0
+label = "灰"
+label_en = "Newbie"
+color = "#808080"
+
+[[difficulty.tiers]]
+min = 1200
+label = "绿"
+label_en = "Pupil"
+color = "#008000"
+
+[[difficulty.tiers]]
+min = 1400
+label = "青"
+label_en = "Specialist"
+color = "#03a89e"
+
+[[difficulty.tiers]]
+min = 1600
+label = "蓝"
+label_en = "Expert"
+color = "#0000ff"
+
+[[difficulty.tiers]]
+min = 1900
+label = "紫"
+label_en = "Candidate Master"
+color = "#aa00aa"
+
+[[difficulty.tiers]]
+min = 2100
+label = "橙"
+label_en = "Master"
+color = "#ff8c00"
+
+[[difficulty.tiers]]
+min = 2400
+label = "红"
+label_en = "Grandmaster"
+color = "#ff0000"

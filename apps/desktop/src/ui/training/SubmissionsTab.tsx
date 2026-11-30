@@ -11,10 +11,13 @@ import { Icon } from "../Icon";
 import { Btn, FOCUS_RING, IconBtn, RatingBadge, Segmented, tip, TruncText } from "../kit";
 import { EmptyState, FilterEmpty } from "../layout";
 import { AppMenu, type MenuEntry } from "../Menu";
+import { DialogHeader, Modal } from "../Modal";
 import { colorTransition } from "../tokens";
 import { info, openStudio, preview, refresh } from "../store";
 import { cardShadow } from "../theme";
 import { showToast } from "../Toast";
+import { localizedTierLabel } from "./difficulty";
+import { ojPlatformsMetadataMap } from "./difficultyState";
 import { isEn, zhEn } from "./locale";
 import {
   DEFAULT_SUBMISSIONS_FILTER,
@@ -26,6 +29,7 @@ import {
   verdictTone,
   type SubmissionsFilter,
   type SubmissionsPage,
+  type SubmissionsSortBy,
   type SubmissionViewRow,
 } from "./types";
 
@@ -101,10 +105,62 @@ export function SubmissionsTab(props: {
   onPageChange: (offset: number) => void;
   onReload: () => void;
   onOpenProblem?: (id: string, opts?: { initialTab?: "statement" | "editorial" }) => void;
+  onSetPriorityOverride?: (platform: string, problemKey: string, priority: number) => { ok: boolean; error?: string | null };
+  onResetPriorityOverride?: (platform: string, problemKey: string) => { ok: boolean; error?: string | null };
 }) {
   const ingestingKey = signal<string | undefined>(undefined);
   const hoveredRowKey = signal<string | undefined>(undefined);
   const showOtherVerdicts = signal<boolean>(false);
+  const priorityTarget = signal<SubmissionViewRow | undefined>(undefined);
+  const priorityDraft = signal<string>("");
+  const priorityError = signal<string>("");
+
+  const openPriorityEditor = (row: SubmissionViewRow) => {
+    priorityTarget.set(row);
+    priorityDraft.set(row.effective_priority != null ? String(row.effective_priority) : "");
+    priorityError.set("");
+  };
+
+  const closePriorityEditor = () => {
+    priorityTarget.set(undefined);
+    priorityError.set("");
+  };
+
+  const savePriorityOverride = () => {
+    const target = priorityTarget();
+    if (!target) return;
+    const raw = priorityDraft().trim();
+    if (!/^-?\d+$/.test(raw)) {
+      priorityError.set(t("training.priority.invalidInteger"));
+      return;
+    }
+    const value = Number.parseInt(raw, 10);
+    const res = props.onSetPriorityOverride
+      ? props.onSetPriorityOverride(target.platform, target.problem_key, value)
+      : preview.setProblemPriorityOverride(target.platform, target.problem_key, value);
+    if (!res.ok) {
+      priorityError.set(res.error || t("training.priority.saveFailed"));
+      return;
+    }
+    closePriorityEditor();
+    props.onReload();
+    showToast({ tone: "success", text: t("training.priority.savedToast") });
+  };
+
+  const resetPriorityOverride = () => {
+    const target = priorityTarget();
+    if (!target) return;
+    const res = props.onResetPriorityOverride
+      ? props.onResetPriorityOverride(target.platform, target.problem_key)
+      : preview.resetProblemPriorityOverride(target.platform, target.problem_key);
+    if (!res.ok) {
+      priorityError.set(res.error || t("training.priority.resetFailed"));
+      return;
+    }
+    closePriorityEditor();
+    props.onReload();
+    showToast({ tone: "success", text: t("training.priority.resetToast") });
+  };
 
   const patch = (partial: Partial<SubmissionsFilter>) => {
     props.onFilterChange({ ...props.filter, ...partial });
@@ -160,7 +216,7 @@ export function SubmissionsTab(props: {
         platform: isLocal ? null : row.platform,
         problemKey: isLocal ? null : row.problem_key,
         title: row.problem_title ?? (isLocal ? row.problem_key : null),
-        rating: row.normalized_rating ?? row.raw_rating ?? null,
+        rating: row.raw_rating ?? null,
         tags: row.tags.length > 0 ? row.tags : null,
       });
       if (!res.ok) {
@@ -232,9 +288,73 @@ export function SubmissionsTab(props: {
     props.filter.unsolvedOnly ? CORE_VERDICTS.filter((v) => v !== "AC") : CORE_VERDICTS,
   );
 
+  const selectedPlatformSpec = computed(() => {
+    const plat = props.filter.platform.trim().toLowerCase();
+    if (!plat) return null;
+    return ojPlatformsMetadataMap().get(plat)?.difficulty ?? null;
+  });
+
+  const activeDifficultyPresets = computed<readonly DifficultyPreset[]>(() => {
+    const spec = selectedPlatformSpec();
+    if (!spec || spec.tiers.length === 0) return DIFFICULTY_PRESETS;
+    if (spec.kind === "tiers") {
+      return [
+        { id: "all", labelZh: "全部难度", labelEn: "All Diff", minRating: null, maxRating: null },
+        ...spec.tiers
+          .filter((tier) => tier.value != null)
+          .map((tier) => ({
+            id: `tier-${tier.value}`,
+            labelZh: tier.label,
+            labelEn: tier.label_en?.trim() || tier.label,
+            minRating: tier.value!,
+            maxRating: tier.value!,
+          })),
+      ];
+    }
+    // kind === "rating": build native numeric ranges from the platform's tiers.
+    const sorted = [...spec.tiers]
+      .filter((tier) => tier.min != null)
+      .sort((a, b) => a.min! - b.min!);
+    if (sorted.length === 0) return DIFFICULTY_PRESETS;
+    const out: DifficultyPreset[] = [
+      { id: "all", labelZh: "全部难度", labelEn: "All Diff", minRating: null, maxRating: null },
+    ];
+    for (let i = 0; i < sorted.length; i++) {
+      const curMin = sorted[i].min!;
+      const nextMin = i + 1 < sorted.length ? sorted[i + 1].min! : null;
+      if (i === 0 && curMin <= 0 && nextMin != null) {
+        out.push({
+          id: `lt-${nextMin}`,
+          labelZh: `<${nextMin}`,
+          labelEn: `<${nextMin}`,
+          minRating: null,
+          maxRating: nextMin - 1,
+        });
+      } else if (nextMin != null) {
+        const range = `${curMin}–${nextMin - 1}`;
+        out.push({
+          id: `range-${curMin}`,
+          labelZh: range,
+          labelEn: range,
+          minRating: curMin,
+          maxRating: nextMin - 1,
+        });
+      } else {
+        out.push({
+          id: `ge-${curMin}`,
+          labelZh: `${curMin}+`,
+          labelEn: `${curMin}+`,
+          minRating: curMin,
+          maxRating: null,
+        });
+      }
+    }
+    return out;
+  });
+
   const activeDifficultyPreset = () => {
     const f = props.filter;
-    return DIFFICULTY_PRESETS.find((p) => p.minRating === f.minRating && p.maxRating === f.maxRating);
+    return activeDifficultyPresets().find((p) => p.minRating === f.minRating && p.maxRating === f.maxRating);
   };
 
   const hasDifficultyFilter = () =>
@@ -247,9 +367,19 @@ export function SubmissionsTab(props: {
     }
     if (hasDifficultyFilter()) {
       const { minRating, maxRating } = props.filter;
+      const spec = selectedPlatformSpec();
+      if (spec?.kind === "tiers" && minRating !== null && minRating === maxRating) {
+        const matched = spec.tiers.find((tier) => tier.value === minRating);
+        if (matched) {
+          const lbl = localizedTierLabel(matched, isEn());
+          return zhEn(`难度：${lbl}`, `Diff: ${lbl}`);
+        }
+      }
       const range =
         minRating !== null && maxRating !== null
-          ? `${minRating}–${maxRating}`
+          ? minRating === maxRating
+            ? String(minRating)
+            : `${minRating}–${maxRating}`
           : minRating !== null
             ? `≥${minRating}`
             : `<${maxRating}`;
@@ -259,7 +389,7 @@ export function SubmissionsTab(props: {
   };
 
   const difficultyMenuEntries = computed<MenuEntry[]>(() =>
-    DIFFICULTY_PRESETS.map((p) => ({
+    activeDifficultyPresets().map((p) => ({
       id: p.id,
       label: p.id === "all" ? zhEn("全部", "All") : zhEn(p.labelZh, p.labelEn),
       checked: props.filter.minRating === p.minRating && props.filter.maxRating === p.maxRating,
@@ -267,9 +397,44 @@ export function SubmissionsTab(props: {
   );
 
   const selectDifficultyPreset = (id: string) => {
-    const preset = DIFFICULTY_PRESETS.find((p) => p.id === id);
+    const preset = activeDifficultyPresets().find((p) => p.id === id);
     if (!preset) return;
     patch({ minRating: preset.minRating, maxRating: preset.maxRating });
+  };
+
+  const sortMenuEntries = computed<MenuEntry[]>(() => [
+    {
+      id: "submitted_at",
+      label: t("training.submissions.sortRecent"),
+      checked: props.filter.sortBy === "submitted_at",
+    },
+    {
+      id: "priority_desc",
+      label: t("training.submissions.sortPriorityDesc"),
+      checked: props.filter.sortBy === "priority_desc",
+    },
+    {
+      id: "priority_asc",
+      label: t("training.submissions.sortPriorityAsc"),
+      checked: props.filter.sortBy === "priority_asc",
+    },
+  ]);
+
+  const sortChipLabel = () => {
+    switch (props.filter.sortBy) {
+      case "priority_desc":
+        return t("training.submissions.sortPriorityDesc");
+      case "priority_asc":
+        return t("training.submissions.sortPriorityAsc");
+      default:
+        return t("training.submissions.sortRecent");
+    }
+  };
+
+  const selectSortBy = (id: string) => {
+    if (id === "submitted_at" || id === "priority_desc" || id === "priority_asc") {
+      patch({ sortBy: id as SubmissionsSortBy });
+    }
   };
 
   const otherVerdictActive = () =>
@@ -357,7 +522,7 @@ export function SubmissionsTab(props: {
               testID="submissions-platform-all"
               label={t("training.submissions.allPlatforms")}
               active={props.filter.platform === ""}
-              onPress={() => patch({ platform: "" })}
+              onPress={() => patch({ platform: "", minRating: null, maxRating: null })}
             />
             <Each of={effectivePlatforms()} key={(p) => p}>
               {(plat) => (
@@ -365,7 +530,13 @@ export function SubmissionsTab(props: {
                   testID={`submissions-platform-${plat()}`}
                   label={platformDisplayName(plat(), isEn())}
                   active={props.filter.platform === plat()}
-                  onPress={() => patch({ platform: props.filter.platform === plat() ? "" : plat() })}
+                  onPress={() =>
+                    patch({
+                      platform: props.filter.platform === plat() ? "" : plat(),
+                      minRating: null,
+                      maxRating: null,
+                    })
+                  }
                 />
               )}
             </Each>
@@ -448,6 +619,48 @@ export function SubmissionsTab(props: {
                   name="chevronDown"
                   size="sm"
                   tone={hasDifficultyFilter() ? "foreground" : "muted-foreground"}
+                />
+              </View>
+            }
+          />
+
+          {/* Compact sort dropdown chip (Recent / Priority ↓ / Priority ↑) */}
+          <AppMenu
+            entries={sortMenuEntries()}
+            onSelect={selectSortBy}
+            minWidth={156}
+            trigger={
+              <View
+                testID="submissions-sort-menu"
+                class={
+                  props.filter.sortBy !== "submitted_at"
+                    ? `bg-accent border border-foreground/40 active:opacity-90 ${FOCUS_RING}`
+                    : `bg-transparent border border-border/70 hover:bg-muted/80 active:bg-accent ${FOCUS_RING}`
+                }
+                style={{
+                  height: CONTROL.sm,
+                  paddingLeft: SPACE[8],
+                  paddingRight: SPACE[6],
+                  borderRadius: RADIUS.sm,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: SPACE[4],
+                  ...colorTransition(),
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: FONT_SIZE.caption,
+                    fontWeight: FONT_WEIGHT.semibold,
+                  }}
+                  class={props.filter.sortBy !== "submitted_at" ? "text-foreground" : "text-muted-foreground"}
+                >
+                  {sortChipLabel()}
+                </Text>
+                <Icon
+                  name="chevronDown"
+                  size="sm"
+                  tone={props.filter.sortBy !== "submitted_at" ? "foreground" : "muted-foreground"}
                 />
               </View>
             }
@@ -561,7 +774,7 @@ export function SubmissionsTab(props: {
 
                       {/* Problem key + title */}
                       <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], minWidth: 0 }}>
+                        <View style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE[6], minWidth: 0 }}>
                           <Text
                             style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"], flexShrink: 0 }}
                             class="text-secondary-foreground"
@@ -593,9 +806,33 @@ export function SubmissionsTab(props: {
                         </If>
                       </View>
 
-                      {/* Difficulty */}
-                      <View style={{ width: 46, alignItems: "center", flexShrink: 0 }}>
-                        <RatingBadge rating={row().normalized_rating ?? row().raw_rating} />
+                      {/* Difficulty (click to set or reset per-problem priority override) */}
+                      <View
+                        testID={`submission-diff-${row().platform}-${row().problem_key}`}
+                        onPress={() => openPriorityEditor(row())}
+                        tooltip={tip(
+                          row().priority_overridden
+                            ? t("training.priority.overriddenHint")
+                            : t("training.priority.clickToOverride"),
+                        )}
+                        class={`hover:opacity-85 ${FOCUS_RING}`}
+                        style={{
+                          minWidth: 56,
+                          maxWidth: 112,
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
+                          borderRadius: RADIUS.xs,
+                        }}
+                      >
+                        <RatingBadge
+                          rating={row().raw_rating}
+                          platform={row().platform}
+                          label={row().difficulty_label}
+                          labelEn={row().difficulty_label_en}
+                          color={row().difficulty_color}
+                          overridden={row().priority_overridden}
+                        />
                       </View>
 
                       {/* Verdict + fixed-width attempt-count slot so verdict column stays 100% aligned */}
@@ -698,6 +935,103 @@ export function SubmissionsTab(props: {
           </View>
         </If>
       </Scroll>
+
+      {/* Per-problem priority override modal */}
+      <If when={priorityTarget()}>
+        {(target) => (
+          <Modal
+            open={true}
+            testID="priority-override-modal"
+            onClose={closePriorityEditor}
+            width={380}
+          >
+            <DialogHeader icon="activity" title={t("training.priority.modalTitle")} />
+            <View style={{ padding: SPACE[16], gap: SPACE[12] }}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8] }}>
+                <TruncText
+                  style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
+                  class="text-foreground"
+                >
+                  {`${platformDisplayName(target().platform, isEn())} ${target().problem_key}${target().problem_title ? ` · ${target().problem_title}` : ""}`}
+                </TruncText>
+                <RatingBadge
+                  rating={target().raw_rating}
+                  platform={target().platform}
+                  label={target().difficulty_label}
+                  labelEn={target().difficulty_label_en}
+                  color={target().difficulty_color}
+                  overridden={target().priority_overridden}
+                />
+              </View>
+
+              <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
+                {t("training.priority.modalHint")}
+              </Text>
+
+              <View style={{ gap: SPACE[6] }}>
+                <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-secondary-foreground">
+                  {t("training.priority.weightLabel")}
+                </Text>
+                <View
+                  class="bg-card border border-border focus-within:border-input"
+                  style={{
+                    height: CONTROL.md,
+                    borderRadius: RADIUS.sm,
+                    paddingLeft: SPACE[8],
+                    paddingRight: SPACE[8],
+                    justifyContent: "center",
+                  }}
+                >
+                  <Input
+                    testID="priority-override-input"
+                    class="bg-transparent text-foreground placeholder:text-muted-foreground"
+                    style={{ height: CONTROL.sm, fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }}
+                    value={priorityDraft()}
+                    placeholder={t("training.priority.weightPlaceholder")}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    onChange={(e) => {
+                      priorityDraft.set(e.value);
+                      if (priorityError()) priorityError.set("");
+                    }}
+                    onSubmit={savePriorityOverride}
+                  />
+                </View>
+                <If when={priorityError()}>
+                  <Text style={{ fontSize: FONT_SIZE.caption }} class="text-destructive">
+                    {priorityError()}
+                  </Text>
+                </If>
+              </View>
+
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8], paddingTop: SPACE[4] }}>
+                <If when={target().priority_overridden} else={<View />}>
+                  <Btn
+                    testID="priority-override-reset"
+                    label={t("training.priority.resetDefault")}
+                    variant="ghost"
+                    onPress={resetPriorityOverride}
+                  />
+                </If>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+                  <Btn
+                    testID="priority-override-cancel"
+                    label={t("common.cancel")}
+                    variant="outline"
+                    onPress={closePriorityEditor}
+                  />
+                  <Btn
+                    testID="priority-override-save"
+                    label={t("common.save")}
+                    variant="primary"
+                    onPress={savePriorityOverride}
+                  />
+                </View>
+              </View>
+            </View>
+          </Modal>
+        )}
+      </If>
     </View>
   );
 }

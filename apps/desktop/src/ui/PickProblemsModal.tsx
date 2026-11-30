@@ -491,7 +491,7 @@ export function PickProblemsBody(props: { contestId: string }) {
                         </View>
                       </If>
                       {/* Rating badge */}
-                      <RatingBadge rating={p().rating} />
+                      <RatingBadge rating={p().rating} platform={p().sources?.[0]?.platform} />
                       {/* Already in contest indicator */}
                       <If when={inContest()}>
                         <Text style={{ fontSize: FONT_SIZE.caption, flexShrink: 0 }} class="text-muted-foreground">

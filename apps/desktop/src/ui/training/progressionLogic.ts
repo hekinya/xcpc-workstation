@@ -50,6 +50,10 @@ export interface MatchedProblemRef {
   title?: string | null;
   url?: string | null;
   rating?: number | null;
+  effective_priority?: number | null;
+  difficulty_label?: string | null;
+  difficulty_label_en?: string | null;
+  difficulty_color?: string | null;
   solved_at: number;
   solved_date: string;
   library_problem_id?: string | null;

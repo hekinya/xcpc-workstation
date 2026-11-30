@@ -14,7 +14,8 @@ use crate::manager::{
     init_plugin_scaffold, sha256_hex, test_plugin_dir,
 };
 use crate::manifest::{
-    CommandContext, PluginCapability, PluginManifest, PluginPermissions, is_domain_allowed,
+    CommandContext, DifficultyKind, PluginCapability, PluginManifest, PluginPermissions,
+    is_domain_allowed,
 };
 use crate::oj::{OjContext, OjPluginClient};
 use crate::runtime::{HostContext, PluginRuntime, SandboxLimits};
@@ -61,6 +62,9 @@ fn minimal_manifest(id: &str, domains: &[&str], workspace_read: bool) -> PluginM
         skill_trees: Vec::new(),
         achievement_packs: Vec::new(),
         problem_sheets: Vec::new(),
+        difficulty: None,
+        rating: None,
+        oj: None,
     }
 }
 
@@ -577,7 +581,7 @@ fn builtin_codeforces_end_to_end() {
     assert_eq!(contests.len(), 1);
     assert_eq!(contests[0].contest_id, "2050");
 
-    assert_eq!(client.normalize_rating(1650.0).unwrap(), Some(1650));
+    assert!(!client.supports("normalizeRating").unwrap());
 
     let p1 = client
         .parse_problem_url("https://codeforces.com/problemset/problem/1999/A")
@@ -726,7 +730,7 @@ fn builtin_atcoder_end_to_end() {
     assert_eq!(batch.submissions[0].problem_key, "abc350_d");
     assert_eq!(batch.submissions[0].problem_title, "D. New Friends");
     assert_eq!(batch.submissions[0].raw_rating, Some(1200.0));
-    assert_eq!(batch.submissions[0].normalized_rating, Some(1760));
+    assert_eq!(batch.submissions[0].normalized_rating, None);
     assert_eq!(batch.next_cursor.as_deref(), Some("1713615000"));
 
     let contests = client.fetch_contests(&oj_ctx).unwrap();
@@ -734,10 +738,7 @@ fn builtin_atcoder_end_to_end() {
     assert_eq!(contests[0].contest_id, "abc400");
     assert_eq!(contests[0].duration_sec, 6000);
 
-    let r_low = client.normalize_rating(0.0).unwrap().unwrap();
-    let r_mid = client.normalize_rating(1200.0).unwrap().unwrap();
-    let r_high = client.normalize_rating(2400.0).unwrap().unwrap();
-    assert!(r_low < r_mid && r_mid < r_high);
+    assert!(!client.supports("normalizeRating").unwrap());
 
     let parsed = client
         .parse_problem_url("https://atcoder.jp/contests/abc350/tasks/abc350_d")
@@ -747,6 +748,158 @@ fn builtin_atcoder_end_to_end() {
     assert_eq!(parsed.contest_id.as_deref(), Some("abc350"));
     assert_eq!(parsed.problem_id, "abc350_d");
     assert_eq!(parsed.problem_index.as_deref(), Some("D"));
+}
+
+#[test]
+fn manifest_difficulty_rating_tiers_and_oj_metadata() {
+    // 1. Builtin Codeforces & AtCoder manifests have native [difficulty] and effective [rating].
+    let cf = PluginManifest::from_toml_str(include_str!("../plugins/codeforces/manifest.toml"))
+        .expect("codeforces manifest should parse");
+    let cf_diff = cf.difficulty.as_ref().expect("cf difficulty");
+    assert_eq!(cf_diff.kind, DifficultyKind::Rating);
+    assert_eq!(cf_diff.tiers.len(), 7);
+    assert_eq!(cf_diff.match_tier(-100).unwrap().color, "#808080");
+    assert_eq!(cf_diff.match_tier(1199).unwrap().color, "#808080");
+    assert_eq!(cf_diff.match_tier(1200).unwrap().color, "#008000");
+    assert_eq!(cf_diff.match_tier(1900).unwrap().color, "#aa00aa");
+    assert_eq!(cf_diff.match_tier(3200).unwrap().color, "#ff0000");
+    let cf_rating = cf
+        .effective_rating_spec()
+        .expect("cf should inherit rating from difficulty");
+    assert_eq!(cf_rating.tiers.len(), 7);
+    assert_eq!(cf.oj.as_ref().unwrap().slug_prefix.as_deref(), Some("cf"));
+
+    let ac = PluginManifest::from_toml_str(include_str!("../plugins/atcoder/manifest.toml"))
+        .expect("atcoder manifest should parse");
+    let ac_diff = ac.difficulty.as_ref().expect("atcoder difficulty");
+    assert_eq!(ac_diff.kind, DifficultyKind::Rating);
+    assert_eq!(ac_diff.tiers.len(), 8);
+    assert_eq!(ac_diff.match_tier(-50).unwrap().color, "#808080");
+    assert_eq!(ac_diff.match_tier(400).unwrap().color, "#804000");
+    assert_eq!(ac_diff.match_tier(2000).unwrap().color, "#c0c000");
+    assert_eq!(ac_diff.match_tier(2800).unwrap().color, "#ff0000");
+    assert_eq!(ac.effective_rating_spec().unwrap().tiers.len(), 8);
+
+    // 2. Discrete tiers plugin (e.g. Luogu) does NOT auto-derive [rating].
+    let luogu_toml = r##"
+id = "luogu"
+name = "洛谷"
+version = "1.0.0"
+capabilities = ["oj_source"]
+
+[oj]
+handle_placeholder = "输入 UID、用户名或主页链接"
+slug_prefix = "lg"
+
+[difficulty]
+kind = "tiers"
+
+[[difficulty.tiers]]
+value = 1
+label = "入门"
+label_en = "Beginner"
+color = "#fe4c61"
+priority = 800
+
+[[difficulty.tiers]]
+value = 5
+label = "提高+/省选-"
+label_en = "Medium+/Provincial-"
+color = "#3498db"
+priority = 2000
+"##;
+    let lg = PluginManifest::from_toml_str(luogu_toml).expect("luogu manifest");
+    assert_eq!(lg.difficulty.as_ref().unwrap().kind, DifficultyKind::Tiers);
+    assert_eq!(
+        lg.difficulty
+            .as_ref()
+            .unwrap()
+            .match_tier(5)
+            .unwrap()
+            .priority,
+        Some(2000)
+    );
+    assert!(lg.difficulty.as_ref().unwrap().match_tier(99).is_none());
+    assert!(lg.effective_rating_spec().is_none());
+    let meta = lg.oj_metadata();
+    assert_eq!(meta.plugin_id, "luogu");
+    assert_eq!(meta.oj.as_ref().unwrap().slug_prefix.as_deref(), Some("lg"));
+    assert!(meta.rating.is_none());
+
+    // 3. Tiers + explicit [rating] (e.g. NowCoder).
+    let nc_toml = r##"
+id = "nowcoder"
+name = "牛客竞赛"
+version = "1.0.0"
+capabilities = ["oj_source"]
+
+[difficulty]
+kind = "tiers"
+
+[[difficulty.tiers]]
+value = 1
+label = "1星"
+color = "#808080"
+priority = 900
+
+[rating]
+[[rating.tiers]]
+min = 0
+label = "灰"
+color = "#808080"
+
+[[rating.tiers]]
+min = 1200
+label = "绿"
+color = "#008000"
+"##;
+    let nc = PluginManifest::from_toml_str(nc_toml).expect("nowcoder manifest");
+    let nc_rating = nc.effective_rating_spec().expect("explicit rating");
+    assert_eq!(nc_rating.match_tier(1500).unwrap().color, "#008000");
+
+    // 4. Validation rejects invalid manifests.
+    let bad_tiers_no_priority = r##"
+id = "bad"
+name = "Bad"
+version = "0.1.0"
+[difficulty]
+kind = "tiers"
+[[difficulty.tiers]]
+value = 1
+label = "One"
+color = "#ffffff"
+"##;
+    assert!(PluginManifest::from_toml_str(bad_tiers_no_priority).is_err());
+
+    let bad_rating_unsorted = r##"
+id = "bad2"
+name = "Bad2"
+version = "0.1.0"
+[difficulty]
+kind = "rating"
+[[difficulty.tiers]]
+min = 1200
+label = "A"
+color = "#ffffff"
+[[difficulty.tiers]]
+min = 1000
+label = "B"
+color = "#000000"
+"##;
+    assert!(PluginManifest::from_toml_str(bad_rating_unsorted).is_err());
+
+    let bad_color = r##"
+id = "bad3"
+name = "Bad3"
+version = "0.1.0"
+[difficulty]
+kind = "rating"
+[[difficulty.tiers]]
+min = 0
+label = "A"
+color = "red"
+"##;
+    assert!(PluginManifest::from_toml_str(bad_color).is_err());
 }
 
 #[test]
@@ -3823,4 +3976,164 @@ name = "S1"
     .unwrap();
     let bad_url_check = crate::check_plugin_dir(&bad_url_dir);
     assert!(!bad_url_check.ok);
+}
+
+#[test]
+fn builtin_atcoder_and_codeforces_fetch_problem_parse_statements_and_samples() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let pm = PluginManager::new(tmp.path());
+
+    // 1. AtCoder fetchProblem
+    let atcoder_loaded = pm.load_plugin("atcoder").unwrap();
+    let atcoder_html = r#"<!doctype html><html><body>
+      <span class="h2">A - Past ABCs <a class="btn">Editorial</a></span>
+      <div id="task-statement">
+        <span class="lang-en">
+          <div class="part"><section><h3>Problem Statement</h3><p>Given <var>S</var>, check if <var>1 \le N \le 349</var>.</p></section></div>
+          <div class="part"><section><h3>Constraints</h3><ul><li><var>1 \le N \le 349</var></li></ul></section></div>
+          <div class="part"><section><h3>Input</h3><p>Input is given from Standard Input:</p><pre><var>T</var>
+<var>\mathrm{case}_1</var></pre></section></div>
+          <div class="part"><section><h3>Output</h3><p>Print <code>Yes</code> or <code>No</code>.</p></section></div>
+          <div class="part"><section><h3>Sample Input 1</h3><pre>ABC349</pre></section></div>
+          <div class="part"><section><h3>Sample Output 1</h3><pre>Yes</pre><p>349 is valid.</p></section></div>
+        </span>
+      </div>
+    </body></html>"#;
+    let atcoder_http = Arc::new(MockHttpClient::new(move |req: &HttpRequest| {
+        if req.url.contains("/contests/abc350/tasks/abc350_a") {
+            Ok(HttpResponse {
+                status: 200,
+                headers: BTreeMap::new(),
+                body: atcoder_html.to_string(),
+                body_base64: None,
+            })
+        } else if req.url.contains("problem-models.json") {
+            ok_json(r#"{"abc350_a":{"difficulty":42.4}}"#)
+        } else {
+            Ok(HttpResponse {
+                status: 404,
+                headers: BTreeMap::new(),
+                body: String::new(),
+                body_base64: None,
+            })
+        }
+    }));
+    let at_ctx = HostContext {
+        manifest: atcoder_loaded.info.manifest.clone(),
+        http_client: atcoder_http,
+        credentials: Arc::new(MemoryCredentialStore::new()),
+        kv: Arc::new(pm.kv_store("atcoder").unwrap()),
+        workspace: None,
+        workspace_writer: None,
+        limits: SandboxLimits::default(),
+    };
+    let at_client = OjPluginClient::new(&atcoder_loaded.entry_source, &at_ctx);
+    let at_detail = at_client
+        .fetch_problem(
+            &OjContext {
+                handle: String::new(),
+            },
+            "abc350_a",
+        )
+        .unwrap()
+        .expect("atcoder detail");
+    assert_eq!(at_detail.title, "Past ABCs");
+    assert_eq!(at_detail.raw_rating, Some(42.0));
+    let at_md = at_detail.statement_md.as_deref().unwrap();
+    assert!(at_md.contains("$S$"));
+    assert!(at_md.contains("## Constraints"));
+    assert!(at_md.contains("## Input"));
+    assert!(at_md.contains("> $T$"));
+    assert!(at_md.contains("> $\\mathrm{case}_1$"));
+    assert!(!at_md.contains("```\nT\n"));
+    assert!(at_md.contains("## Output"));
+    assert!(at_md.contains("349 is valid."));
+    assert_eq!(at_detail.samples.len(), 1);
+    assert_eq!(at_detail.samples[0].input, "ABC349");
+    assert_eq!(at_detail.samples[0].output, "Yes");
+
+    // 2. Codeforces fetchProblem (including `<div class="test-example-line">` + `$$$` math)
+    let cf_loaded = pm.load_plugin("codeforces").unwrap();
+    let cf_html = r#"<!doctype html><html><body>
+      <div class="problem-statement">
+        <div class="header"><div class="title">A. Cover in Water</div></div>
+        <div><p>Given <span class="tex-font-style-tt">s</span> of length $$$n$$$, compute $$$$$$a + b$$$$$$.</p><ul><li>Set $$$a_i := a_i \oplus a_{i+1}$$$$$$^{\text{*}}$$$.</li><li>Set $$$a_{i+1} := a_i \oplus a_{i+1}$$$.</li></ul><p>$$$^{\text{*}}$$$$$$\oplus$$$ denotes XOR.</p></div>
+        <div class="input-specification"><div class="section-title">Input</div><p>First line has $$$t$$$.</p></div>
+        <div class="output-specification"><div class="section-title">Output</div><p>Print the answer.</p></div>
+        <div class="sample-tests">
+          <div class="sample-test">
+            <div class="input"><pre><div class="test-example-line test-example-line-even">2</div><div class="test-example-line test-example-line-odd">3</div><div class="test-example-line test-example-line-odd">...</div></pre></div>
+            <div class="output"><pre>2
+0</pre></div>
+          </div>
+        </div>
+        <div class="note"><div class="section-title">Note</div><p>Example note.</p></div>
+      </div>
+      <span class="tag-box">greedy</span>
+      <span class="tag-box">*800</span>
+    </body></html>"#;
+    let cf_http = Arc::new(MockHttpClient::new(move |req: &HttpRequest| {
+        if req.url.contains("/problemset/problem/1900/A") {
+            Ok(HttpResponse {
+                status: 200,
+                headers: BTreeMap::new(),
+                body: cf_html.to_string(),
+                body_base64: None,
+            })
+        } else {
+            // Simulate Cloudflare 403 on other problems -> graceful None
+            Ok(HttpResponse {
+                status: 403,
+                headers: BTreeMap::new(),
+                body: "Just a moment...".to_string(),
+                body_base64: None,
+            })
+        }
+    }));
+    let cf_ctx = HostContext {
+        manifest: cf_loaded.info.manifest.clone(),
+        http_client: cf_http,
+        credentials: Arc::new(MemoryCredentialStore::new()),
+        kv: Arc::new(pm.kv_store("codeforces").unwrap()),
+        workspace: None,
+        workspace_writer: None,
+        limits: SandboxLimits::default(),
+    };
+    let cf_client = OjPluginClient::new(&cf_loaded.entry_source, &cf_ctx);
+    let cf_detail = cf_client
+        .fetch_problem(
+            &OjContext {
+                handle: String::new(),
+            },
+            "1900A",
+        )
+        .unwrap()
+        .expect("cf detail");
+    assert_eq!(cf_detail.title, "Cover in Water");
+    assert_eq!(cf_detail.raw_rating, Some(800.0));
+    assert_eq!(cf_detail.tags, vec!["greedy"]);
+    let cf_md = cf_detail.statement_md.as_deref().unwrap();
+    assert!(cf_md.contains("`s`"));
+    assert!(cf_md.contains("$n$"));
+    assert!(cf_md.contains("$$\na + b\n$$"));
+    assert!(cf_md.contains("$a_i := a_i \\oplus a_{i+1}$ $^{\\text{*}}$."));
+    assert!(cf_md.contains("$^{\\text{*}}$ $\\oplus$ denotes XOR."));
+    assert!(!cf_md.contains("$$\n^{\\text{*}}"));
+    assert!(cf_md.contains("## Input"));
+    assert!(cf_md.contains("## Output"));
+    assert!(cf_md.contains("## Notes"));
+    assert_eq!(cf_detail.samples.len(), 1);
+    assert_eq!(cf_detail.samples[0].input, "2\n3\n...");
+    assert_eq!(cf_detail.samples[0].output, "2\n0");
+
+    // 403 degrades gracefully to None
+    let blocked = cf_client
+        .fetch_problem(
+            &OjContext {
+                handle: String::new(),
+            },
+            "1900B",
+        )
+        .unwrap();
+    assert!(blocked.is_none());
 }

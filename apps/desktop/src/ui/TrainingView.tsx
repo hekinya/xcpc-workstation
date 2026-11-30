@@ -29,6 +29,7 @@ import { ContestsTab } from "./training/ContestsTab";
 import { EditorialsTab } from "./training/EditorialsTab";
 import { isEn, zhEn } from "./training/locale";
 import { ManualLogModal } from "./training/ManualLogModal";
+import { parseJsonOpt, type OjMetaSpec } from "./training/difficulty";
 import type { OnboardingOjSource } from "./training/OnboardingEmptyState";
 import { OverviewTab } from "./training/OverviewTab";
 import { ProblemSheetsPane } from "./training/ProblemSheetsPane";
@@ -62,6 +63,7 @@ import { SkillTreePane } from "./training/SkillTreePane";
 import { SubmissionsTab } from "./training/SubmissionsTab";
 import {
   DEFAULT_EDITORIAL_FILTER,
+  registerPlatformDisplayNames,
   DEFAULT_SUBMISSIONS_FILTER,
   drilldownFromBucket,
   drilldownFromTag,
@@ -193,17 +195,25 @@ export function TrainingView(props: TrainingViewProps) {
   const loadOjSources = () => {
     try {
       if (props.fetchOjSources) {
-        ojSources.set(props.fetchOjSources());
+        const sources = props.fetchOjSources();
+        registerPlatformDisplayNames(sources);
+        ojSources.set(sources);
         return;
       }
       const ov = refreshPluginsOverview(false);
       const sources: OnboardingOjSource[] = (ov.plugins ?? [])
         .filter((p) => p.enabled && p.capabilities.includes("oj_source"))
-        .map((p) => ({
-          id: p.id,
-          name: p.name,
-          handle: (p.handle ?? "").trim(),
-        }));
+        .map((p) => {
+          const oj = parseJsonOpt<OjMetaSpec>(p.ojJson);
+          return {
+            id: p.id,
+            name: p.name,
+            handle: (p.handle ?? "").trim(),
+            handlePlaceholder: oj?.handle_placeholder ?? null,
+            handlePlaceholderEn: oj?.handle_placeholder_en ?? null,
+          };
+        });
+      registerPlatformDisplayNames(sources);
       ojSources.set(sources);
     } catch {
       // Ignore in headless tests without plugin overview.
@@ -348,6 +358,7 @@ export function TrainingView(props: TrainingViewProps) {
         maxRating: f.maxRating,
         tag: f.tag || null,
         search: f.search.trim() || null,
+        sortBy: f.sortBy === "submitted_at" ? null : f.sortBy,
         limit: PAGE_LIMIT,
         offset: subOffset(),
       });

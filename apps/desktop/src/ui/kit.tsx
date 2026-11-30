@@ -6,7 +6,15 @@ import { cleanup, colorScheme, effect, keymap, signal, Text, View, type JSX, typ
 import { Tooltip } from "nsh/base";
 import { colorTransition, indicatorTransition, opacityTransition, pressActiveStyle, pressTransition } from "./tokens";
 import { cardShadow, popoverShadow, tierColor, tierSoft, windowActive } from "./theme";
-import { ratingTier } from "./logic";
+import { type TierName } from "./logic";
+import { locale } from "./i18n";
+import {
+  hexToSoftBg,
+  readableNativeColor,
+  resolveNativeDifficulty,
+  type OjPlatformMetadata,
+} from "./training/difficulty";
+import { ojPlatformsMetadataMap } from "./training/difficultyState";
 import { Icon, type IconName, type IconSize, type IconTone } from "./Icon";
 import { CONTROL, FONT_SIZE, FONT_WEIGHT, inner, RADIUS, SPACE, type ControlSize } from "./tokens";
 
@@ -377,9 +385,38 @@ export function IconBtn(props: {
   );
 }
 
-/** A rating in its tier's color (§3.3), `tabular-nums`; an unrated problem keeps the slot, empty. */
-export function RatingBadge(props: { rating: number | null | undefined }) {
-  const tier = () => ratingTier(props.rating);
+/** A native difficulty / rating badge (§3.3 / Phase 8E), `tabular-nums`; an unrated problem keeps the slot, empty. */
+export function RatingBadge(props: {
+  rating?: number | null;
+  platform?: string | null;
+  label?: string | null;
+  labelEn?: string | null;
+  color?: string | null;
+  metadataByPlatform?: ReadonlyMap<string, OjPlatformMetadata>;
+  overridden?: boolean;
+}) {
+  const isDark = () => colorScheme() === "dark";
+  const isEn = () => locale() === "en";
+  const resolved = () =>
+    resolveNativeDifficulty({
+      rating: props.rating,
+      platform: props.platform,
+      label: props.label,
+      labelEn: props.labelEn,
+      color: props.color,
+      metadataByPlatform: props.metadataByPlatform ?? ojPlatformsMetadataMap(),
+      isEn: isEn(),
+    });
+  const bg = () => {
+    const r = resolved();
+    if (!r) return "transparent";
+    return r.isNativeColor ? hexToSoftBg(r.color, isDark()) : tierSoft(r.color as TierName);
+  };
+  const fg = () => {
+    const r = resolved();
+    if (!r) return tierColor("unrated");
+    return r.isNativeColor ? readableNativeColor(r.color, isDark()) : tierColor(r.color as TierName);
+  };
   return (
     <View
       style={{
@@ -388,14 +425,33 @@ export function RatingBadge(props: { rating: number | null | undefined }) {
         paddingLeft: SPACE[6],
         paddingRight: SPACE[6],
         borderRadius: RADIUS.xs,
+        flexDirection: "row",
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: props.rating == null ? "transparent" : tierSoft(tier()),
+        gap: SPACE[4],
+        backgroundColor: bg(),
       }}
     >
-      <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"], color: tierColor(tier()) }}>
-        {props.rating == null ? "" : String(props.rating)}
+      <Text
+        style={{
+          fontSize: FONT_SIZE.micro,
+          fontWeight: FONT_WEIGHT.semibold,
+          fontVariant: ["tabular-nums"],
+          color: fg(),
+        }}
+      >
+        {resolved()?.text ?? ""}
       </Text>
+      {props.overridden ? (
+        <View
+          style={{
+            width: 4,
+            height: 4,
+            borderRadius: RADIUS.full,
+            backgroundColor: fg(),
+          }}
+        />
+      ) : null}
     </View>
   );
 }
@@ -455,23 +511,54 @@ export function Lock(props: { closed: boolean; size?: IconSize }) {
  * A segmented control of equal-width items with a sliding indicator (150 ms, §8):
  * the active item changes in the frame of the press.
  */
+function estimateSegmentedItemWidth(label: string): number {
+  let textPx = 0;
+  for (const ch of label) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code >= 0x2e80) {
+      textPx += 13;
+    } else if (code >= 65 && code <= 90) {
+      textPx += 8.6;
+    } else {
+      textPx += 7.4;
+    }
+  }
+  return Math.max(48, Math.ceil(textPx) + SPACE[20]);
+}
+
 export function Segmented<T extends string>(props: {
   items: readonly { value: T; label: string; keys?: string; testID?: string; dot?: boolean }[];
   value: T;
   onChange: (value: T) => void;
   itemWidth?: number;
+  /** Size each segment to its label width instead of forcing a uniform fixed slot width. */
+  autoWidth?: boolean;
   underline?: boolean;
   centered?: boolean;
   disabled?: boolean;
 }) {
-  const w = props.itemWidth ?? 56;
+  const fixedW = props.itemWidth ?? 56;
+  const itemWidths = () =>
+    props.autoWidth ? props.items.map((i) => estimateSegmentedItemWidth(i.label)) : props.items.map(() => fixedW);
   const index = () => Math.max(0, props.items.findIndex((i) => i.value === props.value));
+  const indicatorOffset = () => {
+    const widths = itemWidths();
+    const idx = index();
+    let offset = 0;
+    for (let i = 0; i < idx && i < widths.length; i++) offset += widths[i];
+    return offset;
+  };
+  const indicatorWidth = () => {
+    const widths = itemWidths();
+    return widths[index()] ?? fixedW;
+  };
+  const totalWidth = () => itemWidths().reduce((acc, v) => acc + v, 0);
   const trackStyle = (): ViewStyle =>
     props.underline
       ? { flexDirection: "row", alignSelf: "stretch", alignItems: "stretch", opacity: props.disabled ? 0.5 : 1 }
       : {
           flexDirection: "row",
-          width: props.items.length * w + SPACE[2] * 2 + 2,
+          width: totalWidth() + SPACE[2] * 2 + 2,
           flexShrink: 0,
           ...(props.centered ? { alignSelf: "center" } : {}),
           height: CONTROL.md,
@@ -487,11 +574,11 @@ export function Segmented<T extends string>(props: {
       <View
         style={{
           position: "absolute",
-          width: w,
+          width: indicatorWidth(),
           ...(props.underline
             ? { left: 0, bottom: 0, height: 2, borderRadius: 1 } // token-exempt: 2px underline tab indicator
             : { left: SPACE[2], top: SPACE[2], bottom: SPACE[2], borderRadius: inner(RADIUS.md, SPACE[2]), boxShadow: cardShadow() }),
-          transform: `translateX(${index() * w}px)`,
+          transform: `translateX(${indicatorOffset()}px)`,
           ...indicatorTransition(),
         }}
         class={
@@ -507,6 +594,7 @@ export function Segmented<T extends string>(props: {
       <Each of={props.items} key={(i) => i.value}>
         {(item) => {
           const active = () => item().value === props.value;
+          const slotWidth = () => (props.autoWidth ? estimateSegmentedItemWidth(item().label) : fixedW);
           return (
             <View
               testID={item().testID}
@@ -527,7 +615,8 @@ export function Segmented<T extends string>(props: {
                         : `hover:bg-background/60 active:bg-accent/60 rounded-[6px] ${FOCUS_RING}`
               }
               style={{
-                width: w,
+                width: slotWidth(),
+                ...(props.underline ? { marginTop: SPACE[6], marginBottom: SPACE[6] } : {}),
                 alignItems: "center",
                 justifyContent: "center",
                 ...colorTransition(),

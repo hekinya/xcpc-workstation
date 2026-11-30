@@ -2,12 +2,15 @@
 // 3pt vertical tier color strip along the Y-axis (§7), clean round Y-axis ticks covering 3000+,
 // intermediate X-axis date ticks, and tier-segmented polyline with dot shown only on hover/pin.
 
-import { Canvas, computed, effect, signal, Text, View } from "nsh";
+import { Canvas, colorScheme, computed, effect, signal, Text, View } from "nsh";
 import { t } from "../i18n";
 import { Segmented, TruncText } from "../kit";
 import { SectionEmpty } from "../layout";
 import { ratingTier } from "../logic";
 import { cardShadow, tierColor, token, type Tier } from "../theme";
+import { matchRatingTier, readableNativeColor } from "./difficulty";
+import { ojPlatformsMetadataMap } from "./difficultyState";
+import { isEn } from "./locale";
 import {
   niceRatingTicks,
   niceXTickIndices,
@@ -64,6 +67,53 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
   const activeSeries = computed(() => {
     const list = props.series;
     return list.find((s) => s.platform === selectedPlatform()) ?? list[0];
+  });
+
+  const activePlatformKey = computed(() => (activeSeries()?.platform ?? "").trim().toLowerCase());
+  const activeRatingSpec = computed(() => ojPlatformsMetadataMap().get(activePlatformKey())?.rating ?? null);
+
+  const colorForRating = (r: number): string => {
+    const spec = activeRatingSpec();
+    const dark = colorScheme() === "dark";
+    if (spec && spec.tiers.length > 0) {
+      const tier = matchRatingTier(spec, r);
+      if (tier?.color) return readableNativeColor(tier.color, dark);
+    }
+    if (activePlatformKey() === "codeforces") {
+      return tierColor(ratingTier(r));
+    }
+    return token("primary");
+  };
+
+  const activeThresholds = computed<number[]>(() => {
+    const spec = activeRatingSpec();
+    if (spec && spec.tiers.length > 0) {
+      return [...spec.tiers]
+        .map((t) => t.min)
+        .filter((v) => v > 0)
+        .sort((a, b) => a - b);
+    }
+    if (activePlatformKey() === "codeforces") {
+      return [...TIER_THRESHOLDS];
+    }
+    return [];
+  });
+
+  const activeStripRanges = computed<{ min: number; max: number; color: string }[]>(() => {
+    const spec = activeRatingSpec();
+    const dark = colorScheme() === "dark";
+    if (spec && spec.tiers.length > 0) {
+      const sorted = [...spec.tiers].sort((a, b) => a.min - b.min);
+      return sorted.map((tier, idx) => ({
+        min: tier.min,
+        max: idx + 1 < sorted.length ? sorted[idx + 1].min : Math.max(tier.min + 1500, 5000),
+        color: readableNativeColor(tier.color, dark),
+      }));
+    }
+    if (activePlatformKey() === "codeforces") {
+      return TIER_STRIP_RANGES.map((b) => ({ min: b.min, max: b.max, color: tierColor(b.tier) }));
+    }
+    return [];
   });
 
   const points = computed<readonly RatingPoint[]>(() => activeSeries()?.points ?? []);
@@ -128,7 +178,7 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
   const platformItems = computed(() =>
     props.series.map((s) => ({
       value: s.platform,
-      label: platformDisplayName(s.platform),
+      label: platformDisplayName(s.platform, isEn()),
       testID: `rating-platform-${s.platform}`,
     })),
   );
@@ -159,7 +209,7 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
               hoveredIdx.set(undefined);
               pinnedIdx.set(undefined);
             }}
-            itemWidth={82}
+            autoWidth
           />
         </If>
       </View>
@@ -211,17 +261,18 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
             }
 
             // 3pt vertical tier color strip along the left edge of the Y-axis (§7)
-            for (const band of TIER_STRIP_RANGES) {
+            for (const band of activeStripRanges()) {
               const bLo = Math.max(minY, band.min);
               const bHi = Math.min(maxY, band.max);
               if (bHi <= bLo) continue;
               const yTop = yOfRating(bHi, minY, maxY);
               const yBot = yOfRating(bLo, minY, maxY);
-              cx.fillStyle = tierColor(band.tier);
+              cx.fillStyle = band.color;
               cx.fillRect(PAD_L - 3, yTop, 3, Math.max(0, yBot - yTop));
             }
 
             // Tier-colored segmented polyline (§7: rating color lives on the curve, not background bands)
+            const thresholds = activeThresholds();
             if (pts.length > 0) {
               cx.lineWidth = 2;
               cx.lineJoin = "round";
@@ -235,7 +286,7 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
                 const hiR = Math.max(r0, r1);
                 const splits: number[] = [0];
                 if (r1 !== r0) {
-                  for (const th of TIER_THRESHOLDS) {
+                  for (const th of thresholds) {
                     if (th > loR && th < hiR) {
                       splits.push((th - r0) / (r1 - r0));
                     }
@@ -249,7 +300,7 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
                   const rA = r0 + (r1 - r0) * tA;
                   const rB = r0 + (r1 - r0) * tB;
                   const rMid = (rA + rB) / 2;
-                  cx.strokeStyle = tierColor(ratingTier(rMid));
+                  cx.strokeStyle = colorForRating(rMid);
                   cx.beginPath();
                   cx.moveTo(x0 + (x1 - x0) * tA, yOfRating(rA, minY, maxY));
                   cx.lineTo(x0 + (x1 - x0) * tB, yOfRating(rB, minY, maxY));
@@ -271,7 +322,7 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
                 cx.lineTo(x, PAD_T + plotH);
                 cx.stroke();
 
-                cx.fillStyle = tierColor(ratingTier(p.rating_after));
+                cx.fillStyle = colorForRating(p.rating_after);
                 cx.beginPath();
                 cx.arc(x, y, 4.5, 0, Math.PI * 2);
                 cx.fill();
@@ -326,7 +377,7 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
                       fontSize: FONT_SIZE.caption,
                       fontWeight: FONT_WEIGHT.semibold,
                       fontVariant: ["tabular-nums"],
-                      color: tierColor(ratingTier(pt().rating_after)),
+                      color: colorForRating(pt().rating_after),
                     }}
                   >
                     {String(pt().rating_after)}

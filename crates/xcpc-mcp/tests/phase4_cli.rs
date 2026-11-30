@@ -2605,3 +2605,126 @@ fn phase8_mcp_training_progression_and_set_skill_status() {
     );
     assert_eq!(mcp_err_code(&ro_upsert), "read_only");
 }
+
+#[test]
+fn phase8e_cli_and_mcp_difficulty_priorities_and_oj_metadata() {
+    let ws = setup_workspace();
+    let data_dir = tempfile::tempdir().unwrap();
+
+    // 1. CLI: xcpc training priority platforms --json
+    let out = run_xcpc(
+        None,
+        data_dir.path(),
+        &["training", "priority", "platforms", "--json"],
+    );
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let plats = parse_json_stdout(&out);
+    assert_eq!(plats["ok"], true);
+    let cf = plats["platforms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["plugin_id"] == "codeforces")
+        .expect("codeforces metadata");
+    assert_eq!(cf["difficulty"]["kind"], "rating");
+    assert_eq!(cf["oj"]["slug_prefix"], "cf");
+
+    // 2. CLI: set-platform / reset-platform
+    let set_p = run_xcpc(
+        None,
+        data_dir.path(),
+        &[
+            "training",
+            "priority",
+            "set-platform",
+            "atcoder",
+            "--offset",
+            "200",
+            "--json",
+        ],
+    );
+    assert!(set_p.status.success());
+    let set_p_json = parse_json_stdout(&set_p);
+    assert_eq!(set_p_json["priority"]["offset"], 200);
+
+    // 3. CLI: set / list / reset per-problem override
+    let set_prob = run_xcpc(
+        None,
+        data_dir.path(),
+        &[
+            "training",
+            "priority",
+            "set",
+            "codeforces",
+            "1999A",
+            "2400",
+            "--json",
+        ],
+    );
+    assert!(set_prob.status.success());
+
+    let list_prob = run_xcpc(
+        None,
+        data_dir.path(),
+        &[
+            "training",
+            "priority",
+            "list",
+            "--platform",
+            "codeforces",
+            "--json",
+        ],
+    );
+    assert!(list_prob.status.success());
+    let list_json = parse_json_stdout(&list_prob);
+    assert_eq!(list_json["count"], 1);
+    assert_eq!(list_json["items"][0]["priority"], 2400);
+
+    // 4. MCP tools: read + write + read-only guard
+    let mut client = Phase4McpClient::spawn(ws.path(), data_dir.path(), false);
+    let meta = client.call_tool("get_oj_platforms_metadata", serde_json::json!({}));
+    assert_ne!(meta["isError"], true, "{meta}");
+    assert!(meta["structuredContent"]["count"].as_u64().unwrap() >= 2);
+
+    let prios = client.call_tool("list_difficulty_priorities", serde_json::json!({}));
+    assert_ne!(prios["isError"], true, "{prios}");
+    assert_eq!(
+        prios["structuredContent"]["platform_overrides"]["atcoder"]["offset"],
+        200
+    );
+    assert_eq!(
+        prios["structuredContent"]["problem_overrides"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    let mcp_set_plat = client.call_tool(
+        "set_platform_difficulty_priority",
+        serde_json::json!({ "platform": "luogu", "tiers": { "5": 2150 } }),
+    );
+    assert_ne!(mcp_set_plat["isError"], true, "{mcp_set_plat}");
+
+    let mcp_reset_prob = client.call_tool(
+        "reset_problem_priority_override",
+        serde_json::json!({ "platform": "codeforces", "problem_key": "1999A" }),
+    );
+    assert_ne!(mcp_reset_prob["isError"], true, "{mcp_reset_prob}");
+    assert_eq!(mcp_reset_prob["structuredContent"]["removed"], true);
+    drop(client);
+
+    // Read-only MCP blocks writes.
+    let mut ro = Phase4McpClient::spawn(ws.path(), data_dir.path(), true);
+    let ro_meta = ro.call_tool("get_oj_platforms_metadata", serde_json::json!({}));
+    assert_ne!(ro_meta["isError"], true, "{ro_meta}");
+    let ro_set = ro.call_tool(
+        "set_problem_priority_override",
+        serde_json::json!({ "platform": "codeforces", "problem_key": "1999A", "priority": 2500 }),
+    );
+    assert_eq!(mcp_err_code(&ro_set), "read_only");
+}

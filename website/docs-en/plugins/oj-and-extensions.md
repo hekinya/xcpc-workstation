@@ -32,6 +32,32 @@ capabilities = ["oj_source", "credentials"]
 domains = ["api.example-oj.org", "example-oj.org"]
 workspace_read = false
 
+[oj]
+handle_placeholder = "输入用户名或个人主页链接"
+handle_placeholder_en = "Enter handle or profile URL"
+slug_prefix = "ex"
+
+[difficulty]
+kind = "rating"
+
+[[difficulty.tiers]]
+min = 0
+label = "灰"
+label_en = "Gray"
+color = "#808080"
+
+[[difficulty.tiers]]
+min = 1200
+label = "绿"
+label_en = "Green"
+color = "#008000"
+
+[[difficulty.tiers]]
+min = 1600
+label = "蓝"
+label_en = "Blue"
+color = "#0000ff"
+
 [[credentials]]
 key = "api_token"
 label = "API Token"
@@ -40,6 +66,8 @@ secret = true
 required = false
 placeholder = "Paste token from platform account settings"
 ```
+
+> For platforms with discrete difficulty tiers (such as 1–7 tiers or 1–5 stars), set `[difficulty].kind = "tiers"` and specify `value` (matching the integer `raw_rating` reported by the plugin), `label`, `label_en`, `color`, and default sorting `priority` for each tier. If a platform also has a separate continuous account rating scale, declare `[rating]` alongside `[difficulty]` (when `[rating]` is omitted and `[difficulty].kind == "rating"`, the host automatically reuses `[difficulty]`).
 
 #### `index.js`
 
@@ -60,13 +88,6 @@ function apiGet(path) {
     throw new Error(`Example OJ HTTP ${res.status} for ${path}`);
   }
   return JSON.parse(res.body);
-}
-
-function normalizeRating(raw) {
-  if (raw == null || typeof raw !== "number" || !Number.isFinite(raw)) {
-    return null;
-  }
-  return Math.round(raw);
 }
 
 function verify(ctx) {
@@ -133,7 +154,6 @@ function syncSubmissions(ctx, cursor) {
       problem_title: String(row.problemTitle || row.problemKey),
       problem_url: row.problemUrl ? String(row.problemUrl) : null,
       raw_rating: rawRating,
-      normalized_rating: normalizeRating(rawRating),
       tags: Array.isArray(row.tags) ? row.tags.map(String) : [],
       verdict: row.verdict === "OK" ? "AC" : String(row.verdict || "OTHER"),
       language: row.language ? String(row.language) : null,
@@ -177,27 +197,38 @@ module.exports = {
   syncSummary,
   syncSubmissions,
   fetchContests,
-  normalizeRating,
   parseProblemUrl,
 };
 ```
 
 > See the built-in `crates/xcpc-plugin/plugins/codeforces/index.js` and `atcoder/index.js` for production examples of paginated retry, `TESTING`-verdict cursor protection, and HTML parsing.
 
+### Native Difficulty, Rating Scales & Three-Tier Priority (`[difficulty]` / `[rating]` / `[oj]`)
+
+Starting with `@xcpc-workstation/plugin-sdk` `v0.4.0`, cross-platform difficulty conversion (`normalizeRating`) is removed in favor of **decoupling native display from comparison priority**:
+
+- **`[difficulty]` (problem difficulty scale)**: Supports `kind = "rating"` (continuous numeric thresholds with strictly ascending `min`, fields `{ min, label, label_en?, color, priority? }`) and `kind = "tiers"` (discrete integer tiers matched by `value == raw_rating`, fields `{ value, label, label_en?, color, priority }`).
+- **`[rating]` (account/contest rating scale, optional)**: Uses `tiers = [{ min, label, label_en?, color }]`. When omitted and `[difficulty].kind == "rating"`, the host automatically reuses `[difficulty]`.
+- **`[oj]` (platform UX metadata, optional)**:
+  - `handle_placeholder` / `handle_placeholder_en`: Placeholder text for the account handle input field;
+  - `short_name`: Optional short platform label (e.g. `"QOJ"`) used in training dashboards, filter pills, and chart tabs (falls back to manifest `name`).
+  - `slug_prefix`: Short slug prefix (`1..=16` lowercase ASCII letters, digits, or `-`) used when generating suggested problem IDs from URLs (falls back to plugin ID when omitted).
+  - `[oj.web_login]` (optional): Declares desktop WebView sign-in (`login_url`, optional `origin`, `check_js`, `extract_handle_js`). Once signed in, `host.session.isLoggedIn()` returns `true` and same-origin `host.http.fetch` requests without an explicit `Cookie` header are transparently proxied through the desktop WebView (preserving `HttpOnly` and session cookies); manual Cookie remains available as a CLI/advanced fallback.
+- **Three-tier z-index priority**: Cross-platform submission sorting and heatmap difficulty stacking resolve `effective_priority` in strict order: **1. per-problem override (`<dataDir>/oj_sync.db`) → 2. platform-level user override (`<dataDir>/sync_config.json`) → 3. plugin `[difficulty]` default**. The UI always renders native labels and colors and never displays synthetic converted ratings.
+
 ### `oj_source` Hook Contract Reference
 
-`xcpc plugin check` requires every `oj_source` plugin to export `normalizeRating` plus at least one of `syncSummary` or `syncAccount`. All other hooks are optional and detected dynamically by the host:
+`xcpc plugin check` requires every `oj_source` plugin to export at least one of `syncSummary` or `syncAccount`. All other hooks are optional and detected dynamically by the host:
 
 | Exported Function | Arguments | Return Shape | Purpose |
 | :--- | :--- | :--- | :--- |
-| `verify` | `ctx: { handle: string }` | `{ ok: boolean, handle?: string, message?: string }` | Verify that a handle exists and credentials are valid. |
+| `verify` | `ctx: { handle: string }` | `{ ok: boolean, handle?: string, message?: string }` | Verify that a handle exists and credentials are valid. When `ok: true` includes a normalized `handle` (e.g. a UID extracted from a profile URL), the desktop app persists it automatically. |
 | `syncAccount` | `ctx: { handle: string }` | `{ handle, rating?, max_rating?, rank?, rating_history: OjRatingChange[] }` | Sync account rank and full rating history; `OjRatingChange = { contest_id, contest_name, rating_before, rating_after, rank?, at }` (`at` in Unix seconds). |
 | `syncSummary` | `ctx: { handle: string }` | `{ handle, solved_count, submission_count?, rating?, max_rating?, rank?, solved_problem_keys? }` | Lightweight summary sync (useful for platforms without paginated submission APIs). |
-| `syncSubmissions` | `ctx: { handle: string }, cursor: string \| null` | `{ submissions: OjSubmission[], next_cursor?: string \| null }` | Incremental submission sync; `OjSubmission` fields: `submission_id`, `handle`, `contest_id?`, `problem_index?`, `problem_key`, `problem_title`, `problem_url?`, `raw_rating?`, `normalized_rating?`, `tags?`, `verdict` (`"AC" \| "WA" \| "TLE" \| "MLE" \| "RE" \| "CE" \| "PE" \| "OTHER"`), `language?`, `submitted_at` (Unix seconds). |
+| `syncSubmissions` | `ctx: { handle: string }, cursor: string \| null` | `{ submissions: OjSubmission[], next_cursor?: string \| null }` | Incremental submission sync; `OjSubmission` fields: `submission_id`, `handle`, `contest_id?`, `problem_index?`, `problem_key`, `problem_title`, `problem_url?`, `raw_rating?` (platform-native rating or discrete tier integer), `tags?`, `verdict` (`"AC" \| "WA" \| "TLE" \| "MLE" \| "RE" \| "CE" \| "PE" \| "OTHER"`), `language?`, `submitted_at` (Unix seconds). |
 | `fetchContests` | `ctx: { handle: string }` | `OjContest[]` | Return upcoming or active contests; `OjContest = { contest_id, name, start_time, duration_sec, format?, url? }` (timestamps in seconds). |
-| `normalizeRating` | `raw: number` | `number \| null` | Map platform-specific difficulty/rating to the normalized scale (`null` if unrated). |
 | `parseProblemUrl` | `url: string` | `{ platform, problem_id, contest_id?, problem_index?, url } \| null` | Extract platform and problem ID from a URL. |
-| `fetchProblem` | `ctx: { handle: string }, id: string` | `{ problem_id, title, url?, raw_rating?, normalized_rating?, tags?, statement_md?, samples? } \| null` | Optional: fetch problem metadata and samples by ID. |
+| `fetchProblem` | `ctx: { handle: string }, id: string` | `{ problem_id, title, url?, raw_rating?, tags?, statement_md?, samples? } \| null` | Optional: fetch problem metadata and samples by ID (`raw_rating` reports the platform-native difficulty value). |
 
 ### Testing & Trusting Locally
 

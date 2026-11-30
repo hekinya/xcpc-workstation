@@ -13,6 +13,7 @@ mod snippets;
 pub mod state;
 pub mod theme_config;
 pub mod types;
+pub mod web_session;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -28,6 +29,7 @@ pub use crate::theme_config::{
     load_theme_overrides,
 };
 pub use crate::types::*;
+pub use crate::web_session::{DesktopWebSessionBridge, WebFetchRequestJs};
 
 /// Pure-Rust application controller owning the shared [`State`] and render generation counter.
 ///
@@ -1193,6 +1195,14 @@ impl AppController {
         self.state.set_plugin_enabled(&id, enabled)
     }
 
+    pub fn set_plugin_web_logged_in(&self, id: String, logged_in: bool) -> ActionResult {
+        self.state.set_plugin_web_logged_in(&id, logged_in)
+    }
+
+    pub fn enable_web_session_bridge(&self) {
+        self.state.enable_web_session_bridge();
+    }
+
     /// Explicitly trusts a plugin awaiting permission confirmation (`pendingTrust = false`).
     pub fn trust_plugin(&self, id: String) -> ActionResult {
         self.state.trust_plugin(&id)
@@ -1336,6 +1346,58 @@ impl AppController {
     /// `library_problem_id` from the open workspace.
     pub fn training_submissions(&self, query: TrainingSubmissionsQueryJs) -> JsonReportResultJs {
         self.state.training_submissions(query)
+    }
+
+    /// Returns JSON metadata for all discovered `oj_source` plugins (`[difficulty]`, `[rating]`,
+    /// `[oj]`) combined with the user's platform-level `difficulty_priorities`.
+    pub fn oj_platforms_metadata(&self) -> JsonReportResultJs {
+        self.state.oj_platforms_metadata()
+    }
+
+    /// Returns JSON `{ "platforms": { ... } }` from `sync_config.json` `difficulty_priorities`.
+    pub fn get_platform_difficulty_priorities(&self) -> JsonReportResultJs {
+        self.state.get_platform_difficulty_priorities()
+    }
+
+    /// Updates a platform's default difficulty priority override in `<dataDir>/sync_config.json`.
+    pub fn set_platform_difficulty_priority(
+        &self,
+        platform: String,
+        priority_json: String,
+    ) -> ActionResult {
+        self.state
+            .set_platform_difficulty_priority(&platform, &priority_json)
+    }
+
+    /// Resets a platform's difficulty priority override in `<dataDir>/sync_config.json`.
+    pub fn reset_platform_difficulty_priority(&self, platform: String) -> ActionResult {
+        self.state.reset_platform_difficulty_priority(&platform)
+    }
+
+    /// Lists per-problem priority overrides stored in `<dataDir>/oj_sync.db`.
+    pub fn list_problem_priority_overrides(&self, platform: Option<String>) -> JsonReportResultJs {
+        self.state.list_problem_priority_overrides(platform)
+    }
+
+    /// Sets a per-problem priority override in `<dataDir>/oj_sync.db`.
+    pub fn set_problem_priority_override(
+        &self,
+        platform: String,
+        problem_key: String,
+        priority: i64,
+    ) -> ActionResult {
+        self.state
+            .set_problem_priority_override(&platform, &problem_key, priority)
+    }
+
+    /// Deletes a per-problem priority override from `<dataDir>/oj_sync.db`.
+    pub fn reset_problem_priority_override(
+        &self,
+        platform: String,
+        problem_key: String,
+    ) -> ActionResult {
+        self.state
+            .reset_problem_priority_override(&platform, &problem_key)
     }
 
     /// Ingests an external OJ problem (by URL or `(platform, problemKey)`) into the open

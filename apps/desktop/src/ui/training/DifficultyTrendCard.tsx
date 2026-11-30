@@ -2,7 +2,7 @@
 // built on nsh-o11y <TimeSeriesChart>. Matches bottom numeric label colors to legend colors
 // (P90 primary blue, P75 chart-2 green).
 
-import { computed, signal, Text, View } from "nsh";
+import { colorScheme, computed, effect, signal, Text, View } from "nsh";
 import {
   TimeSeriesChart,
   type ArrayData,
@@ -10,10 +10,16 @@ import {
   type SeriesOptions,
 } from "nsh-o11y";
 import { t } from "../i18n";
+import { Segmented, TruncText } from "../kit";
 import { SectionEmpty } from "../layout";
 import { cardShadow, token } from "../theme";
-import { zhEn } from "./locale";
-import type { DifficultyTrendPoint } from "./types";
+import { localizedTierLabel, readableNativeColor } from "./difficulty";
+import { isEn, zhEn } from "./locale";
+import {
+  platformDisplayName,
+  type DifficultyTrendPoint,
+  type PlatformDifficultyStats,
+} from "./types";
 
 import { FONT_SIZE, FONT_WEIGHT, RADIUS, SPACE } from "../tokens";
 const CHART_H = 210;
@@ -64,14 +70,14 @@ function periodToMonthKey(period: string): string {
 function aggregateMonthly(points: readonly DifficultyTrendPoint[]): DifficultyTrendPoint[] {
   const buckets = new Map<
     string,
-    { p75Sum: number; p75W: number; p90Sum: number; p90W: number; ac: number; totalAc: number }
+    { p75Sum: number; p75W: number; p90Sum: number; p90W: number; medSum: number; medW: number; ac: number; totalAc: number }
   >();
   for (const p of points) {
-    if (p.p75 == null && p.p90 == null) continue;
+    if (p.p75 == null && p.p90 == null && p.median == null) continue;
     const key = periodToMonthKey(p.period);
     let b = buckets.get(key);
     if (!b) {
-      b = { p75Sum: 0, p75W: 0, p90Sum: 0, p90W: 0, ac: 0, totalAc: 0 };
+      b = { p75Sum: 0, p75W: 0, p90Sum: 0, p90W: 0, medSum: 0, medW: 0, ac: 0, totalAc: 0 };
       buckets.set(key, b);
     }
     const w = Math.max(1, p.rated_ac_count);
@@ -83,6 +89,10 @@ function aggregateMonthly(points: readonly DifficultyTrendPoint[]): DifficultyTr
       b.p90Sum += p.p90 * w;
       b.p90W += w;
     }
+    if (p.median != null) {
+      b.medSum += p.median * w;
+      b.medW += w;
+    }
     b.ac += p.rated_ac_count;
     b.totalAc += p.ac_count;
   }
@@ -92,6 +102,7 @@ function aggregateMonthly(points: readonly DifficultyTrendPoint[]): DifficultyTr
       period,
       p75: b.p75W > 0 ? Math.round(b.p75Sum / b.p75W) : null,
       p90: b.p90W > 0 ? Math.round(b.p90Sum / b.p90W) : null,
+      median: b.medW > 0 ? Math.round(b.medSum / b.medW) : null,
       ac_count: b.totalAc,
       rated_ac_count: b.ac,
     }));
@@ -114,10 +125,50 @@ function smooth3(values: readonly (number | null | undefined)[]): number[] {
   });
 }
 
-export function DifficultyTrendCard(props: { points: readonly DifficultyTrendPoint[] }) {
+export function DifficultyTrendCard(props: {
+  points: readonly DifficultyTrendPoint[];
+  platformDifficulty?: readonly PlatformDifficultyStats[];
+}) {
   const hoveredIdx = signal<number | undefined>(undefined);
+  const selectedPlatform = signal<string>("");
 
-  const ratedPoints = computed(() => aggregateMonthly(props.points));
+  const platforms = computed(() => props.platformDifficulty ?? []);
+
+  effect(() => {
+    const list = platforms();
+    if (list.length === 0) return;
+    if (!list.some((p) => p.platform === selectedPlatform())) {
+      selectedPlatform.set(list[0].platform);
+      hoveredIdx.set(undefined);
+    }
+  });
+
+  const activePlatformStats = computed(() => {
+    const list = platforms();
+    if (list.length === 0) return undefined;
+    return list.find((p) => p.platform === selectedPlatform()) ?? list[0];
+  });
+
+  const isTiersPlatform = computed(() => activePlatformStats()?.kind === "tiers");
+
+  const activeTrendSource = computed<readonly DifficultyTrendPoint[]>(() => {
+    const st = activePlatformStats();
+    if (st && st.kind === "rating") return st.trend ?? [];
+    return props.points;
+  });
+
+  const ratedPoints = computed(() => aggregateMonthly(activeTrendSource()));
+
+  const tierDistribution = computed(() => activePlatformStats()?.tier_distribution ?? []);
+  const maxTierAc = computed(() => Math.max(1, ...tierDistribution().map((x) => x.ac_count)));
+
+  const platformItems = computed(() =>
+    platforms().map((p) => ({
+      value: p.platform,
+      label: platformDisplayName(p.platform, isEn()),
+      testID: `trend-platform-${p.platform}`,
+    })),
+  );
 
   const bounds = computed(() => {
     const pts = ratedPoints();
@@ -196,93 +247,188 @@ export function DifficultyTrendCard(props: { points: readonly DifficultyTrendPoi
         boxShadow: cardShadow(),
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8] }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: SPACE[8] }}>
         <View style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE[8] }}>
           <Text style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
             {zhEn("做出的题有多难", "Solved Problem Difficulty")}
           </Text>
           <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
-            {zhEn("90% / 75% 分位（月度平滑）", "90th / 75th pct (monthly)")}
+            {isTiersPlatform()
+              ? zhEn("原生档位 AC 分布", "Native tier AC distribution")
+              : zhEn("90% / 75% 分位（月度平滑）", "90th / 75th pct (monthly)")}
           </Text>
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
-            <View style={{ width: 8, height: 8, borderRadius: RADIUS.xs }} class="bg-primary" />
-            <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
-              P90
-            </Text>
-          </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
-            <View style={{ width: 8, height: 8, borderRadius: RADIUS.xs }} class="bg-chart-2" />
-            <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
-              P75
-            </Text>
-          </View>
+          <If when={platforms().length > 1}>
+            <Segmented
+              items={platformItems()}
+              value={activePlatformStats()?.platform ?? ""}
+              onChange={(plat) => {
+                selectedPlatform.set(plat);
+                hoveredIdx.set(undefined);
+              }}
+              autoWidth
+            />
+          </If>
+          <If when={!isTiersPlatform()}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
+                <View style={{ width: 8, height: 8, borderRadius: RADIUS.xs }} class="bg-primary" />
+                <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
+                  P90
+                </Text>
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
+                <View style={{ width: 8, height: 8, borderRadius: RADIUS.xs }} class="bg-chart-2" />
+                <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
+                  P75
+                </Text>
+              </View>
+            </View>
+          </If>
         </View>
       </View>
 
       <If
-        when={ratedPoints().length > 0}
+        when={isTiersPlatform()}
         else={
-          <SectionEmpty message={t("training.trend.empty")} style={{ height: CHART_H }} />
+          <If
+            when={ratedPoints().length > 0}
+            else={
+              <SectionEmpty message={t("training.trend.empty")} style={{ height: CHART_H }} />
+            }
+          >
+            <TimeSeriesChart
+              testID="training-trend-canvas"
+              data={chartData()}
+              series={chartSeries()}
+              unit="none"
+              yMin={bounds().minY}
+              yMax={bounds().maxY}
+              colors={chartColors()}
+              fontSize={10.5}
+              legend={false}
+              onCursor={(info) => hoveredIdx.set(info ? info.index : undefined)}
+              style={{ width: "100%", height: CHART_H }}
+            />
+
+            <If when={activePoint()}>
+              {(pt) => (
+                <View
+                  testID="training-trend-detail"
+                  style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8] }}
+                >
+                  <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }} class="text-secondary-foreground">
+                    {pt().period}
+                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
+                    <If when={pt().p90 != null}>
+                      <Text
+                        testID="training-trend-p90-val"
+                        style={{
+                          fontSize: FONT_SIZE.caption,
+                          fontWeight: FONT_WEIGHT.semibold,
+                          fontVariant: ["tabular-nums"],
+                        }}
+                        class="text-ring"
+                      >
+                        {`P90 ${pt().p90}`}
+                      </Text>
+                    </If>
+                    <If when={pt().p75 != null}>
+                      <Text
+                        testID="training-trend-p75-val"
+                        style={{
+                          fontSize: FONT_SIZE.caption,
+                          fontWeight: FONT_WEIGHT.semibold,
+                          fontVariant: ["tabular-nums"],
+                        }}
+                        class="text-chart-2"
+                      >
+                        {`P75 ${pt().p75}`}
+                      </Text>
+                    </If>
+                    <If when={pt().median != null}>
+                      <Text
+                        testID="training-trend-median-val"
+                        style={{
+                          fontSize: FONT_SIZE.caption,
+                          fontVariant: ["tabular-nums"],
+                        }}
+                        class="text-secondary-foreground"
+                      >
+                        {`${zhEn("中位", "Med")} ${pt().median}`}
+                      </Text>
+                    </If>
+                    <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
+                      {t("training.trend.ratedAc", { count: pt().rated_ac_count })}
+                    </Text>
+                  </View>
+                </View>
+              )}
+            </If>
+          </If>
         }
       >
-        <TimeSeriesChart
-          testID="training-trend-canvas"
-          data={chartData()}
-          series={chartSeries()}
-          unit="none"
-          yMin={bounds().minY}
-          yMax={bounds().maxY}
-          colors={chartColors()}
-          fontSize={10.5}
-          legend={false}
-          onCursor={(info) => hoveredIdx.set(info ? info.index : undefined)}
-          style={{ width: "100%", height: CHART_H }}
-        />
-
-        <If when={activePoint()}>
-          {(pt) => (
-            <View
-              testID="training-trend-detail"
-              style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8] }}
-            >
-              <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }} class="text-secondary-foreground">
-                {pt().period}
-              </Text>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
-                <If when={pt().p90 != null}>
-                  <Text
-                    testID="training-trend-p90-val"
+        <If
+          when={tierDistribution().length > 0}
+          else={<SectionEmpty message={t("training.trend.empty")} style={{ height: CHART_H }} />}
+        >
+          <View testID="training-trend-tiers" style={{ gap: SPACE[8], paddingTop: SPACE[4], minHeight: CHART_H, justifyContent: "center" }}>
+            <Each of={tierDistribution()} key={(item) => String(item.value)}>
+              {(tier) => {
+                const pct = () =>
+                  tier().ac_count > 0 ? Math.max(4, Math.round((tier().ac_count / maxTierAc()) * 100)) : 0;
+                const barColor = () => readableNativeColor(tier().color, colorScheme() === "dark");
+                return (
+                  <View
+                    testID={`training-tier-bar-${tier().value}`}
                     style={{
-                      fontSize: FONT_SIZE.caption,
-                      fontWeight: FONT_WEIGHT.semibold,
-                      fontVariant: ["tabular-nums"],
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: SPACE[8],
+                      height: 22, // token-exempt: compact tier bar row
+                      opacity: tier().ac_count > 0 ? 1 : 0.45,
                     }}
-                    class="text-ring"
                   >
-                    {`P90 ${pt().p90}`}
-                  </Text>
-                </If>
-                <If when={pt().p75 != null}>
-                  <Text
-                    testID="training-trend-p75-val"
-                    style={{
-                      fontSize: FONT_SIZE.caption,
-                      fontWeight: FONT_WEIGHT.semibold,
-                      fontVariant: ["tabular-nums"],
-                    }}
-                    class="text-chart-2"
-                  >
-                    {`P75 ${pt().p75}`}
-                  </Text>
-                </If>
-                <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-                  {t("training.trend.ratedAc", { count: pt().rated_ac_count })}
-                </Text>
-              </View>
-            </View>
-          )}
+                    <TruncText
+                      style={{
+                        width: 108,
+                        fontSize: FONT_SIZE.caption,
+                        fontWeight: FONT_WEIGHT.semibold,
+                        color: barColor(),
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {localizedTierLabel(tier(), isEn())}
+                    </TruncText>
+                    <View style={{ flex: 1, height: 10, borderRadius: RADIUS.xs, overflow: "hidden" }} class="bg-muted">
+                      <View
+                        style={{
+                          width: `${pct()}%`,
+                          height: 10,
+                          borderRadius: RADIUS.xs,
+                          backgroundColor: barColor(),
+                        }}
+                      />
+                    </View>
+                    <Text
+                      style={{
+                        width: 36,
+                        textAlign: "right",
+                        fontSize: FONT_SIZE.caption,
+                        fontVariant: ["tabular-nums"],
+                      }}
+                      class="text-secondary-foreground"
+                    >
+                      {String(tier().ac_count)}
+                    </Text>
+                  </View>
+                );
+              }}
+            </Each>
+          </View>
         </If>
       </If>
     </View>

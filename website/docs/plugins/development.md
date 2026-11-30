@@ -24,7 +24,7 @@ title: 插件开发指南
 
 ## 1. 安装 `@xcpc-workstation/plugin-sdk`
 
-`@xcpc-workstation/plugin-sdk`（当前版本 `v0.3.1`）已发布至 npm，直接安装为开发依赖即可：
+`@xcpc-workstation/plugin-sdk`（当前版本 `v0.4.0`）已发布至 npm，直接安装为开发依赖即可：
 
 ```bash
 npm install -D @xcpc-workstation/plugin-sdk

@@ -1529,7 +1529,11 @@ function ProblemInspector(props: {
       <View style={{ borderBottomWidth: 1 }} class="border-border">
         <DetailHeader
           title={detail().title}
-          badge={detail().rating != null ? <RatingBadge rating={detail().rating} /> : undefined}
+          badge={
+            detail().rating != null ? (
+              <RatingBadge rating={detail().rating} platform={detail().sources?.[0]?.platform} />
+            ) : undefined
+          }
           second={
             hasMeta() ? (
               <>

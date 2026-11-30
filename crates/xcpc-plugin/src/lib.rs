@@ -23,6 +23,7 @@ pub use credentials::{CredentialStore, MemoryCredentialStore, SystemKeyringStore
 pub use error::{PluginError, Result};
 pub use http::{
     HttpClient, HttpRequest, HttpResponse, HttpResponseType, MockHttpClient, UreqHttpClient,
+    WebSessionProxy, set_web_session_proxy, try_web_session_fetch, web_session_is_logged_in,
 };
 pub use io_ext::{
     ContestDraft, DraftSample, ExportContext, ExportFileEntry, ExportOutput, ImportAppliedReport,
@@ -44,10 +45,11 @@ pub use manager::{
     test_plugin_dir_with_writer, validate_plugin_package_limits, validate_repo_url,
 };
 pub use manifest::{
-    AchievementPackSpec, CommandContext, CommandSpec, CredentialFieldSpec, ExporterSpec,
-    ImporterSpec, PluginCapability, PluginManifest, PluginPermissionSummary, PluginPermissions,
-    ProblemSheetSpec, SkillTreeMode, SkillTreeSpec, TemplateSpec, ToolInputSpec, ToolSpec,
-    is_domain_allowed, requires_trust,
+    AchievementPackSpec, CommandContext, CommandSpec, CredentialFieldSpec, DifficultyKind,
+    DifficultySpec, DifficultyTierSpec, ExporterSpec, ImporterSpec, OjMetaSpec, OjPluginMetadata,
+    OjWebLoginSpec, PluginCapability, PluginManifest, PluginPermissionSummary, PluginPermissions,
+    ProblemSheetSpec, RatingSpec, RatingTierSpec, SkillTreeMode, SkillTreeSpec, TemplateSpec,
+    ToolInputSpec, ToolSpec, is_domain_allowed, requires_trust,
 };
 pub use oj::{
     OjAccountSync, OjContest, OjContext, OjPluginClient, OjProblemDetail, OjRatingChange, OjSample,

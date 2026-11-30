@@ -32,6 +32,32 @@ capabilities = ["oj_source", "credentials"]
 domains = ["api.example-oj.org", "example-oj.org"]
 workspace_read = false
 
+[oj]
+handle_placeholder = "输入用户名或个人主页链接"
+handle_placeholder_en = "Enter handle or profile URL"
+slug_prefix = "ex"
+
+[difficulty]
+kind = "rating"
+
+[[difficulty.tiers]]
+min = 0
+label = "灰"
+label_en = "Gray"
+color = "#808080"
+
+[[difficulty.tiers]]
+min = 1200
+label = "绿"
+label_en = "Green"
+color = "#008000"
+
+[[difficulty.tiers]]
+min = 1600
+label = "蓝"
+label_en = "Blue"
+color = "#0000ff"
+
 [[credentials]]
 key = "api_token"
 label = "API Token"
@@ -40,6 +66,8 @@ secret = true
 required = false
 placeholder = "输入平台个人设置中的 Token"
 ```
+
+> 若平台使用离散分档难度（如 1–7 档或 1–5 星），将 `[difficulty].kind` 设为 `"tiers"`，为每个档位声明 `value`（匹配插件上报的整数 `raw_rating`）、`label`、`label_en`、`color` 与默认排序权重 `priority`；若平台同时具备独立的连续账号 Rating 色阶，可另行声明 `[rating]`（未声明 `[rating]` 且 `[difficulty].kind == "rating"` 时，宿主自动复用 `[difficulty]`）。
 
 #### `index.js`
 
@@ -60,13 +88,6 @@ function apiGet(path) {
     throw new Error(`Example OJ HTTP ${res.status} for ${path}`);
   }
   return JSON.parse(res.body);
-}
-
-function normalizeRating(raw) {
-  if (raw == null || typeof raw !== "number" || !Number.isFinite(raw)) {
-    return null;
-  }
-  return Math.round(raw);
 }
 
 function verify(ctx) {
@@ -133,7 +154,6 @@ function syncSubmissions(ctx, cursor) {
       problem_title: String(row.problemTitle || row.problemKey),
       problem_url: row.problemUrl ? String(row.problemUrl) : null,
       raw_rating: rawRating,
-      normalized_rating: normalizeRating(rawRating),
       tags: Array.isArray(row.tags) ? row.tags.map(String) : [],
       verdict: row.verdict === "OK" ? "AC" : String(row.verdict || "OTHER"),
       language: row.language ? String(row.language) : null,
@@ -177,27 +197,38 @@ module.exports = {
   syncSummary,
   syncSubmissions,
   fetchContests,
-  normalizeRating,
   parseProblemUrl,
 };
 ```
 
 > 参考仓库内置的 `crates/xcpc-plugin/plugins/codeforces/index.js` 与 `atcoder/index.js` 可查看生产级分页重试、评测中（`TESTING`）游标保护与 HTML 解析范例。
 
+### 原生难度、Rating 色阶与三层优先级（`[difficulty]` / `[rating]` / `[oj]`）
+
+自 `@xcpc-workstation/plugin-sdk` `v0.4.0` 起，宿主彻底移除跨平台难度换算（`normalizeRating`），改为**展示口径与比较优先级解耦**模型：
+
+- **`[difficulty]`（题目难度体系）**：支持 `kind = "rating"`（连续数值分档，按严格递增 `min` 匹配，字段 `{ min, label, label_en?, color, priority? }`）与 `kind = "tiers"`（离散整数档位，按 `value == raw_rating` 匹配，字段 `{ value, label, label_en?, color, priority }`）。
+- **`[rating]`（账号 / 比赛 Rating 色阶，可选）**：结构为 `tiers = [{ min, label, label_en?, color }]`；未声明且 `[difficulty].kind == "rating"` 时自动复用 `[difficulty]`。
+- **`[oj]`（OJ 通用元信息，可选）**：
+  - `handle_placeholder` / `handle_placeholder_en`：账号输入框占位提示；
+  - `short_name`：可选平台短名称（如 `"QOJ"`），用于训练看板、筛选标签与图表 Tab；缺省时回退到插件 `name`。
+  - `slug_prefix`：通过 URL 收录题目时生成建议 ID 的前缀（`1..=16` 位小写字母/数字/`-`，缺省回退插件 ID）。
+  - `[oj.web_login]`（可选）：声明桌面端内置 WebView 网页登录配置（`login_url`、可选 `origin`、`check_js`、`extract_handle_js`）。用户通过网页登录后，`host.session.isLoggedIn()` 返回 `true`，未显式附带 `Cookie` 请求头的同源 `host.http.fetch` 将自动由桌面端隐藏 WebView 代理执行（完整保留 `HttpOnly` 与会话 Cookie）；手动 Cookie 仍作为 CLI/高级回退保留。
+- **三层排序/叠放优先级（z-index）**：跨平台提交排序与热力图「难度模式」叠放严格按 **1. 单题用户覆写（`<dataDir>/oj_sync.db`）→ 2. 平台级用户覆写（`<dataDir>/sync_config.json`）→ 3. 插件 `[difficulty]` 默认优先级** 计算 `effective_priority`；界面始终展示平台原生标签与配色，不展示任何换算分。
+
 ### `oj_source` 钩子契约速查
 
-`xcpc plugin check` 强制要求 `oj_source` 插件至少导出 `normalizeRating`，以及 `syncSummary` 或 `syncAccount` 之一；其余钩子按需导出，宿主运行时通过反射检测是否支持：
+`xcpc plugin check` 强制要求 `oj_source` 插件至少导出 `syncSummary` 或 `syncAccount` 之一；其余钩子按需导出，宿主运行时通过反射检测是否支持：
 
 | 导出函数 | 入参 | 返回结构 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `verify` | `ctx: { handle: string }` | `{ ok: boolean, handle?: string, message?: string }` | 校验账号是否存在或凭据是否有效。 |
+| `verify` | `ctx: { handle: string }` | `{ ok: boolean, handle?: string, message?: string }` | 校验账号是否存在或凭据是否有效；返回 `ok: true` 且携带 `handle` 时，桌面端会自动回填保存规范化后的 Handle（例如从主页 URL 提取的 UID）。 |
 | `syncAccount` | `ctx: { handle: string }` | `{ handle, rating?, max_rating?, rank?, rating_history: OjRatingChange[] }` | 同步账号段位与完整 Rating 历史；`OjRatingChange = { contest_id, contest_name, rating_before, rating_after, rank?, at }`（`at` 为 Unix 秒级时间戳）。 |
 | `syncSummary` | `ctx: { handle: string }` | `{ handle, solved_count, submission_count?, rating?, max_rating?, rank?, solved_problem_keys? }` | 轻量汇总同步（适合无分页提交 API 的平台）。 |
-| `syncSubmissions` | `ctx: { handle: string }, cursor: string \| null` | `{ submissions: OjSubmission[], next_cursor?: string \| null }` | 增量拉取提交记录；`OjSubmission` 包含 `submission_id`、`handle`、`contest_id?`、`problem_index?`、`problem_key`、`problem_title`、`problem_url?`、`raw_rating?`、`normalized_rating?`、`tags?`、`verdict`（归一化为 `"AC" \| "WA" \| "TLE" \| "MLE" \| "RE" \| "CE" \| "PE" \| "OTHER"`）、`language?`、`submitted_at`（Unix 秒）。 |
+| `syncSubmissions` | `ctx: { handle: string }, cursor: string \| null` | `{ submissions: OjSubmission[], next_cursor?: string \| null }` | 增量拉取提交记录；`OjSubmission` 包含 `submission_id`、`handle`、`contest_id?`、`problem_index?`、`problem_key`、`problem_title`、`problem_url?`、`raw_rating?`（平台原生数值或分档整数）、`tags?`、`verdict`（归一化为 `"AC" \| "WA" \| "TLE" \| "MLE" \| "RE" \| "CE" \| "PE" \| "OTHER"`）、`language?`、`submitted_at`（Unix 秒）。 |
 | `fetchContests` | `ctx: { handle: string }` | `OjContest[]` | 返回即将开始或进行中的比赛列表；`OjContest = { contest_id, name, start_time, duration_sec, format?, url? }`（时间戳单位为秒）。 |
-| `normalizeRating` | `raw: number` | `number \| null` | 将平台原始难度/积分映射到统一标准分制（无法映射返回 `null`）。 |
 | `parseProblemUrl` | `url: string` | `{ platform, problem_id, contest_id?, problem_index?, url } \| null` | 从剪贴板或题目来源链接中识别平台与题号。 |
-| `fetchProblem` | `ctx: { handle: string }, id: string` | `{ problem_id, title, url?, raw_rating?, normalized_rating?, tags?, statement_md?, samples? } \| null` | 可选：按题号抓取题面元数据与样例。 |
+| `fetchProblem` | `ctx: { handle: string }, id: string` | `{ problem_id, title, url?, raw_rating?, tags?, statement_md?, samples? } \| null` | 可选：按题号抓取题面元数据与样例（`raw_rating` 原样返回平台原生难度值）。 |
 
 ### 联调与信任授权
 

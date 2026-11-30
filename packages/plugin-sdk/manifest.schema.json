@@ -353,6 +353,151 @@
           "extension": { "type": "string", "minLength": 1 }
         }
       }
+    },
+    "difficulty": {
+      "type": "object",
+      "required": ["kind", "tiers"],
+      "additionalProperties": false,
+      "description": "Declarative native problem difficulty scale for an oj_source plugin.",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["rating", "tiers"],
+          "description": "'rating' for continuous numeric scales (e.g. Codeforces, AtCoder); 'tiers' for discrete integer tier keys (e.g. Luogu 1-7, NowCoder 1-5 stars)."
+        },
+        "tiers": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Ordered difficulty tiers. For kind='rating', sorted by strictly ascending 'min'. For kind='tiers', each tier has a unique integer 'value' and default 'priority'.",
+          "items": {
+            "type": "object",
+            "required": ["label", "color"],
+            "additionalProperties": false,
+            "properties": {
+              "min": {
+                "type": "integer",
+                "description": "Minimum inclusive threshold (required when kind='rating')."
+              },
+              "value": {
+                "type": "integer",
+                "description": "Discrete integer tier key matching raw_rating (required when kind='tiers')."
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Primary (Chinese or default) native difficulty label."
+              },
+              "label_en": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Optional English native difficulty label."
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$",
+                "description": "Native hex color (3, 6, or 8 hex digits prefixed with '#')."
+              },
+              "priority": {
+                "type": "integer",
+                "description": "Default cross-platform z-index priority weight (required when kind='tiers'; optional anchor when kind='rating')."
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "kind": { "const": "rating" } },
+            "required": ["kind"]
+          },
+          "then": {
+            "properties": {
+              "tiers": {
+                "items": {
+                  "required": ["min", "label", "color"]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "kind": { "const": "tiers" } },
+            "required": ["kind"]
+          },
+          "then": {
+            "properties": {
+              "tiers": {
+                "items": {
+                  "required": ["value", "label", "color", "priority"]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "rating": {
+      "type": "object",
+      "required": ["tiers"],
+      "additionalProperties": false,
+      "description": "Optional continuous account/contest rating color scale. When omitted and difficulty.kind is 'rating', the host automatically reuses [difficulty].",
+      "properties": {
+        "tiers": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Ordered account/contest rating tiers with strictly ascending 'min'.",
+          "items": {
+            "type": "object",
+            "required": ["min", "label", "color"],
+            "additionalProperties": false,
+            "properties": {
+              "min": {
+                "type": "integer",
+                "description": "Minimum inclusive rating threshold."
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Primary (Chinese or default) rank/tier label."
+              },
+              "label_en": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Optional English rank/tier label."
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$",
+                "description": "Native hex color (3, 6, or 8 hex digits prefixed with '#')."
+              }
+            }
+          }
+        }
+      }
+    },
+    "oj": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional OJ platform UX and URL-ingestion metadata.",
+      "properties": {
+        "handle_placeholder": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Chinese/default placeholder text for the account handle input field."
+        },
+        "handle_placeholder_en": {
+          "type": "string",
+          "minLength": 1,
+          "description": "English placeholder text for the account handle input field."
+        },
+        "slug_prefix": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,15}$",
+          "description": "Short slug prefix used when generating suggested problem IDs from URLs (defaults to plugin id when omitted)."
+        }
+      }
     }
   }
 }

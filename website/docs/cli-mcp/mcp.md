@@ -83,9 +83,9 @@ title: MCP 服务接入
 
 ---
 
-## 完整 MCP 工具清单（共 43 个）
+## 完整 MCP 工具清单（共 52 个）
 
-下表列出 `xcpc mcp` 当前暴露的全部 46 个工具，按功能模块分组；「只读」列对应工具的 `readOnlyHint` 声明与 `--read-only` 放行策略。
+下表列出 `xcpc mcp` 当前暴露的全部 52 个工具，按功能模块分组；「只读」列对应工具的 `readOnlyHint` 声明与 `--read-only` 放行策略。
 
 ### 1. 排版、预览与模板（6 个）
 
@@ -135,7 +135,7 @@ title: MCP 服务接入
 | `import_polygon` | 否 | 导入 Polygon 题目或比赛 `.zip` 归档（`zip_path`, 可选 `id`, `group`, `no_auto_group`） |
 | `export_oj_package` | 否 | 导出 DOMjudge / Hydro 最小集合 `.zip`（`format: "domjudge" \| "hydro"`, `target: "problem" \| "contest" \| "problems"`, `id`/`ids`, 可选 `output`, `force`） |
 
-### 5. 训练看板与个人记录（10 个）
+### 5. 训练看板与个人记录（16 个）
 
 | 工具名 | 只读 | 说明与核心参数 |
 | :--- | :---: | :--- |
@@ -149,6 +149,12 @@ title: MCP 服务接入
 | `list_problem_sheets` | 是 | 列出全部激活题单（内置、插件与工作区）的完成进度及归属许可摘要 |
 | `get_problem_sheet` | 是 | 按 `sheet_id` 读取单份题单的完整章节、题目 AC 状态与归属/许可详情 |
 | `upsert_problem_sheet` | 否 | 校验并原子写入工作区题单 `training/sheets/<id>.toml`（`id`, `name`, 可选 `description`, `attribution`, `sections`），受 `--read-only` 拦截 |
+| `get_oj_platforms_metadata` | 是 | 只读列出已发现的 `oj_source` 插件及其声明的原生 `[difficulty]`、生效 `[rating]`、`[oj]` 元信息与当前用户平台级 `difficulty_priorities` |
+| `list_difficulty_priorities` | 是 | 只读列出 `<dataDir>/sync_config.json` 中的平台级 `difficulty_priorities` 与 `<dataDir>/oj_sync.db` 中的单题 `problem_priority_overrides`（可选 `platform` 过滤） |
+| `set_platform_difficulty_priority` | 否 | 原子更新 `<dataDir>/sync_config.json` 中指定平台的难度优先级覆写（`platform`, 可选 `tiers` 映射表或 `offset` 整数），受 `--read-only` 拦截 |
+| `reset_platform_difficulty_priority` | 否 | 移除指定平台的用户级优先级覆写并恢复插件清单默认值（`platform`），受 `--read-only` 拦截 |
+| `set_problem_priority_override` | 否 | 在 `<dataDir>/oj_sync.db` 中设置单题 z-index 优先级覆写（`platform`, `problem_key`, `priority`），绝不写入工作区内容文件，受 `--read-only` 拦截 |
+| `reset_problem_priority_override` | 否 | 删除 `<dataDir>/oj_sync.db` 中的单题优先级覆写并回退至平台或插件默认值（`platform`, `problem_key`），受 `--read-only` 拦截 |
 
 ### 6. 算法模板与团队参考手册（TRD）（8 个）
 

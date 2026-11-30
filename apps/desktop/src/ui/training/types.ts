@@ -72,6 +72,14 @@ export interface HeatmapCell {
   ac_count: number;
   submission_count: number;
   max_rating?: number | null;
+  max_priority?: number | null;
+  top_problem_platform?: string | null;
+  top_problem_key?: string | null;
+  top_problem_title?: string | null;
+  top_problem_raw_rating?: number | null;
+  top_problem_label?: string | null;
+  top_problem_label_en?: string | null;
+  top_problem_color?: string | null;
 }
 
 export interface RatingPoint {
@@ -111,6 +119,8 @@ export interface TagStat {
   avg_rating?: number | null;
 }
 
+export type SubmissionsSortBy = "submitted_at" | "priority_desc" | "priority_asc";
+
 export interface SubmissionViewRow {
   platform: string;
   submission_id: string;
@@ -122,6 +132,11 @@ export interface SubmissionViewRow {
   problem_url?: string | null;
   raw_rating?: number | null;
   normalized_rating?: number | null;
+  effective_priority?: number | null;
+  priority_overridden?: boolean;
+  difficulty_label?: string | null;
+  difficulty_label_en?: string | null;
+  difficulty_color?: string | null;
   tags: string[];
   verdict: string;
   language?: string | null;
@@ -131,12 +146,29 @@ export interface SubmissionViewRow {
   library_problem_id?: string | null;
 }
 
+export interface PlatformTierCount {
+  value: number;
+  label: string;
+  label_en?: string | null;
+  color: string;
+  ac_count: number;
+}
+
+export interface PlatformDifficultyStats {
+  platform: string;
+  kind: "rating" | "tiers";
+  trend?: DifficultyTrendPoint[];
+  buckets?: DifficultyBucket[];
+  tier_distribution?: PlatformTierCount[];
+}
+
 export interface WorkspaceBacklogItem {
   problem_id: string;
   title: string;
   status: string;
   rating?: number | null;
   tags: string[];
+  sources?: EditorialSourceItem[];
 }
 
 export interface TrainingDashboardData {
@@ -152,6 +184,7 @@ export interface TrainingDashboardData {
   rating_series: PlatformRatingSeries[];
   difficulty_trend: DifficultyTrendPoint[];
   difficulty_buckets: DifficultyBucket[];
+  platform_difficulty?: PlatformDifficultyStats[];
   tag_distribution: TagStat[];
   unsolved_problems: SubmissionViewRow[];
   workspace_backlog: WorkspaceBacklogItem[];
@@ -185,6 +218,7 @@ export interface SubmissionsFilter {
   maxRating: number | null;
   tag: string;
   search: string;
+  sortBy: SubmissionsSortBy;
 }
 
 export const DEFAULT_SUBMISSIONS_FILTER: SubmissionsFilter = {
@@ -196,6 +230,7 @@ export const DEFAULT_SUBMISSIONS_FILTER: SubmissionsFilter = {
   maxRating: null,
   tag: "",
   search: "",
+  sortBy: "submitted_at",
 };
 
 /** Returns true when any submission filter (beyond raw mode) is active. */
@@ -207,7 +242,8 @@ export function hasActiveSubmissionsFilter(f: SubmissionsFilter): boolean {
     f.minRating !== null ||
     f.maxRating !== null ||
     f.tag !== "" ||
-    f.search.trim() !== ""
+    f.search.trim() !== "" ||
+    f.sortBy !== "submitted_at"
   );
 }
 
@@ -235,8 +271,28 @@ export function drilldownFromTag(tag: string, minRating: number | null): Submiss
 
 // ── Platform & verdict formatting ────────────────────────────────────────────
 
+const registeredPlatformNames = new Map<string, string>();
+
+/**
+ * Registers plugin-declared display names (preferring `[oj].short_name` or manifest `name`)
+ * so unknown/third-party OJ platforms render with their real casing instead of a naive capitalize fallback.
+ */
+export function registerPlatformDisplayNames(
+  entries: readonly { id: string; name?: string | null; short_name?: string | null }[],
+): void {
+  for (const entry of entries) {
+    const key = entry.id.trim().toLowerCase();
+    if (!key) continue;
+    const label = (entry.short_name || entry.name || "").trim();
+    if (label) {
+      registeredPlatformNames.set(key, label);
+    }
+  }
+}
+
 export function platformDisplayName(platform: string, isEn = false): string {
-  switch (platform.trim().toLowerCase()) {
+  const key = platform.trim().toLowerCase();
+  switch (key) {
     case "local":
       return isEn ? "Local" : "本地";
     case "codeforces":
@@ -244,7 +300,15 @@ export function platformDisplayName(platform: string, isEn = false): string {
     case "atcoder":
       return "AtCoder";
     case "luogu":
-      return "洛谷";
+      return isEn ? "Luogu" : "洛谷";
+    case "nowcoder":
+      return isEn ? "NowCoder" : "牛客";
+    case "qoj":
+      return "QOJ";
+    case "uoj":
+      return "UOJ";
+    case "loj":
+      return "LOJ";
     case "vjudge":
       return "VJudge";
     case "hdu":
@@ -253,8 +317,11 @@ export function platformDisplayName(platform: string, isEn = false): string {
       return "POJ";
     case "uva":
       return "UVA";
-    default:
+    default: {
+      const registered = registeredPlatformNames.get(key);
+      if (registered) return registered;
       return platform ? platform.charAt(0).toUpperCase() + platform.slice(1) : "";
+    }
   }
 }
 
@@ -388,6 +455,14 @@ export interface HeatmapGridDay {
   acCount: number;
   submissionCount: number;
   maxRating: number | null;
+  maxPriority?: number | null;
+  topProblemPlatform?: string | null;
+  topProblemKey?: string | null;
+  topProblemTitle?: string | null;
+  topProblemRawRating?: number | null;
+  topProblemLabel?: string | null;
+  topProblemLabelEn?: string | null;
+  topProblemColor?: string | null;
 }
 
 export interface HeatmapGrid {
@@ -439,6 +514,14 @@ export function buildRollingHeatmapGrid(
       acCount: cell?.ac_count ?? 0,
       submissionCount: cell?.submission_count ?? 0,
       maxRating: cell?.max_rating ?? null,
+      maxPriority: cell?.max_priority ?? null,
+      topProblemPlatform: cell?.top_problem_platform ?? null,
+      topProblemKey: cell?.top_problem_key ?? null,
+      topProblemTitle: cell?.top_problem_title ?? null,
+      topProblemRawRating: cell?.top_problem_raw_rating ?? null,
+      topProblemLabel: cell?.top_problem_label ?? null,
+      topProblemLabelEn: cell?.top_problem_label_en ?? null,
+      topProblemColor: cell?.top_problem_color ?? null,
     });
   }
 
@@ -472,7 +555,7 @@ const RATING_HEAT_DARK: Record<TierName, string> = {
   unrated: "#52525B",
 };
 
-/** Returns the fill color for one heatmap cell in `"count"` or `"rating"` mode. */
+/** Returns the fill color for one heatmap cell in `"count"` or `"rating"` (difficulty z-index) mode. */
 export function heatmapCellColor(day: HeatmapGridDay, mode: HeatmapMode, dark: boolean): string {
   const empty = dark ? COUNT_PALETTE_DARK[0] : COUNT_PALETTE_LIGHT[0];
   if (mode === "count") {
@@ -481,7 +564,16 @@ export function heatmapCellColor(day: HeatmapGridDay, mode: HeatmapMode, dark: b
     return (dark ? COUNT_PALETTE_DARK : COUNT_PALETTE_LIGHT)[level];
   }
   if (day.acCount <= 0) return empty;
+  // Phase 8E z-index difficulty mode: use the winning AC problem's native difficulty color directly.
+  if (day.topProblemColor && day.topProblemColor.trim() !== "") {
+    return day.topProblemColor;
+  }
   if (day.maxRating == null) {
+    return dark ? RATING_HEAT_DARK.unrated : RATING_HEAT_LIGHT.unrated;
+  }
+  // Only fall back to CF palette when the winning problem is Codeforces or unknown local.
+  const plat = day.topProblemPlatform?.trim().toLowerCase() ?? "";
+  if (plat && plat !== "codeforces" && plat !== "local") {
     return dark ? RATING_HEAT_DARK.unrated : RATING_HEAT_LIGHT.unrated;
   }
   const tier = ratingTier(day.maxRating);

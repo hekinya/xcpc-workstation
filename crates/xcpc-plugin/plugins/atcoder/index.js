@@ -37,15 +37,6 @@ function atcoderRank(rating) {
   return "red";
 }
 
-function normalizeRating(raw) {
-  if (raw == null || typeof raw !== "number" || !Number.isFinite(raw)) {
-    return null;
-  }
-  // Apply standard AtCoder positive-difficulty smoothing below 400, then map to CF-equivalent scale.
-  const effective = raw < 400 ? 400 / Math.exp((400 - raw) / 400) : raw;
-  return Math.round(effective * 0.8 + 800);
-}
-
 function verify(ctx) {
   const handle = String((ctx && ctx.handle) || "").trim();
   if (!handle) {
@@ -232,7 +223,6 @@ function syncSubmissions(ctx, cursor) {
         ? "https://atcoder.jp/contests/" + cid + "/tasks/" + pid
         : null,
       raw_rating,
-      normalized_rating: normalizeRating(raw_rating),
       tags: [],
       verdict: mapVerdict(row.result),
       language: row.language ? String(row.language) : null,
@@ -337,11 +327,320 @@ function parseProblemUrl(rawUrl) {
   };
 }
 
+function decodeHtmlEntities(str) {
+  if (!str) return "";
+  return String(str)
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = parseInt(dec, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+    })
+    .replace(/&amp;/gi, "&");
+}
+
+function resolveAtCoderUrl(href) {
+  const s = String(href || "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) return s;
+  if (s.startsWith("//")) return "https:" + s;
+  if (s.startsWith("/")) return "https://atcoder.jp" + s;
+  return "https://atcoder.jp/" + s;
+}
+
+function atcoderHtmlToMd(html) {
+  if (!html) return "";
+  let s = String(html);
+  // Strip script/style/copy-button boilerplate inside AtCoder sections
+  s = s.replace(/<script[\s\S]*?<\/script>/gi, "");
+  s = s.replace(/<style[\s\S]*?<\/style>/gi, "");
+  s = s.replace(/<span[^>]*class="[^"]*btn-copy[^"]*"[^>]*>[\s\S]*?<\/span>/gi, "");
+
+  // Protect <pre> blocks first.
+  // AtCoder's Input/Output format `<pre>` blocks contain `<var>...</var>` LaTeX formulas:
+  // render those as formatted math lines (blockquote + hard line breaks) rather than raw
+  // fenced code blocks so `\mathrm{case}_1` / `\vdots` render as real math.
+  const preBlocks = [];
+  s = s.replace(/<pre[^>]*>([\s\S]*?)<\/pre>/gi, (_, inner) => {
+    const token = "\u0000PRE" + preBlocks.length + "\u0000";
+    if (/<var\b/i.test(inner)) {
+      const converted = decodeHtmlEntities(
+        inner
+          .replace(/<var[^>]*>([\s\S]*?)<\/var>/gi, (__, v) => {
+            const tex = decodeHtmlEntities(v.replace(/<[^>]+>/g, "")).trim();
+            return tex ? "$" + tex + "$" : "";
+          })
+          .replace(/<br\s*\/?>/gi, "\n")
+          .replace(/<[^>]+>/g, "")
+      )
+        .replace(/\r\n/g, "\n")
+        .replace(/^\n+|\n+$/g, "");
+      const lines = converted.split("\n").map((line) => "> " + line.trimEnd() + "  ");
+      preBlocks.push("\n" + lines.join("\n") + "\n");
+    } else {
+      const text = decodeHtmlEntities(inner.replace(/<[^>]+>/g, "")).replace(/\r\n/g, "\n");
+      preBlocks.push("\n```\n" + text.replace(/^\n+|\n+$/g, "") + "\n```\n");
+    }
+    return token;
+  });
+
+  // AtCoder wraps all TeX formulas in <var>...</var>
+  s = s.replace(/<var[^>]*>([\s\S]*?)<\/var>/gi, (_, inner) => {
+    const tex = decodeHtmlEntities(inner.replace(/<[^>]+>/g, "")).trim();
+    return tex ? "$" + tex + "$" : "";
+  });
+
+  // Images & links
+  s = s.replace(/<img[^>]*src=["']([^"']+)["'][^>]*>/gi, (_, src) => {
+    return "![](" + resolveAtCoderUrl(src) + ")";
+  });
+  s = s.replace(/<a[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_, href, text) => {
+    const label = decodeHtmlEntities(text.replace(/<[^>]+>/g, "")).trim();
+    const target = resolveAtCoderUrl(href);
+    return label ? "[" + label + "](" + target + ")" : target;
+  });
+
+  // Inline formatting
+  s = s.replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, (_, inner) => {
+    const code = decodeHtmlEntities(inner.replace(/<[^>]+>/g, ""));
+    return "`" + code + "`";
+  });
+  s = s.replace(/<(?:strong|b)[^>]*>([\s\S]*?)<\/(?:strong|b)>/gi, (_, inner) => {
+    return "**" + inner.trim() + "**";
+  });
+  s = s.replace(/<(?:em|i)[^>]*>([\s\S]*?)<\/(?:em|i)>/gi, (_, inner) => {
+    return "*" + inner.trim() + "*";
+  });
+
+  // Lists & block structure (keep list items tight)
+  s = s.replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_, inner) => {
+    const item = inner
+      .replace(/<\/?p[^>]*>/gi, "")
+      .replace(/\s*\n+\s*/g, " ")
+      .trim();
+    return "\n- " + item;
+  });
+  s = s.replace(/<ul[^>]*>|<ol[^>]*>/gi, "\n");
+  s = s.replace(/<\/(?:ul|ol)>/gi, "\n\n");
+  s = s.replace(/<br\s*\/?>/gi, "\n");
+  s = s.replace(/<\/(?:p|div|blockquote|h[1-6]|section)>/gi, "\n\n");
+  s = s.replace(/<[^>]+>/g, "");
+  s = decodeHtmlEntities(s);
+
+  // Restore <pre> blocks
+  for (let i = 0; i < preBlocks.length; i++) {
+    s = s.replace("\u0000PRE" + i + "\u0000", preBlocks[i]);
+  }
+
+  return s
+    .replace(/\r\n/g, "\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function getAtCoderProblemModelRating(problemId) {
+  const cacheKey = "atcoder_model_rating:" + problemId;
+  try {
+    const cached = host.kv.get(cacheKey);
+    if (cached && typeof cached === "object" && Number.isFinite(cached.ts)) {
+      if (Date.now() - cached.ts < 6 * 3600 * 1000) {
+        return typeof cached.rating === "number" ? cached.rating : null;
+      }
+    }
+  } catch (_) {}
+  try {
+    const models = fetchJson("https://kenkoooo.com/atcoder/resources/problem-models.json");
+    if (models && typeof models === "object" && models[problemId]) {
+      const m = models[problemId];
+      const rating = typeof m.difficulty === "number" ? Math.round(m.difficulty) : null;
+      try {
+        host.kv.set(cacheKey, { ts: Date.now(), rating });
+      } catch (_) {}
+      return rating;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function inferAtCoderContestId(problemId) {
+  const idx = problemId.lastIndexOf("_");
+  if (idx > 0) {
+    return problemId.slice(0, idx).replace(/_/g, "-");
+  }
+  return null;
+}
+
+function fetchProblem(_ctx, problemId) {
+  const pid = String(problemId || "").trim();
+  if (!pid) return null;
+
+  let contestId = inferAtCoderContestId(pid);
+  // Some AtCoder contests use underscores in contest_id (e.g. `typical90_a` -> `typical90`,
+  // `abc350_a` -> `abc350`, `code_festival_2017_quala_a` -> `code-festival-2017-quala`).
+  // Try inferred contestId first, and if 404, try raw prefix before last `_`.
+  let html = null;
+  let canonicalUrl = null;
+  const candidates = [];
+  if (contestId) candidates.push(contestId);
+  const rawIdx = pid.lastIndexOf("_");
+  if (rawIdx > 0) {
+    const rawCid = pid.slice(0, rawIdx);
+    if (rawCid && !candidates.includes(rawCid)) candidates.push(rawCid);
+  }
+
+  for (const cid of candidates) {
+    const url = "https://atcoder.jp/contests/" + encodeURIComponent(cid) + "/tasks/" + encodeURIComponent(pid);
+    try {
+      const res = host.http.fetch({ url, method: "GET" });
+      if (res.status >= 200 && res.status < 300 && res.body) {
+        html = res.body;
+        canonicalUrl = url;
+        contestId = cid;
+        break;
+      }
+    } catch (_) {}
+  }
+
+  const raw_rating = getAtCoderProblemModelRating(pid);
+  if (!html) {
+    return {
+      problem_id: pid,
+      title: pid,
+      url: canonicalUrl,
+      raw_rating,
+      normalized_rating: null,
+      tags: [],
+      statement_md: null,
+      samples: [],
+    };
+  }
+
+  // Extract title from span.h2 (strip leading "A - " prefix and "Editorial" link text)
+  let title = pid;
+  const h2s = host.html.select(html, "span.h2");
+  if (h2s.length > 0) {
+    let rawTitle = String(h2s[0].html || "")
+      .replace(/<a[^>]*>[\s\S]*?<\/a>/gi, "")
+      .replace(/<[^>]+>/g, "");
+    rawTitle = decodeHtmlEntities(rawTitle).replace(/\s+/g, " ").trim();
+    rawTitle = rawTitle.replace(/^[A-Za-z0-9]+\s*-\s*/, "").trim();
+    if (rawTitle) title = rawTitle;
+  } else {
+    const titles = host.html.select(html, "title");
+    if (titles.length > 0) {
+      const rawTitle = decodeHtmlEntities(titles[0].text || "")
+        .replace(/^[A-Za-z0-9]+\s*-\s*/, "")
+        .trim();
+      if (rawTitle) title = rawTitle;
+    }
+  }
+
+  // Pick English statement when present, else Japanese, else full #task-statement
+  let stmtBlocks = host.html.select(html, "#task-statement .lang-en");
+  if (stmtBlocks.length === 0) {
+    stmtBlocks = host.html.select(html, "#task-statement .lang-ja");
+  }
+  if (stmtBlocks.length === 0) {
+    stmtBlocks = host.html.select(html, "#task-statement");
+  }
+
+  const mdParts = [];
+  const sampleInputs = {};
+  const sampleOutputs = {};
+  const sampleNotes = [];
+
+  if (stmtBlocks.length > 0) {
+    const sections = host.html.select(stmtBlocks[0].html, "section");
+    for (const sec of sections) {
+      const h3s = host.html.select(sec.html, "h3");
+      const headingRaw = h3s.length > 0 ? decodeHtmlEntities(h3s[0].text || "").trim() : "";
+      const bodyHtml = String(sec.html || "").replace(/<h3[^>]*>[\s\S]*?<\/h3>/i, "");
+
+      const inMatch = headingRaw.match(/^(?:Sample\s+Input|入力例)\s*(\d+)/i);
+      if (inMatch) {
+        const idx = Number(inMatch[1]);
+        const pres = host.html.select(bodyHtml, "pre");
+        if (pres.length > 0) {
+          sampleInputs[idx] = decodeHtmlEntities(pres[0].text || "").replace(/\r\n/g, "\n");
+        }
+        const restHtml = bodyHtml.replace(/<pre[^>]*>[\s\S]*?<\/pre>/i, "");
+        const noteMd = atcoderHtmlToMd(restHtml);
+        if (noteMd) sampleNotes.push(noteMd);
+        continue;
+      }
+
+      const outMatch = headingRaw.match(/^(?:Sample\s+Output|出力例)\s*(\d+)/i);
+      if (outMatch) {
+        const idx = Number(outMatch[1]);
+        const pres = host.html.select(bodyHtml, "pre");
+        if (pres.length > 0) {
+          sampleOutputs[idx] = decodeHtmlEntities(pres[0].text || "").replace(/\r\n/g, "\n");
+        }
+        const restHtml = bodyHtml.replace(/<pre[^>]*>[\s\S]*?<\/pre>/i, "");
+        const noteMd = atcoderHtmlToMd(restHtml);
+        if (noteMd) sampleNotes.push("**Sample " + idx + "**: " + noteMd);
+        continue;
+      }
+
+      const md = atcoderHtmlToMd(bodyHtml);
+      if (!md) continue;
+
+      if (/^(?:Problem\s+Statement|問題文)$/i.test(headingRaw) || !headingRaw) {
+        mdParts.push(md);
+      } else if (/^(?:Constraints|制約)$/i.test(headingRaw)) {
+        mdParts.push("## Constraints\n\n" + md);
+      } else if (/^(?:Input|入力)$/i.test(headingRaw)) {
+        mdParts.push("## Input\n\n" + md);
+      } else if (/^(?:Output|出力)$/i.test(headingRaw)) {
+        mdParts.push("## Output\n\n" + md);
+      } else if (/^(?:Notes?|注記|注意)$/i.test(headingRaw)) {
+        mdParts.push("## Notes\n\n" + md);
+      } else {
+        mdParts.push("## " + headingRaw + "\n\n" + md);
+      }
+    }
+  }
+
+  if (sampleNotes.length > 0) {
+    mdParts.push("## Notes\n\n" + sampleNotes.join("\n\n"));
+  }
+
+  const sampleNums = Object.keys(sampleInputs)
+    .map(Number)
+    .filter((k) => Object.prototype.hasOwnProperty.call(sampleOutputs, k))
+    .sort((a, b) => a - b);
+  const samples = sampleNums.map((k) => ({
+    input: sampleInputs[k],
+    output: sampleOutputs[k],
+  }));
+
+  const statement_md = mdParts.length > 0 ? mdParts.join("\n\n") : null;
+
+  return {
+    problem_id: pid,
+    title,
+    url: canonicalUrl,
+    raw_rating,
+    normalized_rating: null,
+    tags: [],
+    statement_md,
+    samples,
+  };
+}
+
 module.exports = {
   verify,
   syncAccount,
   syncSubmissions,
   fetchContests,
-  normalizeRating,
   parseProblemUrl,
+  fetchProblem,
 };

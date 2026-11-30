@@ -5,14 +5,16 @@
 import { signal, Text, View } from "nsh";
 import { Icon } from "../Icon";
 import { resolveLocalized, t, type LocalizedText } from "../i18n";
-import { Chip, FOCUS_RING, IconBtn, tip, TruncText } from "../kit";
+import { Chip, FOCUS_RING, IconBtn, RatingBadge, tip, TruncText } from "../kit";
 import { colorTransition, CONTROL, RADIUS, SPACE, TYPE } from "../tokens";
 
 export interface ProblemRowItem {
+  platform?: string | null;
   problem_key?: string | null;
   problem_id?: string | null;
   title: string;
   url?: string | null;
+  rating?: number | null;
   required: boolean;
   note?: LocalizedText | null;
   solved: boolean;
@@ -129,6 +131,10 @@ export function ProblemRow(props: {
           </TruncText>
         </If>
       </View>
+
+      <If when={item().rating != null}>
+        <RatingBadge rating={item().rating} platform={item().platform} />
+      </If>
 
       <If when={!item().required}>
         <Text style={[TYPE.micro, { flexShrink: 0 }]} class="text-muted-foreground">

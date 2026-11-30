@@ -179,7 +179,7 @@ fn tools_list_has_all_ten_tools_and_no_unfreeze() {
 
     let list = client.request("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 46);
+    assert_eq!(tools.len(), 52);
 
     let mut read_only_map = std::collections::BTreeMap::new();
     for tool in tools {
@@ -208,6 +208,8 @@ fn tools_list_has_all_ten_tools_and_no_unfreeze() {
         "list_problem_sheets",
         "get_problem_sheet",
         "list_training_editorials",
+        "get_oj_platforms_metadata",
+        "list_difficulty_priorities",
         "search_snippets",
         "get_snippet",
         "get_trd",
@@ -244,6 +246,10 @@ fn tools_list_has_all_ten_tools_and_no_unfreeze() {
         "upsert_problem_sheet",
         "ingest_problem",
         "log_training_record",
+        "set_platform_difficulty_priority",
+        "reset_platform_difficulty_priority",
+        "set_problem_priority_override",
+        "reset_problem_priority_override",
         "write_snippet",
         "compose_trd",
         "freeze_trd",

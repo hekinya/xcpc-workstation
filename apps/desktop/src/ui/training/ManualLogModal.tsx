@@ -362,7 +362,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
                             {prob().id}
                           </Text>
                           <If when={prob().rating != null}>
-                            <RatingBadge rating={prob().rating} />
+                            <RatingBadge rating={prob().rating} platform={prob().sources?.[0]?.platform} />
                           </If>
                         </View>
                       </View>

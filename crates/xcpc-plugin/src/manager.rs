@@ -68,6 +68,8 @@ pub struct InstalledPlugin {
     pub is_linked: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link_target: Option<PathBuf>,
+    #[serde(default)]
+    pub web_logged_in: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,6 +178,8 @@ struct PluginStateEntry {
     source_repo: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_error: Option<String>,
+    #[serde(default)]
+    web_logged_in: bool,
 }
 
 impl Default for PluginStateEntry {
@@ -186,6 +190,7 @@ impl Default for PluginStateEntry {
             trusted_permissions: None,
             source_repo: None,
             last_error: None,
+            web_logged_in: false,
         }
     }
 }
@@ -588,6 +593,7 @@ impl PluginManager {
                     local_dir: None,
                     is_linked: false,
                     link_target: None,
+                    web_logged_in: st.map(|s| s.web_logged_in).unwrap_or(false),
                 },
             );
         }
@@ -645,6 +651,7 @@ impl PluginManager {
                         local_dir: Some(resolved_root),
                         is_linked,
                         link_target,
+                        web_logged_in: st.map(|s| s.web_logged_in).unwrap_or(false),
                     },
                 );
             }
@@ -879,6 +886,22 @@ impl PluginManager {
         let entry = state.plugins.entry(id.to_string()).or_default();
         entry.enabled = enabled;
         self.save_state(&state)
+    }
+
+    /// Persists whether a plugin has an active desktop WebView login session.
+    pub fn set_web_logged_in(&self, id: &str, logged_in: bool) -> Result<()> {
+        let mut state = self.load_state()?;
+        let entry = state.plugins.entry(id.to_string()).or_default();
+        entry.web_logged_in = logged_in;
+        self.save_state(&state)
+    }
+
+    /// Returns whether a plugin is marked as having an active desktop WebView login session.
+    pub fn is_web_logged_in(&self, id: &str) -> bool {
+        self.load_state()
+            .ok()
+            .and_then(|s| s.plugins.get(id).map(|e| e.web_logged_in))
+            .unwrap_or(false)
     }
 
     /// Explicitly marks an installed plugin (and its currently declared sensitive permissions) as trusted.
@@ -2106,15 +2129,11 @@ function syncSummary(ctx) {
   };
 }
 
-function normalizeRating(raw) {
-  return typeof raw === "number" ? Math.round(raw) : null;
-}
-
 function parseProblemUrl(_url) {
   return null;
 }
 
-module.exports = { verify, syncSummary, normalizeRating, parseProblemUrl };
+module.exports = { verify, syncSummary, parseProblemUrl };
 "#
             .to_string(),
             None,
@@ -2712,10 +2731,6 @@ export function syncSummary(ctx: OjContext): OjSummarySync {
   };
 }
 
-export function normalizeRating(raw: number): number | null {
-  return typeof raw === "number" ? Math.round(raw) : null;
-}
-
 export function parseProblemUrl(_url: string): ParsedProblemUrl | null {
   return null;
 }
@@ -2983,13 +2998,6 @@ pub fn check_plugin_dir(dir: &Path) -> PluginCheckReport {
                         for cap in &manifest.capabilities {
                             match cap {
                                 PluginCapability::OjSource => {
-                                    if !has_fn("normalizeRating") {
-                                        push_err(
-                                            &mut issues,
-                                            "MISSING_EXPORT",
-                                            "oj_source capability requires exported function 'normalizeRating'".into(),
-                                        );
-                                    }
                                     if !has_fn("syncAccount") && !has_fn("syncSummary") {
                                         push_err(
                                             &mut issues,

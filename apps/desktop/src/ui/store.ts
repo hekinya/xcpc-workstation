@@ -18,6 +18,9 @@ import {
 } from "xcpc-workstation/native";
 import type { Book, LibraryGroupBy, Space } from "./logic";
 import { clampRatio, isLibraryGroupBy } from "./logic";
+import { parseOjPlatformsMetadata, type OjPlatformMetadata } from "./training/difficulty";
+import { ojPlatformsMetadata, ojPlatformsMetadataMap, setOjPlatformsMetadata } from "./training/difficultyState";
+export { ojPlatformsMetadata, ojPlatformsMetadataMap };
 import {
   languagePref,
   locale,
@@ -385,12 +388,29 @@ export function setGlobalLastSyncedAt(ts: string | null | undefined) {
   }
 }
 
+export function refreshOjPlatformsMetadata(): OjPlatformMetadata[] {
+  try {
+    if (typeof preview.ojPlatformsMetadata === "function") {
+      const res = preview.ojPlatformsMetadata();
+      if (res.ok && res.reportJson) {
+        const list = parseOjPlatformsMetadata(res.reportJson);
+        setOjPlatformsMetadata(list);
+        return list;
+      }
+    }
+  } catch {
+    // Ignore in headless tests without a native plugin manager.
+  }
+  return ojPlatformsMetadata();
+}
+
 export function refreshPluginsOverview(reload = false): PluginsOverviewJs {
   const next = reload ? preview.reloadPlugins() : preview.getPluginsOverview();
   cachedPluginsOverview.set(next);
   if (next?.lastSyncedAt !== undefined) {
     globalLastSyncedAt.set(next.lastSyncedAt ?? null);
   }
+  refreshOjPlatformsMetadata();
   return next;
 }
 
@@ -406,6 +426,7 @@ export function notifyPluginsChanged(changedPluginIds?: readonly string[] | null
   } catch {
     // Ignore in headless tests without a native plugin manager.
   }
+  refreshOjPlatformsMetadata();
   batch(() => {
     pluginsRevision.set(pluginsRevision() + 1);
     bumpPluginRevisions(changedPluginIds);
@@ -416,6 +437,9 @@ setTimeout(() => {
   try {
     if (cachedPluginsOverview() === undefined && typeof preview.getPluginsOverview === "function") {
       cachedPluginsOverview.set(preview.getPluginsOverview());
+    }
+    if (ojPlatformsMetadata().length === 0) {
+      refreshOjPlatformsMetadata();
     }
   } catch {
     // Ignore in headless tests.

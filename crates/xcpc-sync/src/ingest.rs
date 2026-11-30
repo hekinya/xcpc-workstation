@@ -195,7 +195,7 @@ pub fn log_training_record(
     let final_rating = req.rating.or_else(|| {
         resolved
             .as_ref()
-            .and_then(|r| r.normalized_rating.or(r.raw_rating))
+            .and_then(|r| r.raw_rating)
             .and_then(|v| i32::try_from(v).ok())
     });
     let final_tags = if !cleaned_tags.is_empty() {
@@ -328,16 +328,17 @@ fn ingest_problem_inner(
         .filter(|s| !s.is_empty());
     let req_id = req.id.as_deref().map(str::trim).filter(|s| !s.is_empty());
 
-    // 1. Resolve URL via enabled `oj_source` plugins if provided.
-    let resolved = if let Some(url) = req_url {
+    // 1. Resolve URL via enabled `oj_source` plugins if provided (always requesting full
+    //    statement & samples when network is allowed so workspace files are populated).
+    let mut resolved = if let Some(url) = req_url {
         if allow_network {
             let http: Arc<dyn HttpClient> = Arc::new(UreqHttpClient::new());
             let creds: Arc<dyn CredentialStore> = Arc::new(SystemKeyringStore::new());
             if let Some(pm) = plugins {
-                resolve_problem_url_with_manager(pm, data_dir, &http, &creds, url)?
+                resolve_problem_url_with_manager(pm, data_dir, &http, &creds, url, true)?
             } else {
                 let owned_pm = PluginManager::new(data_dir);
-                resolve_problem_url_with_manager(&owned_pm, data_dir, &http, &creds, url)?
+                resolve_problem_url_with_manager(&owned_pm, data_dir, &http, &creds, url, true)?
             }
         } else if let Some(pm) = plugins {
             resolve_problem_url_offline(pm, data_dir, url)?
@@ -373,6 +374,25 @@ fn ingest_problem_inner(
         .map(|r| r.url.clone())
         .or_else(|| req_url.map(str::to_owned))
         .or_else(|| cached.as_ref().and_then(|c| c.url.clone()));
+
+    // 2b. When ingesting by `(platform, problem_key)` without an explicit URL, if cache
+    //     has a canonical URL and network is allowed, resolve it to fetch statement & samples.
+    if resolved.is_none()
+        && allow_network
+        && let Some(ref url) = final_url
+    {
+        let http: Arc<dyn HttpClient> = Arc::new(UreqHttpClient::new());
+        let creds: Arc<dyn CredentialStore> = Arc::new(SystemKeyringStore::new());
+        let fetched = if let Some(pm) = plugins {
+            resolve_problem_url_with_manager(pm, data_dir, &http, &creds, url, true).ok()
+        } else {
+            let owned_pm = PluginManager::new(data_dir);
+            resolve_problem_url_with_manager(&owned_pm, data_dir, &http, &creds, url, true).ok()
+        };
+        if let Some(r) = fetched.flatten() {
+            resolved = Some(r);
+        }
+    }
 
     let source = match (platform.as_deref(), problem_key.as_deref()) {
         (Some(p), Some(k)) if !p.is_empty() && !k.is_empty() => Some(ProblemSource {
@@ -422,8 +442,6 @@ fn ingest_problem_inner(
     // 4. Merge metadata (explicit request > URL resolution > oj_sync.db cache).
     let rating = req
         .rating
-        .or_else(|| resolved.as_ref().and_then(|r| r.normalized_rating))
-        .or_else(|| cached.as_ref().and_then(|c| c.normalized_rating))
         .or_else(|| resolved.as_ref().and_then(|r| r.raw_rating))
         .or_else(|| cached.as_ref().and_then(|c| c.raw_rating));
 
@@ -484,6 +502,15 @@ fn ingest_problem_inner(
         },
     )?;
 
+    if let Some(ref r) = resolved {
+        persist_resolved_statement_and_samples(
+            workspace,
+            &created.id,
+            r.statement_md.as_deref(),
+            &r.samples,
+        )?;
+    }
+
     if let Some(status) = req.initial_status {
         workspace.append_training_log(&TrainingLogEntry::for_problem(
             now_rfc3339_utc(),
@@ -501,6 +528,32 @@ fn ingest_problem_inner(
         rating: created.meta.rating.map(i64::from).or(rating),
         tags: created.meta.tags,
     })
+}
+
+/// Atomically persists fetched `statement_md` (to `problems/<id>/statement.md`) and
+/// `samples` (to `problems/<id>/samples/01.in`, `01.ans`, ...) when non-empty.
+pub fn persist_resolved_statement_and_samples(
+    workspace: &Workspace,
+    problem_id: &str,
+    statement_md: Option<&str>,
+    samples: &[xcpc_plugin::OjSample],
+) -> Result<()> {
+    if let Some(md) = statement_md.map(str::trim).filter(|s| !s.is_empty()) {
+        let mut content = md.replace("\r\n", "\n");
+        if !content.ends_with('\n') {
+            content.push('\n');
+        }
+        let rel = format!("problems/{problem_id}/statement.md");
+        workspace.write_checked(&rel, content.as_bytes(), None)?;
+    }
+    if !samples.is_empty() {
+        let pairs: Vec<(String, String)> = samples
+            .iter()
+            .map(|s| (s.input.clone(), s.output.clone()))
+            .collect();
+        workspace.save_samples(problem_id, &pairs)?;
+    }
+    Ok(())
 }
 
 fn allocate_unique_slug(workspace: &Workspace, base: &str) -> Result<String> {

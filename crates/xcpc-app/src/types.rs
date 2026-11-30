@@ -1718,6 +1718,13 @@ pub struct PluginSummaryJs {
     pub credentials: Vec<PluginCredentialFieldJs>,
     pub handle: Option<String>,
     pub last_error: Option<String>,
+    /// JSON-serialized `[difficulty]` spec from `manifest.toml` (when declared).
+    pub difficulty_json: Option<String>,
+    /// JSON-serialized effective `[rating]` spec (explicit `[rating]` or projected from `[difficulty]`).
+    pub rating_json: Option<String>,
+    /// JSON-serialized `[oj]` metadata (`handle_placeholder`, `handle_placeholder_en`, `slug_prefix`).
+    pub oj_json: Option<String>,
+    pub web_logged_in: bool,
 }
 
 /// Subscribed decentralized plugin repository entry.
@@ -1817,6 +1824,7 @@ pub struct PluginRepoCatalogJs {
 pub struct VerifyPluginResultJs {
     pub ok: bool,
     pub message: Option<String>,
+    pub handle: Option<String>,
     pub error: Option<String>,
 }
 
@@ -1856,6 +1864,7 @@ pub struct TrainingSubmissionsQueryJs {
     pub max_rating: Option<i32>,
     pub tag: Option<String>,
     pub search: Option<String>,
+    pub sort_by: Option<String>,
     pub limit: Option<u32>,
     pub offset: Option<u32>,
 }

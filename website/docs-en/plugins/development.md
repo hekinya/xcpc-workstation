@@ -24,7 +24,7 @@ This page is the **workflow and CLI hub** for developing XCPC Workstation plugin
 
 ## 1. Installing `@xcpc-workstation/plugin-sdk`
 
-`@xcpc-workstation/plugin-sdk` (current version `v0.3.1`) is published on npm and can be installed directly as a dev dependency:
+`@xcpc-workstation/plugin-sdk` (current version `v0.4.0`) is published on npm and can be installed directly as a dev dependency:
 
 ```bash
 npm install -D @xcpc-workstation/plugin-sdk

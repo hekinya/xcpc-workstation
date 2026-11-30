@@ -23,15 +23,15 @@ use xcpc_plugin::{
 };
 use xcpc_storage::{CreateProblemOptions, Workspace};
 use xcpc_sync::{
-    ContestsQuery, DB_FILENAME, EditorialQuery, IngestProblemRequest, ManualLogRequest,
-    PluginProblemSheet, PluginProgressionOverlay, PluginSkillTreePreset, ProgressionOptions,
-    SubmissionsQuery, SyncConfig, SyncDb, SyncEngine, SyncOptions, TimeWindow,
-    ToggleSheetItemAcRequest, TrainingDashboardQuery, add_workspace_sheet_item,
-    compute_progression, compute_training_dashboard, create_workspace_sheet, ingest_problem,
-    log_training_record, now_rfc3339_utc, query_contests, query_submissions,
-    query_training_editorials, read_progression_config, resolve_progression_definitions,
-    save_workspace_sheet, set_skill_node_manual_status, toggle_sheet_item_ac,
-    upsert_workspace_sheet_section,
+    ContestsQuery, DB_FILENAME, DifficultyResolver, EditorialQuery, IngestProblemRequest,
+    ManualLogRequest, PlatformDifficultyPriority, PluginProblemSheet, PluginProgressionOverlay,
+    PluginSkillTreePreset, ProgressionOptions, SubmissionsQuery, SyncConfig, SyncDb, SyncEngine,
+    SyncOptions, TimeWindow, ToggleSheetItemAcRequest, TrainingDashboardQuery,
+    add_workspace_sheet_item, compute_progression, compute_training_dashboard_with_resolver,
+    create_workspace_sheet, ingest_problem, log_training_record, now_rfc3339_utc, query_contests,
+    query_submissions_with_resolver, query_training_editorials, read_progression_config,
+    resolve_progression_definitions, save_workspace_sheet, set_skill_node_manual_status,
+    toggle_sheet_item_ac, upsert_workspace_sheet_section,
 };
 
 use crate::state::State;
@@ -322,10 +322,7 @@ impl State {
                 .flatten()
         });
 
-        let rating = resolved
-            .normalized_rating
-            .or(resolved.raw_rating)
-            .and_then(|r| u32::try_from(r).ok());
+        let rating = resolved.raw_rating.and_then(|r| u32::try_from(r).ok());
 
         ResolvedProblemUrlJs {
             ok: true,
@@ -404,6 +401,24 @@ impl State {
 
         match ws.create_problem_with_options(pid, clean_title, &options) {
             Ok(_) => {
+                // Best-effort: fetch full statement_md and samples from the OJ plugin and
+                // persist them atomically into `statement.md` and `samples/`.
+                let trimmed_url = url.trim();
+                if !trimmed_url.is_empty()
+                    && let Ok(dir) = self.effective_data_dir()
+                {
+                    let engine = SyncEngine::default_for_data_dir(dir);
+                    if let Ok(Some(resolved)) =
+                        engine.resolve_problem_url_with_statement(trimmed_url)
+                    {
+                        let _ = xcpc_sync::persist_resolved_statement_and_samples(
+                            &ws,
+                            pid,
+                            resolved.statement_md.as_deref(),
+                            &resolved.samples,
+                        );
+                    }
+                }
                 let _ = self.core.lock().unwrap().index.refresh_problem(&ws, pid);
                 self.invalidate_cache();
                 CreateProblemFromUrlResultJs {
@@ -493,6 +508,15 @@ impl State {
                     })
                     .collect();
 
+                let difficulty_json = m
+                    .difficulty
+                    .as_ref()
+                    .and_then(|d| serde_json::to_string(d).ok());
+                let rating_json = m
+                    .effective_rating_spec()
+                    .and_then(|r| serde_json::to_string(&r).ok());
+                let oj_json = m.oj.as_ref().and_then(|o| serde_json::to_string(o).ok());
+
                 PluginSummaryJs {
                     id,
                     name: m.name,
@@ -518,6 +542,10 @@ impl State {
                     credentials,
                     handle,
                     last_error: p.last_error,
+                    difficulty_json,
+                    rating_json,
+                    oj_json,
+                    web_logged_in: p.web_logged_in,
                 }
             })
             .collect();
@@ -543,6 +571,30 @@ impl State {
                 ActionResult::ok()
             }
             Err(e) => ActionResult::err(e.code(), e.to_string()),
+        }
+    }
+
+    pub fn set_plugin_web_logged_in(&self, id: &str, logged_in: bool) -> ActionResult {
+        let dir = match self.effective_data_dir() {
+            Ok(d) => d,
+            Err(err) => return ActionResult::err("data_dir", err),
+        };
+        let pm = PluginManager::new(dir);
+        match pm.set_web_logged_in(id, logged_in) {
+            Ok(()) => {
+                crate::web_session::DesktopWebSessionBridge::global().set_logged_in(id, logged_in);
+                ActionResult::ok()
+            }
+            Err(e) => ActionResult::err(e.code(), e.to_string()),
+        }
+    }
+
+    /// Installs the process-wide desktop WebView session proxy and syncs persisted
+    /// `web_logged_in` states from `plugins_state.json`.
+    pub fn enable_web_session_bridge(&self) {
+        if let Ok(dir) = self.effective_data_dir() {
+            let pm = PluginManager::new(dir);
+            crate::web_session::DesktopWebSessionBridge::install_and_sync(&pm);
         }
     }
 
@@ -909,6 +961,7 @@ impl State {
                 return VerifyPluginResultJs {
                     ok: false,
                     message: None,
+                    handle: None,
                     error: Some(err),
                 };
             }
@@ -920,6 +973,7 @@ impl State {
                 return VerifyPluginResultJs {
                     ok: false,
                     message: None,
+                    handle: None,
                     error: Some(e.to_string()),
                 };
             }
@@ -930,6 +984,7 @@ impl State {
                 return VerifyPluginResultJs {
                     ok: false,
                     message: None,
+                    handle: None,
                     error: Some(e.to_string()),
                 };
             }
@@ -964,6 +1019,7 @@ impl State {
                     VerifyPluginResultJs {
                         ok: res.ok,
                         message: res.message.clone(),
+                        handle: res.handle,
                         error: (!res.ok).then(|| {
                             res.message
                                 .unwrap_or_else(|| "verification failed".to_owned())
@@ -978,6 +1034,7 @@ impl State {
                     VerifyPluginResultJs {
                         ok: false,
                         message: None,
+                        handle: None,
                         error: Some(msg),
                     }
                 }
@@ -985,11 +1042,13 @@ impl State {
             Ok(false) => VerifyPluginResultJs {
                 ok: true,
                 message: Some("plugin does not implement verify()".to_owned()),
+                handle: None,
                 error: None,
             },
             Err(e) => VerifyPluginResultJs {
                 ok: false,
                 message: None,
+                handle: None,
                 error: Some(e.to_string()),
             },
         }
@@ -1112,9 +1171,15 @@ impl State {
             window: parsed_window,
             heatmap_year,
             tag_min_rating: tag_min_rating.map(i64::from),
+            platform: None,
             now_unix: None,
         };
-        match compute_training_dashboard(&db, &config, ws.as_ref(), &query) {
+        let resolver = match DifficultyResolver::from_data_dir(&dir, &config, &db) {
+            Ok(r) => r,
+            Err(err) => return JsonReportResultJs::from_sync_error(&err),
+        };
+        match compute_training_dashboard_with_resolver(&db, &config, ws.as_ref(), &query, &resolver)
+        {
             Ok(dashboard) => match serde_json::to_string(&dashboard) {
                 Ok(json) => JsonReportResultJs {
                     ok: true,
@@ -1147,6 +1212,8 @@ impl State {
         let preset_override = preset
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty());
+        let config = SyncConfig::load(&dir).unwrap_or_default();
+        let difficulty_resolver = DifficultyResolver::from_data_dir(&dir, &config, &db).ok();
         let opts = ProgressionOptions {
             preset_override,
             workspace_key: Some(progression_workspace_key(ws.as_ref())),
@@ -1156,6 +1223,7 @@ impl State {
             tz_offset_secs: Some(local_tz_offset_secs()),
             now_unix: Some(current_unix_secs()),
             verified_snippets_override: None,
+            difficulty_resolver,
         };
         compute_progression(&db, ws.as_ref(), &opts)
             .map_err(|err| JsonReportResultJs::from_sync_error(&err))
@@ -1233,6 +1301,8 @@ impl State {
             Ok(db) => db,
             Err(err) => return JsonReportResultJs::from_sync_error(&err),
         };
+        let config = SyncConfig::load(&dir).unwrap_or_default();
+        let difficulty_resolver = DifficultyResolver::from_data_dir(&dir, &config, &db).ok();
         let opts = ProgressionOptions {
             preset_override: None,
             workspace_key: Some(progression_workspace_key(Some(&ws))),
@@ -1242,6 +1312,7 @@ impl State {
             tz_offset_secs: Some(local_tz_offset_secs()),
             now_unix: Some(current_unix_secs()),
             verified_snippets_override: None,
+            difficulty_resolver,
         };
         match compute_progression(&db, Some(&ws), &opts) {
             Ok(progression) => match serde_json::to_string(&progression) {
@@ -1274,6 +1345,8 @@ impl State {
         let workspace_key = progression_workspace_key(ws.as_ref());
         let now_unix = current_unix_secs();
         let (plugin_presets, plugin_overlays, plugin_sheets) = load_plugin_progression_packs(&dir);
+        let config = SyncConfig::load(&dir).unwrap_or_default();
+        let difficulty_resolver = DifficultyResolver::from_data_dir(&dir, &config, &db).ok();
         let opts = ProgressionOptions {
             preset_override: None,
             workspace_key: Some(workspace_key.clone()),
@@ -1283,6 +1356,7 @@ impl State {
             tz_offset_secs: Some(local_tz_offset_secs()),
             now_unix: Some(now_unix),
             verified_snippets_override: None,
+            difficulty_resolver,
         };
         let progression = match compute_progression(&db, ws.as_ref(), &opts) {
             Ok(p) => p,
@@ -1510,6 +1584,11 @@ impl State {
             let core = self.core.lock().unwrap();
             core.workspace.clone()
         };
+        let config = SyncConfig::load(&dir).unwrap_or_default();
+        let resolver = match DifficultyResolver::from_data_dir(&dir, &config, &db) {
+            Ok(r) => r,
+            Err(err) => return JsonReportResultJs::from_sync_error(&err),
+        };
         let core_query = SubmissionsQuery {
             by_problem: query.by_problem,
             platform: query.platform,
@@ -1519,10 +1598,11 @@ impl State {
             max_rating: query.max_rating.map(i64::from),
             tag: query.tag,
             search: query.search,
+            sort_by: query.sort_by,
             limit: query.limit.map(|v| v as usize),
             offset: query.offset.map(|v| v as usize),
         };
-        match query_submissions(&db, ws.as_ref(), &core_query) {
+        match query_submissions_with_resolver(&db, ws.as_ref(), &core_query, &resolver) {
             Ok(page) => match serde_json::to_string(&page) {
                 Ok(json) => JsonReportResultJs {
                     ok: true,
@@ -1534,6 +1614,215 @@ impl State {
                 Err(err) => JsonReportResultJs::err("serialize", err.to_string()),
             },
             Err(err) => JsonReportResultJs::from_sync_error(&err),
+        }
+    }
+
+    // ---- Phase 8E: Native Difficulty Metadata & 3-Tier Priority Overrides --------------
+
+    /// Returns JSON metadata for all discovered `oj_source` plugins (`[difficulty]`, effective
+    /// `[rating]`, `[oj]`) combined with the user's platform-level `difficulty_priorities`.
+    pub fn oj_platforms_metadata(&self) -> JsonReportResultJs {
+        let dir = match self.effective_data_dir() {
+            Ok(d) => d,
+            Err(err) => return JsonReportResultJs::err("data_dir", err),
+        };
+        let pm = PluginManager::new(&dir);
+        let config = SyncConfig::load(&dir).unwrap_or_default();
+        let plugins = match pm.list_plugins() {
+            Ok(list) => list,
+            Err(err) => return JsonReportResultJs::err(err.code(), err.to_string()),
+        };
+
+        let items: Vec<serde_json::Value> = plugins
+            .into_iter()
+            .filter(|p| p.manifest.has_capability(PluginCapability::OjSource))
+            .map(|p| {
+                let meta = p.manifest.oj_metadata();
+                let user_priority = config.difficulty_priority_for(&meta.plugin_id).cloned();
+                serde_json::json!({
+                    "plugin_id": meta.plugin_id,
+                    "name": meta.name,
+                    "enabled": p.enabled,
+                    "pending_trust": p.pending_trust,
+                    "difficulty": meta.difficulty,
+                    "rating": meta.rating,
+                    "oj": meta.oj,
+                    "user_priority": user_priority,
+                })
+            })
+            .collect();
+
+        match serde_json::to_string(&serde_json::json!({ "platforms": items })) {
+            Ok(json) => JsonReportResultJs {
+                ok: true,
+                report_json: Some(json),
+                markdown: None,
+                error: None,
+                code: None,
+            },
+            Err(err) => JsonReportResultJs::err("serialize", err.to_string()),
+        }
+    }
+
+    /// Returns JSON `{ "platforms": { ... } }` from `sync_config.json` `difficulty_priorities`.
+    pub fn get_platform_difficulty_priorities(&self) -> JsonReportResultJs {
+        let dir = match self.effective_data_dir() {
+            Ok(d) => d,
+            Err(err) => return JsonReportResultJs::err("data_dir", err),
+        };
+        let config = match SyncConfig::load(&dir) {
+            Ok(c) => c,
+            Err(err) => return JsonReportResultJs::from_sync_error(&err),
+        };
+        match serde_json::to_string(
+            &serde_json::json!({ "platforms": config.difficulty_priorities }),
+        ) {
+            Ok(json) => JsonReportResultJs {
+                ok: true,
+                report_json: Some(json),
+                markdown: None,
+                error: None,
+                code: None,
+            },
+            Err(err) => JsonReportResultJs::err("serialize", err.to_string()),
+        }
+    }
+
+    /// Updates a platform's default difficulty priority override in `<dataDir>/sync_config.json`.
+    pub fn set_platform_difficulty_priority(
+        &self,
+        platform: &str,
+        priority_json: &str,
+    ) -> ActionResult {
+        let plat = platform.trim().to_ascii_lowercase();
+        if plat.is_empty() {
+            return ActionResult::err("invalid", "platform cannot be empty");
+        }
+        let priority: PlatformDifficultyPriority = match serde_json::from_str(priority_json) {
+            Ok(p) => p,
+            Err(err) => return ActionResult::err("invalid_json", err.to_string()),
+        };
+        let dir = match self.effective_data_dir() {
+            Ok(d) => d,
+            Err(err) => return ActionResult::err("data_dir", err),
+        };
+        let mut config = match SyncConfig::load(&dir) {
+            Ok(c) => c,
+            Err(err) => return ActionResult::err("config", err.to_string()),
+        };
+        config.set_difficulty_priority(&plat, priority);
+        match config.save(&dir) {
+            Ok(()) => {
+                self.revision.fetch_add(1, Ordering::AcqRel);
+                ActionResult::ok()
+            }
+            Err(err) => ActionResult::err("io", err.to_string()),
+        }
+    }
+
+    /// Resets a platform's difficulty priority override in `<dataDir>/sync_config.json`.
+    pub fn reset_platform_difficulty_priority(&self, platform: &str) -> ActionResult {
+        let plat = platform.trim().to_ascii_lowercase();
+        if plat.is_empty() {
+            return ActionResult::err("invalid", "platform cannot be empty");
+        }
+        let dir = match self.effective_data_dir() {
+            Ok(d) => d,
+            Err(err) => return ActionResult::err("data_dir", err),
+        };
+        let mut config = match SyncConfig::load(&dir) {
+            Ok(c) => c,
+            Err(err) => return ActionResult::err("config", err.to_string()),
+        };
+        config.reset_difficulty_priority(&plat);
+        match config.save(&dir) {
+            Ok(()) => {
+                self.revision.fetch_add(1, Ordering::AcqRel);
+                ActionResult::ok()
+            }
+            Err(err) => ActionResult::err("io", err.to_string()),
+        }
+    }
+
+    /// Lists per-problem priority overrides stored in `<dataDir>/oj_sync.db`.
+    pub fn list_problem_priority_overrides(&self, platform: Option<String>) -> JsonReportResultJs {
+        let dir = match self.effective_data_dir() {
+            Ok(d) => d,
+            Err(err) => return JsonReportResultJs::err("data_dir", err),
+        };
+        let db = match SyncDb::open(&dir) {
+            Ok(db) => db,
+            Err(err) => return JsonReportResultJs::from_sync_error(&err),
+        };
+        match db.list_problem_priority_overrides(platform.as_deref()) {
+            Ok(items) => match serde_json::to_string(&serde_json::json!({ "items": items })) {
+                Ok(json) => JsonReportResultJs {
+                    ok: true,
+                    report_json: Some(json),
+                    markdown: None,
+                    error: None,
+                    code: None,
+                },
+                Err(err) => JsonReportResultJs::err("serialize", err.to_string()),
+            },
+            Err(err) => JsonReportResultJs::from_sync_error(&err),
+        }
+    }
+
+    /// Sets a per-problem priority override in `<dataDir>/oj_sync.db`.
+    pub fn set_problem_priority_override(
+        &self,
+        platform: &str,
+        problem_key: &str,
+        priority: i64,
+    ) -> ActionResult {
+        let plat = platform.trim().to_ascii_lowercase();
+        let key = problem_key.trim();
+        if plat.is_empty() || key.is_empty() {
+            return ActionResult::err("invalid", "platform and problem_key cannot be empty");
+        }
+        let dir = match self.effective_data_dir() {
+            Ok(d) => d,
+            Err(err) => return ActionResult::err("data_dir", err),
+        };
+        let db = match SyncDb::open(&dir) {
+            Ok(db) => db,
+            Err(err) => return ActionResult::err("db", err.to_string()),
+        };
+        match db.set_problem_priority_override(&plat, key, priority, &now_rfc3339_utc()) {
+            Ok(()) => {
+                self.revision.fetch_add(1, Ordering::AcqRel);
+                ActionResult::ok()
+            }
+            Err(err) => ActionResult::err("db", err.to_string()),
+        }
+    }
+
+    /// Deletes a per-problem priority override from `<dataDir>/oj_sync.db`.
+    pub fn reset_problem_priority_override(
+        &self,
+        platform: &str,
+        problem_key: &str,
+    ) -> ActionResult {
+        let plat = platform.trim().to_ascii_lowercase();
+        let key = problem_key.trim();
+        if plat.is_empty() || key.is_empty() {
+            return ActionResult::err("invalid", "platform and problem_key cannot be empty");
+        }
+        let dir = match self.effective_data_dir() {
+            Ok(d) => d,
+            Err(err) => return ActionResult::err("data_dir", err),
+        };
+        let db = match SyncDb::open(&dir) {
+            Ok(db) => db,
+            Err(err) => return ActionResult::err("db", err.to_string()),
+        };
+        match db.delete_problem_priority_override(&plat, key) {
+            Ok(_) => {
+                self.revision.fetch_add(1, Ordering::AcqRel);
+                ActionResult::ok()
+            }
+            Err(err) => ActionResult::err("db", err.to_string()),
         }
     }
 

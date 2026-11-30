@@ -199,17 +199,6 @@ impl<'a> OjPluginClient<'a> {
         Ok(serde_json::from_value(res.value)?)
     }
 
-    pub fn normalize_rating(&self, raw: f64) -> Result<Option<i64>> {
-        let arg = serde_json::json!(raw);
-        let res =
-            PluginRuntime::call_function(self.source, "normalizeRating", &[arg], self.host_ctx)?;
-        if res.value.is_null() {
-            Ok(None)
-        } else {
-            Ok(Some(serde_json::from_value(res.value)?))
-        }
-    }
-
     pub fn parse_problem_url(&self, url: &str) -> Result<Option<ParsedProblemUrl>> {
         let arg = serde_json::Value::String(url.to_string());
         let res =

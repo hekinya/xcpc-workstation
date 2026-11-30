@@ -605,7 +605,7 @@ module.exports = { parseProblemUrl, fetchProblem, normalizeRating };
     assert!(check_id(&cf.suggested_slug).is_ok());
     assert_eq!(cf.title.as_deref(), Some("A+B Again?"));
     assert_eq!(cf.raw_rating, Some(800));
-    assert_eq!(cf.normalized_rating, Some(800));
+    assert_eq!(cf.normalized_rating, None);
     assert_eq!(cf.tags, vec!["implementation", "math"]);
 
     let ac = engine
@@ -617,7 +617,8 @@ module.exports = { parseProblemUrl, fetchProblem, normalizeRating };
     assert_eq!(ac.suggested_slug, "atcoder-abc350-a");
     assert!(check_id(&ac.suggested_slug).is_ok());
     assert_eq!(ac.title.as_deref(), Some("A. Past ABCs"));
-    assert_eq!(ac.normalized_rating, Some(933));
+    assert_eq!(ac.raw_rating, Some(50));
+    assert_eq!(ac.normalized_rating, None);
 
     let custom = engine
         .resolve_problem_url("https://custom.oj/p/PROB_42")
@@ -627,7 +628,7 @@ module.exports = { parseProblemUrl, fetchProblem, normalizeRating };
     assert!(check_id(&custom.suggested_slug).is_ok());
     assert_eq!(custom.title.as_deref(), Some("Fetched Problem PROB_42"));
     assert_eq!(custom.raw_rating, Some(1500));
-    assert_eq!(custom.normalized_rating, Some(1600));
+    assert_eq!(custom.normalized_rating, None);
     assert_eq!(custom.tags, vec!["dp", "graphs"]);
     assert_eq!(custom.samples.len(), 1);
 
@@ -754,23 +755,37 @@ fn error_isolation_records_and_clears_last_error() {
 }
 
 #[test]
-fn scheduler_normalizes_rating_when_plugin_omits_normalized_rating() {
+fn scheduler_stores_native_raw_rating_and_uses_manifest_slug_prefix() {
     let data_dir = TempDir::new().unwrap();
     let plugin_src = TempDir::new().unwrap();
 
     std::fs::write(
         plugin_src.path().join("manifest.toml"),
-        r#"id = "rawrating-oj"
-name = "Raw Rating OJ"
+        r##"id = "luogu-mock"
+name = "Luogu Mock"
 version = "0.1.0"
-description = "Returns raw_rating without normalized_rating"
+description = "Discrete tiers OJ with custom slug_prefix"
 entry = "index.js"
 capabilities = ["oj_source"]
 
 [permissions]
 domains = []
 workspace_read = false
-"#,
+
+[oj]
+slug_prefix = "lg"
+handle_placeholder = "输入 UID"
+
+[difficulty]
+kind = "tiers"
+
+[[difficulty.tiers]]
+value = 5
+label = "提高+/省选-"
+label_en = "Medium+/Provincial-"
+color = "#3498db"
+priority = 2000
+"##,
     )
     .unwrap();
     std::fs::write(
@@ -781,9 +796,9 @@ function syncSubmissions(ctx, _cursor) {
     submissions: [{
       submission_id: "s1",
       handle: ctx.handle,
-      problem_key: "P1",
-      problem_title: "Problem 1",
-      raw_rating: 1200,
+      problem_key: "P1001",
+      problem_title: "A+B Problem",
+      raw_rating: 5,
       tags: ["math"],
       verdict: "AC",
       submitted_at: 1700000000
@@ -791,10 +806,12 @@ function syncSubmissions(ctx, _cursor) {
     next_cursor: "s1"
   };
 }
-function normalizeRating(raw) {
-  return Math.round(raw * 1.1);
+function parseProblemUrl(url) {
+  const m = url.match(/luogu\.mock\/problem\/([A-Za-z0-9_]+)/);
+  if (!m) return null;
+  return { platform: "luogu-mock", problem_id: m[1], url };
 }
-module.exports = { syncSubmissions, normalizeRating };
+module.exports = { syncSubmissions, parseProblemUrl };
 "#,
     )
     .unwrap();
@@ -810,12 +827,12 @@ module.exports = { syncSubmissions, normalizeRating };
     let engine = SyncEngine::new(data_dir.path(), http, creds);
 
     let mut cfg = SyncConfig::default();
-    cfg.set_handle("rawrating-oj", "alice");
+    cfg.set_handle("luogu-mock", "alice");
     engine.save_config(&cfg).unwrap();
 
     let rep = engine
         .sync(&SyncOptions {
-            platform: Some("rawrating-oj".into()),
+            platform: Some("luogu-mock".into()),
             full: false,
         })
         .unwrap();
@@ -823,11 +840,272 @@ module.exports = { syncSubmissions, normalizeRating };
 
     let db = engine.open_db().unwrap();
     let meta = db
-        .lookup_problem_meta("rawrating-oj", "P1")
+        .lookup_problem_meta("luogu-mock", "P1001")
         .unwrap()
         .expect("problem meta populated");
-    assert_eq!(meta.raw_rating, Some(1200));
-    assert_eq!(meta.normalized_rating, Some(1320));
+    assert_eq!(meta.raw_rating, Some(5));
+    assert_eq!(meta.normalized_rating, None);
+
+    // resolve_problem_url should use [oj].slug_prefix = "lg".
+    let resolved = engine
+        .resolve_problem_url("https://luogu.mock/problem/P1001")
+        .unwrap()
+        .expect("resolved");
+    assert_eq!(resolved.suggested_slug, "lg-p1001");
+    assert_eq!(resolved.raw_rating, Some(5));
+}
+
+#[test]
+fn three_tier_priority_resolver_heatmap_stacking_and_platform_difficulty_stats() {
+    use std::collections::BTreeMap;
+    use xcpc_plugin::{DifficultyKind, PluginManifest};
+
+    let data_dir = TempDir::new().unwrap();
+    let db = SyncDb::open(data_dir.path()).unwrap();
+
+    let luogu_manifest = PluginManifest::from_toml_str(
+        r##"
+id = "luogu"
+name = "洛谷"
+version = "1.0.0"
+capabilities = ["oj_source"]
+
+[difficulty]
+kind = "tiers"
+
+[[difficulty.tiers]]
+value = 1
+label = "入门"
+label_en = "Beginner"
+color = "#fe4c61"
+priority = 800
+
+[[difficulty.tiers]]
+value = 5
+label = "提高+/省选-"
+label_en = "Medium+/Provincial-"
+color = "#3498db"
+priority = 2000
+"##,
+    )
+    .unwrap();
+    let cf_manifest = PluginManifest::from_toml_str(
+        xcpc_plugin::builtin::BUILTIN_PLUGINS
+            .iter()
+            .find(|b| b.id == "codeforces")
+            .unwrap()
+            .manifest_toml,
+    )
+    .unwrap();
+    let ac_manifest = PluginManifest::from_toml_str(
+        xcpc_plugin::builtin::BUILTIN_PLUGINS
+            .iter()
+            .find(|b| b.id == "atcoder")
+            .unwrap()
+            .manifest_toml,
+    )
+    .unwrap();
+
+    // Configure platform-level overrides in SyncConfig and verify atomic roundtrip.
+    let mut cfg = SyncConfig::default();
+    let mut lg_tiers = BTreeMap::new();
+    lg_tiers.insert(5, 2250);
+    cfg.set_difficulty_priority(
+        "luogu",
+        crate::PlatformDifficultyPriority {
+            tiers: lg_tiers,
+            offset: None,
+        },
+    );
+    cfg.set_difficulty_priority(
+        "atcoder",
+        crate::PlatformDifficultyPriority {
+            tiers: BTreeMap::new(),
+            offset: Some(200),
+        },
+    );
+    cfg.save(data_dir.path()).unwrap();
+    let reloaded_cfg = SyncConfig::load(data_dir.path()).unwrap();
+    assert_eq!(
+        reloaded_cfg.difficulty_priorities,
+        cfg.difficulty_priorities
+    );
+
+    // Set a per-problem override in oj_sync.db.
+    db.set_problem_priority_override("codeforces", "1999A", 2600, "2026-11-30T00:00:00Z")
+        .unwrap();
+    assert_eq!(
+        db.get_problem_priority_override("CODEFORCES", "1999a")
+            .unwrap()
+            .unwrap()
+            .priority,
+        2600
+    );
+    assert_eq!(db.list_problem_priority_overrides(None).unwrap().len(), 1);
+
+    let resolver = crate::DifficultyResolver::from_sources(
+        &[luogu_manifest, cf_manifest, ac_manifest],
+        &reloaded_cfg,
+        &db,
+    )
+    .unwrap();
+
+    // Tier 1: per-problem override wins over CF raw_rating 800.
+    assert_eq!(
+        resolver.resolve_priority("codeforces", "1999A", Some(800)),
+        Some(2600)
+    );
+    assert!(resolver.has_problem_override("codeforces", "1999A"));
+    // Tier 2: platform-level override for Luogu tier 5 -> 2250 (instead of default 2000).
+    assert_eq!(
+        resolver.resolve_priority("luogu", "P1001", Some(5)),
+        Some(2250)
+    );
+    // Tier 2: platform-level offset for AtCoder 1600 + 200 -> 1800.
+    assert_eq!(
+        resolver.resolve_priority("atcoder", "abc350_e", Some(1600)),
+        Some(1800)
+    );
+    // Tier 3: plugin default for Luogu tier 1 -> 800, CF 1900 -> 1900.
+    assert_eq!(
+        resolver.resolve_priority("luogu", "P1000", Some(1)),
+        Some(800)
+    );
+    assert_eq!(
+        resolver.resolve_priority("codeforces", "1999C", Some(1900)),
+        Some(1900)
+    );
+
+    // Native display stays faithful to home platform.
+    let lg_disp = resolver.resolve_display("luogu", Some(5)).unwrap();
+    assert_eq!(lg_disp.color, "#3498db");
+    assert_eq!(lg_disp.label, "提高+/省选-");
+    assert_eq!(lg_disp.kind, DifficultyKind::Tiers);
+
+    // Same day ACs: CF 1900 (prio 1900) vs Luogu tier 5 (prio 2250) -> Luogu wins heatmap z-index!
+    let day_ts = 1_795_500_000i64; // 2026-11-25
+    let mut db = db;
+    db.upsert_submissions(
+        "codeforces",
+        &[xcpc_plugin::OjSubmission {
+            submission_id: "cf1".into(),
+            handle: "u".into(),
+            contest_id: Some("1999".into()),
+            problem_index: Some("C".into()),
+            problem_key: "1999C".into(),
+            problem_title: "CF 1900".into(),
+            problem_url: None,
+            raw_rating: Some(1900.0),
+            normalized_rating: None,
+            tags: vec!["dp".into()],
+            verdict: "AC".into(),
+            language: None,
+            submitted_at: day_ts,
+        }],
+        "2026-11-30T00:00:00Z",
+    )
+    .unwrap();
+    db.upsert_submissions(
+        "luogu",
+        &[xcpc_plugin::OjSubmission {
+            submission_id: "lg1".into(),
+            handle: "u".into(),
+            contest_id: None,
+            problem_index: None,
+            problem_key: "P1001".into(),
+            problem_title: "Luogu Blue".into(),
+            problem_url: None,
+            raw_rating: Some(5.0),
+            normalized_rating: None,
+            tags: vec!["graph".into()],
+            verdict: "AC".into(),
+            language: None,
+            submitted_at: day_ts + 60,
+        }],
+        "2026-11-30T00:00:00Z",
+    )
+    .unwrap();
+
+    let dash = crate::compute_training_dashboard_with_resolver(
+        &db,
+        &reloaded_cfg,
+        None,
+        &crate::TrainingDashboardQuery {
+            window: crate::TimeWindow::All,
+            heatmap_year: Some(2026),
+            tag_min_rating: None,
+            platform: None,
+            now_unix: Some(day_ts + 3600),
+        },
+        &resolver,
+    )
+    .unwrap();
+
+    assert_eq!(dash.heatmap.len(), 1);
+    let cell = &dash.heatmap[0];
+    assert_eq!(cell.max_priority, Some(2250));
+    assert_eq!(cell.top_problem_platform.as_deref(), Some("luogu"));
+    assert_eq!(cell.top_problem_key.as_deref(), Some("P1001"));
+    assert_eq!(cell.top_problem_raw_rating, Some(5));
+    assert_eq!(cell.top_problem_color.as_deref(), Some("#3498db"));
+    assert_eq!(cell.top_problem_label.as_deref(), Some("提高+/省选-"));
+
+    // Per-platform difficulty stats separate rating vs tiers.
+    let lg_stats = dash
+        .platform_difficulty
+        .iter()
+        .find(|p| p.platform == "luogu")
+        .expect("luogu stats");
+    assert_eq!(lg_stats.kind, DifficultyKind::Tiers);
+    assert!(lg_stats.trend.is_empty());
+    assert_eq!(
+        lg_stats
+            .tier_distribution
+            .iter()
+            .find(|t| t.value == 5)
+            .unwrap()
+            .ac_count,
+        1
+    );
+
+    let cf_stats = dash
+        .platform_difficulty
+        .iter()
+        .find(|p| p.platform == "codeforces")
+        .expect("cf stats");
+    assert_eq!(cf_stats.kind, DifficultyKind::Rating);
+    assert!(!cf_stats.trend.is_empty());
+    assert!(cf_stats.tier_distribution.is_empty());
+
+    // Cross-platform sorting by effective_priority descending puts Luogu (2250) before CF (1900).
+    let page = crate::query_submissions_with_resolver(
+        &db,
+        None,
+        &crate::SubmissionsQuery {
+            by_problem: true,
+            sort_by: Some("priority_desc".into()),
+            ..Default::default()
+        },
+        &resolver,
+    )
+    .unwrap();
+    assert_eq!(page.items.len(), 2);
+    assert_eq!(page.items[0].platform, "luogu");
+    assert_eq!(page.items[0].effective_priority, Some(2250));
+    assert_eq!(page.items[0].difficulty_color.as_deref(), Some("#3498db"));
+    assert_eq!(page.items[1].platform, "codeforces");
+    assert_eq!(page.items[1].effective_priority, Some(1900));
+
+    // Deleting override works.
+    assert!(
+        db.delete_problem_priority_override("codeforces", "1999A")
+            .unwrap()
+    );
+    assert!(
+        db.get_problem_priority_override("codeforces", "1999A")
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]
@@ -1391,4 +1669,92 @@ fn handle_switch_and_clear_purges_old_user_db_rows_and_cursor() {
             .unwrap(),
         None
     );
+}
+
+#[test]
+fn resolve_with_statement_fetches_even_when_cached_and_persists_files() {
+    let tmp = TempDir::new().unwrap();
+    let data_dir = tmp.path().join("data");
+    let ws_dir = tmp.path().join("ws");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(ws_dir.join("problems")).unwrap();
+    std::fs::write(ws_dir.join("workspace.toml"), "name = \"Test WS\"\n").unwrap();
+    let ws = xcpc_storage::Workspace::open(&ws_dir, false).unwrap();
+
+    // Seed cached metadata with a title so plain `resolve_problem_url` would skip `fetchProblem`.
+    {
+        let mut db = SyncDb::open(&data_dir).unwrap();
+        db.upsert_problem_meta(&crate::CachedProblemMeta {
+            platform: "atcoder".into(),
+            problem_key: "abc350_a".into(),
+            title: Some("Past ABCs".into()),
+            url: Some("https://atcoder.jp/contests/abc350/tasks/abc350_a".into()),
+            raw_rating: Some(42),
+            normalized_rating: None,
+            tags: Vec::new(),
+            updated_at: "2026-11-30T00:00:00Z".into(),
+        })
+        .unwrap();
+    }
+
+    let atcoder_html = r#"<!doctype html><html><body>
+      <span class="h2">A - Past ABCs</span>
+      <div id="task-statement">
+        <span class="lang-en">
+          <div class="part"><section><h3>Problem Statement</h3><p>Check <var>S</var>.</p></section></div>
+          <div class="part"><section><h3>Sample Input 1</h3><pre>ABC349</pre></section></div>
+          <div class="part"><section><h3>Sample Output 1</h3><pre>Yes</pre></section></div>
+        </span>
+      </div>
+    </body></html>"#;
+    let http = Arc::new(MockHttpClient::new(move |req: &HttpRequest| {
+        if req.url.contains("/contests/abc350/tasks/abc350_a") {
+            Ok(HttpResponse {
+                status: 200,
+                headers: BTreeMap::new(),
+                body: atcoder_html.to_string(),
+                body_base64: None,
+            })
+        } else {
+            Ok(HttpResponse {
+                status: 404,
+                headers: BTreeMap::new(),
+                body: String::new(),
+                body_base64: None,
+            })
+        }
+    }));
+
+    let engine = SyncEngine::new(&data_dir, http, Arc::new(MemoryCredentialStore::new()));
+    let url = "https://atcoder.jp/contests/abc350/tasks/abc350_a";
+
+    // Plain resolve hits cache without statement.
+    let cached_only = engine.resolve_problem_url(url).unwrap().unwrap();
+    assert_eq!(cached_only.title.as_deref(), Some("Past ABCs"));
+    assert!(cached_only.statement_md.is_none());
+
+    // `resolve_problem_url_with_statement` fetches statement_md & samples even with warm cache.
+    let full = engine
+        .resolve_problem_url_with_statement(url)
+        .unwrap()
+        .unwrap();
+    assert!(full.statement_md.as_deref().unwrap().contains("Check $S$."));
+    assert_eq!(full.samples.len(), 1);
+
+    // Persist into workspace and verify files on disk.
+    ws.create_problem("at-abc350-a", "Past ABCs").unwrap();
+    crate::persist_resolved_statement_and_samples(
+        &ws,
+        "at-abc350-a",
+        full.statement_md.as_deref(),
+        &full.samples,
+    )
+    .unwrap();
+    let stmt = std::fs::read_to_string(ws_dir.join("problems/at-abc350-a/statement.md")).unwrap();
+    assert!(stmt.contains("Check $S$."));
+    let s_in = std::fs::read_to_string(ws_dir.join("problems/at-abc350-a/samples/01.in")).unwrap();
+    let s_ans =
+        std::fs::read_to_string(ws_dir.join("problems/at-abc350-a/samples/01.ans")).unwrap();
+    assert_eq!(s_in.trim(), "ABC349");
+    assert_eq!(s_ans.trim(), "Yes");
 }

@@ -142,6 +142,154 @@ pub struct ImporterSpec {
     pub extensions: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DifficultyKind {
+    Rating,
+    Tiers,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DifficultyTierSpec {
+    /// Minimum inclusive threshold for `kind = "rating"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<i64>,
+    /// Discrete integer tier key for `kind = "tiers"` (matches `raw_rating`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<i64>,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_en: Option<String>,
+    pub color: String,
+    /// Default cross-platform z-index priority (required for `kind = "tiers"`, optional anchor for `kind = "rating"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DifficultySpec {
+    pub kind: DifficultyKind,
+    #[serde(default)]
+    pub tiers: Vec<DifficultyTierSpec>,
+}
+
+impl DifficultySpec {
+    /// Matches the native tier for a problem's `raw_rating`.
+    ///
+    /// - For `kind = "rating"`: returns the highest tier with `min <= raw_rating`
+    ///   (falling back to the first tier when `raw_rating` is below the lowest `min`).
+    /// - For `kind = "tiers"`: returns the tier whose `value == Some(raw_rating)`.
+    pub fn match_tier(&self, raw_rating: i64) -> Option<&DifficultyTierSpec> {
+        match self.kind {
+            DifficultyKind::Rating => {
+                let mut matched = self.tiers.first()?;
+                for tier in &self.tiers {
+                    if let Some(min) = tier.min
+                        && raw_rating >= min
+                    {
+                        matched = tier;
+                    }
+                }
+                Some(matched)
+            }
+            DifficultyKind::Tiers => self.tiers.iter().find(|t| t.value == Some(raw_rating)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RatingTierSpec {
+    pub min: i64,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_en: Option<String>,
+    pub color: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RatingSpec {
+    #[serde(default)]
+    pub tiers: Vec<RatingTierSpec>,
+}
+
+impl RatingSpec {
+    /// Matches the native account/contest rating tier for `rating`.
+    /// Returns the highest tier with `min <= rating` (falling back to the first tier if below).
+    pub fn match_tier(&self, rating: i64) -> Option<&RatingTierSpec> {
+        let mut matched = self.tiers.first()?;
+        for tier in &self.tiers {
+            if rating >= tier.min {
+                matched = tier;
+            }
+        }
+        Some(matched)
+    }
+}
+
+/// Declarative WebView login configuration for OJ plugins that require browser-managed
+/// session / HttpOnly / anti-bot cookies (`[oj.web_login]`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OjWebLoginSpec {
+    /// Sign-in page URL loaded inside the desktop WebView login window.
+    pub login_url: String,
+    /// Optional origin URL (`https://host[:port]`) used for the hidden same-origin fetch proxy.
+    /// Defaults to the origin of `login_url`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    /// Optional JS expression evaluated in the login WebView that returns truthy once logged in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_js: Option<String>,
+    /// Optional JS expression evaluated in the login WebView that returns the logged-in handle/UID string.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extract_handle_js: Option<String>,
+}
+
+impl OjWebLoginSpec {
+    /// Returns the normalized `scheme://host[:port]` origin for this WebView login spec.
+    pub fn effective_origin(&self) -> Option<String> {
+        let raw = self.origin.as_deref().unwrap_or(&self.login_url);
+        let parsed = url::Url::parse(raw).ok()?;
+        let scheme = parsed.scheme();
+        if scheme != "http" && scheme != "https" {
+            return None;
+        }
+        let host = parsed.host_str()?;
+        match parsed.port() {
+            Some(port) => Some(format!("{scheme}://{host}:{port}")),
+            None => Some(format!("{scheme}://{host}")),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OjMetaSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handle_placeholder: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handle_placeholder_en: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slug_prefix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_login: Option<OjWebLoginSpec>,
+}
+
+/// Exported OJ plugin metadata projection for `xcpc-sync`, `xcpc-app`, CLI, MCP, and desktop UI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OjPluginMetadata {
+    pub plugin_id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty: Option<DifficultySpec>,
+    /// Effective account/contest rating scale (explicit `[rating]`, or projected from `[difficulty]`
+    /// when `[difficulty].kind == "rating"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<RatingSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oj: Option<OjMetaSpec>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExporterSpec {
     pub id: String,
@@ -188,6 +336,12 @@ pub struct PluginManifest {
     pub achievement_packs: Vec<AchievementPackSpec>,
     #[serde(default)]
     pub problem_sheets: Vec<ProblemSheetSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty: Option<DifficultySpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<RatingSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oj: Option<OjMetaSpec>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -359,7 +513,88 @@ impl PluginManifest {
                 )));
             }
         }
+        if let Some(ref diff) = self.difficulty {
+            validate_difficulty_spec(diff)?;
+        }
+        if let Some(ref rating) = self.rating {
+            validate_rating_spec(rating)?;
+        }
+        if let Some(ref oj) = self.oj {
+            if let Some(ref prefix) = oj.slug_prefix {
+                validate_slug_prefix(prefix)?;
+            }
+            if let Some(ref wl) = oj.web_login {
+                let parsed = url::Url::parse(&wl.login_url).map_err(|e| {
+                    PluginError::ManifestInvalid(format!("invalid oj.web_login.login_url: {e}"))
+                })?;
+                if parsed.scheme() != "http" && parsed.scheme() != "https" {
+                    return Err(PluginError::ManifestInvalid(
+                        "oj.web_login.login_url must use http or https".into(),
+                    ));
+                }
+                let host = parsed.host_str().unwrap_or("");
+                if !self.is_domain_allowed(host) {
+                    return Err(PluginError::ManifestInvalid(format!(
+                        "oj.web_login.login_url host '{host}' is not allowed by permissions.domains"
+                    )));
+                }
+                if let Some(ref origin) = wl.origin {
+                    let op = url::Url::parse(origin).map_err(|e| {
+                        PluginError::ManifestInvalid(format!("invalid oj.web_login.origin: {e}"))
+                    })?;
+                    if op.scheme() != "http" && op.scheme() != "https" {
+                        return Err(PluginError::ManifestInvalid(
+                            "oj.web_login.origin must use http or https".into(),
+                        ));
+                    }
+                    let ohost = op.host_str().unwrap_or("");
+                    if !self.is_domain_allowed(ohost) {
+                        return Err(PluginError::ManifestInvalid(format!(
+                            "oj.web_login.origin host '{ohost}' is not allowed by permissions.domains"
+                        )));
+                    }
+                }
+            }
+        }
         Ok(())
+    }
+
+    /// Returns the effective account/contest rating color scale for this plugin:
+    /// explicit `[rating]` when declared, otherwise projected from `[difficulty]`
+    /// when `[difficulty].kind == "rating"`.
+    pub fn effective_rating_spec(&self) -> Option<RatingSpec> {
+        if let Some(ref rating) = self.rating {
+            return Some(rating.clone());
+        }
+        let diff = self.difficulty.as_ref()?;
+        if diff.kind != DifficultyKind::Rating {
+            return None;
+        }
+        let tiers = diff
+            .tiers
+            .iter()
+            .filter_map(|t| {
+                Some(RatingTierSpec {
+                    min: t.min?,
+                    label: t.label.clone(),
+                    label_en: t.label_en.clone(),
+                    color: t.color.clone(),
+                })
+            })
+            .collect();
+        Some(RatingSpec { tiers })
+    }
+
+    /// Returns the exported OJ metadata projection for downstream consumers (`xcpc-sync`,
+    /// `xcpc-app`, desktop UI).
+    pub fn oj_metadata(&self) -> OjPluginMetadata {
+        OjPluginMetadata {
+            plugin_id: self.id.clone(),
+            name: self.name.clone(),
+            difficulty: self.difficulty.clone(),
+            rating: self.effective_rating_spec(),
+            oj: self.oj.clone(),
+        }
     }
 
     pub fn has_capability(&self, cap: PluginCapability) -> bool {
@@ -411,6 +646,131 @@ pub fn validate_plugin_id(id: &str) -> Result<()> {
     if !chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_') {
         return Err(PluginError::ManifestInvalid(format!(
             "plugin id '{id}' may only contain lowercase ascii letters, digits, '-' or '_'"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_color_hex(color: &str, field: &str) -> Result<()> {
+    let trimmed = color.trim();
+    let hex = trimmed.strip_prefix('#').ok_or_else(|| {
+        PluginError::ManifestInvalid(format!(
+            "manifest.{field} color '{color}' must be a hex color like '#3498db'"
+        ))
+    })?;
+    if !matches!(hex.len(), 3 | 6 | 8) || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(PluginError::ManifestInvalid(format!(
+            "manifest.{field} color '{color}' must be a 3, 6, or 8 digit hex color"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_difficulty_spec(diff: &DifficultySpec) -> Result<()> {
+    if diff.tiers.is_empty() {
+        return Err(PluginError::ManifestInvalid(
+            "manifest.difficulty.tiers cannot be empty".into(),
+        ));
+    }
+    match diff.kind {
+        DifficultyKind::Rating => {
+            let mut prev_min: Option<i64> = None;
+            for (idx, tier) in diff.tiers.iter().enumerate() {
+                let Some(min) = tier.min else {
+                    return Err(PluginError::ManifestInvalid(format!(
+                        "manifest.difficulty.tiers[{idx}] requires 'min' when kind = \"rating\""
+                    )));
+                };
+                if let Some(prev) = prev_min
+                    && min <= prev
+                {
+                    return Err(PluginError::ManifestInvalid(format!(
+                        "manifest.difficulty.tiers[{idx}].min ({min}) must be strictly greater than previous min ({prev})"
+                    )));
+                }
+                prev_min = Some(min);
+                if tier.label.trim().is_empty() {
+                    return Err(PluginError::ManifestInvalid(format!(
+                        "manifest.difficulty.tiers[{idx}].label cannot be empty"
+                    )));
+                }
+                validate_color_hex(&tier.color, &format!("difficulty.tiers[{idx}]"))?;
+            }
+        }
+        DifficultyKind::Tiers => {
+            let mut seen_values = std::collections::HashSet::new();
+            for (idx, tier) in diff.tiers.iter().enumerate() {
+                let Some(value) = tier.value else {
+                    return Err(PluginError::ManifestInvalid(format!(
+                        "manifest.difficulty.tiers[{idx}] requires 'value' when kind = \"tiers\""
+                    )));
+                };
+                if !seen_values.insert(value) {
+                    return Err(PluginError::ManifestInvalid(format!(
+                        "manifest.difficulty.tiers[{idx}] has duplicate value '{value}'"
+                    )));
+                }
+                if tier.priority.is_none() {
+                    return Err(PluginError::ManifestInvalid(format!(
+                        "manifest.difficulty.tiers[{idx}] requires 'priority' when kind = \"tiers\""
+                    )));
+                }
+                if tier.label.trim().is_empty() {
+                    return Err(PluginError::ManifestInvalid(format!(
+                        "manifest.difficulty.tiers[{idx}].label cannot be empty"
+                    )));
+                }
+                validate_color_hex(&tier.color, &format!("difficulty.tiers[{idx}]"))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_rating_spec(rating: &RatingSpec) -> Result<()> {
+    if rating.tiers.is_empty() {
+        return Err(PluginError::ManifestInvalid(
+            "manifest.rating.tiers cannot be empty".into(),
+        ));
+    }
+    let mut prev_min: Option<i64> = None;
+    for (idx, tier) in rating.tiers.iter().enumerate() {
+        if let Some(prev) = prev_min
+            && tier.min <= prev
+        {
+            return Err(PluginError::ManifestInvalid(format!(
+                "manifest.rating.tiers[{idx}].min ({}) must be strictly greater than previous min ({prev})",
+                tier.min
+            )));
+        }
+        prev_min = Some(tier.min);
+        if tier.label.trim().is_empty() {
+            return Err(PluginError::ManifestInvalid(format!(
+                "manifest.rating.tiers[{idx}].label cannot be empty"
+            )));
+        }
+        validate_color_hex(&tier.color, &format!("rating.tiers[{idx}]"))?;
+    }
+    Ok(())
+}
+
+fn validate_slug_prefix(prefix: &str) -> Result<()> {
+    let trimmed = prefix.trim();
+    if trimmed.is_empty() || trimmed.len() > 16 {
+        return Err(PluginError::ManifestInvalid(format!(
+            "manifest.oj.slug_prefix '{prefix}' must be 1..=16 chars"
+        )));
+    }
+    let mut chars = trimmed.chars();
+    let first = chars.next().unwrap();
+    if !first.is_ascii_lowercase() && !first.is_ascii_digit() {
+        return Err(PluginError::ManifestInvalid(format!(
+            "manifest.oj.slug_prefix '{prefix}' must start with lowercase ascii letter or digit"
+        )));
+    }
+    if !chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+        return Err(PluginError::ManifestInvalid(format!(
+            "manifest.oj.slug_prefix '{prefix}' may only contain lowercase ascii letters, digits, or '-'"
         )));
     }
     Ok(())

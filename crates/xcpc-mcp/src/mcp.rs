@@ -173,6 +173,14 @@ impl Server {
             "ingest_problem" => self.tool_ingest_problem(obj),
             "log_training_record" => self.tool_log_training_record(obj),
             "list_training_editorials" => self.tool_list_training_editorials(obj),
+            "get_oj_platforms_metadata" => self.tool_get_oj_platforms_metadata(obj),
+            "list_difficulty_priorities" => self.tool_list_difficulty_priorities(obj),
+            "set_platform_difficulty_priority" => self.tool_set_platform_difficulty_priority(obj),
+            "reset_platform_difficulty_priority" => {
+                self.tool_reset_platform_difficulty_priority(obj)
+            }
+            "set_problem_priority_override" => self.tool_set_problem_priority_override(obj),
+            "reset_problem_priority_override" => self.tool_reset_problem_priority_override(obj),
             "search_snippets" => self.tool_search_snippets(obj),
             "get_snippet" => self.tool_get_snippet(obj),
             "get_trd" => self.tool_get_trd(obj),
@@ -1437,10 +1445,19 @@ impl Server {
             window,
             heatmap_year,
             tag_min_rating,
+            platform: None,
             now_unix: None,
         };
-        let dashboard = xcpc_sync::compute_training_dashboard(&db, &config, Some(&self.ws), &query)
+        let resolver = xcpc_sync::DifficultyResolver::from_data_dir(&data_dir, &config, &db)
             .map_err(sync_err)?;
+        let dashboard = xcpc_sync::compute_training_dashboard_with_resolver(
+            &db,
+            &config,
+            Some(&self.ws),
+            &query,
+            &resolver,
+        )
+        .map_err(sync_err)?;
         let mut value = serde_json::to_value(&dashboard).expect("serializable");
         value["ok"] = json!(true);
         Ok(structured(value))
@@ -1461,6 +1478,9 @@ impl Server {
         let db = xcpc_sync::SyncDb::open(&data_dir).map_err(sync_err)?;
         let (plugin_presets, plugin_overlays, plugin_sheets) =
             crate::load_plugin_progression_packs(&data_dir);
+        let config = xcpc_sync::SyncConfig::load(&data_dir).unwrap_or_default();
+        let difficulty_resolver =
+            xcpc_sync::DifficultyResolver::from_data_dir(&data_dir, &config, &db).ok();
         let opts = xcpc_sync::ProgressionOptions {
             preset_override: preset,
             workspace_key: Some(crate::progression_workspace_key(Some(&self.ws))),
@@ -1470,6 +1490,7 @@ impl Server {
             tz_offset_secs: Some(crate::local_tz_offset_secs()),
             now_unix: Some(crate::current_unix_secs()),
             verified_snippets_override: None,
+            difficulty_resolver,
         };
         let progression =
             xcpc_sync::compute_progression(&db, Some(&self.ws), &opts).map_err(sync_err)?;
@@ -1546,6 +1567,7 @@ impl Server {
             tz_offset_secs: Some(crate::local_tz_offset_secs()),
             now_unix: Some(crate::current_unix_secs()),
             verified_snippets_override: None,
+            difficulty_resolver: None,
         };
         let progression =
             xcpc_sync::compute_progression(&db, Some(&self.ws), &opts).map_err(sync_err)?;
@@ -1576,6 +1598,7 @@ impl Server {
             tz_offset_secs: Some(crate::local_tz_offset_secs()),
             now_unix: Some(crate::current_unix_secs()),
             verified_snippets_override: None,
+            difficulty_resolver: None,
         };
         let progression =
             xcpc_sync::compute_progression(&db, Some(&self.ws), &opts).map_err(sync_err)?;
@@ -1609,6 +1632,7 @@ impl Server {
             tz_offset_secs: Some(crate::local_tz_offset_secs()),
             now_unix: Some(crate::current_unix_secs()),
             verified_snippets_override: None,
+            difficulty_resolver: None,
         };
         let progression =
             xcpc_sync::compute_progression(&db, Some(&self.ws), &opts).map_err(sync_err)?;
@@ -1652,6 +1676,7 @@ impl Server {
             tz_offset_secs: Some(crate::local_tz_offset_secs()),
             now_unix: Some(crate::current_unix_secs()),
             verified_snippets_override: None,
+            difficulty_resolver: None,
         };
         let progression =
             xcpc_sync::compute_progression(&db, Some(&self.ws), &opts).map_err(sync_err)?;
@@ -1893,6 +1918,244 @@ impl Server {
         value["ok"] = json!(true);
         Ok(structured(value))
     }
+
+    fn tool_get_oj_platforms_metadata(
+        &mut self,
+        args: &Map<String, Value>,
+    ) -> Result<Value, ToolErr> {
+        reject_unknown_keys(args, &[], "get_oj_platforms_metadata")
+            .map_err(|m| fail("invalid_arguments", m))?;
+        let data_dir = mcp_data_dir()?;
+        let pm = xcpc_plugin::PluginManager::new(&data_dir);
+        let config = xcpc_sync::SyncConfig::load(&data_dir).map_err(sync_err)?;
+        let plugins = pm
+            .list_plugins()
+            .map_err(|e| fail(e.code(), e.to_string()))?;
+        let platforms: Vec<Value> = plugins
+            .into_iter()
+            .filter(|p| {
+                p.manifest
+                    .has_capability(xcpc_plugin::PluginCapability::OjSource)
+            })
+            .map(|p| {
+                let meta = p.manifest.oj_metadata();
+                let user_priority = config.difficulty_priority_for(&meta.plugin_id).cloned();
+                json!({
+                    "plugin_id": meta.plugin_id,
+                    "name": meta.name,
+                    "enabled": p.enabled,
+                    "pending_trust": p.pending_trust,
+                    "difficulty": meta.difficulty,
+                    "rating": meta.rating,
+                    "oj": meta.oj,
+                    "user_priority": user_priority,
+                })
+            })
+            .collect();
+        Ok(structured(json!({
+            "ok": true,
+            "count": platforms.len(),
+            "platforms": platforms,
+        })))
+    }
+
+    fn tool_list_difficulty_priorities(
+        &mut self,
+        args: &Map<String, Value>,
+    ) -> Result<Value, ToolErr> {
+        reject_unknown_keys(args, &["platform"], "list_difficulty_priorities")
+            .map_err(|m| fail("invalid_arguments", m))?;
+        let platform = opt_str(args, "platform")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty());
+        let data_dir = mcp_data_dir()?;
+        let config = xcpc_sync::SyncConfig::load(&data_dir).map_err(sync_err)?;
+        let db = xcpc_sync::SyncDb::open(&data_dir).map_err(sync_err)?;
+        let problem_overrides = db
+            .list_problem_priority_overrides(platform.as_deref())
+            .map_err(sync_err)?;
+        let platform_overrides = if let Some(ref pf) = platform {
+            let mut m = std::collections::BTreeMap::new();
+            if let Some(v) = config.difficulty_priority_for(pf) {
+                m.insert(pf.clone(), v.clone());
+            }
+            m
+        } else {
+            config.difficulty_priorities
+        };
+        Ok(structured(json!({
+            "ok": true,
+            "platform_overrides": platform_overrides,
+            "problem_overrides": problem_overrides,
+        })))
+    }
+
+    fn tool_set_platform_difficulty_priority(
+        &mut self,
+        args: &Map<String, Value>,
+    ) -> Result<Value, ToolErr> {
+        if self.ws.is_read_only() {
+            return Err(fail("read_only", "the workspace is open read-only"));
+        }
+        reject_unknown_keys(
+            args,
+            &["platform", "tiers", "offset"],
+            "set_platform_difficulty_priority",
+        )
+        .map_err(|m| fail("invalid_arguments", m))?;
+        let platform = req_str(args, "platform")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .trim()
+            .to_ascii_lowercase();
+        if platform.is_empty() {
+            return Err(fail("invalid_arguments", "platform cannot be empty"));
+        }
+        let offset = opt_i64(args, "offset").map_err(|m| fail("invalid_arguments", m))?;
+        let mut tiers = std::collections::BTreeMap::new();
+        if let Some(raw_tiers) = args.get("tiers") {
+            let obj = raw_tiers
+                .as_object()
+                .ok_or_else(|| fail("invalid_arguments", "'tiers' must be an object"))?;
+            for (k, v) in obj {
+                let tier_val: i64 = k.trim().parse().map_err(|_| {
+                    fail(
+                        "invalid_arguments",
+                        format!("invalid tier key '{k}'; expected integer"),
+                    )
+                })?;
+                let prio: i64 = v.as_i64().ok_or_else(|| {
+                    fail(
+                        "invalid_arguments",
+                        format!("tier '{k}' priority must be an integer"),
+                    )
+                })?;
+                tiers.insert(tier_val, prio);
+            }
+        }
+        let data_dir = mcp_data_dir()?;
+        let mut config = xcpc_sync::SyncConfig::load(&data_dir).map_err(sync_err)?;
+        let priority = xcpc_sync::PlatformDifficultyPriority { tiers, offset };
+        config.set_difficulty_priority(&platform, priority.clone());
+        config.save(&data_dir).map_err(sync_err)?;
+        Ok(structured(json!({
+            "ok": true,
+            "platform": platform,
+            "priority": priority,
+        })))
+    }
+
+    fn tool_reset_platform_difficulty_priority(
+        &mut self,
+        args: &Map<String, Value>,
+    ) -> Result<Value, ToolErr> {
+        if self.ws.is_read_only() {
+            return Err(fail("read_only", "the workspace is open read-only"));
+        }
+        reject_unknown_keys(args, &["platform"], "reset_platform_difficulty_priority")
+            .map_err(|m| fail("invalid_arguments", m))?;
+        let platform = req_str(args, "platform")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .trim()
+            .to_ascii_lowercase();
+        if platform.is_empty() {
+            return Err(fail("invalid_arguments", "platform cannot be empty"));
+        }
+        let data_dir = mcp_data_dir()?;
+        let mut config = xcpc_sync::SyncConfig::load(&data_dir).map_err(sync_err)?;
+        let removed = config.reset_difficulty_priority(&platform);
+        config.save(&data_dir).map_err(sync_err)?;
+        Ok(structured(json!({
+            "ok": true,
+            "platform": platform,
+            "removed": removed,
+        })))
+    }
+
+    fn tool_set_problem_priority_override(
+        &mut self,
+        args: &Map<String, Value>,
+    ) -> Result<Value, ToolErr> {
+        if self.ws.is_read_only() {
+            return Err(fail("read_only", "the workspace is open read-only"));
+        }
+        reject_unknown_keys(
+            args,
+            &["platform", "problem_key", "priority"],
+            "set_problem_priority_override",
+        )
+        .map_err(|m| fail("invalid_arguments", m))?;
+        let platform = req_str(args, "platform")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .trim()
+            .to_ascii_lowercase();
+        let problem_key = req_str(args, "problem_key")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .trim()
+            .to_owned();
+        if platform.is_empty() || problem_key.is_empty() {
+            return Err(fail(
+                "invalid_arguments",
+                "platform and problem_key cannot be empty",
+            ));
+        }
+        let priority = args
+            .get("priority")
+            .and_then(Value::as_i64)
+            .ok_or_else(|| fail("invalid_arguments", "'priority' must be an integer"))?;
+        let data_dir = mcp_data_dir()?;
+        let db = xcpc_sync::SyncDb::open(&data_dir).map_err(sync_err)?;
+        let now = xcpc_sync::now_rfc3339_utc();
+        db.set_problem_priority_override(&platform, &problem_key, priority, &now)
+            .map_err(sync_err)?;
+        Ok(structured(json!({
+            "ok": true,
+            "platform": platform,
+            "problem_key": problem_key.to_ascii_lowercase(),
+            "priority": priority,
+            "updated_at": now,
+        })))
+    }
+
+    fn tool_reset_problem_priority_override(
+        &mut self,
+        args: &Map<String, Value>,
+    ) -> Result<Value, ToolErr> {
+        if self.ws.is_read_only() {
+            return Err(fail("read_only", "the workspace is open read-only"));
+        }
+        reject_unknown_keys(
+            args,
+            &["platform", "problem_key"],
+            "reset_problem_priority_override",
+        )
+        .map_err(|m| fail("invalid_arguments", m))?;
+        let platform = req_str(args, "platform")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .trim()
+            .to_ascii_lowercase();
+        let problem_key = req_str(args, "problem_key")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .trim()
+            .to_owned();
+        if platform.is_empty() || problem_key.is_empty() {
+            return Err(fail(
+                "invalid_arguments",
+                "platform and problem_key cannot be empty",
+            ));
+        }
+        let data_dir = mcp_data_dir()?;
+        let db = xcpc_sync::SyncDb::open(&data_dir).map_err(sync_err)?;
+        let removed = db
+            .delete_problem_priority_override(&platform, &problem_key)
+            .map_err(sync_err)?;
+        Ok(structured(json!({
+            "ok": true,
+            "platform": platform,
+            "problem_key": problem_key.to_ascii_lowercase(),
+            "removed": removed,
+        })))
+    }
 }
 
 fn mcp_data_dir() -> Result<PathBuf, ToolErr> {
@@ -1967,6 +2230,12 @@ fn is_known_tool(name: &str) -> bool {
             | "ingest_problem"
             | "log_training_record"
             | "list_training_editorials"
+            | "get_oj_platforms_metadata"
+            | "list_difficulty_priorities"
+            | "set_platform_difficulty_priority"
+            | "reset_platform_difficulty_priority"
+            | "set_problem_priority_override"
+            | "reset_problem_priority_override"
             | "search_snippets"
             | "get_snippet"
             | "get_trd"
@@ -2811,6 +3080,101 @@ fn training_tools() -> Value {
             },
             "annotations": { "readOnlyHint": true },
         },
+        {
+            "name": "get_oj_platforms_metadata",
+            "title": "Get OJ platforms metadata",
+            "description": "Read-only list of discovered `oj_source` plugins with their declared native `[difficulty]`, \
+                effective `[rating]`, `[oj]` metadata, and current user platform-level `difficulty_priorities`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": true },
+        },
+        {
+            "name": "list_difficulty_priorities",
+            "title": "List difficulty priorities",
+            "description": "Read-only list of user platform-level `difficulty_priorities` (from `sync_config.json`) and \
+                per-problem `problem_priority_overrides` (from `oj_sync.db`), optionally filtered by platform.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "platform": { "type": "string", "description": "Optional platform ID filter." },
+                },
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": true },
+        },
+        {
+            "name": "set_platform_difficulty_priority",
+            "title": "Set platform difficulty priority",
+            "description": "Sets user platform-level difficulty priority overrides in `<dataDir>/sync_config.json` \
+                (`tiers` map for discrete-tier platforms, `offset` integer for rating platforms).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "platform": { "type": "string", "description": "Platform ID (e.g. `luogu`, `atcoder`)." },
+                    "tiers": {
+                        "type": "object",
+                        "description": "Optional map of stringified integer tier value -> priority integer.",
+                        "additionalProperties": { "type": "integer" },
+                    },
+                    "offset": { "type": "integer", "description": "Optional constant priority offset for rating platforms." },
+                },
+                "required": ["platform"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true },
+        },
+        {
+            "name": "reset_platform_difficulty_priority",
+            "title": "Reset platform difficulty priority",
+            "description": "Removes user platform-level difficulty priority overrides for `platform` from `sync_config.json`, \
+                restoring plugin manifest defaults.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "platform": { "type": "string", "description": "Platform ID to reset." },
+                },
+                "required": ["platform"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true },
+        },
+        {
+            "name": "set_problem_priority_override",
+            "title": "Set problem priority override",
+            "description": "Sets a per-problem z-index priority override in `<dataDir>/oj_sync.db` (`problem_priority_overrides`). \
+                Never mutates workspace content files.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "platform": { "type": "string", "description": "Platform ID (e.g. `codeforces`, `luogu`, `local`)." },
+                    "problem_key": { "type": "string", "description": "Problem key (e.g. `1999A`, `P1001`, or local slug)." },
+                    "priority": { "type": "integer", "description": "Effective z-index priority integer." },
+                },
+                "required": ["platform", "problem_key", "priority"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true },
+        },
+        {
+            "name": "reset_problem_priority_override",
+            "title": "Reset problem priority override",
+            "description": "Deletes a per-problem z-index priority override from `<dataDir>/oj_sync.db`, \
+                falling back to platform-level or plugin default priority.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "platform": { "type": "string", "description": "Platform ID." },
+                    "problem_key": { "type": "string", "description": "Problem key." },
+                },
+                "required": ["platform", "problem_key"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true },
+        },
     ])
 }
 
@@ -3083,6 +3447,12 @@ mod tests {
                 "ingest_problem",
                 "log_training_record",
                 "list_training_editorials",
+                "get_oj_platforms_metadata",
+                "list_difficulty_priorities",
+                "set_platform_difficulty_priority",
+                "reset_platform_difficulty_priority",
+                "set_problem_priority_override",
+                "reset_problem_priority_override",
                 "search_snippets",
                 "get_snippet",
                 "get_trd",

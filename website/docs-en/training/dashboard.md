@@ -23,10 +23,10 @@ The top of the Overview page provides a global time-window selector (**30 Days `
   - **Today** solved count and submission count.
 - **Rolling 12-Month Dual-Mode Activity Heatmap**:
   - Displays a rolling 52–53 week activity grid ending today (spanning across calendar years automatically);
-  - Switches between **Daily Count** (unique AC problems per day) and **Max Difficulty** (highest unified rating solved that day); hover or click any cell to inspect daily details.
-- **Rating History & Difficulty Trend**:
-  - **Rating History**: Plots per-platform contest rating trajectories with rank and rating delta per contest;
-  - **Difficulty Trend (P75 / P90)**: Tracks weekly/monthly P75 and P90 difficulty percentiles of solved problems (with smoothed trend lines) to measure growth in your upper solving ceiling without being skewed by high-volume easy problems.
+  - Switches between **Daily Count** (unique AC problems per day) and **Max Difficulty** (selects the daily winning AC by maximum three-tier z-index `effective_priority` and colors the cell using that problem's native platform difficulty color, with tooltip details for platform, problem key, and native difficulty label); hover or click any cell to inspect daily details.
+- **Rating History & Per-Platform Difficulty Trends**:
+  - **Rating History**: Plots per-platform contest rating trajectories (using each plugin's native `[rating]` color scale) with rank and rating delta per contest;
+  - **Per-Platform Difficulty Trends / Tier Distribution**: Computed independently per platform instead of mixing scales — continuous `rating` platforms (such as Codeforces and AtCoder) display native `P75 / P90 / median` percentile trends, while discrete `tiers` platforms display per-tier AC count distributions.
 - **Difficulty Distribution & Tag Distribution (Click to Drill Down)**:
   - Left: bar chart of solved problems bucketed by unified rating range;
   - Right: solved count and average rating by algorithm tag, with a minimum rating threshold filter (**All** / `≥ 1600` / `≥ 1900` / `≥ 2200`);
@@ -82,8 +82,8 @@ Searches external submissions from `oj_sync.db` together with local records acro
   - **Submissions (Raw)**: Lists all individual submissions in reverse chronological order;
   - **By Problem**: Aggregates by `(platform, problem_key)`, showing the latest verdict, total attempt count, and solve status;
   - **Unsolved only**: Automatically deduplicates by problem and filters to attempted problems without an AC, ideal for targeted upsolving.
-- **Filter dimensions**: Free-text search (problem key, title, or contest ID), platform filter, verdict (`AC`, `WA`, `TLE`, plus expandable `MLE`, `RE`, `CE`), preset difficulty ranges (`<1200`, `1200–1599`, `1600–1999`, `2000–2399`, `2400+`), and tag filters carried over from Overview drill-downs.
-- **One-click Add to Library**: Hover any external problem not yet in your workspace and click **Add to Library**. Core deduplicates by `[[source]]`, populates the title, unified rating, and tags from `oj_sync.db`, and offers a direct link in the confirmation toast to jump to the **Editorial** tab in Studio. Problems already in the workspace display an **Open** action directly.
+- **Filtering, Sorting & Per-Problem Priority Overrides**: Free-text search (problem key, title, or contest ID), platform filter, verdict (`AC`, `WA`, `TLE`, plus expandable `MLE`, `RE`, `CE`), platform-aware native difficulty filters (native tier picker for `tiers` platforms, native numeric range for `rating` platforms), tag filters carried over from Overview drill-downs, and sorting by submission time or cross-platform `effective_priority` (descending/ascending). You can also set or reset per-problem priority overrides (stored in `<dataDir>/oj_sync.db`, never in `problem.toml`).
+- **One-click Add to Library**: Hover any external problem not yet in your workspace and click **Add to Library**. Core deduplicates by `[[source]]`, populates the title, native difficulty value, and tags from `oj_sync.db` (using `[oj].slug_prefix` when declared), and offers a direct link in the confirmation toast to jump to the **Editorial** tab in Studio. Problems already in the workspace display an **Open** action directly.
 
 ### 5. Editorials
 
@@ -108,7 +108,7 @@ The desktop **Log Problem** dialog supports three input workflows:
 
 ## `xcpc training` CLI Reference
 
-`xcpc training` provides 9 subcommands. All subcommands support the global `--json` flag for structured machine-readable output.
+`xcpc training` provides 10 subcommands. All subcommands support the global `--json` flag for structured machine-readable output.
 
 ### `xcpc training status` — Update a Workspace Problem's Training Status
 
@@ -204,11 +204,11 @@ xcpc training submissions \
   --min-rating 1600 \
   --max-rating 2100
 
-# Filter by tag, verdict, and keyword with pagination
-xcpc training submissions --tag dp --verdict AC --search "tree" --limit 50 --offset 0 --json
+# Filter by tag, verdict, and keyword, sorted by cross-platform priority descending
+xcpc training submissions --tag dp --verdict AC --search "tree" --sort-by priority_desc --limit 50 --offset 0 --json
 ```
 
-Common options: `--by-problem`, `--unsolved`, `--platform <ID>`, `--verdict <V>`, `--min-rating <INT>`, `--max-rating <INT>`, `--tag <TAG>`, `--search <TEXT>`, `--limit <N>` (default `100`), `--offset <N>` (default `0`).
+Common options: `--by-problem`, `--unsolved`, `--platform <ID>`, `--verdict <V>`, `--min-rating <INT>`, `--max-rating <INT>`, `--tag <TAG>`, `--search <TEXT>`, `--sort-by <submitted_at|priority_desc|priority_asc>`, `--limit <N>` (default `100`), `--offset <N>` (default `0`).
 
 ### `xcpc training editorials` — Search Workspace Editorials
 
@@ -266,4 +266,24 @@ xcpc training sheets add-item my-dp-sprint linear-dp \
   --problem-key P1020 \
   --title "导弹拦截" \
   --url "https://www.luogu.com.cn/problem/P1020"
+```
+
+### `xcpc training priority` — Manage Platform & Per-Problem Difficulty Priorities
+
+Inspect declared `[difficulty]` / `[rating]` / `[oj]` metadata across discovered `oj_source` plugins, customize platform-level default priorities (stored in `<dataDir>/sync_config.json`), or set per-problem z-index priority overrides (stored in `<dataDir>/oj_sync.db`, never mutating workspace content files; write subcommands are blocked under `--read-only`):
+
+```bash
+# List OJ platforms' native difficulty scales and active platform-level overrides
+xcpc training priority platforms
+xcpc training priority platforms --json
+
+# Customize discrete tier weights or apply a constant offset for rating platforms
+xcpc training priority set-platform luogu --tier 5=2100 --tier 6=2450
+xcpc training priority set-platform atcoder --offset 200
+xcpc training priority reset-platform atcoder
+
+# List, set, and reset per-problem priority overrides
+xcpc training priority list --platform luogu
+xcpc training priority set luogu P1001 900
+xcpc training priority reset luogu P1001
 ```

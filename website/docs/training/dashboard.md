@@ -23,10 +23,10 @@ title: 数据视图与手动记录
   - **今日过题数（Today）**与今日提交数。
 - **滚动 12 月双模式热力图**：
   - 固定展示截至今日的近 52–53 周活跃网格（自动跨年拼接）；
-  - 支持在**「每日题数」**（每日去重 AC 题数）与**「每日最高难度」**（当日通过题目的最高统一 Rating）两种着色模式之间切换；悬停或点击任意日期可查看当日详情。
-- **Rating 走势与难度突破曲线**：
-  - **Rating 走势图**：按平台绘制历次比赛后的 Rating 变化曲线，展示单场排名与增减幅度；
-  - **难度突破趋势（P75 / P90）**：按周/月统计通过题目的有效难度分位数（P75 与 P90，结合平滑曲线呈现），用于衡量实际解题上限的提升，避免被大量低难度水题拉低均值。
+  - 支持在**「每日题数」**（每日去重 AC 题数）与**「每日最高难度」**（按三层 z-index `effective_priority` 选出当日胜出题，直接采用该题所属平台的原生难度配色着色，悬停提示显示平台、题号与原生难度标签）两种模式之间切换；悬停或点击任意日期可查看当日详情。
+- **Rating 走势与按平台难度趋势**：
+  - **Rating 走势图**：按平台绘制历次比赛后的 Rating 变化曲线（遵循插件声明的 `[rating]` 原生色阶），展示单场排名与增减幅度；
+  - **按平台独立难度趋势 / 档位分布**：不再跨平台混算难度；连续评分制平台（`kind = "rating"`，如 Codeforces、AtCoder）展示原生分位趋势（`P75 / P90 / median`），离散分档平台（`kind = "tiers"`，如洛谷、牛客）展示各原生档位的 AC 数量分布。
 - **难度分桶与标签分布（支持下钻）**：
   - 左侧按统一 Rating 区间展示过题分桶柱状图；
   - 右侧按算法标签统计过题数与平均难度，支持设置最低难度阈值（全部 / `≥ 1600` / `≥ 1900` / `≥ 2200`）；
@@ -82,8 +82,8 @@ tags = ["slope-trick"]
   - **按提交（Raw）**：按提交时间倒序查看全部提交明细；
   - **按题目去重（By Problem）**：按 `(platform, problem_key)` 聚合，显示最新状态、总尝试次数与是否已通过；
   - **仅未过题（Unsolved Only）**：自动按题去重并筛选出尝试过但尚未 AC 的题目，便于集中补题。
-- **筛选维度**：自由文本搜索（题号、标题、比赛 ID）、平台筛选、评测结果（`AC`、`WA`、`TLE` 及展开项 `MLE`、`RE`、`CE`）、难度预设区间（`<1200`、`1200–1599`、`1600–1999`、`2000–2399`、`2400+`）以及从总览页下钻带入的标签筛选。
-- **一键收入题库**：悬停任意未入库的外部题目即可点击收入当前工作区题库。Core 会按 `[[source]]` 自动去重，从 `oj_sync.db` 补全标题、统一 Rating 与标签，并支持在提示条中一键跳转到出版工作室的「题解」标签页开始记录思路；已在题库中的题目会直接显示「已在题库」与「打开」入口。
+- **筛选、排序与单题优先级覆写**：支持自由文本搜索（题号、标题、比赛 ID）、平台筛选、评测结果（`AC`、`WA`、`TLE` 及展开项 `MLE`、`RE`、`CE`）、平台感知的原生难度筛选（选中离散 `tiers` 平台时切换为原生档位选择，选中 `rating` 平台时显示原生数值区间）、从总览页下钻带入的标签筛选，以及按时间或跨平台 `effective_priority`（降序/升序）排序；支持对单题设置或重置自定义优先级覆写（存储于 `<dataDir>/oj_sync.db`，绝不写入 `problem.toml`）。
+- **一键收入题库**：悬停任意未入库的外部题目即可点击收入当前工作区题库。Core 会按 `[[source]]` 自动去重，从 `oj_sync.db` 补全标题、原生难度值与标签（优先采用插件 `[oj].slug_prefix` 生成建议 ID），并支持在提示条中一键跳转到出版工作室的「题解」标签页开始记录思路；已在题库中的题目会直接显示「已在题库」与「打开」入口。
 
 ### 5. 题解聚合（Editorials）
 
@@ -108,7 +108,7 @@ tags = ["slope-trick"]
 
 ## `xcpc training` 命令行用法
 
-`xcpc training` 提供 9 个子命令，均支持全局 `--json` 参数输出结构化 JSON，便于脚本统计或外部集成。
+`xcpc training` 提供 10 个子命令，均支持全局 `--json` 参数输出结构化 JSON，便于脚本统计或外部集成。
 
 ### `xcpc training status` — 修改工作区题目的训练状态
 
@@ -204,11 +204,11 @@ xcpc training submissions \
   --min-rating 1600 \
   --max-rating 2100
 
-# 按标签、结果与关键词检索，支持分页
-xcpc training submissions --tag dp --verdict AC --search "tree" --limit 50 --offset 0 --json
+# 按标签、结果与关键词检索，并按跨平台优先级降序排序
+xcpc training submissions --tag dp --verdict AC --search "tree" --sort-by priority_desc --limit 50 --offset 0 --json
 ```
 
-常用选项：`--by-problem`、`--unsolved`、`--platform <ID>`、`--verdict <V>`、`--min-rating <INT>`、`--max-rating <INT>`、`--tag <TAG>`、`--search <TEXT>`、`--limit <N>`（默认 `100`）、`--offset <N>`（默认 `0`）。
+常用选项：`--by-problem`、`--unsolved`、`--platform <ID>`、`--verdict <V>`、`--min-rating <INT>`、`--max-rating <INT>`、`--tag <TAG>`、`--search <TEXT>`、`--sort-by <submitted_at|priority_desc|priority_asc>`、`--limit <N>`（默认 `100`）、`--offset <N>`（默认 `0`）。
 
 ### `xcpc training editorials` — 检索工作区题解
 
@@ -266,4 +266,24 @@ xcpc training sheets add-item my-dp-sprint linear-dp \
   --problem-key P1020 \
   --title "导弹拦截" \
   --url "https://www.luogu.com.cn/problem/P1020"
+```
+
+### `xcpc training priority` — 管理平台默认优先级与单题优先级覆写
+
+查看各 `oj_source` 平台的原生 `[difficulty]` / `[rating]` / `[oj]` 声明，调整平台级默认优先级（写入 `<dataDir>/sync_config.json`）或设置单题 z-index 优先级覆写（写入 `<dataDir>/oj_sync.db`，绝不写入工作区内容文件；写操作受 `--read-only` 拦截）：
+
+```bash
+# 查看已发现 OJ 平台的原生难度声明与当前平台级覆写
+xcpc training priority platforms
+xcpc training priority platforms --json
+
+# 调整离散分档平台的档位权重，或为连续评分平台设置整体偏移量
+xcpc training priority set-platform luogu --tier 5=2100 --tier 6=2450
+xcpc training priority set-platform atcoder --offset 200
+xcpc training priority reset-platform atcoder
+
+# 查看、设置与清除单题优先级覆写
+xcpc training priority list --platform luogu
+xcpc training priority set luogu P1001 900
+xcpc training priority reset luogu P1001
 ```

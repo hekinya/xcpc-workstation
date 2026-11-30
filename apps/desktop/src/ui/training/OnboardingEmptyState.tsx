@@ -10,7 +10,9 @@ import { Icon } from "../Icon";
 import { Btn, DelayedSpinner, tip, TruncText } from "../kit";
 import { goSettings, info, notifyPluginsChanged, preview } from "../store";
 import { cardShadow } from "../theme";
-import { zhEn } from "./locale";
+import { resolveHandlePlaceholder } from "./difficulty";
+import { ojPlatformsMetadataMap } from "./difficultyState";
+import { isEn, zhEn } from "./locale";
 import { platformDisplayName } from "./types";
 
 import { CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE } from "../tokens";
@@ -18,6 +20,8 @@ export interface OnboardingOjSource {
   id: string;
   name: string;
   handle: string;
+  handlePlaceholder?: string | null;
+  handlePlaceholderEn?: string | null;
 }
 
 type VerifyState =
@@ -29,11 +33,28 @@ type VerifyState =
 function HandleInputRow(props: {
   source: OnboardingOjSource;
   onConfigured: () => void;
+  verifyPlugin?: (pluginId: string, handle: string) => Promise<{ ok: boolean; message?: string | null; handle?: string | null; error?: string | null }>;
+  setSyncHandle?: (pluginId: string, handle: string) => { ok: boolean; error?: string | null };
 }) {
   const draft = signal(props.source.handle);
   const state = signal<VerifyState>({ kind: "idle" });
   const lastSubmitted = signal(props.source.handle.trim());
   let lastFailedDraft: string | undefined;
+
+  const placeholderText = () => {
+    const fallback = zhEn("输入用户名，回车验证", "Enter handle, press Enter");
+    const fromSource = resolveHandlePlaceholder(
+      {
+        handle_placeholder: props.source.handlePlaceholder,
+        handle_placeholder_en: props.source.handlePlaceholderEn,
+      },
+      isEn(),
+      "",
+    );
+    if (fromSource) return fromSource;
+    const fromMeta = ojPlatformsMetadataMap().get(props.source.id.trim().toLowerCase())?.oj;
+    return resolveHandlePlaceholder(fromMeta, isEn(), fallback);
+  };
 
   const saveAndVerify = async (force = false) => {
     const val = draft().trim();
@@ -49,9 +70,14 @@ function HandleInputRow(props: {
     state.set({ kind: "verifying" });
 
     try {
-      const verifyRes = await preview.verifyPlugin(props.source.id, val);
+      const verifyRes = props.verifyPlugin
+        ? await props.verifyPlugin(props.source.id, val)
+        : await preview.verifyPlugin(props.source.id, val);
       if (verifyRes.ok) {
-        const saveRes = preview.setSyncHandle(props.source.id, val);
+        const normalized = verifyRes.handle?.trim() || val;
+        const saveRes = props.setSyncHandle
+          ? props.setSyncHandle(props.source.id, normalized)
+          : preview.setSyncHandle(props.source.id, normalized);
         if (!saveRes.ok) {
           lastFailedDraft = val;
           state.set({
@@ -60,6 +86,8 @@ function HandleInputRow(props: {
           });
           return;
         }
+        draft.set(normalized);
+        lastSubmitted.set(normalized);
         lastFailedDraft = undefined;
         state.set({
           kind: "ok",
@@ -113,7 +141,7 @@ function HandleInputRow(props: {
             class="bg-transparent text-foreground placeholder:text-muted-foreground"
             style={{ flex: 1, height: CONTROL.md, fontSize: FONT_SIZE.body }}
             value={draft()}
-            placeholder={zhEn("输入用户名，回车验证", "Enter handle, press Enter")}
+            placeholder={placeholderText()}
             autoCapitalize="none"
             autoCorrect={false}
             submitBehavior="blurAndSubmit"
@@ -168,6 +196,8 @@ export function OnboardingEmptyState(props: {
   sources: readonly OnboardingOjSource[];
   onAccountConfigured: () => void;
   onOpenManualLog?: () => void;
+  verifyPlugin?: (pluginId: string, handle: string) => Promise<{ ok: boolean; message?: string | null; handle?: string | null; error?: string | null }>;
+  setSyncHandle?: (pluginId: string, handle: string) => { ok: boolean; error?: string | null };
 }) {
   const effectiveSources = (): OnboardingOjSource[] => {
     if (props.sources.length > 0) return [...props.sources];
@@ -245,6 +275,8 @@ export function OnboardingEmptyState(props: {
               <HandleInputRow
                 source={src()}
                 onConfigured={props.onAccountConfigured}
+                verifyPlugin={props.verifyPlugin}
+                setSyncHandle={props.setSyncHandle}
               />
             )}
           </Each>

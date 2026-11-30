@@ -6,6 +6,9 @@ import "../theme";
 import { mount, signal, Storage, Text, View } from "nsh";
 import { languagePref } from "../i18n";
 import { TrainingView } from "../TrainingView";
+import { setOjPlatformsMetadata } from "./difficultyState";
+import { DifficultyTrendCard } from "./DifficultyTrendCard";
+import { OnboardingEmptyState } from "./OnboardingEmptyState";
 import { OverviewTab } from "./OverviewTab";
 import { ProgressionLoadError } from "./progressionBridge";
 import {
@@ -23,7 +26,7 @@ import {
   type TrainingDashboardData,
 } from "./types";
 
-import { FONT_SIZE } from "../tokens";
+import { FONT_SIZE, SPACE } from "../tokens";
 function makeSampleDashboard(): TrainingDashboardData {
   return {
     window: "all",
@@ -745,6 +748,113 @@ function TrainingTestHarness() {
             }}
           />
         </View>
+      </If>
+
+      <If when={mode() === "native-difficulty"}>
+        {(() => {
+          setOjPlatformsMetadata([
+            {
+              plugin_id: "luogu",
+              name: "洛谷",
+              enabled: true,
+              difficulty: {
+                kind: "tiers",
+                tiers: [
+                  { value: 1, label: "入门", label_en: "Beginner", color: "#fe4c61", priority: 800 },
+                  { value: 5, label: "提高+/省选-", label_en: "Medium+/Provincial-", color: "#3498db", priority: 2000 },
+                ],
+              },
+              oj: {
+                handle_placeholder: "输入 UID、用户名或主页链接",
+                handle_placeholder_en: "Enter UID, username or profile URL",
+              },
+            },
+          ]);
+          const priorityLog = signal<string>("");
+          const savedHandleLog = signal<string>("");
+          const nativePage: SubmissionsPage = {
+            total: 1,
+            offset: 0,
+            limit: 50,
+            items: [
+              {
+                platform: "luogu",
+                submission_id: "lg-1",
+                handle: "12345",
+                problem_key: "P1001",
+                problem_title: "A+B Problem",
+                raw_rating: 5,
+                effective_priority: 2000,
+                priority_overridden: true,
+                difficulty_label: "提高+/省选-",
+                difficulty_label_en: "Medium+/Provincial-",
+                difficulty_color: "#3498db",
+                tags: ["dp"],
+                verdict: "AC",
+                submitted_at: 1730000000,
+                attempt_count: 1,
+                solved: true,
+                library_problem_id: null,
+              },
+            ],
+          };
+          return (
+            <View style={{ flex: 1, height: "100%", minHeight: 0, overflow: "hidden", flexDirection: "column", gap: SPACE[8] }}>
+              <Text testID="harness-priority-log" style={{ fontSize: FONT_SIZE.micro }} class="text-foreground">
+                {priorityLog()}
+              </Text>
+              <Text testID="harness-handle-log" style={{ fontSize: FONT_SIZE.micro }} class="text-foreground">
+                {savedHandleLog()}
+              </Text>
+              <DifficultyTrendCard
+                points={[]}
+                platformDifficulty={[
+                  {
+                    platform: "luogu",
+                    kind: "tiers",
+                    tier_distribution: [
+                      { value: 1, label: "入门", label_en: "Beginner", color: "#fe4c61", ac_count: 12 },
+                      { value: 5, label: "提高+/省选-", label_en: "Medium+/Provincial-", color: "#3498db", ac_count: 5 },
+                    ],
+                  },
+                ]}
+              />
+              <SubmissionsTab
+                page={nativePage}
+                platforms={["luogu", "codeforces"]}
+                filter={filter()}
+                onFilterChange={(next) => filter.set(next)}
+                onPageChange={() => {}}
+                onReload={() => {}}
+                onSetPriorityOverride={(plat, key, prio) => {
+                  priorityLog.set(`set:${plat}:${key}:${prio}`);
+                  return { ok: true };
+                }}
+                onResetPriorityOverride={(plat, key) => {
+                  priorityLog.set(`reset:${plat}:${key}`);
+                  return { ok: true };
+                }}
+              />
+              <OnboardingEmptyState
+                sources={[
+                  {
+                    id: "luogu",
+                    name: "洛谷",
+                    handle: "",
+                    handlePlaceholder: "输入 UID、用户名或主页链接",
+                    handlePlaceholderEn: "Enter UID, username or profile URL",
+                  },
+                ]}
+                onAccountConfigured={() => {}}
+                verifyPlugin={async (_id, _h) => ({ ok: true, handle: "12345", message: "ok" })}
+                setSyncHandle={(id, h) => {
+                  savedHandleLog.set(`saved:${id}:${h}`);
+                  return { ok: true };
+                }}
+              />
+            </View>
+          );
+        })()}
       </If>
     </View>
   );

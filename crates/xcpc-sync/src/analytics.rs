@@ -8,10 +8,12 @@ use xcpc_domain::{
     EditorialSummary, ProblemMeta, ProblemSource, TrainingLogEntry, TrainingLogStatus,
     TrainingStatus,
 };
+use xcpc_plugin::DifficultyKind;
 use xcpc_storage::Workspace;
 
 use crate::config::SyncConfig;
 use crate::db::{CachedSubmission, SyncDb};
+use crate::difficulty::DifficultyResolver;
 use crate::error::Result;
 
 const SECS_PER_DAY: i64 = 86_400;
@@ -87,6 +89,8 @@ pub struct TrainingDashboardQuery {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag_min_rating: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub now_unix: Option<i64>,
 }
 
@@ -127,14 +131,32 @@ pub struct TrainingKpi {
     pub library_attempted_count: u64,
 }
 
-/// One active day cell for the dual-mode heatmap (AC count & max solved rating).
+/// One active day cell for the dual-mode heatmap (AC count & z-index stacked winning AC problem).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeatmapCell {
     pub date: String,
     pub ac_count: u64,
     pub submission_count: u64,
+    /// Native raw rating of the winning AC problem (or max priority fallback).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_rating: Option<i64>,
+    /// Effective z-index priority of the winning AC problem on this day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_priority: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_problem_platform: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_problem_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_problem_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_problem_raw_rating: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_problem_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_problem_label_en: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_problem_color: Option<String>,
 }
 
 /// One contest point in a platform's rating trajectory.
@@ -207,6 +229,30 @@ pub struct WorkspaceBacklogItem {
     pub sources: Vec<ProblemSource>,
 }
 
+/// Solved problem count in a discrete native difficulty tier (`kind = "tiers"` platforms).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlatformTierCount {
+    pub value: i64,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_en: Option<String>,
+    pub color: String,
+    pub ac_count: u64,
+}
+
+/// Per-platform native difficulty statistics (trend/buckets for `rating`, tier distribution for `tiers`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlatformDifficultyStats {
+    pub platform: String,
+    pub kind: DifficultyKind,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trend: Vec<DifficultyTrendPoint>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buckets: Vec<DifficultyBucket>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tier_distribution: Vec<PlatformTierCount>,
+}
+
 /// Complete payload for the Phase 4B training dashboard (GUI, CLI `--json`, MCP).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrainingDashboard {
@@ -225,6 +271,8 @@ pub struct TrainingDashboard {
     pub rating_series: Vec<PlatformRatingSeries>,
     pub difficulty_trend: Vec<DifficultyTrendPoint>,
     pub difficulty_buckets: Vec<DifficultyBucket>,
+    #[serde(default)]
+    pub platform_difficulty: Vec<PlatformDifficultyStats>,
     pub tag_distribution: Vec<TagStat>,
     pub unsolved_problems: Vec<SubmissionViewRow>,
     pub workspace_backlog: Vec<WorkspaceBacklogItem>,
@@ -298,6 +346,9 @@ pub struct SubmissionsQuery {
     pub tag: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search: Option<String>,
+    /// Optional sort order: `"submitted_at"` (default), `"priority_desc"`, `"priority_asc"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort_by: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -323,6 +374,20 @@ pub struct SubmissionViewRow {
     pub raw_rating: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub normalized_rating: Option<i64>,
+    /// Resolved 3-tier cross-platform z-index priority (never displayed as a converted rating).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_priority: Option<i64>,
+    /// `true` when the user has a per-problem priority override in `oj_sync.db`.
+    #[serde(default)]
+    pub priority_overridden: bool,
+    /// Native difficulty label on the home platform (from plugin `[difficulty]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty_label_en: Option<String>,
+    /// Native difficulty hex color on the home platform (from plugin `[difficulty]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty_color: Option<String>,
     #[serde(default)]
     pub tags: Vec<String>,
     pub verdict: String,
@@ -345,12 +410,25 @@ pub struct SubmissionsPage {
 }
 
 /// Computes the complete training dashboard analytics payload from `oj_sync.db`, global config,
-/// and an optional workspace.
+/// and an optional workspace (using built-in plugin difficulty specs + user overrides).
 pub fn compute_training_dashboard(
     db: &SyncDb,
     config: &SyncConfig,
     workspace: Option<&Workspace>,
     query: &TrainingDashboardQuery,
+) -> Result<TrainingDashboard> {
+    let resolver = DifficultyResolver::from_builtin_and_db(config, db)?;
+    compute_training_dashboard_with_resolver(db, config, workspace, query, &resolver)
+}
+
+/// Computes the complete training dashboard analytics payload using an explicit
+/// [`DifficultyResolver`] (e.g. built from `data_dir` plugins + `SyncConfig` + `SyncDb`).
+pub fn compute_training_dashboard_with_resolver(
+    db: &SyncDb,
+    config: &SyncConfig,
+    workspace: Option<&Workspace>,
+    query: &TrainingDashboardQuery,
+    resolver: &DifficultyResolver,
 ) -> Result<TrainingDashboard> {
     let now_unix = query.now_unix.unwrap_or_else(current_unix_secs);
     let today_day = now_unix.div_euclid(SECS_PER_DAY);
@@ -402,25 +480,36 @@ pub fn compute_training_dashboard(
     let mut years_set: BTreeSet<i32> = BTreeSet::new();
     years_set.insert(current_year);
 
-    // Heatmap aggregation for `heatmap_year`.
+    // Heatmap aggregation for `heatmap_year` using z-index `effective_priority` stacking.
+    struct DayTopProblem {
+        priority: i64,
+        platform: String,
+        problem_key: String,
+        title: Option<String>,
+        raw_rating: Option<i64>,
+    }
     struct DayAgg {
         ac_keys: HashSet<(String, String)>,
         submission_count: u64,
-        max_rating: Option<i64>,
+        top: Option<DayTopProblem>,
     }
     let mut heatmap_days: BTreeMap<i64, DayAgg> = BTreeMap::new();
 
-    // Window distinct AC problems with merged metadata (for difficulty_buckets & tag_distribution).
+    // Window distinct AC problems with merged metadata (for per-platform stats & tag_distribution).
     struct WindowAcProblem {
-        rating: Option<i64>,
+        platform: String,
+        raw_rating: Option<i64>,
+        effective_priority: Option<i64>,
         tags: Vec<String>,
     }
     let mut window_ac_problems: HashMap<(String, String), WindowAcProblem> = HashMap::new();
 
-    // Difficulty trend periods -> distinct AC problems -> rating.
+    // Per-platform difficulty trend periods: platform -> period -> (problem_key -> raw_rating).
     let use_iso_week = matches!(query.window, TimeWindow::Days30 | TimeWindow::Days90);
-    let mut trend_periods: BTreeMap<String, HashMap<(String, String), Option<i64>>> =
-        BTreeMap::new();
+    let mut platform_trend_periods: BTreeMap<
+        String,
+        BTreeMap<String, HashMap<String, Option<i64>>>,
+    > = BTreeMap::new();
 
     for sub in &submissions {
         let p_lower = sub.platform.trim().to_ascii_lowercase();
@@ -437,6 +526,7 @@ pub fn compute_training_dashboard(
         let sub_day = sub.submitted_at.div_euclid(SECS_PER_DAY);
         let (sub_year, sub_month, _) = days_to_ymd(sub_day);
         years_set.insert(sub_year);
+        let eff_prio = resolver.resolve_priority(&p_lower, &sub.problem_key, sub.raw_rating);
 
         *platform_sub_counts.entry(p_lower.clone()).or_insert(0) += 1;
         platform_first_handle
@@ -481,11 +571,16 @@ pub fn compute_training_dashboard(
                     window_ac_problems
                         .entry(pk.clone())
                         .or_insert_with(|| WindowAcProblem {
-                            rating: None,
+                            platform: p_lower.clone(),
+                            raw_rating: None,
+                            effective_priority: None,
                             tags: Vec::new(),
                         });
-                if entry.rating.is_none() && sub.normalized_rating.is_some() {
-                    entry.rating = sub.normalized_rating;
+                if entry.raw_rating.is_none() && sub.raw_rating.is_some() {
+                    entry.raw_rating = sub.raw_rating;
+                }
+                if entry.effective_priority.is_none() && eff_prio.is_some() {
+                    entry.effective_priority = eff_prio;
                 }
                 if entry.tags.is_empty() && !sub.tags.is_empty() {
                     entry.tags = sub.tags.clone();
@@ -497,13 +592,15 @@ pub fn compute_training_dashboard(
                 } else {
                     format!("{sub_year:04}-{sub_month:02}")
                 };
-                let period_entry = trend_periods
+                let period_entry = platform_trend_periods
+                    .entry(p_lower.clone())
+                    .or_default()
                     .entry(period)
                     .or_default()
-                    .entry(pk.clone())
+                    .entry(k_lower.clone())
                     .or_insert(None);
-                if period_entry.is_none() && sub.normalized_rating.is_some() {
-                    *period_entry = sub.normalized_rating;
+                if period_entry.is_none() && sub.raw_rating.is_some() {
+                    *period_entry = sub.raw_rating;
                 }
             }
         }
@@ -512,13 +609,22 @@ pub fn compute_training_dashboard(
             let cell = heatmap_days.entry(sub_day).or_insert_with(|| DayAgg {
                 ac_keys: HashSet::new(),
                 submission_count: 0,
-                max_rating: None,
+                top: None,
             });
             cell.submission_count += 1;
             if ac {
                 cell.ac_keys.insert(pk);
-                if let Some(r) = sub.normalized_rating {
-                    cell.max_rating = Some(cell.max_rating.map_or(r, |prev| prev.max(r)));
+                if let Some(prio) = eff_prio {
+                    let replace = cell.top.as_ref().is_none_or(|prev| prio > prev.priority);
+                    if replace {
+                        cell.top = Some(DayTopProblem {
+                            priority: prio,
+                            platform: p_lower.clone(),
+                            problem_key: sub.problem_key.clone(),
+                            title: sub.problem_title.clone(),
+                            raw_rating: sub.raw_rating,
+                        });
+                    }
                 }
             }
         }
@@ -663,6 +769,10 @@ pub fn compute_training_dashboard(
             }
 
             let in_window = window_cutoff.is_none_or(|c| at >= c);
+            let manual_platform = pk.0.clone();
+            let manual_key = rec.display_key.clone();
+            let manual_prio = resolver.resolve_priority(&manual_platform, &manual_key, rec.rating);
+
             if in_window {
                 window_submissions += 1;
                 window_ac_set.insert(pk.clone());
@@ -671,11 +781,16 @@ pub fn compute_training_dashboard(
                     window_ac_problems
                         .entry(pk.clone())
                         .or_insert_with(|| WindowAcProblem {
-                            rating: None,
+                            platform: manual_platform.clone(),
+                            raw_rating: None,
+                            effective_priority: None,
                             tags: Vec::new(),
                         });
-                if entry.rating.is_none() && rec.rating.is_some() {
-                    entry.rating = rec.rating;
+                if entry.raw_rating.is_none() && rec.rating.is_some() {
+                    entry.raw_rating = rec.rating;
+                }
+                if entry.effective_priority.is_none() && manual_prio.is_some() {
+                    entry.effective_priority = manual_prio;
                 }
                 if entry.tags.is_empty() && !rec.tags.is_empty() {
                     entry.tags = rec.tags.clone();
@@ -687,10 +802,12 @@ pub fn compute_training_dashboard(
                 } else {
                     format!("{ac_year:04}-{ac_month:02}")
                 };
-                let period_entry = trend_periods
+                let period_entry = platform_trend_periods
+                    .entry(manual_platform.clone())
+                    .or_default()
                     .entry(period)
                     .or_default()
-                    .entry(pk.clone())
+                    .entry(pk.1.clone())
                     .or_insert(None);
                 if period_entry.is_none() && rec.rating.is_some() {
                     *period_entry = rec.rating;
@@ -701,12 +818,21 @@ pub fn compute_training_dashboard(
                 let cell = heatmap_days.entry(ac_day).or_insert_with(|| DayAgg {
                     ac_keys: HashSet::new(),
                     submission_count: 0,
-                    max_rating: None,
+                    top: None,
                 });
                 cell.submission_count += 1;
                 cell.ac_keys.insert(pk);
-                if let Some(r) = rec.rating {
-                    cell.max_rating = Some(cell.max_rating.map_or(r, |prev| prev.max(r)));
+                if let Some(prio) = manual_prio {
+                    let replace = cell.top.as_ref().is_none_or(|prev| prio > prev.priority);
+                    if replace {
+                        cell.top = Some(DayTopProblem {
+                            priority: prio,
+                            platform: manual_platform,
+                            problem_key: manual_key,
+                            title: rec.title,
+                            raw_rating: rec.rating,
+                        });
+                    }
                 }
             }
         }
@@ -720,11 +846,45 @@ pub fn compute_training_dashboard(
         .into_iter()
         .map(|(day, agg)| {
             let (y, m, d) = days_to_ymd(day);
+            let (
+                max_rating,
+                max_priority,
+                top_problem_platform,
+                top_problem_key,
+                top_problem_title,
+                top_problem_raw_rating,
+                top_problem_label,
+                top_problem_label_en,
+                top_problem_color,
+            ) = if let Some(top) = agg.top {
+                let display = resolver.resolve_display(&top.platform, top.raw_rating);
+                (
+                    top.raw_rating.or(Some(top.priority)),
+                    Some(top.priority),
+                    Some(top.platform),
+                    Some(top.problem_key),
+                    top.title,
+                    top.raw_rating,
+                    display.as_ref().map(|d| d.label.clone()),
+                    display.as_ref().and_then(|d| d.label_en.clone()),
+                    display.as_ref().map(|d| d.color.clone()),
+                )
+            } else {
+                (None, None, None, None, None, None, None, None, None)
+            };
             HeatmapCell {
                 date: format!("{y:04}-{m:02}-{d:02}"),
                 ac_count: agg.ac_keys.len() as u64,
                 submission_count: agg.submission_count,
-                max_rating: agg.max_rating,
+                max_rating,
+                max_priority,
+                top_problem_platform,
+                top_problem_key,
+                top_problem_title,
+                top_problem_raw_rating,
+                top_problem_label,
+                top_problem_label_en,
+                top_problem_color,
             }
         })
         .collect();
@@ -758,35 +918,124 @@ pub fn compute_training_dashboard(
         })
         .collect();
 
-    // Difficulty trend points (sorted chronologically by period).
-    let difficulty_trend: Vec<DifficultyTrendPoint> = trend_periods
-        .into_iter()
-        .map(|(period, probs)| {
-            let ac_count = probs.len() as u64;
-            let mut ratings: Vec<i64> = probs.into_values().flatten().collect();
-            ratings.sort_unstable();
-            let rated_ac_count = ratings.len() as u64;
-            DifficultyTrendPoint {
-                period,
-                p75: percentile_i64(&ratings, 0.75),
-                p90: percentile_i64(&ratings, 0.90),
-                median: percentile_i64(&ratings, 0.50),
-                ac_count,
-                rated_ac_count,
-            }
-        })
-        .collect();
-
-    // Difficulty buckets (unified Rating scale, filtered by global window).
-    let mut difficulty_buckets = default_difficulty_buckets();
+    // Per-platform native difficulty statistics (no cross-platform mixing).
+    let mut platform_window_ratings: BTreeMap<String, Vec<i64>> = BTreeMap::new();
     for prob in window_ac_problems.values() {
-        if let Some(r) = prob.rating {
-            let idx = difficulty_bucket_index(r);
-            difficulty_buckets[idx].ac_count += 1;
+        let list = platform_window_ratings
+            .entry(prob.platform.clone())
+            .or_default();
+        if let Some(r) = prob.raw_rating {
+            list.push(r);
+        }
+    }
+    let mut diff_platforms: BTreeSet<String> = BTreeSet::new();
+    diff_platforms.extend(platform_window_ratings.keys().cloned());
+    diff_platforms.extend(platform_trend_periods.keys().cloned());
+
+    let mut platform_difficulty: Vec<PlatformDifficultyStats> = Vec::new();
+    for plat in diff_platforms {
+        let spec = resolver.difficulty_spec(&plat);
+        let kind = spec.map_or(DifficultyKind::Rating, |s| s.kind);
+        let raw_list = platform_window_ratings
+            .get(&plat)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+
+        match kind {
+            DifficultyKind::Tiers => {
+                let mut tier_counts: HashMap<i64, u64> = HashMap::new();
+                for &r in raw_list {
+                    *tier_counts.entry(r).or_insert(0) += 1;
+                }
+                let tier_distribution = spec
+                    .map(|s| {
+                        s.tiers
+                            .iter()
+                            .filter_map(|t| {
+                                let val = t.value?;
+                                Some(PlatformTierCount {
+                                    value: val,
+                                    label: t.label.clone(),
+                                    label_en: t.label_en.clone(),
+                                    color: t.color.clone(),
+                                    ac_count: tier_counts.get(&val).copied().unwrap_or(0),
+                                })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                platform_difficulty.push(PlatformDifficultyStats {
+                    platform: plat,
+                    kind,
+                    trend: Vec::new(),
+                    buckets: Vec::new(),
+                    tier_distribution,
+                });
+            }
+            DifficultyKind::Rating => {
+                let trend: Vec<DifficultyTrendPoint> = platform_trend_periods
+                    .remove(&plat)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(period, probs)| {
+                        let ac_count = probs.len() as u64;
+                        let mut ratings: Vec<i64> = probs.into_values().flatten().collect();
+                        ratings.sort_unstable();
+                        let rated_ac_count = ratings.len() as u64;
+                        DifficultyTrendPoint {
+                            period,
+                            p75: percentile_i64(&ratings, 0.75),
+                            p90: percentile_i64(&ratings, 0.90),
+                            median: percentile_i64(&ratings, 0.50),
+                            ac_count,
+                            rated_ac_count,
+                        }
+                    })
+                    .collect();
+
+                let mut buckets = if let Some(s) = spec {
+                    buckets_from_rating_spec(s)
+                } else {
+                    default_difficulty_buckets()
+                };
+                for &r in raw_list {
+                    if let Some(idx) = bucket_index_for_buckets(&buckets, r) {
+                        buckets[idx].ac_count += 1;
+                    }
+                }
+                platform_difficulty.push(PlatformDifficultyStats {
+                    platform: plat,
+                    kind,
+                    trend,
+                    buckets,
+                    tier_distribution: Vec::new(),
+                });
+            }
         }
     }
 
-    // Tag distribution (filtered by global window + tag_min_rating).
+    // Legacy top-level difficulty_trend / difficulty_buckets: select requested platform or first rating platform.
+    let selected_platform_filter = query
+        .platform
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase);
+    let selected_rating_stats = if let Some(ref pf) = selected_platform_filter {
+        platform_difficulty.iter().find(|p| p.platform == *pf)
+    } else {
+        platform_difficulty
+            .iter()
+            .find(|p| p.kind == DifficultyKind::Rating)
+    };
+    let difficulty_trend = selected_rating_stats
+        .map(|s| s.trend.clone())
+        .unwrap_or_default();
+    let difficulty_buckets = selected_rating_stats
+        .map(|s| s.buckets.clone())
+        .unwrap_or_else(default_difficulty_buckets);
+
+    // Tag distribution (filtered by global window + tag_min_rating against effective_priority/raw_rating).
     struct TagAgg {
         display: String,
         ac_count: u64,
@@ -795,8 +1044,9 @@ pub fn compute_training_dashboard(
     }
     let mut tag_map: HashMap<String, TagAgg> = HashMap::new();
     for prob in window_ac_problems.values() {
+        let comparable_score = prob.effective_priority.or(prob.raw_rating);
         if let Some(min_r) = query.tag_min_rating
-            && prob.rating.is_none_or(|r| r < min_r)
+            && comparable_score.is_none_or(|r| r < min_r)
         {
             continue;
         }
@@ -817,7 +1067,7 @@ pub fn compute_training_dashboard(
                 rated_count: 0,
             });
             entry.ac_count += 1;
-            if let Some(r) = prob.rating {
+            if let Some(r) = prob.raw_rating {
                 entry.rating_sum += r;
                 entry.rated_count += 1;
             }
@@ -852,6 +1102,7 @@ pub fn compute_training_dashboard(
     for row in &mut unsolved_all {
         row.library_problem_id =
             lookup_library_problem_id(&source_to_problem, &row.platform, &row.problem_key);
+        enrich_submission_row_difficulty(row, resolver);
     }
 
     let kpi = TrainingKpi {
@@ -885,6 +1136,7 @@ pub fn compute_training_dashboard(
         rating_series,
         difficulty_trend,
         difficulty_buckets,
+        platform_difficulty,
         tag_distribution,
         unsolved_problems: unsolved_all,
         workspace_backlog,
@@ -939,11 +1191,23 @@ pub fn query_contests(db: &SyncDb, query: &ContestsQuery) -> Result<Vec<ContestC
 }
 
 /// Queries synced submissions with optional per-problem deduplication, multi-dimensional filters,
-/// pagination, and workspace `library_problem_id` enrichment.
+/// pagination, and workspace `library_problem_id` enrichment (using built-in difficulty specs).
 pub fn query_submissions(
     db: &SyncDb,
     workspace: Option<&Workspace>,
     query: &SubmissionsQuery,
+) -> Result<SubmissionsPage> {
+    let resolver = DifficultyResolver::from_builtin_and_db(&SyncConfig::default(), db)?;
+    query_submissions_with_resolver(db, workspace, query, &resolver)
+}
+
+/// Queries synced submissions using an explicit [`DifficultyResolver`] for native difficulty
+/// metadata and 3-tier `effective_priority` sorting/filtering.
+pub fn query_submissions_with_resolver(
+    db: &SyncDb,
+    workspace: Option<&Workspace>,
+    query: &SubmissionsQuery,
+    resolver: &DifficultyResolver,
 ) -> Result<SubmissionsPage> {
     let platform_filter = query
         .platform
@@ -1043,8 +1307,8 @@ pub fn query_submissions(
                     if row.problem_url.is_none() && rec.url.is_some() {
                         row.problem_url = rec.url;
                     }
-                    if row.normalized_rating.is_none() && rec.rating.is_some() {
-                        row.normalized_rating = rec.rating;
+                    if row.raw_rating.is_none() && rec.rating.is_some() {
+                        row.raw_rating = rec.rating;
                     }
                     if row.tags.is_empty() && !rec.tags.is_empty() {
                         row.tags = rec.tags;
@@ -1074,7 +1338,12 @@ pub fn query_submissions(
                         problem_title: rec.title,
                         problem_url: rec.url,
                         raw_rating: rec.rating,
-                        normalized_rating: rec.rating,
+                        normalized_rating: None,
+                        effective_priority: None,
+                        priority_overridden: false,
+                        difficulty_label: None,
+                        difficulty_label_en: None,
+                        difficulty_color: None,
                         tags: rec.tags,
                         verdict,
                         language: None,
@@ -1112,6 +1381,11 @@ pub fn query_submissions(
                     problem_url: sub.problem_url,
                     raw_rating: sub.raw_rating,
                     normalized_rating: sub.normalized_rating,
+                    effective_priority: None,
+                    priority_overridden: false,
+                    difficulty_label: None,
+                    difficulty_label_en: None,
+                    difficulty_color: None,
                     tags: sub.tags,
                     verdict: sub.verdict,
                     language: sub.language,
@@ -1174,7 +1448,12 @@ pub fn query_submissions(
                     problem_title: ctx.title,
                     problem_url: ctx.url,
                     raw_rating: ctx.rating,
-                    normalized_rating: ctx.rating,
+                    normalized_rating: None,
+                    effective_priority: None,
+                    priority_overridden: false,
+                    difficulty_label: None,
+                    difficulty_label_en: None,
+                    difficulty_color: None,
                     tags: ctx.tags,
                     verdict,
                     language: None,
@@ -1195,16 +1474,16 @@ pub fn query_submissions(
         out
     };
 
-    if workspace.is_some() && !rows.is_empty() {
-        for row in &mut rows {
-            if row.library_problem_id.is_none() {
-                row.library_problem_id =
-                    lookup_library_problem_id(&source_map, &row.platform, &row.problem_key);
-            }
+    for row in &mut rows {
+        if workspace.is_some() && row.library_problem_id.is_none() {
+            row.library_problem_id =
+                lookup_library_problem_id(&source_map, &row.platform, &row.problem_key);
         }
+        enrich_submission_row_difficulty(row, resolver);
     }
 
-    let filtered: Vec<SubmissionViewRow> = rows
+    let filter_by_native = platform_filter.is_some();
+    let mut filtered: Vec<SubmissionViewRow> = rows
         .into_iter()
         .filter(|row| {
             if query.unsolved_only && row.solved {
@@ -1219,13 +1498,18 @@ pub fn query_submissions(
                     return false;
                 }
             }
+            let filter_score = if filter_by_native {
+                row.raw_rating
+            } else {
+                row.effective_priority.or(row.raw_rating)
+            };
             if let Some(min_r) = query.min_rating
-                && row.normalized_rating.is_none_or(|r| r < min_r)
+                && filter_score.is_none_or(|r| r < min_r)
             {
                 return false;
             }
             if let Some(max_r) = query.max_rating
-                && row.normalized_rating.is_none_or(|r| r > max_r)
+                && filter_score.is_none_or(|r| r > max_r)
             {
                 return false;
             }
@@ -1255,6 +1539,37 @@ pub fn query_submissions(
             true
         })
         .collect();
+
+    if let Some(sort_key) = query
+        .sort_by
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        match sort_key.to_ascii_lowercase().as_str() {
+            "priority_desc" | "difficulty_desc" => {
+                filtered.sort_by(|a, b| match (b.effective_priority, a.effective_priority) {
+                    (Some(bp), Some(ap)) => bp
+                        .cmp(&ap)
+                        .then_with(|| b.submitted_at.cmp(&a.submitted_at)),
+                    (Some(_), None) => std::cmp::Ordering::Greater,
+                    (None, Some(_)) => std::cmp::Ordering::Less,
+                    (None, None) => b.submitted_at.cmp(&a.submitted_at),
+                });
+            }
+            "priority_asc" | "difficulty_asc" => {
+                filtered.sort_by(|a, b| match (a.effective_priority, b.effective_priority) {
+                    (Some(ap), Some(bp)) => ap
+                        .cmp(&bp)
+                        .then_with(|| b.submitted_at.cmp(&a.submitted_at)),
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (None, None) => b.submitted_at.cmp(&a.submitted_at),
+                });
+            }
+            _ => {}
+        }
+    }
 
     let total = filtered.len();
     let offset = query.offset.unwrap_or(0);
@@ -1448,6 +1763,11 @@ fn aggregate_submissions_by_problem(
                     problem_url: sub.problem_url.clone(),
                     raw_rating: sub.raw_rating,
                     normalized_rating: sub.normalized_rating,
+                    effective_priority: None,
+                    priority_overridden: false,
+                    difficulty_label: None,
+                    difficulty_label_en: None,
+                    difficulty_color: None,
                     tags: sub.tags.clone(),
                     verdict,
                     language: sub.language.clone(),
@@ -1937,6 +2257,55 @@ fn percentile_i64(sorted: &[i64], p: f64) -> Option<i64> {
     Some(val.round() as i64)
 }
 
+fn enrich_submission_row_difficulty(row: &mut SubmissionViewRow, resolver: &DifficultyResolver) {
+    row.effective_priority =
+        resolver.resolve_priority(&row.platform, &row.problem_key, row.raw_rating);
+    row.priority_overridden = resolver.has_problem_override(&row.platform, &row.problem_key);
+    if let Some(display) = resolver.resolve_display(&row.platform, row.raw_rating) {
+        row.difficulty_label = Some(display.label);
+        row.difficulty_label_en = display.label_en;
+        row.difficulty_color = Some(display.color);
+    }
+}
+
+fn buckets_from_rating_spec(spec: &xcpc_plugin::DifficultySpec) -> Vec<DifficultyBucket> {
+    let mins: Vec<i64> = spec.tiers.iter().filter_map(|t| t.min).collect();
+    if mins.is_empty() {
+        return default_difficulty_buckets();
+    }
+    let mut out = Vec::with_capacity(mins.len());
+    for (idx, &min_val) in mins.iter().enumerate() {
+        let next_min = mins.get(idx + 1).copied();
+        let (label, min_rating, max_rating) = match (idx, next_min) {
+            (0, Some(next)) => (format!("<{next}"), None, Some(next - 1)),
+            (_, Some(next)) => (
+                format!("{min_val}-{}", next - 1),
+                Some(min_val),
+                Some(next - 1),
+            ),
+            (_, None) => (format!("{min_val}+"), Some(min_val), None),
+        };
+        out.push(DifficultyBucket {
+            label,
+            min_rating,
+            max_rating,
+            ac_count: 0,
+        });
+    }
+    out
+}
+
+fn bucket_index_for_buckets(buckets: &[DifficultyBucket], rating: i64) -> Option<usize> {
+    for (idx, b) in buckets.iter().enumerate() {
+        let lo_ok = b.min_rating.is_none_or(|lo| rating >= lo);
+        let hi_ok = b.max_rating.is_none_or(|hi| rating <= hi);
+        if lo_ok && hi_ok {
+            return Some(idx);
+        }
+    }
+    if buckets.is_empty() { None } else { Some(0) }
+}
+
 fn default_difficulty_buckets() -> Vec<DifficultyBucket> {
     vec![
         DifficultyBucket {
@@ -1994,28 +2363,6 @@ fn default_difficulty_buckets() -> Vec<DifficultyBucket> {
             ac_count: 0,
         },
     ]
-}
-
-fn difficulty_bucket_index(rating: i64) -> usize {
-    if rating < 1200 {
-        0
-    } else if rating < 1400 {
-        1
-    } else if rating < 1600 {
-        2
-    } else if rating < 1800 {
-        3
-    } else if rating < 2000 {
-        4
-    } else if rating < 2200 {
-        5
-    } else if rating < 2400 {
-        6
-    } else if rating < 2600 {
-        7
-    } else {
-        8
-    }
 }
 
 /// Converts days since 1970-01-01 to proleptic Gregorian `(year, month, day)`.

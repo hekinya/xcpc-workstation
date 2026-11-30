@@ -259,10 +259,12 @@ export function LibraryListRow(props: {
         </TruncText>
       </If>
 
-      {/* Difficulty badge slot (fixed 44pt, hidden workspace-wide if all problems unrated §6.2) */}
+      {/* Difficulty badge slot (hidden workspace-wide if all problems unrated §6.2) */}
       <If when={props.showRatingCol}>
-        <View style={{ width: 44, alignItems: "flex-end", justifyContent: "center", flexShrink: 0 }}>
-          {props.row.rating != null ? <RatingBadge rating={props.row.rating} /> : null}
+        <View style={{ minWidth: 44, maxWidth: 96, alignItems: "flex-end", justifyContent: "center", flexShrink: 0 }}>
+          {props.row.rating != null ? (
+            <RatingBadge rating={props.row.rating} platform={props.row.sources?.[0]?.platform} />
+          ) : null}
         </View>
       </If>
 

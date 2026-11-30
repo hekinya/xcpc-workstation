@@ -3,15 +3,16 @@
 // sync controls with Toast feedback) and "工具与扩展" (clean plugin list, single
 // "安装插件…" menu, developer actions tucked into ⋯ overflow menus).
 
-import { computed, effect, signal, Text, View } from "nsh";
+import { colorScheme, computed, effect, signal, Text, View } from "nsh";
 import { Input, Switch } from "nsh/base";
 import type { PluginSummaryJs, PluginsOverviewJs } from "xcpc-workstation/native";
 import { t, type MessageKey } from "./i18n";
 import { Icon } from "./Icon";
-import { Btn, DelayedSpinner, tip, TruncText } from "./kit";
+import { Btn, DelayedSpinner, FOCUS_RING, tip, TruncText } from "./kit";
 import { Section, SectionEmpty, SectionRow } from "./layout";
 import { AppMenu, MoreTrigger, type MenuEntry } from "./Menu";
 import { DialogHeader, Modal } from "./Modal";
+import { openOjWebLoginWindow } from "./ojWebSession";
 import { PluginRepoBrowserModal } from "./PluginRepoBrowserModal";
 import { PluginTrustModal } from "./PluginTrustModal";
 import {
@@ -21,13 +22,23 @@ import {
   pluginsRevision,
   preview,
   refresh,
+  refreshOjPlatformsMetadata,
   refreshPluginsOverview,
   setGlobalLastSyncedAt,
 } from "./store";
 import { MONO } from "./theme";
 import { showToast } from "./Toast";
 import { formatPluginError } from "./tools/pluginErrors";
-import { zhEn } from "./training/locale";
+import {
+  localizedTierLabel,
+  parseJsonOpt,
+  readableNativeColor,
+  resolveHandlePlaceholder,
+  type DifficultySpec,
+  type OjMetaSpec,
+} from "./training/difficulty";
+import { ojPlatformsMetadataMap } from "./training/difficultyState";
+import { isEn, zhEn } from "./training/locale";
 
 import { CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE } from "./tokens";
 type ExtendedPluginSummary = PluginSummaryJs & {
@@ -225,6 +236,8 @@ function CredentialRows(props: { plugin: PluginSummaryJs; onReload: () => void }
 }
 
 /** Section 1 row: one OJ platform with handle input, inline fixed-width verify status slot, fixed error slot, switch, and ⋯ menu. */
+const OJ_LABEL_COL_OFFSET = 210 + SPACE[12];
+
 function OjAccountRow(props: {
   plugin: ExtendedPluginSummary;
   first?: boolean;
@@ -296,12 +309,14 @@ function OjAccountRow(props: {
       // Verify the candidate handle BEFORE saving to sync_config.json so invalid handles are never persisted.
       const res = await preview.verifyPlugin(p().id, trimmed);
       if (res.ok) {
-        const saveRes = preview.setSyncHandle(p().id, trimmed);
+        const normalized = res.handle?.trim() || trimmed;
+        const saveRes = preview.setSyncHandle(p().id, normalized);
         if (!saveRes.ok) {
           if (saveRes.error) showToast({ tone: "issues", text: saveRes.error });
           return;
         }
-        lastCommitted = trimmed;
+        handleDraft.set(normalized);
+        lastCommitted = normalized;
         lastFailedDraft = undefined;
         verifyStatus.set({
           ok: true,
@@ -374,6 +389,49 @@ function OjAccountRow(props: {
   };
 
   const desc = () => pluginDescription(p());
+  const ojMeta = () => parseJsonOpt<OjMetaSpec>(p().ojJson);
+  const webLogin = () => ojMeta()?.web_login ?? null;
+  const manualCredsOpen = signal(false);
+  const hasManualCred = () => p().credentials.some((c) => c.hasValue);
+  const handlePlaceholder = () =>
+    resolveHandlePlaceholder(ojMeta(), isEn(), t("settings.plugins.handlePlaceholder"));
+
+  const startWebLogin = () => {
+    const wl = webLogin();
+    if (!wl) return;
+    const opened = openOjWebLoginWindow({
+      pluginId: p().id,
+      pluginName: p().name,
+      webLogin: wl,
+      currentHandle: handleDraft().trim(),
+      onComplete: ({ extractedHandle }) => {
+        if (extractedHandle && handleDraft().trim().length === 0) {
+          handleDraft.set(extractedHandle);
+        }
+        props.onReload();
+        showToast({ tone: "success", text: zhEn("网页登录已就绪", "Web sign-in ready") });
+        if (handleDraft().trim().length > 0) {
+          void commitAndVerify(true);
+        }
+      },
+    });
+    if (!opened) {
+      showToast({
+        tone: "issues",
+        text: zhEn("当前环境不支持内置网页登录，请展开手动 Cookie 填写。", "Built-in web sign-in is unavailable here; use manual Cookie instead."),
+      });
+    }
+  };
+
+  const signOutWebLogin = () => {
+    const res = preview.setPluginWebLoggedIn(p().id, false);
+    if (res.ok) {
+      props.onReload();
+      showToast({ tone: "info", text: zhEn("已退出网页登录", "Signed out of web session") });
+    } else if (res.error) {
+      showToast({ tone: "issues", text: res.error });
+    }
+  };
 
   return (
     <View
@@ -425,7 +483,7 @@ function OjAccountRow(props: {
               class="bg-transparent text-foreground placeholder:text-muted-foreground"
               style={{ flex: 1, height: CONTROL.md, fontSize: FONT_SIZE.caption }}
               value={handleDraft()}
-              placeholder={t("settings.plugins.handlePlaceholder")}
+              placeholder={handlePlaceholder()}
               autoCapitalize="none"
               autoCorrect={false}
               submitBehavior="blurAndSubmit"
@@ -510,8 +568,325 @@ function OjAccountRow(props: {
         </View>
       </View>
 
-      <CredentialRows plugin={p()} onReload={props.onReload} />
+      <If
+        when={!!webLogin() && !isPendingTrust(p())}
+        else={<CredentialRows plugin={p()} onReload={props.onReload} />}
+      >
+        <View style={{ paddingLeft: OJ_LABEL_COL_OFFSET, gap: SPACE[6] }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: SPACE[8] }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
+              <If
+                when={p().webLoggedIn}
+                else={
+                  <Btn
+                    testID={`oj-weblogin-${p().id}`}
+                    variant="outline"
+                    size="sm"
+                    label={zhEn("网页登录", "Web Sign-in")}
+                    onPress={startWebLogin}
+                  />
+                }
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
+                  <Icon name="check" size="sm" tone="chart-2" />
+                  <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
+                    {zhEn("网页已登录", "Signed in")}
+                  </Text>
+                </View>
+                <Btn
+                  testID={`oj-weblogin-relogin-${p().id}`}
+                  variant="ghost"
+                  size="sm"
+                  label={zhEn("重新登录", "Re-sign in")}
+                  onPress={startWebLogin}
+                />
+                <Btn
+                  testID={`oj-weblogin-signout-${p().id}`}
+                  variant="ghost"
+                  size="sm"
+                  label={zhEn("退出", "Sign out")}
+                  onPress={signOutWebLogin}
+                />
+              </If>
+              <If when={!p().webLoggedIn && hasManualCred()}>
+                <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
+                  {zhEn("已使用手动 Cookie", "Using manual Cookie")}
+                </Text>
+              </If>
+            </View>
+            <If when={p().credentials.length > 0}>
+              <View
+                testID={`oj-manual-cred-toggle-${p().id}`}
+                onPress={() => manualCredsOpen.set(!manualCredsOpen())}
+                class={`hover:text-foreground ${FOCUS_RING}`}
+                style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4], paddingVertical: SPACE[2] }}
+              >
+                <Icon name={manualCredsOpen() ? "chevronDown" : "chevronRight"} size="sm" tone="muted-foreground" />
+                <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
+                  {hasManualCred()
+                    ? zhEn("手动 Cookie（已设置）", "Manual Cookie (set)")
+                    : zhEn("手动 Cookie", "Manual Cookie")}
+                </Text>
+              </View>
+            </If>
+          </View>
+          <If when={manualCredsOpen()}>
+            <CredentialRows plugin={p()} onReload={props.onReload} />
+          </If>
+        </View>
+      </If>
+      <PlatformPrioritySection plugin={p()} onReload={props.onReload} />
     </View>
+  );
+}
+
+/** Collapsible per-platform default difficulty priority editor for enabled OJ plugins declaring `[difficulty]`. */
+function PlatformPrioritySection(props: {
+  plugin: ExtendedPluginSummary;
+  onReload: () => void;
+}) {
+  const p = () => props.plugin;
+  const expanded = signal(false);
+  const offsetDraft = signal("");
+  const tierDrafts = signal<Record<string, string>>({});
+
+  const diffSpec = computed<DifficultySpec | null>(() => {
+    const parsed = parseJsonOpt<DifficultySpec>(p().difficultyJson);
+    if (parsed) return parsed;
+    return ojPlatformsMetadataMap().get(p().id.trim().toLowerCase())?.difficulty ?? null;
+  });
+
+  const userPriority = computed(
+    () => ojPlatformsMetadataMap().get(p().id.trim().toLowerCase())?.user_priority ?? null,
+  );
+
+  const hasCustomOverride = computed(() => {
+    const up = userPriority();
+    if (!up) return false;
+    return (
+      (up.offset != null && up.offset !== 0) ||
+      (up.tiers != null && Object.keys(up.tiers).length > 0)
+    );
+  });
+
+  effect(() => {
+    const spec = diffSpec();
+    const up = userPriority();
+    if (!spec) return;
+    if (spec.kind === "rating") {
+      offsetDraft.set(String(up?.offset ?? 0));
+    } else {
+      const next: Record<string, string> = {};
+      for (const tier of spec.tiers) {
+        if (tier.value == null) continue;
+        const k = String(tier.value);
+        const cur = up?.tiers?.[k] ?? tier.priority ?? 0;
+        next[k] = String(cur);
+      }
+      tierDrafts.set(next);
+    }
+  });
+
+  const saveRatingOffset = () => {
+    const raw = offsetDraft().trim();
+    if (!/^-?\d+$/.test(raw)) {
+      showToast({ tone: "issues", text: t("training.priority.invalidInteger") });
+      return;
+    }
+    const offset = Number.parseInt(raw, 10);
+    const res =
+      offset === 0
+        ? preview.resetPlatformDifficultyPriority(p().id)
+        : preview.setPlatformDifficultyPriority(p().id, JSON.stringify({ offset }));
+    if (!res.ok) {
+      showToast({ tone: "issues", text: res.error || t("training.priority.saveFailed") });
+      return;
+    }
+    refreshOjPlatformsMetadata();
+    refresh();
+    props.onReload();
+  };
+
+  const saveTierPriority = (tierValue: number, defaultPriority: number) => {
+    const k = String(tierValue);
+    const raw = (tierDrafts()[k] ?? "").trim();
+    if (!/^-?\d+$/.test(raw)) {
+      showToast({ tone: "issues", text: t("training.priority.invalidInteger") });
+      return;
+    }
+    const val = Number.parseInt(raw, 10);
+    const currentTiers: Record<string, number> = { ...(userPriority()?.tiers ?? {}) };
+    if (val === defaultPriority) {
+      delete currentTiers[k];
+    } else {
+      currentTiers[k] = val;
+    }
+    const res =
+      Object.keys(currentTiers).length === 0
+        ? preview.resetPlatformDifficultyPriority(p().id)
+        : preview.setPlatformDifficultyPriority(p().id, JSON.stringify({ tiers: currentTiers }));
+    if (!res.ok) {
+      showToast({ tone: "issues", text: res.error || t("training.priority.saveFailed") });
+      return;
+    }
+    refreshOjPlatformsMetadata();
+    refresh();
+    props.onReload();
+  };
+
+  const resetToDefault = () => {
+    const res = preview.resetPlatformDifficultyPriority(p().id);
+    if (!res.ok) {
+      showToast({ tone: "issues", text: res.error || t("training.priority.resetFailed") });
+      return;
+    }
+    refreshOjPlatformsMetadata();
+    refresh();
+    props.onReload();
+    showToast({ tone: "success", text: t("settings.plugins.priorityResetToast") });
+  };
+
+  return (
+    <If when={p().enabled ? diffSpec() : null}>
+      {(spec) => (
+        <View style={{ paddingLeft: 222, gap: SPACE[6] /* token-exempt: aligned with 222px OJ plugin label column */ }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8] }}>
+            <View
+              testID={`oj-priority-toggle-${p().id}`}
+              onPress={() => expanded.set(!expanded())}
+              class={`hover:bg-muted ${FOCUS_RING}`}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: SPACE[6],
+                height: CONTROL.sm,
+                paddingLeft: SPACE[4],
+                paddingRight: SPACE[8],
+                borderRadius: RADIUS.xs,
+              }}
+            >
+              <Icon name={expanded() ? "chevronDown" : "chevronRight"} size="sm" tone="muted-foreground" />
+              <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-secondary-foreground">
+                {t("settings.plugins.defaultPriority")}
+              </Text>
+              <If when={hasCustomOverride()}>
+                <View style={{ width: 5, height: 5, borderRadius: RADIUS.full }} class="bg-primary" />
+              </If>
+            </View>
+            <If when={expanded() && hasCustomOverride()}>
+              <Btn
+                testID={`oj-priority-reset-${p().id}`}
+                label={t("settings.plugins.resetPriority")}
+                variant="ghost"
+                size="sm"
+                onPress={resetToDefault}
+              />
+            </If>
+          </View>
+
+          <If when={expanded()}>
+            <View
+              testID={`oj-priority-panel-${p().id}`}
+              class="bg-muted/40 border border-border"
+              style={{
+                borderRadius: RADIUS.sm,
+                padding: SPACE[12],
+                gap: SPACE[8],
+              }}
+            >
+              <Text style={{ fontSize: FONT_SIZE.micro }} class="text-muted-foreground">
+                {t("settings.plugins.priorityHint")}
+              </Text>
+              <If
+                when={spec().kind === "tiers"}
+                else={
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12] }}>
+                    <Text style={{ fontSize: FONT_SIZE.caption, width: 120 }} class="text-secondary-foreground">
+                      {t("settings.plugins.priorityOffset")}
+                    </Text>
+                    <View
+                      class="bg-card border border-border focus-within:border-primary"
+                      style={{
+                        width: 96,
+                        height: CONTROL.sm,
+                        borderRadius: RADIUS.xs,
+                        paddingLeft: SPACE[8],
+                        paddingRight: SPACE[8],
+                        justifyContent: "center",
+                      }}
+                    >
+                      <Input
+                        testID={`oj-priority-offset-${p().id}`}
+                        class="bg-transparent text-foreground"
+                        style={{ height: CONTROL.sm, fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }}
+                        value={offsetDraft()}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        submitBehavior="blurAndSubmit"
+                        onChange={(e) => offsetDraft.set(e.value)}
+                        onSubmit={saveRatingOffset}
+                        onBlur={saveRatingOffset}
+                      />
+                    </View>
+                  </View>
+                }
+              >
+                <View style={{ gap: SPACE[6] }}>
+                  <Each of={spec().tiers.filter((tr) => tr.value != null)} key={(tr) => String(tr.value)}>
+                    {(tier) => {
+                      const k = () => String(tier().value!);
+                      const color = () => readableNativeColor(tier().color, colorScheme() === "dark");
+                      return (
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12] }}>
+                          <TruncText
+                            style={{
+                              width: 120,
+                              fontSize: FONT_SIZE.caption,
+                              fontWeight: FONT_WEIGHT.semibold,
+                              color: color(),
+                              numberOfLines: 1,
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {localizedTierLabel(tier(), isEn())}
+                          </TruncText>
+                          <View
+                            class="bg-card border border-border focus-within:border-primary"
+                            style={{
+                              width: 96,
+                              height: CONTROL.sm,
+                              borderRadius: RADIUS.xs,
+                              paddingLeft: SPACE[8],
+                              paddingRight: SPACE[8],
+                              justifyContent: "center",
+                            }}
+                          >
+                            <Input
+                              testID={`oj-priority-tier-${p().id}-${tier().value}`}
+                              class="bg-transparent text-foreground"
+                              style={{ height: CONTROL.sm, fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }}
+                              value={tierDrafts()[k()] ?? String(tier().priority ?? 0)}
+                              autoCapitalize="none"
+                              autoCorrect={false}
+                              submitBehavior="blurAndSubmit"
+                              onChange={(e) =>
+                                tierDrafts.set({ ...tierDrafts(), [k()]: e.value })
+                              }
+                              onSubmit={() => saveTierPriority(tier().value!, tier().priority ?? 0)}
+                              onBlur={() => saveTierPriority(tier().value!, tier().priority ?? 0)}
+                            />
+                          </View>
+                        </View>
+                      );
+                    }}
+                  </Each>
+                </View>
+              </If>
+            </View>
+          </If>
+        </View>
+      )}
+    </If>
   );
 }
 

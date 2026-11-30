@@ -7,8 +7,7 @@ import { computed, Text, View } from "nsh";
 import { t } from "../i18n";
 import { FOCUS_RING, TruncText } from "../kit";
 import { FilterEmpty, SectionEmpty } from "../layout";
-import { ratingTier } from "../logic";
-import { cardShadow, tierColor } from "../theme";
+import { cardShadow, token } from "../theme";
 import { isEn, zhEn } from "./locale";
 import { formatTagLabel, type DifficultyBucket, type TagStat } from "./types";
 
@@ -214,7 +213,7 @@ export function DistributionsRow(props: {
             <Each of={visibleTags()} key={(item) => item.tag}>
               {(item) => {
                 const pct = () => Math.max(4, Math.round((item().ac_count / maxTagAc()) * 100));
-                const avgColor = () => tierColor(ratingTier(item().avg_rating));
+                const avgColor = () => token("secondary-foreground");
                 return (
                   <View
                     testID={`training-tag-${item().tag}`}

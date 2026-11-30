@@ -17,6 +17,7 @@ import { colorTransition, studioExitMs, studioTransform, studioTransition } from
 import { NavRail } from "./src/ui/NavRail";
 import { NewWorkspaceModal } from "./src/ui/NewWorkspaceModal";
 import { NoWorkspaceView } from "./src/ui/NoWorkspaceView";
+import { OjWebFetchProxyHost } from "./src/ui/ojWebSession";
 import { formatAppVersion, readAboutInfo, SettingsView } from "./src/ui/SettingsView";
 import { ShortcutsModal, shortcutsOpen } from "./src/ui/ShortcutsModal";
 import { BundlerModal } from "./src/ui/snippets/BundlerModal";
@@ -574,6 +575,7 @@ function App() {
       </If>
       <ShortcutsModal />
       <NewWorkspaceModal open={newWorkspaceModalOpen()} onClose={() => newWorkspaceModalOpen.set(false)} />
+      <OjWebFetchProxyHost />
       <ToastHost />
     </View>
   );

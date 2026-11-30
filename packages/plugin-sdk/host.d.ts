@@ -361,37 +361,110 @@ export interface ExportOutput {
   summary?: string;
 }
 
+export type DifficultyKind = "rating" | "tiers";
+
+export interface DifficultyTierSpec {
+  /** Minimum inclusive threshold (required when `kind === "rating"`). */
+  min?: number;
+  /** Discrete integer tier key matching `raw_rating` (required when `kind === "tiers"`). */
+  value?: number;
+  label: string;
+  label_en?: string;
+  /** Hex color (`#rgb`, `#rrggbb`, or `#rrggbbaa`). */
+  color: string;
+  /** Default cross-platform z-index priority (required when `kind === "tiers"`, optional anchor for `"rating"`). */
+  priority?: number;
+}
+
+export interface DifficultySpec {
+  kind: DifficultyKind;
+  tiers: DifficultyTierSpec[];
+}
+
+export interface RatingTierSpec {
+  min: number;
+  label: string;
+  label_en?: string;
+  /** Hex color (`#rgb`, `#rrggbb`, or `#rrggbbaa`). */
+  color: string;
+}
+
+export interface RatingSpec {
+  tiers: RatingTierSpec[];
+}
+
+export interface OjMetaSpec {
+  handle_placeholder?: string;
+  handle_placeholder_en?: string;
+  slug_prefix?: string;
+}
+
 export interface OjContext {
   handle: string;
-  since?: string | null;
-  cursor?: string | null;
 }
 
 export interface OjVerifyResult {
   ok: boolean;
-  handle?: string;
-  message?: string;
+  /** Normalized handle written back by the host when `ok` is `true` (e.g. UID extracted from a profile URL). */
+  handle?: string | null;
+  message?: string | null;
 }
 
-export interface OjSummarySync {
+export interface OjRatingChange {
+  contest_id: string;
+  contest_name: string;
+  rating_before: number;
+  rating_after: number;
+  rank?: number | null;
+  /** Unix timestamp in seconds. */
+  at: number;
+}
+
+export interface OjAccountSync {
   handle: string;
   rating?: number | null;
   max_rating?: number | null;
   rank?: string | null;
+  rating_history?: OjRatingChange[];
+}
+
+export interface OjSummarySync {
+  handle: string;
   solved_count: number;
-  submission_count: number;
+  submission_count?: number | null;
+  rating?: number | null;
+  max_rating?: number | null;
+  rank?: string | null;
   solved_problem_keys?: string[];
 }
 
+export type OjVerdict =
+  | "AC"
+  | "WA"
+  | "TLE"
+  | "MLE"
+  | "RE"
+  | "CE"
+  | "PE"
+  | "OTHER"
+  | (string & {});
+
 export interface OjSubmission {
-  id: string;
+  submission_id: string;
+  handle: string;
+  contest_id?: string | null;
+  problem_index?: string | null;
   problem_key: string;
-  problem_title?: string;
-  verdict: string;
-  submitted_at: string;
-  language?: string;
-  rating?: number | null;
+  problem_title: string;
+  problem_url?: string | null;
+  /** Platform-native difficulty value (continuous rating or discrete tier integer declared in `[difficulty]`). */
+  raw_rating?: number | null;
   tags?: string[];
+  /** Normalized verdict (`"AC"`, `"WA"`, `"TLE"`, `"MLE"`, `"RE"`, `"CE"`, `"PE"`, `"OTHER"`). */
+  verdict: OjVerdict;
+  language?: string | null;
+  /** Unix timestamp in seconds. */
+  submitted_at: number;
 }
 
 export interface OjSubmissionsBatch {
@@ -399,38 +472,56 @@ export interface OjSubmissionsBatch {
   next_cursor?: string | null;
 }
 
-export interface OjRatingChange {
-  contest_id: string;
-  contest_name: string;
-  old_rating: number;
-  new_rating: number;
-  rank?: number | null;
-  timestamp: string;
-}
-
 export interface OjContest {
-  id: string;
+  contest_id: string;
   name: string;
-  start_time: string;
-  duration_seconds: number;
-  url?: string;
+  /** Unix timestamp in seconds. */
+  start_time: number;
+  duration_sec: number;
+  format?: string | null;
+  url?: string | null;
 }
 
 export interface ParsedProblemUrl {
   platform: string;
-  problem_key: string;
-  url?: string;
+  problem_id: string;
+  contest_id?: string | null;
+  problem_index?: string | null;
+  url: string;
+}
+
+export interface OjSample {
+  input: string;
+  output: string;
+}
+
+export interface OjProblemDetail {
+  problem_id: string;
+  title: string;
+  url?: string | null;
+  /** Platform-native difficulty value (continuous rating or discrete tier integer declared in `[difficulty]`). */
+  raw_rating?: number | null;
+  tags?: string[];
+  statement_md?: string | null;
+  samples?: OjSample[];
 }
 
 export interface OjSourcePlugin {
   verify(ctx: OjContext): OjVerifyResult | Promise<OjVerifyResult>;
+  syncAccount?(ctx: OjContext): OjAccountSync | Promise<OjAccountSync>;
   syncSummary?(ctx: OjContext): OjSummarySync | Promise<OjSummarySync>;
-  syncAccount?(ctx: OjContext): OjSummarySync | Promise<OjSummarySync>;
-  syncSubmissions?(ctx: OjContext): OjSubmissionsBatch | Promise<OjSubmissionsBatch>;
-  syncRatingHistory?(ctx: OjContext): OjRatingChange[] | Promise<OjRatingChange[]>;
-  listContests?(ctx?: OjContext): OjContest[] | Promise<OjContest[]>;
-  normalizeRating(raw: number): number | null;
-  parseProblemUrl?(url: string): ParsedProblemUrl | null;
+  syncSubmissions?(
+    ctx: OjContext,
+    cursor?: string | null,
+  ): OjSubmissionsBatch | Promise<OjSubmissionsBatch>;
+  fetchContests?(ctx: OjContext): OjContest[] | Promise<OjContest[]>;
+  parseProblemUrl?(
+    url: string,
+  ): ParsedProblemUrl | null | Promise<ParsedProblemUrl | null>;
+  fetchProblem?(
+    ctx: OjContext,
+    id: string,
+  ): OjProblemDetail | null | Promise<OjProblemDetail | null>;
 }
 
 export interface ToolPlugin {
@@ -622,6 +713,10 @@ export interface HostApi {
   };
   readonly credentials: {
     get(key: string): string | null;
+  };
+  readonly session: {
+    /** Returns `true` when the desktop host has an active WebView login session (`[oj.web_login]`) for this plugin. */
+    isLoggedIn(): boolean;
   };
   readonly html: {
     select(html: string, cssSelector: string): HtmlElementMatch[];

@@ -327,6 +327,7 @@ fn dashboard_analytics_kpis_windows_heatmap_streaks_trend_buckets_tags_and_backl
             window: TimeWindow::Days30,
             heatmap_year: None,
             tag_min_rating: Some(1900),
+            platform: None,
             now_unix: Some(now),
         },
     )
@@ -408,13 +409,13 @@ fn dashboard_analytics_kpis_windows_heatmap_streaks_trend_buckets_tags_and_backl
     assert_eq!(w48.p75, Some(1800));
     assert_eq!(w48.p90, Some(1920));
 
-    // Difficulty buckets (30d window: 1100, 1600, 2000, 2400, 2700)
-    assert_eq!(dash30.difficulty_buckets.len(), 9);
+    // Difficulty buckets (native Codeforces 7 tiers: <1200, 1200-1399, 1400-1599, 1600-1899, 1900-2099, 2100-2399, 2400+)
+    // 30d window CF ACs: 1100, 1600, 2000, 2400, 2700
+    assert_eq!(dash30.difficulty_buckets.len(), 7);
     assert_eq!(dash30.difficulty_buckets[0].ac_count, 1); // <1200: 1100
-    assert_eq!(dash30.difficulty_buckets[3].ac_count, 1); // 1600-1799: 1600
-    assert_eq!(dash30.difficulty_buckets[5].ac_count, 1); // 2000-2199: 2000
-    assert_eq!(dash30.difficulty_buckets[7].ac_count, 1); // 2400-2599: 2400
-    assert_eq!(dash30.difficulty_buckets[8].ac_count, 1); // 2600+: 2700
+    assert_eq!(dash30.difficulty_buckets[3].ac_count, 1); // 1600-1899: 1600
+    assert_eq!(dash30.difficulty_buckets[4].ac_count, 1); // 1900-2099: 2000
+    assert_eq!(dash30.difficulty_buckets[6].ac_count, 2); // 2400+: 2400, 2700
 
     // Tag distribution with tag_min_rating = 1900 in 30d window:
     // Qualifying AC problems: 1999B (2000: dp, trees), 1999E (2400: graphs, dp), 1999F (2700: dp)
@@ -455,6 +456,7 @@ fn dashboard_analytics_kpis_windows_heatmap_streaks_trend_buckets_tags_and_backl
             window: TimeWindow::Year,
             heatmap_year: Some(2025),
             tag_min_rating: None,
+            platform: None,
             now_unix: Some(now),
         },
     )
@@ -889,6 +891,7 @@ fn dashboard_and_submissions_performance_with_3000_submissions() {
             window: TimeWindow::All,
             heatmap_year: Some(2026),
             tag_min_rating: Some(1600),
+            platform: None,
             now_unix: Some(now),
         },
     )
@@ -1017,6 +1020,7 @@ fn manual_logs_merge_into_dashboard_with_zero_oj_accounts_and_handle_clear() {
             window: TimeWindow::Days30,
             heatmap_year: Some(2026),
             tag_min_rating: None,
+            platform: None,
             now_unix: Some(now),
         },
     )
@@ -1150,6 +1154,7 @@ fn cross_source_dedup_prevents_double_counting_oj_ac_problems() {
             window: TimeWindow::All,
             heatmap_year: Some(2026),
             tag_min_rating: None,
+            platform: None,
             now_unix: Some(now),
         },
     )

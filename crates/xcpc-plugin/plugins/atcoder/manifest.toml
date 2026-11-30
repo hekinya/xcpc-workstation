@@ -9,3 +9,59 @@ capabilities = ["oj_source"]
 [permissions]
 domains = ["atcoder.jp", "kenkoooo.com"]
 workspace_read = false
+
+[oj]
+handle_placeholder = "输入 AtCoder 用户名"
+handle_placeholder_en = "Enter AtCoder handle"
+slug_prefix = "atcoder"
+
+[difficulty]
+kind = "rating"
+
+[[difficulty.tiers]]
+min = 0
+label = "灰"
+label_en = "Gray"
+color = "#808080"
+
+[[difficulty.tiers]]
+min = 400
+label = "棕"
+label_en = "Brown"
+color = "#804000"
+
+[[difficulty.tiers]]
+min = 800
+label = "绿"
+label_en = "Green"
+color = "#008000"
+
+[[difficulty.tiers]]
+min = 1200
+label = "青"
+label_en = "Cyan"
+color = "#00c0c0"
+
+[[difficulty.tiers]]
+min = 1600
+label = "蓝"
+label_en = "Blue"
+color = "#0000ff"
+
+[[difficulty.tiers]]
+min = 2000
+label = "黄"
+label_en = "Yellow"
+color = "#c0c000"
+
+[[difficulty.tiers]]
+min = 2400
+label = "橙"
+label_en = "Orange"
+color = "#ff8000"
+
+[[difficulty.tiers]]
+min = 2800
+label = "红"
+label_en = "Red"
+color = "#ff0000"

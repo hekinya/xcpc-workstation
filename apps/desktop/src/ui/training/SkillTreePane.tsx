@@ -698,8 +698,14 @@ export function SkillTreePane(props: {
                         >
                           {prob().title || prob().problem_key}
                         </TruncText>
-                        <If when={prob().rating != null}>
-                          <RatingBadge rating={prob().rating} />
+                        <If when={prob().rating != null || prob().difficulty_label}>
+                          <RatingBadge
+                            rating={prob().rating}
+                            platform={prob().platform}
+                            label={prob().difficulty_label}
+                            labelEn={prob().difficulty_label_en}
+                            color={prob().difficulty_color}
+                          />
                         </If>
                       </View>
                     )}
