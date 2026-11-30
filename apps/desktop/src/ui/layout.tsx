@@ -7,7 +7,7 @@ import { cleanup, effect, signal, Text, untracked, View, type JSX, type StylePro
 import { t } from "./i18n";
 import { Icon, type IconName } from "./Icon";
 import { DelayedSpinner, FOCUS_RING, TruncText } from "./kit";
-import { cardShadow, panelShadow } from "./theme";
+import { panelShadow } from "./theme";
 import {
   animateLayoutStandard,
   CONTROL,
@@ -133,34 +133,38 @@ export function DetailHeader(props: {
 /** The detail head's default two-line height. */
 export const HEADER = (TOOLBAR - CONTROL.md) / 2 + CONTROL.md + SPACE[8] + 22 + SPACE[12];
 
-/** An empty state: a soft icon, one sentence (and a quieter second), one way on. */
+/** An empty state: optically centered (~43% vertical), bare icon (no bordered box), one sentence, and one primary CTA (D-6). */
 export function EmptyState(props: { icon: IconName; title: string; hint?: string; action?: JSX.Element; style?: StyleProp<ViewStyle> }) {
   return (
-    <View style={[{ flex: 1, alignItems: "center", justifyContent: "center", paddingBottom: SPACE[32] }, props.style]}>
-      <View
-        style={{
-          width: 44,
-          height: 44, // token-exempt: empty-state icon box square
-          borderRadius: RADIUS.lg,
+    <View
+      style={[
+        {
+          flex: 1,
           alignItems: "center",
-          justifyContent: "center",
-          marginBottom: SPACE[24],
-        }}
-        class="bg-muted"
-      >
-        <Icon name={props.icon} size="lg" tone="muted-foreground" />
-      </View>
-      <View style={{ alignItems: "center", gap: SPACE[8], maxWidth: 320 }}>
-        <Text style={{ ...TYPE.strong, textAlign: "center" }} class="text-foreground">
-          {props.title}
-        </Text>
-        {props.hint && (
-          <Text style={{ ...TYPE.caption, textAlign: "center" }} class="text-secondary-foreground">
-            {props.hint}
+          paddingHorizontal: GUTTER,
+          paddingVertical: SPACE[24],
+        },
+        props.style,
+      ]}
+    >
+      <View style={{ flex: 43 }} />
+      <View style={{ alignItems: "center" }}>
+        <View style={{ marginBottom: SPACE[16] }}>
+          <Icon name={props.icon} size="lg" tone="muted-foreground" />
+        </View>
+        <View style={{ alignItems: "center", gap: SPACE[8], maxWidth: 320 }}>
+          <Text style={{ ...TYPE.strong, textAlign: "center" }} class="text-foreground">
+            {props.title}
           </Text>
-        )}
+          {props.hint && (
+            <Text style={{ ...TYPE.caption, textAlign: "center" }} class="text-secondary-foreground">
+              {props.hint}
+            </Text>
+          )}
+        </View>
+        {props.action && <View style={{ marginTop: SPACE[20] }}>{props.action}</View>}
       </View>
-      {props.action && <View style={{ marginTop: SPACE[24] }}>{props.action}</View>}
+      <View style={{ flex: 57 }} />
     </View>
   );
 }
@@ -230,7 +234,7 @@ export function PageLoading(props: { active: boolean; size?: number; style?: Sty
   );
 }
 
-/** A titled group: a small heading over a card (the contest's overview, settings). */
+/** A flat titled group (Phase 8E-Craft D-1 & D-8): `strong` heading, optional description, no outer card frame. */
 export function Section(props: { title: string; description?: string; trailing?: JSX.Element; children?: JSX.Element; style?: StyleProp<ViewStyle> }) {
   return (
     <View style={[{ gap: SPACE[8] }, props.style]}>
@@ -247,22 +251,20 @@ export function Section(props: { title: string; description?: string; trailing?:
         </View>
         {props.trailing}
       </View>
-      <View style={{ borderRadius: RADIUS.lg, borderWidth: 1, overflow: "hidden", boxShadow: cardShadow() }} class="bg-card border-border">
-        {props.children}
-      </View>
+      <View>{props.children}</View>
     </View>
   );
 }
 
-/** A row inside a `Section`'s card: content on the left, an action on the right. */
+/** A flat row inside a `Section`: content on the left, an action on the right, separated by `1px --border-subtle`. */
 export function SectionRow(props: { children?: JSX.Element; trailing?: JSX.Element; first?: boolean; style?: StyleProp<ViewStyle> }) {
   return (
     <View
       style={[
         {
           minHeight: TOOLBAR,
-          paddingLeft: SPACE[16],
-          paddingRight: SPACE[12],
+          paddingLeft: SPACE[0],
+          paddingRight: SPACE[0],
           paddingTop: SPACE[12],
           paddingBottom: SPACE[12],
           flexDirection: "row",

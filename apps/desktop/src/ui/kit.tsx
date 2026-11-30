@@ -5,11 +5,10 @@
 import { cleanup, colorScheme, effect, keymap, signal, Text, View, type JSX, type ViewStyle, type TextStyle, type StyleProp } from "nsh";
 import { Tooltip } from "nsh/base";
 import { colorTransition, indicatorTransition, opacityTransition, pressActiveStyle, pressTransition } from "./tokens";
-import { cardShadow, popoverShadow, tierColor, tierSoft, windowActive } from "./theme";
+import { cardShadow, popoverShadow, tierColor, windowActive } from "./theme";
 import { type TierName } from "./logic";
 import { locale } from "./i18n";
 import {
-  hexToSoftBg,
   readableNativeColor,
   resolveNativeDifficulty,
   resolveSourceDifficulty,
@@ -286,6 +285,18 @@ const VARIANT_TONE: Record<Variant, IconTone> = {
   danger: "primary-foreground",
 };
 
+const BTN_PAD_X: Record<ControlSize, number> = {
+  sm: 10, // token-exempt: compact outline button horizontal padding between SPACE[8] and SPACE[12]
+  md: SPACE[12],
+  lg: SPACE[16],
+};
+
+const BTN_ICON_PAD_LEFT: Record<ControlSize, number> = {
+  sm: SPACE[8],
+  md: 10, // token-exempt: icon+label optical left padding between SPACE[8] and SPACE[12]
+  lg: SPACE[12],
+};
+
 /** A button: `sm` (24), `md` (28, default), or `lg` (32) points tall, radius 6, color feedback on hover/press (§8.3). */
 export function Btn(props: {
   label?: string;
@@ -306,8 +317,8 @@ export function Btn(props: {
   const size = props.size ?? "md";
   const height = CONTROL[size];
   const iconOnly = props.label === undefined && !props.children;
-  const padLeft = props.icon ? (size === "lg" ? SPACE[12] : SPACE[8]) : size === "sm" ? SPACE[8] : SPACE[12];
-  const padRight = size === "sm" ? SPACE[8] : SPACE[12];
+  const padLeft = props.icon ? BTN_ICON_PAD_LEFT[size] : BTN_PAD_X[size];
+  const padRight = BTN_PAD_X[size];
   return (
     <View
       testID={props.testID}
@@ -321,6 +332,7 @@ export function Btn(props: {
       style={[
         {
           height,
+          flexShrink: 0,
           // An icon alone makes a square.
           ...(iconOnly ? { width: height } : { paddingLeft: padLeft, paddingRight: padRight }),
           borderRadius: RADIUS.sm,
@@ -372,6 +384,7 @@ export function IconBtn(props: {
         {
           width: px,
           height: px,
+          flexShrink: 0,
           borderRadius: RADIUS.sm,
           alignItems: "center",
           justifyContent: "center",
@@ -386,7 +399,13 @@ export function IconBtn(props: {
   );
 }
 
-/** A native difficulty / rating badge (§3.3 / Phase 8E), `tabular-nums`; an unrated problem keeps the slot, empty. */
+export type RatingBadgeTone = "neutral" | "oj";
+
+/**
+ * A difficulty / rating display (§3.3 / Phase 8E-Craft D-5), `tabular-nums`; an unrated problem keeps the slot, empty.
+ * - `tone="neutral"` (default): neutral secondary-foreground number without tier color (library, contests, studio).
+ * - `tone="oj"`: 6pt tier-colored dot + tier-colored number without solid tinted pill background (training).
+ */
 export function RatingBadge(props: {
   rating?: number | null;
   platform?: string | null;
@@ -395,9 +414,11 @@ export function RatingBadge(props: {
   color?: string | null;
   sourceDifficulty?: string | null;
   metadataByPlatform?: ReadonlyMap<string, OjPlatformMetadata>;
+  tone?: RatingBadgeTone;
 }) {
   const isDark = () => colorScheme() === "dark";
   const isEn = () => locale() === "en";
+  const isOj = () => props.tone === "oj";
   const resolved = () => {
     const metaMap = props.metadataByPlatform ?? ojPlatformsMetadataMap();
     const direct = resolveNativeDifficulty({
@@ -420,11 +441,6 @@ export function RatingBadge(props: {
     }
     return null;
   };
-  const bg = () => {
-    const r = resolved();
-    if (!r) return "transparent";
-    return r.isNativeColor ? hexToSoftBg(r.color, isDark()) : tierSoft(r.color as TierName);
-  };
   const fg = () => {
     const r = resolved();
     if (!r) return tierColor("unrated");
@@ -433,24 +449,33 @@ export function RatingBadge(props: {
   return (
     <View
       style={{
-        height: 18, // token-exempt: compact inline rating badge height
+        height: 18, // token-exempt: compact inline rating slot height
         minWidth: 38,
-        paddingLeft: SPACE[6],
-        paddingRight: SPACE[6],
-        borderRadius: RADIUS.xs,
         flexDirection: "row",
         alignItems: "center",
-        justifyContent: "center",
-        gap: SPACE[4],
-        backgroundColor: bg(),
+        justifyContent: "flex-end",
+        gap: SPACE[6],
+        flexShrink: 0,
       }}
     >
+      <If when={isOj() && !!resolved()}>
+        <View
+          style={{
+            width: 6, // token-exempt: 6pt OJ tier indicator dot (§3.3)
+            height: 6,
+            borderRadius: RADIUS.full,
+            backgroundColor: fg(),
+            flexShrink: 0,
+          }}
+        />
+      </If>
       <Text
+        class={isOj() ? undefined : "text-secondary-foreground"}
         style={{
-          fontSize: FONT_SIZE.micro,
-          fontWeight: FONT_WEIGHT.semibold,
+          fontSize: FONT_SIZE.caption,
+          fontWeight: isOj() ? FONT_WEIGHT.semibold : FONT_WEIGHT.regular,
           fontVariant: ["tabular-nums"],
-          color: fg(),
+          ...(isOj() ? { color: fg() } : {}),
         }}
       >
         {resolved()?.text ?? ""}
@@ -529,10 +554,14 @@ function estimateSegmentedItemWidth(label: string): number {
   return Math.max(48, Math.ceil(textPx) + SPACE[20]);
 }
 
+export type SegmentedSize = "sm" | "md";
+
 export function Segmented<T extends string>(props: {
   items: readonly { value: T; label: string; keys?: string; testID?: string; dot?: boolean }[];
   value: T;
   onChange: (value: T) => void;
+  /** Visual height: `"md"` (28pt toolbar, default) or `"sm"` (24pt section header). */
+  size?: SegmentedSize;
   itemWidth?: number;
   /** Size each segment to its label width instead of forcing a uniform fixed slot width. */
   autoWidth?: boolean;
@@ -542,6 +571,7 @@ export function Segmented<T extends string>(props: {
   centered?: boolean;
   disabled?: boolean;
 }) {
+  const size = props.size ?? "md";
   const fixedW = props.itemWidth ?? 56;
   const trackWidth = signal(0);
   const measuredSlots = signal<Record<string, { x: number; width: number }>>({});
@@ -558,7 +588,8 @@ export function Segmented<T extends string>(props: {
     const key = activeKey();
     if (props.autoWidth && key && measuredSlots()[key]) {
       const slot = measuredSlots()[key];
-      return props.underline ? slot.x : Math.max(0, slot.x - SPACE[2]);
+      // Subtract track padding (SPACE[2]) + 1px borderWidth so the indicator aligns with the slot inside the border box.
+      return props.underline ? slot.x : Math.max(0, slot.x - SPACE[2] - 1);
     }
     if (props.fullWidth) {
       return index() * fullSlotW();
@@ -592,15 +623,21 @@ export function Segmented<T extends string>(props: {
         }
       : {
           flexDirection: "row",
-          ...(props.fullWidth ? { width: "100%" } : { width: totalWidth() + SPACE[2] * 2 + 2, flexShrink: 0 }),
+          ...(props.fullWidth
+            ? { width: "100%" }
+            : props.autoWidth
+              ? { flexShrink: 0 }
+              : { width: totalWidth() + SPACE[2] * 2 + 2, flexShrink: 0 }),
           ...(props.centered ? { alignSelf: "center" } : {}),
-          height: CONTROL.md,
+          height: CONTROL[size],
           padding: SPACE[2],
           borderRadius: RADIUS.md,
           borderWidth: 1,
+          overflow: "hidden",
           alignItems: "stretch",
           opacity: props.disabled ? 0.5 : 1,
         };
+  const slotPadX = size === "sm" ? SPACE[8] : SPACE[12];
   const dark = () => colorScheme() === "dark";
   return (
     <View
@@ -669,7 +706,7 @@ export function Segmented<T extends string>(props: {
                 ...(props.fullWidth
                   ? { flex: 1, minWidth: 0 }
                   : props.autoWidth
-                    ? { paddingLeft: SPACE[12], paddingRight: SPACE[12], flexShrink: 0 }
+                    ? { paddingLeft: slotPadX, paddingRight: slotPadX, flexShrink: 0 }
                     : { width: slotWidth() }),
                 ...(props.underline ? { marginTop: SPACE[6], marginBottom: SPACE[6] } : {}),
                 alignItems: "center",
@@ -680,7 +717,7 @@ export function Segmented<T extends string>(props: {
               <View style={{ position: "relative", alignItems: "center", justifyContent: "center" }}>
                 <Text
                   style={{
-                    fontSize: FONT_SIZE.body,
+                    fontSize: size === "sm" ? FONT_SIZE.caption : FONT_SIZE.body,
                     numberOfLines: 1,
                     ...colorTransition(),
                   }}
