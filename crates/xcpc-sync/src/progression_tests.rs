@@ -1218,12 +1218,12 @@ fn auto_layers_inferred_proficiency_and_single_next_step_per_domain() {
         [0, 1, 2, 1, 0]
     );
 
-    // `c` is familiar -> its untouched ancestors are inferred, never recommended.
+    // `c` is familiar -> its untouched ancestors are inferred as Proficient, never recommended.
     assert_eq!(find_node(&prog, "c").level, MasteryLevel::Familiar);
     for id in ["a", "b"] {
         let n = find_node(&prog, id);
         assert!(n.inferred, "{id} should be inferred");
-        assert_eq!(n.level, MasteryLevel::Untouched);
+        assert_eq!(n.level, MasteryLevel::Proficient);
         assert!(!n.recommended_next);
     }
     assert!(!find_node(&prog, "c").inferred);
@@ -1241,8 +1241,9 @@ fn auto_layers_inferred_proficiency_and_single_next_step_per_domain() {
         vec!["x".to_owned(), "y".to_owned()]
     );
 
-    // Inference never feeds proven achievement metrics.
-    assert_eq!(prog.tree_summary.proven_proficient_nodes, 0);
+    // Phase 8E-UI A-3: Inferred nodes count globally as proficient.
+    assert_eq!(prog.tree_summary.proficient_nodes, 2);
+    assert_eq!(dom_d.proficient_nodes, 2);
 }
 
 #[test]
@@ -1318,4 +1319,195 @@ fn broken_skill_states_degrade_to_warning_and_broken_config_reports_position() {
         }
         other => panic!("expected ConfigFile error, got {other:?}"),
     }
+}
+
+#[test]
+fn phase8e_unified_lit_proficient_marked_at_domain_batch_and_effective_priority_achievements() {
+    let ws_dir = TempDir::new().unwrap();
+    init_workspace(ws_dir.path()).unwrap();
+    let ws = Workspace::open(ws_dir.path(), false).unwrap();
+
+    // Legacy skill-states.toml without `marked_at` must fall back to file mtime.
+    ws.write(
+        "training/skill-states.toml",
+        b"[states]\nintro-io = \"proficient\"\n",
+    )
+    .unwrap();
+    let loaded = read_skill_states(&ws).unwrap();
+    assert_eq!(loaded.get("intro-io"), SkillManualStatus::Proficient);
+    assert!(
+        loaded.marked_at("intro-io").is_some(),
+        "legacy entry missing marked_at should fall back to file mtime"
+    );
+
+    // Custom 2-domain tree: d1 has a -> b; d2 has c.
+    let tree = SkillTreeDef {
+        id: "plugin:test/tree".into(),
+        name: LocalizedText::from("Test"),
+        domains: vec![
+            SkillDomainDef {
+                id: "d1".into(),
+                name: LocalizedText::from("D1"),
+                order: Some(0),
+            },
+            SkillDomainDef {
+                id: "d2".into(),
+                name: LocalizedText::from("D2"),
+                order: Some(1),
+            },
+        ],
+        nodes: vec![
+            SkillNodeDef {
+                id: "a".into(),
+                domain: "d1".into(),
+                name: LocalizedText::from("A"),
+                prereqs: vec![],
+                tags: vec!["tag-a".into()],
+                sheet_sections: vec![],
+                thresholds: None,
+            },
+            SkillNodeDef {
+                id: "b".into(),
+                domain: "d1".into(),
+                name: LocalizedText::from("B"),
+                prereqs: vec!["a".into()],
+                tags: vec!["tag-b".into()],
+                sheet_sections: vec![],
+                thresholds: None,
+            },
+            SkillNodeDef {
+                id: "c".into(),
+                domain: "d2".into(),
+                name: LocalizedText::from("C"),
+                prereqs: vec![],
+                tags: vec!["tag-c".into()],
+                sheet_sections: vec![],
+                thresholds: None,
+            },
+        ],
+        tag_aliases: BTreeMap::new(),
+    };
+
+    // Seed Luogu tier-5 (priority 2000) solves on `tag-b` so `b` reaches Familiar (2 * 28 = 56 >= 50)
+    // and triggers `a` as inferred Proficient, while also unlocking `one-shot-2000` via effective_priority!
+    let mut db = SyncDb::open_in_memory().unwrap();
+    let t1 = 1_700_000_000i64;
+    let t2 = 1_700_086_400i64;
+    db.upsert_submissions(
+        "luogu",
+        &[
+            make_sub(
+                "luogu",
+                "1",
+                "P5001",
+                "AC",
+                Some(5),
+                &["tag-b"],
+                None,
+                t1,
+                None,
+            ),
+            make_sub(
+                "luogu",
+                "2",
+                "P5002",
+                "AC",
+                Some(5),
+                &["tag-b"],
+                None,
+                t2,
+                None,
+            ),
+        ],
+        "2026-11-30T00:00:00Z",
+    )
+    .unwrap();
+
+    let luogu_spec: xcpc_plugin::DifficultySpec = toml::from_str(
+        r##"
+kind = "tiers"
+[[tiers]]
+value = 5
+label = "提高+/省选-"
+label_en = "Medium+/Provincial-"
+color = "#3498db"
+priority = 2000
+"##,
+    )
+    .unwrap();
+    let mut specs = std::collections::HashMap::new();
+    specs.insert("luogu".to_owned(), luogu_spec);
+    let resolver = crate::DifficultyResolver::new(
+        specs,
+        std::collections::HashMap::new(),
+        std::collections::HashMap::new(),
+    );
+
+    // Batch-mark domain d2 as proficient (`c` becomes manual Proficient with marked_at).
+    let (states_after, affected) =
+        crate::set_domain_skill_status(&ws, &tree, None, "d2", SkillManualStatus::Proficient)
+            .unwrap();
+    assert_eq!(affected, vec!["c".to_owned()]);
+    assert!(states_after.marked_at("c").is_some());
+
+    let opts = ProgressionOptions {
+        preset_override: Some("plugin:test/tree".into()),
+        plugin_presets: vec![PluginSkillTreePreset {
+            id: "plugin:test/tree".into(),
+            name: LocalizedText::from("Test"),
+            tree: tree.clone(),
+        }],
+        now_unix: Some(1_700_200_000),
+        difficulty_resolver: Some(resolver),
+        ..Default::default()
+    };
+    let prog = compute_progression(&db, Some(&ws), &opts).unwrap();
+
+    // `a` inferred -> Proficient; `b` proven -> Familiar; `c` manual -> Proficient.
+    assert_eq!(prog.tree_summary.lit_nodes, 3);
+    assert_eq!(prog.tree_summary.proficient_nodes, 2);
+    assert_eq!(prog.tree_summary.inferred_nodes, 1);
+
+    // Unified achievement counts match tree summary!
+    let skill_cov = prog
+        .achievements
+        .iter()
+        .find(|a| a.id == "skill-coverage")
+        .unwrap();
+    assert_eq!(skill_cov.current_value, 3);
+    let skill_prof = prog
+        .achievements
+        .iter()
+        .find(|a| a.id == "skill-proficient")
+        .unwrap();
+    assert_eq!(skill_prof.current_value, 2);
+    let all_doms = prog
+        .achievements
+        .iter()
+        .find(|a| a.id == "all-domains-lit")
+        .unwrap();
+    assert_eq!(all_doms.current_value, 1);
+    let dom_complete = prog
+        .achievements
+        .iter()
+        .find(|a| a.id == "domain-complete")
+        .unwrap();
+    assert_eq!(dom_complete.current_value, 2);
+    // `one-shot-2000` unlocked by Luogu tier-5 (effective_priority = 2000)!
+    let one_shot = prog
+        .achievements
+        .iter()
+        .find(|a| a.id == "one-shot-2000")
+        .unwrap();
+    assert!(
+        one_shot.unlocked,
+        "Luogu tier-5 (priority 2000) should unlock one-shot-2000"
+    );
+
+    // Batch-reset domain d2 to auto clears `c` override.
+    let (cleared, affected_clear) =
+        crate::set_domain_skill_status(&ws, &tree, None, "d2", SkillManualStatus::Auto).unwrap();
+    assert_eq!(affected_clear, vec!["c".to_owned()]);
+    assert_eq!(cleared.get("c"), SkillManualStatus::Auto);
+    assert!(cleared.marked_at("c").is_none());
 }

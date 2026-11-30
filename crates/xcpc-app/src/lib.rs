@@ -1277,6 +1277,17 @@ impl AppController {
         self.state.training_skill_set(&node_id, &status)
     }
 
+    /// Batch-updates manual status overrides (`auto | learning | proficient`) for all nodes in a
+    /// skill domain inside `training/skill-states.toml` and returns the updated
+    /// `TrainingProgression` JSON.
+    pub fn training_domain_skill_set(
+        &self,
+        domain_id: String,
+        status: String,
+    ) -> JsonReportResultJs {
+        self.state.training_domain_skill_set(&domain_id, &status)
+    }
+
     /// Marks all currently unlocked achievements as seen in `oj_sync.db`.
     pub fn training_achievements_mark_seen(&self) -> ActionResult {
         self.state.training_achievements_mark_seen()

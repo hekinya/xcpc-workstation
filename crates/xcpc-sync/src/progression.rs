@@ -116,12 +116,11 @@ pub struct SkillTreeSummary {
     pub total_nodes: usize,
     pub lit_nodes: usize,
     pub proficient_nodes: usize,
-    pub proven_proficient_nodes: usize,
     pub familiar_nodes: usize,
     pub novice_nodes: usize,
     pub learning_nodes: usize,
-    /// Untouched nodes shown as proficient because a downstream skill is already `familiar`+
-    /// (counted in `lit_nodes`, never in proven/achievement metrics).
+    /// Nodes elevated to `proficient` because a downstream skill is already `familiar`+
+    /// (counted in both `lit_nodes` and `proficient_nodes`).
     pub inferred_nodes: usize,
     pub untouched_nodes: usize,
     pub verified_snippets_total: usize,
@@ -334,15 +333,42 @@ pub fn read_progression_config(workspace: &Workspace) -> Result<ProgressionConfi
 }
 
 /// Reads `training/skill-states.toml` from `workspace` (defaults when absent).
+///
+/// Legacy entries missing a `marked_at` timestamp fall back to the file's mtime (UTC RFC 3339).
 pub fn read_skill_states(workspace: &Workspace) -> Result<SkillStatesFile> {
     let raw = match workspace.read_text(SKILL_STATES_REL_PATH) {
         Ok(text) => text,
         Err(xcpc_storage::Error::NotFound(_)) => return Ok(SkillStatesFile::default()),
         Err(e) => return Err(e.into()),
     };
-    SkillStatesFile::from_toml_str(&raw).map_err(|e| {
+    let mut file = SkillStatesFile::from_toml_str(&raw).map_err(|e| {
         SyncError::ConfigFile(ConfigFileIssue::from_toml(SKILL_STATES_REL_PATH, &raw, &e))
-    })
+    })?;
+    let missing_any = file.states.keys().any(|k| {
+        file.marked_at(k)
+            .and_then(parse_rfc3339_to_unix_secs)
+            .is_none()
+    });
+    if missing_any {
+        let fallback_ts = fs::metadata(workspace.root().join(SKILL_STATES_REL_PATH))
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or_else(current_unix_secs);
+        let fallback_str = crate::unix_secs_to_rfc3339_utc(fallback_ts);
+        let keys: Vec<String> = file.states.keys().cloned().collect();
+        for k in keys {
+            if file
+                .marked_at(&k)
+                .and_then(parse_rfc3339_to_unix_secs)
+                .is_none()
+            {
+                file.marked_at.insert(k, fallback_str.clone());
+            }
+        }
+    }
+    Ok(file)
 }
 
 /// Atomically writes `training/skill-states.toml` via `Workspace::write` (temp + rename,
@@ -355,7 +381,8 @@ pub fn write_skill_states(workspace: &Workspace, states: &SkillStatesFile) -> Re
     Ok(())
 }
 
-/// Atomically sets or clears (`auto`) one node's manual status in `training/skill-states.toml`.
+/// Atomically sets or clears (`auto`) one node's manual status in `training/skill-states.toml`,
+/// recording `marked_at` (RFC 3339 UTC) for non-`auto` overrides.
 pub fn set_skill_node_manual_status(
     workspace: &Workspace,
     node_id: &str,
@@ -368,9 +395,82 @@ pub fn set_skill_node_manual_status(
         ));
     }
     let mut states = read_skill_states(workspace)?;
-    states.set(node_id, status);
+    let ts = (status != SkillManualStatus::Auto).then(crate::now_rfc3339_utc);
+    states.set_with_timestamp(node_id, status, ts);
     write_skill_states(workspace, &states)?;
     Ok(states)
+}
+
+/// Atomically batch-updates manual statuses for all nodes in `domain_id` inside
+/// `training/skill-states.toml`:
+///
+/// - [`SkillManualStatus::Proficient`]: marks every node in `domain_id` whose current derived
+///   `level` is not already [`MasteryLevel::Proficient`] as `proficient` with `marked_at = now`.
+/// - [`SkillManualStatus::Auto`]: clears manual overrides for all nodes in `domain_id`.
+/// - [`SkillManualStatus::Learning`]: marks all nodes in `domain_id` as `learning` with
+///   `marked_at = now`.
+///
+/// Returns `(updated_states, affected_node_ids)`.
+pub fn set_domain_skill_status(
+    workspace: &Workspace,
+    tree: &SkillTreeDef,
+    current_nodes: Option<&[SkillNodeState]>,
+    domain_id: &str,
+    status: SkillManualStatus,
+) -> Result<(SkillStatesFile, Vec<String>)> {
+    let domain_id = domain_id.trim();
+    if domain_id.is_empty() {
+        return Err(SyncError::InvalidInput(
+            "domain_id must not be empty".to_owned(),
+        ));
+    }
+    if !tree.domains.iter().any(|d| d.id == domain_id) {
+        return Err(SyncError::InvalidInput(format!(
+            "unknown skill domain '{domain_id}' in active skill tree"
+        )));
+    }
+    let mut states = read_skill_states(workspace)?;
+    let now_rfc = crate::now_rfc3339_utc();
+    let mut affected = Vec::new();
+
+    let level_by_id: HashMap<&str, MasteryLevel> = current_nodes
+        .map(|nodes| nodes.iter().map(|n| (n.id.as_str(), n.level)).collect())
+        .unwrap_or_default();
+
+    for node in tree.nodes.iter().filter(|n| n.domain == domain_id) {
+        match status {
+            SkillManualStatus::Proficient => {
+                let already_proficient = level_by_id
+                    .get(node.id.as_str())
+                    .is_some_and(|&lvl| lvl == MasteryLevel::Proficient);
+                if !already_proficient {
+                    states.set_with_timestamp(
+                        node.id.clone(),
+                        SkillManualStatus::Proficient,
+                        Some(now_rfc.clone()),
+                    );
+                    affected.push(node.id.clone());
+                }
+            }
+            SkillManualStatus::Auto => {
+                if states.get(&node.id) != SkillManualStatus::Auto {
+                    states.set_with_timestamp(node.id.clone(), SkillManualStatus::Auto, None);
+                    affected.push(node.id.clone());
+                }
+            }
+            SkillManualStatus::Learning => {
+                states.set_with_timestamp(
+                    node.id.clone(),
+                    SkillManualStatus::Learning,
+                    Some(now_rfc.clone()),
+                );
+                affected.push(node.id.clone());
+            }
+        }
+    }
+
+    write_skill_states(workspace, &states)?;
+    Ok((states, affected))
 }
 
 // ---- 3-Tier Merge & Preset Resolution (Spec §5.3) --------------------------------------
@@ -623,29 +723,7 @@ pub fn compute_progression(
     // Build contest window lookup: (platform_lower, contest_id_lower) -> (start_time, end_time).
     let contest_windows = build_contest_window_map(&contests, &rating_history);
 
-    // 3. Build unified deduplicated AC problems + submission event timelines.
-    let history = build_full_history(
-        &submissions,
-        &manual_logs,
-        &problems_by_id,
-        &source_map,
-        &editorial_problem_ids,
-        &contest_windows,
-    );
-
-    // 3b. Load 3-tier problem sheets and evaluate per-item AC status & bidirectional bindings.
-    let loaded_sheets =
-        load_active_problem_sheets(workspace, &opts.plugin_sheets, &ws_config.disabled_sheets)?;
-    let sheets_eval = evaluate_problem_sheets(
-        &loaded_sheets,
-        &resolved.tree,
-        &history.solved_problems,
-        &problems_by_id,
-        &source_map,
-        &editorial_problem_ids,
-    );
-
-    // 4. Skill tree attribution & unified 0–100 proficiency derivation.
+    // Initialize difficulty resolver early so history, problem sheets, skill tree, and achievements share it.
     let fallback_resolver = if opts.difficulty_resolver.is_none() {
         Some(DifficultyResolver::from_builtin_and_db(
             &SyncConfig::default(),
@@ -660,6 +738,32 @@ pub fn compute_progression(
         .or(fallback_resolver.as_ref())
         .expect("difficulty resolver initialized");
 
+    // 3. Build unified deduplicated AC problems + submission event timelines.
+    let history = build_full_history(
+        &submissions,
+        &manual_logs,
+        &problems_by_id,
+        &source_map,
+        &editorial_problem_ids,
+        &contest_windows,
+        difficulty_resolver,
+    );
+
+    // 3b. Load 3-tier problem sheets and evaluate per-item AC status & bidirectional bindings.
+    let loaded_sheets =
+        load_active_problem_sheets(workspace, &opts.plugin_sheets, &ws_config.disabled_sheets)?;
+    let sheets_eval = evaluate_problem_sheets(
+        &loaded_sheets,
+        &resolved.tree,
+        &history.solved_problems,
+        &problems_by_id,
+        &source_map,
+        &editorial_problem_ids,
+        db,
+        difficulty_resolver,
+    );
+
+    // 4. Skill tree attribution & unified 0–100 proficiency derivation.
     let tree_eval = evaluate_skill_tree(
         &resolved.tree,
         &skill_states,
@@ -667,6 +771,7 @@ pub fn compute_progression(
         &verified_snippets,
         &sheets_eval,
         difficulty_resolver,
+        now_unix,
     );
 
     // 4b. Concrete problem-level next-step recommendations (Phase 8C §5.1).
@@ -773,6 +878,7 @@ struct SolvedProblem {
     title: Option<String>,
     url: Option<String>,
     rating: Option<i64>,
+    effective_priority: Option<i64>,
     norm_tags: Vec<String>,
     first_ac_at: i64,
     is_upsolved: bool,
@@ -787,6 +893,7 @@ struct SolvedProblem {
 struct AcSubmissionEvent {
     submitted_at: i64,
     rating: Option<i64>,
+    effective_priority: Option<i64>,
     language: Option<String>,
     trigger_label: String,
 }
@@ -794,6 +901,7 @@ struct AcSubmissionEvent {
 struct OneShotEvent {
     submitted_at: i64,
     rating: Option<i64>,
+    effective_priority: Option<i64>,
     trigger_label: String,
 }
 
@@ -801,6 +909,7 @@ struct ComebackEvent {
     submitted_at: i64,
     failed_attempts: u64,
     rating: Option<i64>,
+    effective_priority: Option<i64>,
     trigger_label: String,
 }
 
@@ -847,6 +956,7 @@ fn build_contest_window_map(
     map
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_full_history(
     submissions: &[CachedSubmission],
     manual_logs: &[TrainingLogEntry],
@@ -854,6 +964,7 @@ fn build_full_history(
     source_map: &HashMap<(String, String), String>,
     editorial_problem_ids: &HashSet<String>,
     contest_windows: &HashMap<(String, String), (i64, i64)>,
+    resolver: &DifficultyResolver,
 ) -> FullHistory {
     // Per-problem state while scanning chronological OJ submissions.
     struct ProbScan {
@@ -951,11 +1062,13 @@ fn build_full_history(
             entry.title.as_deref(),
             entry.rating,
         );
+        let eff_prio = resolver.resolve_priority(&p_lower, &sub.problem_key, entry.rating);
 
         if is_ac {
             ac_events.push(AcSubmissionEvent {
                 submitted_at: sub.submitted_at,
                 rating: entry.rating,
+                effective_priority: eff_prio,
                 language: sub.language.clone(),
                 trigger_label: label.clone(),
             });
@@ -966,6 +1079,7 @@ fn build_full_history(
                     one_shot_events.push(OneShotEvent {
                         submitted_at: sub.submitted_at,
                         rating: entry.rating,
+                        effective_priority: eff_prio,
                         trigger_label: label.clone(),
                     });
                 } else {
@@ -973,6 +1087,7 @@ fn build_full_history(
                         submitted_at: sub.submitted_at,
                         failed_attempts: entry.failed_before_ac,
                         rating: entry.rating,
+                        effective_priority: eff_prio,
                         trigger_label: label.clone(),
                     });
                 }
@@ -1029,6 +1144,7 @@ fn build_full_history(
             scan.title.as_deref(),
             scan.rating,
         );
+        let eff_prio = resolver.resolve_priority(&scan.platform, &scan.problem_key, scan.rating);
         let mut norm_tags: Vec<String> = scan.tags.into_iter().collect();
         norm_tags.sort();
         solved_map.insert(
@@ -1040,6 +1156,7 @@ fn build_full_history(
                 title: scan.title,
                 url: scan.url,
                 rating: scan.rating,
+                effective_priority: eff_prio,
                 norm_tags,
                 first_ac_at,
                 is_upsolved: scan.is_upsolved,
@@ -1061,6 +1178,7 @@ fn build_full_history(
         &oj_known_keys,
         &oj_url_to_key,
         editorial_problem_ids,
+        resolver,
         &mut solved_map,
         &mut ac_events,
     );
@@ -1090,6 +1208,7 @@ fn merge_manual_logs_into_history(
     oj_known_keys: &HashSet<(String, String)>,
     oj_url_to_key: &HashMap<String, (String, String)>,
     editorial_problem_ids: &HashSet<String>,
+    resolver: &DifficultyResolver,
     solved_map: &mut HashMap<(String, String), SolvedProblem>,
     ac_events: &mut Vec<AcSubmissionEvent>,
 ) {
@@ -1322,6 +1441,11 @@ fn merge_manual_logs_into_history(
             existing.norm_tags = merged_vec;
             if existing.rating.is_none() && ms.rating.is_some() {
                 existing.rating = ms.rating;
+                existing.effective_priority = resolver.resolve_priority(
+                    &existing.platform,
+                    &existing.problem_key,
+                    existing.rating,
+                );
             }
             if existing.library_problem_id.is_none() && ms.problem_id.is_some() {
                 existing.library_problem_id = ms.problem_id;
@@ -1337,9 +1461,11 @@ fn merge_manual_logs_into_history(
                 ms.title.as_deref(),
                 ms.rating,
             );
+            let eff_prio = resolver.resolve_priority(&ms.platform, &ms.problem_key, ms.rating);
             ac_events.push(AcSubmissionEvent {
                 submitted_at: ac_at,
                 rating: ms.rating,
+                effective_priority: eff_prio,
                 language: None,
                 trigger_label: label.clone(),
             });
@@ -1352,6 +1478,7 @@ fn merge_manual_logs_into_history(
                     title: ms.title,
                     url: ms.url,
                     rating: ms.rating,
+                    effective_priority: eff_prio,
                     norm_tags,
                     first_ac_at: ac_at,
                     is_upsolved: ms.ever_upsolved,
@@ -1437,6 +1564,7 @@ fn section_completed_at(sec: &ProblemSheetSectionState, include_optional: bool) 
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn evaluate_problem_sheets(
     loaded: &[LoadedProblemSheet],
     tree: &SkillTreeDef,
@@ -1444,6 +1572,8 @@ fn evaluate_problem_sheets(
     problems_by_id: &HashMap<String, ProblemMeta>,
     source_map: &HashMap<(String, String), String>,
     editorial_problem_ids: &HashSet<String>,
+    db: &SyncDb,
+    resolver: &DifficultyResolver,
 ) -> SheetsEval {
     // Fast AC lookup tables from full-history solved problems.
     let mut solved_by_ext: HashMap<(String, String), &SolvedProblem> =
@@ -1623,13 +1753,31 @@ fn evaluate_problem_sheets(
                     solved_items += 1;
                 }
 
+                let item_rating = matched
+                    .and_then(|m| m.rating)
+                    .or_else(|| match (&norm_platform, &clean_key) {
+                        (Some(p), Some(k)) => db
+                            .lookup_problem_meta(p, k)
+                            .ok()
+                            .flatten()
+                            .and_then(|m| m.raw_rating),
+                        _ => None,
+                    })
+                    .or(item_def.rating);
+                let display = norm_platform
+                    .as_deref()
+                    .and_then(|p| resolver.resolve_display(p, item_rating));
+
                 items.push(ProblemSheetItemState {
                     platform: norm_platform,
                     problem_key: clean_key,
                     problem_id: clean_pid,
                     title,
                     url: item_def.url.clone(),
-                    rating: item_def.rating.or_else(|| matched.and_then(|m| m.rating)),
+                    rating: item_rating,
+                    difficulty_label: display.as_ref().map(|d| d.label.clone()),
+                    difficulty_label_en: display.as_ref().and_then(|d| d.label_en.clone()),
+                    difficulty_color: display.as_ref().map(|d| d.color.clone()),
                     required: item_def.required,
                     note: item_def.note.clone(),
                     solved,
@@ -1708,10 +1856,10 @@ struct SkillTreeEval {
     domains: Vec<SkillDomainState>,
     nodes: Vec<SkillNodeState>,
     recommended_next_ids: Vec<String>,
-    /// Earliest timestamp when each node became proven-lit (`Novice` or above).
-    node_proven_lit_at: HashMap<String, i64>,
-    /// Earliest timestamp when each node became proven-proficient.
-    node_proven_proficient_at: HashMap<String, i64>,
+    /// Earliest timestamp when each lit node became lit (earliest of proven, inferred, or manual `marked_at`).
+    node_lit_at: HashMap<String, i64>,
+    /// Earliest timestamp when each proficient node became proficient (earliest of proven, inferred, or manual `marked_at`).
+    node_proficient_at: HashMap<String, i64>,
     /// Map from canonical problem key -> set of domain IDs matched by that problem.
     problem_domains: HashMap<(String, String), HashSet<String>>,
 }
@@ -1739,6 +1887,7 @@ fn node_thresholds(thresholds: Option<&NodeMasteryThresholds>) -> (u8, u8) {
     (familiar, proficient)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn evaluate_skill_tree(
     tree: &SkillTreeDef,
     manual_states: &SkillStatesFile,
@@ -1746,6 +1895,7 @@ fn evaluate_skill_tree(
     verified_snippets: &[VerifiedSnippetRecord],
     sheets_eval: &SheetsEval,
     resolver: &DifficultyResolver,
+    now_unix: i64,
 ) -> SkillTreeEval {
     // 1. Build tag -> node indices lookup.
     let mut tag_to_nodes: HashMap<String, Vec<usize>> = HashMap::new();
@@ -1805,6 +1955,7 @@ fn evaluate_skill_tree(
     let mut node_max_rating: Vec<Option<i64>> = vec![None; tree.nodes.len()];
     let mut node_problems: Vec<Vec<MatchedProblemRef>> = vec![Vec::new(); tree.nodes.len()];
     let mut node_proven_lit_at: Vec<Option<i64>> = node_earliest_snippet_at.clone();
+    let mut node_proven_familiar_at: Vec<Option<i64>> = vec![None; tree.nodes.len()];
     let mut node_proven_proficient_at: Vec<Option<i64>> = vec![None; tree.nodes.len()];
 
     // Unidirectional domain summary: unique solved problems per domain.
@@ -1820,7 +1971,7 @@ fn evaluate_skill_tree(
         }
         for idx in matched_indices {
             let def = &tree.nodes[idx];
-            let (_, proficient_min) = node_thresholds(def.thresholds.as_ref());
+            let (familiar_min, proficient_min) = node_thresholds(def.thresholds.as_ref());
             let eff_prio =
                 resolver.resolve_priority(&prob.platform, &prob.problem_key, prob.rating);
             let display = resolver.resolve_display(&prob.platform, prob.rating);
@@ -1842,6 +1993,9 @@ fn evaluate_skill_tree(
             let lit_slot = &mut node_proven_lit_at[idx];
             *lit_slot = Some(lit_slot.map_or(prob.first_ac_at, |cur| cur.min(prob.first_ac_at)));
 
+            if node_proven_familiar_at[idx].is_none() && tag_prof_at_t >= familiar_min {
+                node_proven_familiar_at[idx] = Some(prob.first_ac_at);
+            }
             if node_proven_proficient_at[idx].is_none() && tag_prof_at_t >= proficient_min {
                 node_proven_proficient_at[idx] = Some(prob.first_ac_at);
             }
@@ -1873,9 +2027,9 @@ fn evaluate_skill_tree(
         }
     }
 
-    // Check if a verified snippet arriving AFTER tag solves pushed Path B over proficient_min.
+    // Check if a verified snippet arriving AFTER tag solves pushed Path B over familiar_min / proficient_min.
     for (idx, def) in tree.nodes.iter().enumerate() {
-        let (_, proficient_min) = node_thresholds(def.thresholds.as_ref());
+        let (familiar_min, proficient_min) = node_thresholds(def.thresholds.as_ref());
         let has_snip = !node_snippets[idx].is_empty();
         let tag_prof = (node_tag_weight_sum[idx].saturating_add(if has_snip {
             u64::from(VERIFIED_SNIPPET_BONUS)
@@ -1883,6 +2037,9 @@ fn evaluate_skill_tree(
             0
         }))
         .min(100) as u8;
+        if node_proven_familiar_at[idx].is_none() && tag_prof >= familiar_min {
+            node_proven_familiar_at[idx] = node_earliest_snippet_at[idx];
+        }
         if node_proven_proficient_at[idx].is_none() && tag_prof >= proficient_min {
             node_proven_proficient_at[idx] = node_earliest_snippet_at[idx];
         }
@@ -1891,6 +2048,7 @@ fn evaluate_skill_tree(
     // 4. Combine Path A (bound sheet sections) + Path B (tags) + verified snippet (+15) -> 0–100 proficiency.
     let mut preliminary_nodes: Vec<SkillNodeState> = Vec::with_capacity(tree.nodes.len());
     let mut proven_lit_map = HashMap::new();
+    let mut proven_familiar_map = HashMap::new();
     let mut proven_proficient_map = HashMap::new();
 
     for (idx, def) in tree.nodes.iter().enumerate() {
@@ -2004,15 +2162,16 @@ fn evaluate_skill_tree(
             MasteryLevel::Untouched
         };
 
-        // Replay Path A chronologically for exact earliest lit_at & proficient_at.
+        // Replay Path A chronologically for exact earliest lit_at, familiar_at & proficient_at.
         if has_sheet_items {
             if let Some(&(first_ts, _)) = sheet_solved_events.first() {
                 let slot = &mut node_proven_lit_at[idx];
                 *slot = Some(slot.map_or(first_ts, |cur| cur.min(first_ts)));
             }
-            if sheet_level == MasteryLevel::Proficient {
+            if sheet_level >= MasteryLevel::Familiar {
                 let mut cur_r = 0usize;
                 let mut cur_o = 0usize;
+                let mut path_a_fam_ts: Option<i64> = None;
                 let mut path_a_prof_ts: Option<i64> = None;
                 for &(ts, is_req) in &sheet_solved_events {
                     if is_req {
@@ -2029,18 +2188,38 @@ fn evaluate_skill_tree(
                             0
                         })
                         .min(100);
+                    if path_a_fam_ts.is_none() && prof_t >= familiar_min {
+                        path_a_fam_ts = Some(ts);
+                    }
                     let req_ok = r_tot == 0 || o_tot == 0 || cur_r == r_tot;
-                    if prof_t >= proficient_min && req_ok {
+                    if path_a_prof_ts.is_none()
+                        && sheet_level == MasteryLevel::Proficient
+                        && prof_t >= proficient_min
+                        && req_ok
+                    {
                         path_a_prof_ts = Some(ts);
+                    }
+                    if path_a_fam_ts.is_some()
+                        && (sheet_level != MasteryLevel::Proficient || path_a_prof_ts.is_some())
+                    {
                         break;
                     }
                 }
-                if path_a_prof_ts.is_none() {
-                    path_a_prof_ts = snippet_ts;
+                if path_a_fam_ts.is_none() {
+                    path_a_fam_ts = snippet_ts;
                 }
-                if let Some(ts) = path_a_prof_ts {
-                    let slot = &mut node_proven_proficient_at[idx];
+                if let Some(ts) = path_a_fam_ts {
+                    let slot = &mut node_proven_familiar_at[idx];
                     *slot = Some(slot.map_or(ts, |cur| cur.min(ts)));
+                }
+                if sheet_level == MasteryLevel::Proficient {
+                    if path_a_prof_ts.is_none() {
+                        path_a_prof_ts = snippet_ts;
+                    }
+                    if let Some(ts) = path_a_prof_ts {
+                        let slot = &mut node_proven_proficient_at[idx];
+                        *slot = Some(slot.map_or(ts, |cur| cur.min(ts)));
+                    }
                 }
             }
         }
@@ -2075,6 +2254,9 @@ fn evaluate_skill_tree(
 
         if let Some(ts) = node_proven_lit_at[idx] {
             proven_lit_map.insert(def.id.clone(), ts);
+        }
+        if let Some(ts) = node_proven_familiar_at[idx] {
+            proven_familiar_map.insert(def.id.clone(), ts);
         }
         if let Some(ts) = node_proven_proficient_at[idx] {
             proven_proficient_map.insert(def.id.clone(), ts);
@@ -2135,23 +2317,24 @@ fn evaluate_skill_tree(
         node.layer = layers.get(node.id.as_str()).copied().unwrap_or(0);
     }
 
-    // 5b. Inferred proficiency: an untouched (auto) node whose transitive successor is already
-    //     `familiar`+ is treated as known for display & recommendation (never for achievements).
-    let strong_descendant: HashSet<String> = compute_strong_descendants(&preliminary_nodes)
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
+    // 5b. Inferred proficiency (Phase 8E-UI A-1 / A-3): an untouched (auto) node whose
+    //     transitive successor has `proven_level >= Familiar` is globally elevated to
+    //     `MasteryLevel::Proficient` (`inferred = true`) and counts toward all lit/proficient
+    //     rollups and achievements, using the earliest downstream familiar timestamp.
+    let inferred_timestamps =
+        compute_inferred_timestamps(&preliminary_nodes, &proven_familiar_map, &proven_lit_map);
     for node in &mut preliminary_nodes {
         if node.level == MasteryLevel::Untouched
             && node.manual_status == SkillManualStatus::Auto
-            && strong_descendant.contains(&node.id)
+            && inferred_timestamps.contains_key(&node.id)
         {
             node.inferred = true;
+            node.level = MasteryLevel::Proficient;
         }
     }
     let known: HashSet<String> = preliminary_nodes
         .iter()
-        .filter(|n| n.level.is_lit() || n.inferred)
+        .filter(|n| n.level.is_lit())
         .map(|n| n.id.clone())
         .collect();
 
@@ -2187,27 +2370,67 @@ fn evaluate_skill_tree(
         }
     }
 
-    // 6. Compute summary & per-domain rollups.
+    // 5d. Unified `node_lit_at` and `node_proficient_at` across all three sources
+    //     (proven / inferred / self-assessed `marked_at`, taking earliest available timestamp).
+    let mut node_lit_at = HashMap::new();
+    let mut node_proficient_at = HashMap::new();
+    for node in &preliminary_nodes {
+        let marked_ts = (node.manual_status == SkillManualStatus::Proficient)
+            .then(|| {
+                manual_states
+                    .marked_at(&node.id)
+                    .and_then(parse_rfc3339_to_unix_secs)
+            })
+            .flatten();
+        let inferred_ts = node
+            .inferred
+            .then(|| inferred_timestamps.get(&node.id).copied())
+            .flatten();
+
+        if node.level.is_lit() {
+            let ts = [
+                proven_lit_map.get(&node.id).copied(),
+                inferred_ts,
+                marked_ts,
+            ]
+            .into_iter()
+            .flatten()
+            .min()
+            .unwrap_or(now_unix);
+            node_lit_at.insert(node.id.clone(), ts);
+        }
+        if node.level == MasteryLevel::Proficient {
+            let ts = [
+                proven_proficient_map.get(&node.id).copied(),
+                inferred_ts,
+                marked_ts,
+            ]
+            .into_iter()
+            .flatten()
+            .min()
+            .unwrap_or(now_unix);
+            node_proficient_at.insert(node.id.clone(), ts);
+        }
+    }
+
+    // 6. Compute summary & per-domain rollups (single unified definition of lit & proficient).
     let mut summary = SkillTreeSummary {
         total_nodes: preliminary_nodes.len(),
         verified_snippets_total: verified_snippets.len(),
         ..SkillTreeSummary::default()
     };
     for node in &preliminary_nodes {
-        if node.level.is_lit() || node.inferred {
+        if node.level.is_lit() {
             summary.lit_nodes += 1;
         }
+        if node.inferred {
+            summary.inferred_nodes += 1;
+        }
         match node.level {
-            MasteryLevel::Proficient => {
-                summary.proficient_nodes += 1;
-                if !node.self_assessed {
-                    summary.proven_proficient_nodes += 1;
-                }
-            }
+            MasteryLevel::Proficient => summary.proficient_nodes += 1,
             MasteryLevel::Familiar => summary.familiar_nodes += 1,
             MasteryLevel::Novice => summary.novice_nodes += 1,
             MasteryLevel::Learning => summary.learning_nodes += 1,
-            MasteryLevel::Untouched if node.inferred => summary.inferred_nodes += 1,
             MasteryLevel::Untouched => summary.untouched_nodes += 1,
         }
     }
@@ -2226,7 +2449,7 @@ fn evaluate_skill_tree(
 
         for node in preliminary_nodes.iter().filter(|n| n.domain == d.id) {
             total_nodes += 1;
-            if node.level.is_lit() || node.inferred {
+            if node.level.is_lit() {
                 lit_nodes += 1;
             }
             if node.level == MasteryLevel::Proficient {
@@ -2262,8 +2485,8 @@ fn evaluate_skill_tree(
         domains: domain_states,
         nodes: preliminary_nodes,
         recommended_next_ids,
-        node_proven_lit_at: proven_lit_map,
-        node_proven_proficient_at: proven_proficient_map,
+        node_lit_at,
+        node_proficient_at,
         problem_domains,
     }
 }
@@ -2310,49 +2533,77 @@ fn compute_domain_layers(nodes: &[SkillNodeDef]) -> HashMap<&str, u32> {
     memo
 }
 
-/// IDs of nodes that have at least one transitive successor (any domain) whose proven level
-/// is `familiar` or above.
-fn compute_strong_descendants(nodes: &[SkillNodeState]) -> HashSet<&str> {
+/// For each node that has at least one transitive successor (any domain) whose proven level is
+/// `Familiar` or above, returns the earliest Unix timestamp when any such successor reached
+/// proven `Familiar`+ (falling back to that successor's `proven_lit_at` if needed).
+fn compute_inferred_timestamps(
+    nodes: &[SkillNodeState],
+    proven_familiar_map: &HashMap<String, i64>,
+    proven_lit_map: &HashMap<String, i64>,
+) -> HashMap<String, i64> {
     let mut successors: HashMap<&str, Vec<&SkillNodeState>> = HashMap::new();
     for n in nodes {
         for pre in &n.prereqs {
             successors.entry(pre.as_str()).or_default().push(n);
         }
     }
-    let mut memo: HashMap<&str, bool> = HashMap::with_capacity(nodes.len());
+    let mut memo: HashMap<&str, Option<i64>> = HashMap::with_capacity(nodes.len());
 
     fn visit<'a>(
         id: &'a str,
         successors: &HashMap<&'a str, Vec<&'a SkillNodeState>>,
-        memo: &mut HashMap<&'a str, bool>,
+        proven_familiar_map: &HashMap<String, i64>,
+        proven_lit_map: &HashMap<String, i64>,
+        memo: &mut HashMap<&'a str, Option<i64>>,
         visiting: &mut HashSet<&'a str>,
-    ) -> bool {
+    ) -> Option<i64> {
         if let Some(&v) = memo.get(id) {
             return v;
         }
         if !visiting.insert(id) {
-            return false;
+            return None;
         }
-        let mut strong = false;
+        let mut earliest: Option<i64> = None;
         for s in successors.get(id).map(Vec::as_slice).unwrap_or_default() {
             if s.proven_level >= MasteryLevel::Familiar
-                || visit(s.id.as_str(), successors, memo, visiting)
+                && let Some(ts) = proven_familiar_map
+                    .get(&s.id)
+                    .or_else(|| proven_lit_map.get(&s.id))
+                    .copied()
             {
-                strong = true;
-                break;
+                earliest = Some(earliest.map_or(ts, |cur| cur.min(ts)));
+            }
+            if let Some(child_ts) = visit(
+                s.id.as_str(),
+                successors,
+                proven_familiar_map,
+                proven_lit_map,
+                memo,
+                visiting,
+            ) {
+                earliest = Some(earliest.map_or(child_ts, |cur| cur.min(child_ts)));
             }
         }
         visiting.remove(id);
-        memo.insert(id, strong);
-        strong
+        memo.insert(id, earliest);
+        earliest
     }
 
     let mut visiting = HashSet::new();
-    nodes
-        .iter()
-        .filter(|n| visit(n.id.as_str(), &successors, &mut memo, &mut visiting))
-        .map(|n| n.id.as_str())
-        .collect()
+    let mut out = HashMap::new();
+    for n in nodes {
+        if let Some(ts) = visit(
+            n.id.as_str(),
+            &successors,
+            proven_familiar_map,
+            proven_lit_map,
+            &mut memo,
+            &mut visiting,
+        ) {
+            out.insert(n.id.clone(), ts);
+        }
+    }
+    out
 }
 
 fn compute_next_level_gap(
@@ -2660,7 +2911,7 @@ fn evaluate_metric(
                     continue;
                 }
                 if let Some(min_r) = rule.min_rating
-                    && p.rating.is_none_or(|r| r < min_r)
+                    && p.effective_priority.or(p.rating).is_none_or(|r| r < min_r)
                 {
                     continue;
                 }
@@ -2692,11 +2943,11 @@ fn evaluate_metric(
             (count, unlocks)
         }
 
-        // 2. max_solved_rating
+        // 2. max_solved_rating (evaluated via effective_priority with raw_rating fallback)
         AchievementMetric::MaxSolvedRating => {
             let mut best = 0u64;
             for p in &history.solved_problems {
-                let Some(r) = p.rating else {
+                let Some(r) = p.effective_priority.or(p.rating) else {
                     continue;
                 };
                 if r <= 0 {
@@ -2807,7 +3058,7 @@ fn evaluate_metric(
             (count, unlocks)
         }
 
-        // 7. skill_lit_count
+        // 7. skill_lit_count (unified: proven + inferred + self-assessed)
         AchievementMetric::SkillLitCount => {
             let mut events: Vec<(i64, String)> = Vec::new();
             for node in &tree_eval.nodes {
@@ -2818,7 +3069,7 @@ fn evaluate_metric(
                 }
                 if node.level.is_lit() {
                     let ts = tree_eval
-                        .node_proven_lit_at
+                        .node_lit_at
                         .get(&node.id)
                         .copied()
                         .unwrap_or(now_unix);
@@ -2834,13 +3085,13 @@ fn evaluate_metric(
             (count, unlocks)
         }
 
-        // 8. skill_proficient_count (proven proficiency only, Phase 8C §6.1)
+        // 8. skill_proficient_count (unified: proven + inferred + self-assessed)
         AchievementMetric::SkillProficientCount => {
             let mut events: Vec<(i64, String)> = Vec::new();
             for node in &tree_eval.nodes {
-                if node.proven_level == MasteryLevel::Proficient {
+                if node.level == MasteryLevel::Proficient {
                     let ts = tree_eval
-                        .node_proven_proficient_at
+                        .node_proficient_at
                         .get(&node.id)
                         .copied()
                         .unwrap_or(now_unix);
@@ -2932,7 +3183,12 @@ fn evaluate_metric(
             let min_r = rule.min_rating.unwrap_or(i64::MIN);
             let mut count = 0u64;
             for ev in &history.one_shot_events {
-                if rule.min_rating.is_some() && ev.rating.is_none_or(|r| r < min_r) {
+                if rule.min_rating.is_some()
+                    && ev
+                        .effective_priority
+                        .or(ev.rating)
+                        .is_none_or(|r| r < min_r)
+                {
                     continue;
                 }
                 count += 1;
@@ -2956,7 +3212,12 @@ fn evaluate_metric(
                 if ev.failed_attempts < min_failed {
                     continue;
                 }
-                if rule.min_rating.is_some() && ev.rating.is_none_or(|r| r < min_r) {
+                if rule.min_rating.is_some()
+                    && ev
+                        .effective_priority
+                        .or(ev.rating)
+                        .is_none_or(|r| r < min_r)
+                {
                     continue;
                 }
                 count += 1;
@@ -3000,7 +3261,12 @@ fn evaluate_metric(
             let min_r = rule.min_rating.unwrap_or(i64::MIN);
             let mut count = 0u64;
             for ev in &history.ac_events {
-                if rule.min_rating.is_some() && ev.rating.is_none_or(|r| r < min_r) {
+                if rule.min_rating.is_some()
+                    && ev
+                        .effective_priority
+                        .or(ev.rating)
+                        .is_none_or(|r| r < min_r)
+                {
                     continue;
                 }
                 let local_secs = (ev.submitted_at + tz_offset).rem_euclid(SECS_PER_DAY);
@@ -3024,7 +3290,7 @@ fn evaluate_metric(
             (count, unlocks)
         }
 
-        // 16. domain_fully_lit (proven lit only, Spec §4.1)
+        // 16. domain_fully_lit (unified lit: proven + inferred + self-assessed)
         AchievementMetric::DomainFullyLit => {
             let mut completed: Vec<(i64, String)> = Vec::new();
             for d in &tree_def.domains {
@@ -3041,7 +3307,7 @@ fn evaluate_metric(
                 let mut max_ts = i64::MIN;
                 let mut all_lit = true;
                 for n in domain_nodes {
-                    if let Some(&ts) = tree_eval.node_proven_lit_at.get(&n.id) {
+                    if let Some(&ts) = tree_eval.node_lit_at.get(&n.id) {
                         max_ts = max_ts.max(ts);
                     } else {
                         all_lit = false;
@@ -3144,7 +3410,9 @@ fn evaluate_metric(
                 if !p.in_contest_ac {
                     continue;
                 }
-                if rule.min_rating.is_some() && p.rating.is_none_or(|r| r < min_r) {
+                if rule.min_rating.is_some()
+                    && p.effective_priority.or(p.rating).is_none_or(|r| r < min_r)
+                {
                     continue;
                 }
                 if let Some(ref pf) = rule_platform
@@ -3164,7 +3432,7 @@ fn evaluate_metric(
             (count, unlocks)
         }
 
-        // 21. all_domains_lit (minimum proven-lit node count across all domains)
+        // 21. all_domains_lit (minimum unified lit node count across all domains)
         AchievementMetric::AllDomainsLit => {
             if tree_def.domains.is_empty() {
                 return (0, unlocks);
@@ -3176,7 +3444,7 @@ fn evaluate_metric(
                 .collect();
             let mut events: Vec<(i64, &str)> = Vec::new();
             for n in &tree_def.nodes {
-                if let Some(&ts) = tree_eval.node_proven_lit_at.get(&n.id)
+                if let Some(&ts) = tree_eval.node_lit_at.get(&n.id)
                     && per_domain.contains_key(n.domain.as_str())
                 {
                     events.push((ts, n.domain.as_str()));
@@ -3198,7 +3466,7 @@ fn evaluate_metric(
             (best, unlocks)
         }
 
-        // 22. domain_fully_proficient (proven proficiency on every node in a non-empty domain)
+        // 22. domain_fully_proficient (unified proficiency on every node in a non-empty domain)
         AchievementMetric::DomainFullyProficient => {
             let mut completed: Vec<(i64, String)> = Vec::new();
             for d in &tree_def.domains {
@@ -3215,7 +3483,7 @@ fn evaluate_metric(
                 let mut max_ts = i64::MIN;
                 let mut all_proficient = true;
                 for n in domain_nodes {
-                    if let Some(&ts) = tree_eval.node_proven_proficient_at.get(&n.id) {
+                    if let Some(&ts) = tree_eval.node_proficient_at.get(&n.id) {
                         max_ts = max_ts.max(ts);
                     } else {
                         all_proficient = false;

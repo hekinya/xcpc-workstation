@@ -344,6 +344,7 @@ pub struct ProblemSourceJs {
     pub platform: String,
     pub id: String,
     pub url: Option<String>,
+    pub difficulty: Option<String>,
 }
 
 /// Time/memory limits and optional file I/O names.
@@ -715,6 +716,7 @@ impl ProblemMetaPatchJs {
                         platform: s.platform,
                         id: s.id,
                         url: s.url,
+                        difficulty: s.difficulty,
                     })
                     .collect()
             }),
@@ -872,6 +874,7 @@ pub(crate) fn source_to_js(source: &Source) -> ProblemSourceJs {
         platform: source.platform.clone(),
         id: source.id.clone(),
         url: source.url.clone(),
+        difficulty: source.difficulty.clone(),
     }
 }
 
@@ -1825,6 +1828,8 @@ pub struct VerifyPluginResultJs {
     pub ok: bool,
     pub message: Option<String>,
     pub handle: Option<String>,
+    pub display_name: Option<String>,
+    pub uid: Option<String>,
     pub error: Option<String>,
 }
 
@@ -1834,6 +1839,9 @@ pub struct PlatformSyncReportJs {
     pub platform: String,
     pub handle: String,
     pub ok: bool,
+    pub status: String,
+    pub needs_login: bool,
+    pub reason: Option<String>,
     pub account_synced: bool,
     pub summary_synced: bool,
     pub submissions_synced: u32,

@@ -15,6 +15,12 @@ pub struct OjVerifyResult {
     pub message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handle: Option<String>,
+    /// Optional human-readable display name resolved by the plugin (e.g. `"kkksc03"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    /// Optional numeric/canonical user ID resolved by the plugin (e.g. `"1"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uid: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +96,12 @@ pub struct OjSubmissionsBatch {
     pub submissions: Vec<OjSubmission>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
+    /// `true` when the plugin could not fetch full submissions because the user is not logged in.
+    #[serde(default)]
+    pub needs_login: bool,
+    /// Optional machine/human reason explaining a partial or degraded submission sync.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

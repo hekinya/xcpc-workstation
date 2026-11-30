@@ -434,6 +434,7 @@ pub fn compute_training_dashboard_with_resolver(
     let today_day = now_unix.div_euclid(SECS_PER_DAY);
     let (current_year, _, _) = days_to_ymd(today_day);
     let heatmap_year = query.heatmap_year.unwrap_or(current_year);
+    let rolling_heatmap_start = today_day - 365;
     let window_cutoff = query.window.cutoff_unix(now_unix);
     let week_cutoff = now_unix - 7 * SECS_PER_DAY;
     let month_cutoff = now_unix - 30 * SECS_PER_DAY;
@@ -605,7 +606,11 @@ pub fn compute_training_dashboard_with_resolver(
             }
         }
 
-        if sub_year == heatmap_year {
+        let in_heatmap = match query.heatmap_year {
+            Some(y) => sub_year == y,
+            None => sub_day >= rolling_heatmap_start && sub_day <= today_day,
+        };
+        if in_heatmap {
             let cell = heatmap_days.entry(sub_day).or_insert_with(|| DayAgg {
                 ac_keys: HashSet::new(),
                 submission_count: 0,
@@ -814,7 +819,11 @@ pub fn compute_training_dashboard_with_resolver(
                 }
             }
 
-            if ac_year == heatmap_year {
+            let in_heatmap = match query.heatmap_year {
+                Some(y) => ac_year == y,
+                None => ac_day >= rolling_heatmap_start && ac_day <= today_day,
+            };
+            if in_heatmap {
                 let cell = heatmap_days.entry(ac_day).or_insert_with(|| DayAgg {
                     ac_keys: HashSet::new(),
                     submission_count: 0,
@@ -892,9 +901,12 @@ pub fn compute_training_dashboard_with_resolver(
     // Available years descending.
     let available_years: Vec<i32> = years_set.into_iter().rev().collect();
 
-    // Rating series grouped by platform, sorted by `at` asc.
+    // Rating series grouped by platform, filtered by global window, sorted by `at` asc.
     let mut series_map: BTreeMap<String, Vec<RatingPoint>> = BTreeMap::new();
     for item in rating_history {
+        if window_cutoff.is_some_and(|c| item.at < c) {
+            continue;
+        }
         let p = item.platform.trim().to_ascii_lowercase();
         let delta = item.rating_before.map(|before| item.rating_after - before);
         series_map.entry(p).or_default().push(RatingPoint {
@@ -2269,29 +2281,45 @@ fn enrich_submission_row_difficulty(row: &mut SubmissionViewRow, resolver: &Diff
 }
 
 fn buckets_from_rating_spec(spec: &xcpc_plugin::DifficultySpec) -> Vec<DifficultyBucket> {
+    // Phase 8E-UI B-2: Rating-based platforms bucket by 400-point intervals anchored to the
+    // platform's native rating scale (e.g. AtCoder: <400, 400-799, ..., 2800+; Codeforces:
+    // <1200, 1200-1599, 1600-1999, 2000-2399, 2400-2799, 2800+).
     let mins: Vec<i64> = spec.tiers.iter().filter_map(|t| t.min).collect();
-    if mins.is_empty() {
+    let first_positive = mins.iter().copied().find(|&m| m > 0);
+    let max_min = mins.iter().copied().max();
+    let Some(first_pos) = first_positive else {
         return default_difficulty_buckets();
-    }
-    let mut out = Vec::with_capacity(mins.len());
-    for (idx, &min_val) in mins.iter().enumerate() {
-        let next_min = mins.get(idx + 1).copied();
-        let (label, min_rating, max_rating) = match (idx, next_min) {
-            (0, Some(next)) => (format!("<{next}"), None, Some(next - 1)),
-            (_, Some(next)) => (
-                format!("{min_val}-{}", next - 1),
-                Some(min_val),
-                Some(next - 1),
-            ),
-            (_, None) => (format!("{min_val}+"), Some(min_val), None),
-        };
+    };
+    let start = ((first_pos / 400) * 400).max(400);
+    let top = max_min
+        .map(|m| ((m + 399) / 400) * 400)
+        .unwrap_or(2800)
+        .max(2800);
+
+    let mut out = Vec::new();
+    out.push(DifficultyBucket {
+        label: format!("<{start}"),
+        min_rating: None,
+        max_rating: Some(start - 1),
+        ac_count: 0,
+    });
+    let mut cur = start;
+    while cur < top {
+        let hi = cur + 399;
         out.push(DifficultyBucket {
-            label,
-            min_rating,
-            max_rating,
+            label: format!("{cur}-{hi}"),
+            min_rating: Some(cur),
+            max_rating: Some(hi),
             ac_count: 0,
         });
+        cur += 400;
     }
+    out.push(DifficultyBucket {
+        label: format!("{top}+"),
+        min_rating: Some(top),
+        max_rating: None,
+        ac_count: 0,
+    });
     out
 }
 

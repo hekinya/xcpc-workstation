@@ -353,6 +353,7 @@ fn stage_polygon_problem(
             platform: "polygon".to_owned(),
             id: xml.short_name.clone().unwrap_or_else(|| slug.to_owned()),
             url: xml.url.clone().filter(|s| !s.is_empty()),
+            difficulty: None,
         });
     }
 

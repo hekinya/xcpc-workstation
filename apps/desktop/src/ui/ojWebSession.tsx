@@ -5,15 +5,21 @@
 // without exposing a raw CookieManager API, while `document.cookie` cannot read `HttpOnly`
 // session or anti-bot cookies (`__client_id`, `t`, `UOJSESSID`, `cf_clearance`).
 // Keeping a lightweight hidden `<WebView>` per logged-in origin and proxying same-origin
-// `host.http.fetch` calls through `WebView.evaluate(fetch(..., { credentials: "include" }))`
+// `host.http.fetch` calls through an in-page `fetch(..., { credentials: "include" })`
 // transparently inherits all `HttpOnly`, session, and Cloudflare cookies across Linux & Windows.
+//
+// Note on script evaluation:
+// NSH 0.7.1's Linux WebKitGTK backend sets `web_evaluate: false` (so `WebViewRef.evaluate()`
+// rejects with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`), while `injectJavaScript()` +
+// `window.nsh.postMessage()` (`onMessage`) is supported uniformly across Linux, macOS, and Windows.
+// We therefore evaluate scripts through a lightweight request/response `postMessage` bridge.
 
 import { cleanup, effect, signal, Text, View, WebView, type WebViewRef } from "nsh";
 import { isAvailable as desktopAvailable, Window, type WindowRef } from "nsh/desktop";
 import type { WebFetchRequestJs } from "xcpc-workstation/native";
 import { Btn } from "./kit";
 import { cachedPluginsOverview, preview } from "./store";
-import { CONTROL, FONT_SIZE, FONT_WEIGHT, SPACE } from "./tokens";
+import { CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, SPACE } from "./tokens";
 import { parseJsonOpt, type OjMetaSpec, type OjWebLoginSpec } from "./training/difficulty";
 import { zhEn } from "./training/locale";
 import { platformDisplayName } from "./training/types";
@@ -24,6 +30,99 @@ export interface OpenOjWebLoginOptions {
   webLogin: OjWebLoginSpec;
   currentHandle: string;
   onComplete: (result: { extractedHandle: string | null }) => void;
+}
+
+interface PendingEval {
+  resolve: (value: unknown) => void;
+  reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+interface WebViewEvalBridge {
+  evaluate: (ref: WebViewRef, expr: string, timeoutMs: number) => Promise<unknown>;
+  handleMessage: (rawData: string) => boolean;
+  dispose: () => void;
+}
+
+const EVAL_MSG_KEY = "__xcpc_wv_eval";
+
+function createWebViewEvalBridge(): WebViewEvalBridge {
+  const pending = new Map<string, PendingEval>();
+  let seq = 0;
+
+  const evaluate = (ref: WebViewRef, expr: string, timeoutMs: number): Promise<unknown> => {
+    return new Promise((resolve, reject) => {
+      const id = `ev_${++seq}_${Date.now()}`;
+      const timer = setTimeout(() => {
+        if (pending.delete(id)) {
+          reject(new Error("WebView script evaluation timed out"));
+        }
+      }, Math.max(500, timeoutMs));
+      pending.set(id, { resolve, reject, timer });
+
+      const wrapped = `(async () => {
+        const __post = (payload) => {
+          if (window.nsh && typeof window.nsh.postMessage === "function") {
+            window.nsh.postMessage(JSON.stringify(payload));
+          }
+        };
+        try {
+          const __val = await (${expr});
+          __post({ ${EVAL_MSG_KEY}: ${JSON.stringify(id)}, ok: true, value: __val });
+        } catch (e) {
+          __post({
+            ${EVAL_MSG_KEY}: ${JSON.stringify(id)},
+            ok: false,
+            error: String(e && e.message ? e.message : e),
+          });
+        }
+      })();`;
+
+      try {
+        ref.injectJavaScript(wrapped);
+      } catch (err) {
+        clearTimeout(timer);
+        pending.delete(id);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+  };
+
+  const handleMessage = (rawData: string): boolean => {
+    if (!rawData || !rawData.includes(EVAL_MSG_KEY)) return false;
+    try {
+      const msg = JSON.parse(rawData) as {
+        [EVAL_MSG_KEY]?: unknown;
+        ok?: boolean;
+        value?: unknown;
+        error?: string;
+      };
+      const id = typeof msg?.[EVAL_MSG_KEY] === "string" ? msg[EVAL_MSG_KEY] : null;
+      if (!id) return false;
+      const entry = pending.get(id);
+      if (!entry) return true;
+      pending.delete(id);
+      clearTimeout(entry.timer);
+      if (msg.ok) {
+        entry.resolve(msg.value);
+      } else {
+        entry.reject(new Error(msg.error || "WebView script evaluation failed"));
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const dispose = () => {
+    for (const [, entry] of pending) {
+      clearTimeout(entry.timer);
+      entry.reject(new Error("WebView closed"));
+    }
+    pending.clear();
+  };
+
+  return { evaluate, handleMessage, dispose };
 }
 
 function normalizeOrigin(rawUrl: string): string | null {
@@ -46,6 +145,7 @@ const extraProxyOrigins = signal<string[]>([]);
 const proxyWebViewRefs = new Map<string, WebViewRef>();
 const proxyLoadedOrigins = new Set<string>();
 const proxyLoadWaiters = new Map<string, Array<() => void>>();
+const proxyEvalBridge = createWebViewEvalBridge();
 
 function notifyOriginLoaded(origin: string): void {
   proxyLoadedOrigins.add(origin);
@@ -183,10 +283,12 @@ async function handleWebFetchRequest(req: WebFetchRequestJs): Promise<void> {
     return;
   }
   try {
-    const evalRes = await ref.evaluate(buildInPageFetchScript(req), {
-      timeout: Math.max(5_000, req.timeoutMs),
-    });
-    const val = (evalRes?.value ?? null) as {
+    const evalVal = await proxyEvalBridge.evaluate(
+      ref,
+      buildInPageFetchScript(req),
+      Math.max(5_000, req.timeoutMs),
+    );
+    const val = (evalVal ?? null) as {
       ok?: boolean;
       status?: number;
       headers?: Record<string, string>;
@@ -302,6 +404,9 @@ export function OjWebFetchProxyHost() {
                 proxyWebViewRefs.set(origin(), node);
               }
             }}
+            onMessage={(e) => {
+              proxyEvalBridge.handleMessage(e.data);
+            }}
             onLoad={() => {
               notifyOriginLoaded(origin());
             }}
@@ -338,14 +443,15 @@ export function openOjWebLoginWindow(opts: OpenOjWebLoginOptions): boolean {
 
   function LoginWindowContent() {
     let wvRef: WebViewRef | undefined;
-    const statusText = signal(
-      zhEn(
-        "请在下方完成登录（支持验证码与安全校验），完成后将自动识别。",
-        "Sign in below (CAPTCHA / security checks supported); completion is detected automatically.",
-      ),
+    const evalBridge = createWebViewEvalBridge();
+    const defaultStatus = zhEn(
+      "请在下方完成登录（支持验证码与安全校验），完成后将自动识别。",
+      "Sign in below (CAPTCHA / security checks supported); completion is detected automatically.",
     );
+    const statusText = signal(defaultStatus);
     const finishing = signal(false);
     const loadCount = signal(0);
+    const loadError = signal<string | null>(null);
 
     const closeSelf = () => {
       const w = Window.get(winId) ?? openLoginWindows.get(winId);
@@ -359,6 +465,20 @@ export function openOjWebLoginWindow(opts: OpenOjWebLoginOptions): boolean {
       }
     };
 
+    const reloadPage = () => {
+      loadError.set(null);
+      statusText.set(zhEn("正在重新加载登录页…", "Reloading sign-in page…"));
+      try {
+        if (loadCount() === 0) {
+          wvRef?.load({ src: opts.webLogin.login_url });
+        } else {
+          wvRef?.reload();
+        }
+      } catch {
+        // Ignore.
+      }
+    };
+
     const finishLogin = async () => {
       if (finishing()) return;
       finishing.set(true);
@@ -366,13 +486,15 @@ export function openOjWebLoginWindow(opts: OpenOjWebLoginOptions): boolean {
       let extractedHandle: string | null = null;
       if (!opts.currentHandle.trim() && opts.webLogin.extract_handle_js && wvRef) {
         try {
-          const res = await wvRef.evaluate(`(() => { try { return (${opts.webLogin.extract_handle_js}); } catch { return null; } })()`, {
-            timeout: 4_000,
-          });
-          if (typeof res?.value === "string" && res.value.trim().length > 0) {
-            extractedHandle = res.value.trim();
-          } else if (typeof res?.value === "number" && Number.isFinite(res.value)) {
-            extractedHandle = String(res.value);
+          const val = await evalBridge.evaluate(
+            wvRef,
+            `(() => { try { return (${opts.webLogin.extract_handle_js}); } catch { return null; } })()`,
+            4_000,
+          );
+          if (typeof val === "string" && val.trim().length > 0) {
+            extractedHandle = val.trim();
+          } else if (typeof val === "number" && Number.isFinite(val)) {
+            extractedHandle = String(val);
           }
         } catch {
           // Optional handle extraction failure is non-fatal.
@@ -389,16 +511,22 @@ export function openOjWebLoginWindow(opts: OpenOjWebLoginOptions): boolean {
     const checkLoggedIn = async () => {
       if (finishing() || !opts.webLogin.check_js || !wvRef || loadCount() === 0) return;
       try {
-        const res = await wvRef.evaluate(`(() => { try { return Boolean(${opts.webLogin.check_js}); } catch { return false; } })()`, {
-          timeout: 3_000,
-        });
-        if (res?.value === true) {
+        const val = await evalBridge.evaluate(
+          wvRef,
+          `(() => { try { return Boolean(${opts.webLogin.check_js}); } catch { return false; } })()`,
+          3_000,
+        );
+        if (val === true) {
           void finishLogin();
         }
       } catch {
         // Page may be navigating; retry on next load / tick.
       }
     };
+
+    effect(() => {
+      cleanup(() => evalBridge.dispose());
+    });
 
     effect(() => {
       if (!opts.webLogin.check_js) return;
@@ -409,7 +537,7 @@ export function openOjWebLoginWindow(opts: OpenOjWebLoginOptions): boolean {
     });
 
     return (
-      <View class="bg-background" style={{ flex: 1 }}>
+      <View class="bg-background" style={{ flex: 1, flexDirection: "column", minHeight: 0 }}>
         <View
           class="bg-card border-b border-border"
           style={{
@@ -428,23 +556,13 @@ export function openOjWebLoginWindow(opts: OpenOjWebLoginOptions): boolean {
             </Text>
             <Text
               style={{ fontSize: FONT_SIZE.caption, numberOfLines: 1, textOverflow: "ellipsis", flexShrink: 1 }}
-              class="text-muted-foreground"
+              class={loadError() ? "text-destructive" : "text-muted-foreground"}
             >
               {statusText()}
             </Text>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], flexShrink: 0 }}>
-            <Btn
-              label={zhEn("刷新", "Reload")}
-              size="sm"
-              onPress={() => {
-                try {
-                  wvRef?.reload();
-                } catch {
-                  // Ignore.
-                }
-              }}
-            />
+            <Btn label={zhEn("刷新", "Reload")} size="sm" onPress={reloadPage} />
             <Btn
               label={finishing() ? zhEn("验证中…", "Verifying…") : zhEn("我已登录，完成验证", "I'm signed in")}
               variant="primary"
@@ -456,7 +574,7 @@ export function openOjWebLoginWindow(opts: OpenOjWebLoginOptions): boolean {
             />
           </View>
         </View>
-        <View style={{ flex: 1, minHeight: CONTROL.lg }}>
+        <View style={{ flex: 1, minHeight: CONTROL.lg, position: "relative" }}>
           <WebView
             src={opts.webLogin.login_url}
             allowOrigin={origin}
@@ -464,11 +582,68 @@ export function openOjWebLoginWindow(opts: OpenOjWebLoginOptions): boolean {
             ref={(node) => {
               wvRef = node;
             }}
+            onMessage={(e) => {
+              evalBridge.handleMessage(e.data);
+            }}
+            onLoadStart={() => {
+              loadError.set(null);
+            }}
             onLoad={() => {
+              loadError.set(null);
+              if (!finishing()) statusText.set(defaultStatus);
               loadCount.set(loadCount() + 1);
               void checkLoggedIn();
             }}
+            onError={(e) => {
+              // On Linux WebKitGTK, blocked third-party sub-frames emit ERR_ACCESS_DENIED
+              // without affecting an already loaded main frame.
+              const rawUrl = (e as { url?: unknown }).url;
+              const errOrigin = typeof rawUrl === "string" ? normalizeOrigin(rawUrl) : null;
+              if (e.code === "ERR_ACCESS_DENIED" && loadCount() > 0 && (!errOrigin || errOrigin !== origin)) {
+                return;
+              }
+              const detail = e.message || zhEn("页面加载失败", "Failed to load sign-in page");
+              loadError.set(detail);
+              statusText.set(zhEn(`加载失败：${detail}`, `Load failed: ${detail}`));
+            }}
           />
+          <If when={loadError()}>
+            {(err) => (
+              <View
+                class="bg-background"
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  padding: SPACE[24],
+                  gap: SPACE[12],
+                }}
+              >
+                <Text
+                  style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold }}
+                  class="text-foreground"
+                >
+                  {zhEn("无法加载登录页面", "Unable to load sign-in page")}
+                </Text>
+                <Text
+                  style={{
+                    fontSize: FONT_SIZE.caption,
+                    lineHeight: LINE_HEIGHT.body,
+                    textAlign: "center",
+                    maxWidth: 460,
+                  }}
+                  class="text-muted-foreground"
+                >
+                  {err()}
+                </Text>
+                <Btn label={zhEn("重试", "Retry")} variant="primary" size="sm" onPress={reloadPage} />
+              </View>
+            )}
+          </If>
         </View>
       </View>
     );

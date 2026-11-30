@@ -30,8 +30,8 @@ use xcpc_sync::{
     add_workspace_sheet_item, compute_progression, compute_training_dashboard_with_resolver,
     create_workspace_sheet, ingest_problem, log_training_record, now_rfc3339_utc, query_contests,
     query_submissions_with_resolver, query_training_editorials, read_progression_config,
-    resolve_progression_definitions, save_workspace_sheet, set_skill_node_manual_status,
-    toggle_sheet_item_ac, upsert_workspace_sheet_section,
+    resolve_progression_definitions, save_workspace_sheet, set_domain_skill_status,
+    set_skill_node_manual_status, toggle_sheet_item_ac, upsert_workspace_sheet_section,
 };
 
 use crate::state::State;
@@ -383,6 +383,7 @@ impl State {
                 platform: plat.to_owned(),
                 id: src_id.to_owned(),
                 url: (!url.trim().is_empty()).then(|| url.trim().to_owned()),
+                difficulty: None,
             });
         }
 
@@ -962,6 +963,8 @@ impl State {
                     ok: false,
                     message: None,
                     handle: None,
+                    display_name: None,
+                    uid: None,
                     error: Some(err),
                 };
             }
@@ -974,6 +977,8 @@ impl State {
                     ok: false,
                     message: None,
                     handle: None,
+                    display_name: None,
+                    uid: None,
                     error: Some(e.to_string()),
                 };
             }
@@ -985,6 +990,8 @@ impl State {
                     ok: false,
                     message: None,
                     handle: None,
+                    display_name: None,
+                    uid: None,
                     error: Some(e.to_string()),
                 };
             }
@@ -1020,6 +1027,8 @@ impl State {
                         ok: res.ok,
                         message: res.message.clone(),
                         handle: res.handle,
+                        display_name: res.display_name,
+                        uid: res.uid,
                         error: (!res.ok).then(|| {
                             res.message
                                 .unwrap_or_else(|| "verification failed".to_owned())
@@ -1035,6 +1044,8 @@ impl State {
                         ok: false,
                         message: None,
                         handle: None,
+                        display_name: None,
+                        uid: None,
                         error: Some(msg),
                     }
                 }
@@ -1043,12 +1054,16 @@ impl State {
                 ok: true,
                 message: Some("plugin does not implement verify()".to_owned()),
                 handle: None,
+                display_name: None,
+                uid: None,
                 error: None,
             },
             Err(e) => VerifyPluginResultJs {
                 ok: false,
                 message: None,
                 handle: None,
+                display_name: None,
+                uid: None,
                 error: Some(e.to_string()),
             },
         }
@@ -1082,6 +1097,9 @@ impl State {
                         platform: p.platform,
                         handle: p.handle,
                         ok: p.ok,
+                        status: p.status,
+                        needs_login: p.needs_login,
+                        reason: p.reason,
                         account_synced: p.account_synced,
                         summary_synced: p.summary_synced,
                         submissions_synced: p.submissions_synced as u32,
@@ -1314,6 +1332,102 @@ impl State {
             verified_snippets_override: None,
             difficulty_resolver,
         };
+        match compute_progression(&db, Some(&ws), &opts) {
+            Ok(progression) => match serde_json::to_string(&progression) {
+                Ok(json) => JsonReportResultJs {
+                    ok: true,
+                    report_json: Some(json),
+                    markdown: None,
+                    error: None,
+                    code: None,
+                },
+                Err(err) => JsonReportResultJs::err("serialize", err.to_string()),
+            },
+            Err(err) => JsonReportResultJs::from_sync_error(&err),
+        }
+    }
+
+    pub fn training_domain_skill_set(&self, domain_id: &str, status: &str) -> JsonReportResultJs {
+        let domain_id = domain_id.trim();
+        if domain_id.is_empty() {
+            return JsonReportResultJs::err("invalid", "skill domain ID cannot be empty");
+        }
+        let parsed_status = match SkillManualStatus::from_str(status.trim()) {
+            Ok(s) => s,
+            Err(err) => return JsonReportResultJs::err("invalid", err),
+        };
+        let ws = {
+            let core = self.core.lock().unwrap();
+            core.workspace.clone()
+        };
+        let Some(ws) = ws else {
+            return JsonReportResultJs::err("no_workspace", "no workspace is open");
+        };
+        if ws.is_read_only() {
+            return JsonReportResultJs::err("read_only", "the workspace is open read-only");
+        }
+        let dir = match self.effective_data_dir() {
+            Ok(d) => d,
+            Err(err) => return JsonReportResultJs::err("data_dir", err),
+        };
+        let (plugin_presets, plugin_overlays, plugin_sheets) = load_plugin_progression_packs(&dir);
+        let ws_config = match read_progression_config(&ws) {
+            Ok(c) => c,
+            Err(err) => return JsonReportResultJs::from_sync_error(&err),
+        };
+        let resolved = match resolve_progression_definitions(
+            None,
+            &plugin_presets,
+            &plugin_overlays,
+            &ws_config,
+        ) {
+            Ok(r) => r,
+            Err(err) => return JsonReportResultJs::from_sync_error(&err),
+        };
+        if !resolved.tree.domains.iter().any(|d| d.id == domain_id) {
+            return JsonReportResultJs::err(
+                "not_found",
+                format!("unknown skill domain '{domain_id}' in active skill tree"),
+            );
+        }
+
+        let db = match SyncDb::open(&dir) {
+            Ok(db) => db,
+            Err(err) => return JsonReportResultJs::from_sync_error(&err),
+        };
+        let config = SyncConfig::load(&dir).unwrap_or_default();
+        let difficulty_resolver = DifficultyResolver::from_data_dir(&dir, &config, &db).ok();
+        let opts = ProgressionOptions {
+            preset_override: None,
+            workspace_key: Some(progression_workspace_key(Some(&ws))),
+            plugin_presets,
+            plugin_overlays,
+            plugin_sheets,
+            tz_offset_secs: Some(local_tz_offset_secs()),
+            now_unix: Some(current_unix_secs()),
+            verified_snippets_override: None,
+            difficulty_resolver,
+        };
+        let current_nodes = if parsed_status == SkillManualStatus::Proficient {
+            match compute_progression(&db, Some(&ws), &opts) {
+                Ok(p) => Some(p.nodes),
+                Err(err) => return JsonReportResultJs::from_sync_error(&err),
+            }
+        } else {
+            None
+        };
+
+        if let Err(err) = set_domain_skill_status(
+            &ws,
+            &resolved.tree,
+            current_nodes.as_deref(),
+            domain_id,
+            parsed_status,
+        ) {
+            return JsonReportResultJs::from_sync_error(&err);
+        }
+        self.revision.fetch_add(1, Ordering::AcqRel);
+
         match compute_progression(&db, Some(&ws), &opts) {
             Ok(progression) => match serde_json::to_string(&progression) {
                 Ok(json) => JsonReportResultJs {
@@ -2020,6 +2134,7 @@ impl State {
                                 platform: s.platform,
                                 id: s.id,
                                 url: s.url,
+                                difficulty: s.difficulty,
                             })
                             .collect(),
                         excerpt: item.excerpt,

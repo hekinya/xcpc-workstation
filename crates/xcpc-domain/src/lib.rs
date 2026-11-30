@@ -679,12 +679,14 @@ impl Limits {
 
 /// One external identity of a problem (`[[source]]`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Source {
     pub platform: String,
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// Optional platform-native difficulty string (e.g. `"1600"` for rating platforms, `"入门"` for tier platforms).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty: Option<String>,
 }
 
 /// Alias for [`Source`] used in training logs and OJ ingestion APIs.
@@ -2260,6 +2262,7 @@ score = [20, 40]
                 platform: "codeforces".into(),
                 id: "1999A".into(),
                 url: None,
+                difficulty: None,
             }),
             TrainingLogStatus::Upsolved,
         );
@@ -2318,6 +2321,7 @@ score = [20, 40]
             platform: "CodeForces".into(),
             id: "1999a".into(),
             url: None,
+            difficulty: None,
         }];
         let entries = vec![
             TrainingLogEntry::for_problem(
@@ -2352,6 +2356,7 @@ score = [20, 40]
                     platform: "codeforces".into(),
                     id: "1999A".into(),
                     url: None,
+                    difficulty: None,
                 }),
                 TrainingLogStatus::Upsolved,
             ),
@@ -2385,6 +2390,7 @@ score = [20, 40]
                 platform: "CODEFORCES".into(),
                 id: "1999A".into(),
                 url: None,
+                difficulty: None,
             }),
             TrainingLogStatus::Attempted,
         ));

@@ -734,6 +734,7 @@ fn problem_library_crud_search_facets_samples_and_solutions() {
                 platform: "codeforces".into(),
                 id: "1999A".into(),
                 url: Some("https://codeforces.com/problemset/problem/1999/A".into()),
+                difficulty: None,
             }]),
             ..Default::default()
         },
@@ -754,6 +755,7 @@ fn problem_library_crud_search_facets_samples_and_solutions() {
                         platform: "atcoder".into(),
                         id: "abc300_g".into(),
                         url: None,
+                        difficulty: None,
                     }]),
                     ..Default::default()
                 },

@@ -6,7 +6,9 @@
   "rust": ".",
   "capabilities": {
     "webview": {
-      "hosts": [],
+      "hosts": [
+        "challenges.cloudflare.com"
+      ],
       "runtimeOrigin": true
     },
     "clipboard": true,

@@ -36,8 +36,8 @@ pub use progression::{
     PluginSkillTreePreset, ProgressionOptions, ProgressionPresetOption, ResolvedProgressionDefs,
     SkillDomainState, SkillNodeState, SkillTreeSummary, TrainingProgression, VerifiedSnippetRecord,
     compute_progression, normalize_programming_language, read_progression_config,
-    read_skill_states, resolve_progression_definitions, set_skill_node_manual_status,
-    write_skill_states,
+    read_skill_states, resolve_progression_definitions, set_domain_skill_status,
+    set_skill_node_manual_status, write_skill_states,
 };
 pub use scheduler::{
     PlatformSyncReport, ResolvedProblemUrl, SyncEngine, SyncOptions, SyncReport,

@@ -2520,6 +2520,8 @@ impl Preview {
                 ok: false,
                 message: None,
                 handle: None,
+                display_name: None,
+                uid: None,
                 error: Some("preview disposed".into()),
             };
         }
@@ -2530,6 +2532,8 @@ impl Preview {
                 ok: false,
                 message: None,
                 handle: None,
+                display_name: None,
+                uid: None,
                 error: Some(format!("verify plugin failed: {e}")),
             })
     }
@@ -2640,10 +2644,21 @@ impl Preview {
             })
     }
 
-    /// Sets or clears a manual status override (`auto | learning | mastered`) for a skill node
+    /// Sets or clears a manual status override (`auto | learning | proficient`) for a skill node
     /// in `training/skill-states.toml` and returns the updated `TrainingProgression` JSON.
     pub fn training_skill_set(&self, node_id: String, status: String) -> JsonReportResultJs {
         self.app.training_skill_set(node_id, status).into()
+    }
+
+    /// Batch-updates manual status overrides (`auto | learning | proficient`) for all nodes in a
+    /// skill domain inside `training/skill-states.toml` and returns the updated
+    /// `TrainingProgression` JSON.
+    pub fn training_domain_skill_set(
+        &self,
+        domain_id: String,
+        status: String,
+    ) -> JsonReportResultJs {
+        self.app.training_domain_skill_set(domain_id, status).into()
     }
 
     /// Marks all currently unlocked achievements as seen in `oj_sync.db`.

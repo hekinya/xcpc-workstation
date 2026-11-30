@@ -829,6 +829,14 @@ enum TrainingCommand {
         /// Manual status override (`auto`, `learning`, or `proficient`).
         status: SkillStatusArg,
     },
+    /// Batch-update manual status overrides (`auto`, `learning`, or `proficient`) for a skill domain.
+    #[command(name = "domain-set")]
+    DomainSet {
+        /// Skill domain ID (e.g. `intro`, `basic`, `ds`, `graph`).
+        domain_id: String,
+        /// Manual status override (`auto`, `learning`, or `proficient`).
+        status: SkillStatusArg,
+    },
     /// Manage built-in, plugin, and workspace training problem sheets.
     Sheets {
         #[command(subcommand)]
@@ -4058,6 +4066,7 @@ fn run_problem(cli: &Cli, action: &ProblemCommand) -> Result<ExitCode, Fatal> {
                     platform: resolved.platform.clone(),
                     id: resolved.problem_key.clone(),
                     url: Some(resolved.url.clone()),
+                    difficulty: resolved.raw_rating.map(|r| r.to_string()),
                 }],
                 tags: resolved.tags.clone(),
                 difficulty: None,
@@ -5244,6 +5253,88 @@ fn run_training(cli: &Cli, action: &TrainingCommand) -> Result<ExitCode, Fatal> 
                 );
             } else {
                 println!("{node_id}\tmanual={manual_status}");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        TrainingCommand::DomainSet { domain_id, status } => {
+            let ws = open_workspace(cli)?;
+            if ws.is_read_only() {
+                return Err(xcpc_storage::Error::ReadOnly.into());
+            }
+            let domain_id = domain_id.trim();
+            if domain_id.is_empty() {
+                return Err(Fatal {
+                    code: "invalid",
+                    message: "skill domain ID cannot be empty".to_owned(),
+                    human: None,
+                    exit_code: 2,
+                });
+            }
+            let data_dir = resolve_data_dir()?;
+            let (plugin_presets, plugin_overlays, plugin_sheets) =
+                load_plugin_progression_packs(&data_dir);
+            let ws_config = xcpc_sync::read_progression_config(&ws)?;
+            let resolved = xcpc_sync::resolve_progression_definitions(
+                None,
+                &plugin_presets,
+                &plugin_overlays,
+                &ws_config,
+            )?;
+            if !resolved.tree.domains.iter().any(|d| d.id == domain_id) {
+                return Err(Fatal {
+                    code: "not_found",
+                    message: format!("unknown skill domain '{domain_id}' in active skill tree"),
+                    human: None,
+                    exit_code: 2,
+                });
+            }
+            let db = xcpc_sync::SyncDb::open(&data_dir)?;
+            let config = xcpc_sync::SyncConfig::load(&data_dir).unwrap_or_default();
+            let difficulty_resolver =
+                xcpc_sync::DifficultyResolver::from_data_dir(&data_dir, &config, &db).ok();
+            let opts = xcpc_sync::ProgressionOptions {
+                preset_override: None,
+                workspace_key: Some(progression_workspace_key(Some(&ws))),
+                plugin_presets,
+                plugin_overlays,
+                plugin_sheets,
+                tz_offset_secs: Some(local_tz_offset_secs()),
+                now_unix: Some(current_unix_secs()),
+                verified_snippets_override: None,
+                difficulty_resolver,
+            };
+            let manual_status = status.into_manual_status();
+            let current_nodes = if manual_status == xcpc_domain::SkillManualStatus::Proficient {
+                Some(xcpc_sync::compute_progression(&db, Some(&ws), &opts)?.nodes)
+            } else {
+                None
+            };
+            let (_states, affected) = xcpc_sync::set_domain_skill_status(
+                &ws,
+                &resolved.tree,
+                current_nodes.as_deref(),
+                domain_id,
+                manual_status,
+            )?;
+            let progression = xcpc_sync::compute_progression(&db, Some(&ws), &opts)?;
+
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "ok": true,
+                        "domain_id": domain_id,
+                        "status": manual_status.to_string(),
+                        "affected_nodes": affected,
+                        "progression": progression,
+                    }))
+                    .expect("serializable")
+                );
+            } else {
+                println!(
+                    "{domain_id}\tmanual={manual_status}\taffected={}",
+                    affected.len()
+                );
             }
             Ok(ExitCode::SUCCESS)
         }

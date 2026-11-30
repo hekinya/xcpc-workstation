@@ -1730,6 +1730,7 @@ impl Server {
                     platform: p,
                     id: sid,
                     url: existing_url,
+                    difficulty: None,
                 })
             }
             (None, None) => problem.meta.sources.first().cloned(),

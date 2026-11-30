@@ -44,6 +44,12 @@ pub struct ProblemSheetItemState {
     pub url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty_label_en: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty_color: Option<String>,
     pub required: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<LocalizedText>,
@@ -427,6 +433,7 @@ pub fn toggle_sheet_item_ac(
             platform: p.clone(),
             id: k.clone(),
             url: req.url.clone(),
+            difficulty: None,
         }),
         _ => None,
     };

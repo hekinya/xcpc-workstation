@@ -26,12 +26,25 @@ pub struct SyncOptions {
     pub full: bool,
 }
 
+fn default_sync_status() -> String {
+    "ok".to_owned()
+}
+
 /// Per-platform outcome in a [`SyncReport`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlatformSyncReport {
     pub platform: String,
     pub handle: String,
     pub ok: bool,
+    /// Structured per-platform status: `"ok" | "partial_needs_login" | "error"`.
+    #[serde(default = "default_sync_status")]
+    pub status: String,
+    /// `true` when the platform requires web/cookie login to sync full submission records.
+    #[serde(default)]
+    pub needs_login: bool,
+    /// Optional structured reason explaining a degraded/partial sync (e.g. `"login_required"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     pub account_synced: bool,
     pub summary_synced: bool,
     pub submissions_synced: usize,
@@ -201,6 +214,9 @@ impl SyncEngine {
                         platform: platform_id,
                         handle: String::new(),
                         ok: false,
+                        status: "error".to_owned(),
+                        needs_login: false,
+                        reason: None,
                         account_synced: false,
                         summary_synced: false,
                         submissions_synced: 0,
@@ -241,6 +257,9 @@ impl SyncEngine {
                         platform: platform_id,
                         handle,
                         ok: false,
+                        status: "error".to_owned(),
+                        needs_login: false,
+                        reason: None,
                         account_synced: false,
                         summary_synced: false,
                         submissions_synced: 0,
@@ -300,6 +319,9 @@ impl SyncEngine {
                         platform: platform_id,
                         handle,
                         ok: true,
+                        status: "ok".to_owned(),
+                        needs_login: false,
+                        reason: None,
                         account_synced: false,
                         summary_synced: false,
                         submissions_synced: 0,
@@ -313,6 +335,9 @@ impl SyncEngine {
                         platform: platform_id,
                         handle,
                         ok: false,
+                        status: "error".to_owned(),
+                        needs_login: false,
+                        reason: None,
                         account_synced: false,
                         summary_synced: false,
                         submissions_synced: 0,
@@ -396,6 +421,9 @@ impl SyncEngine {
                     platform: platform_id.to_string(),
                     handle: handle.to_string(),
                     ok: false,
+                    status: "error".to_owned(),
+                    needs_login: false,
+                    reason: None,
                     account_synced: false,
                     summary_synced: false,
                     submissions_synced: 0,
@@ -441,6 +469,23 @@ impl SyncEngine {
         let mut summary_synced = false;
         let mut submissions_synced = 0;
         let mut contests_synced = 0;
+        let mut needs_login = false;
+        let mut reason: Option<String> = None;
+
+        let supports_web_login = loaded
+            .info
+            .manifest
+            .oj
+            .as_ref()
+            .and_then(|oj| oj.web_login.as_ref())
+            .is_some();
+        let has_login_auth = loaded.info.web_logged_in
+            || self
+                .credentials
+                .get(platform_id, "cookie")
+                .ok()
+                .flatten()
+                .is_some_and(|c| !c.trim().is_empty());
 
         if client.supports("syncAccount")? {
             let account = client.sync_account(&oj_ctx)?;
@@ -461,6 +506,15 @@ impl SyncEngine {
             if let Some(next_cursor) = batch.next_cursor.filter(|c| !c.trim().is_empty()) {
                 kv.set(CURSOR_KV_KEY, serde_json::Value::String(next_cursor))?;
             }
+            if batch.needs_login || (supports_web_login && !has_login_auth) {
+                needs_login = true;
+                reason = batch
+                    .status_reason
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| Some("login_required".to_owned()));
+            } else if let Some(r) = batch.status_reason.filter(|s| !s.trim().is_empty()) {
+                reason = Some(r);
+            }
         }
 
         if client.supports("fetchContests")? {
@@ -468,10 +522,19 @@ impl SyncEngine {
             contests_synced = db.upsert_contests(platform_id, &contests, synced_at)?;
         }
 
+        let status = if needs_login {
+            "partial_needs_login".to_owned()
+        } else {
+            "ok".to_owned()
+        };
+
         Ok(PlatformSyncReport {
             platform: platform_id.to_string(),
             handle: handle.to_string(),
             ok: true,
+            status,
+            needs_login,
+            reason,
             account_synced,
             summary_synced,
             submissions_synced,

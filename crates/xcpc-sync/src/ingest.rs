@@ -177,6 +177,7 @@ pub fn log_training_record(
         platform: r.platform.trim().to_ascii_lowercase(),
         id: r.problem_key.trim().to_string(),
         url: Some(r.url.clone()),
+        difficulty: None,
     });
 
     let mut final_platform = req_platform
@@ -394,11 +395,25 @@ fn ingest_problem_inner(
         }
     }
 
+    // 4. Merge metadata (explicit request > URL resolution > oj_sync.db cache).
+    let rating = req
+        .rating
+        .or_else(|| resolved.as_ref().and_then(|r| r.raw_rating))
+        .or_else(|| cached.as_ref().and_then(|c| c.raw_rating));
+
+    let source_difficulty = match (platform.as_deref(), rating) {
+        (Some(p), Some(r)) if !p.is_empty() => {
+            Some(format_native_source_difficulty(data_dir, plugins, p, r))
+        }
+        _ => None,
+    };
+
     let source = match (platform.as_deref(), problem_key.as_deref()) {
         (Some(p), Some(k)) if !p.is_empty() && !k.is_empty() => Some(ProblemSource {
             platform: p.to_string(),
             id: k.to_string(),
-            url: final_url,
+            url: final_url.clone(),
+            difficulty: source_difficulty,
         }),
         _ => None,
     };
@@ -439,12 +454,6 @@ fn ingest_problem_inner(
         });
     }
 
-    // 4. Merge metadata (explicit request > URL resolution > oj_sync.db cache).
-    let rating = req
-        .rating
-        .or_else(|| resolved.as_ref().and_then(|r| r.raw_rating))
-        .or_else(|| cached.as_ref().and_then(|c| c.raw_rating));
-
     let tags = if let Some(ref explicit_tags) = req.tags {
         explicit_tags.clone()
     } else if let Some(ref r) = resolved
@@ -479,11 +488,19 @@ fn ingest_problem_inner(
         .or_else(|| problem_key.clone())
         .unwrap_or_else(|| slug.clone());
 
+    // Phase 8E-UI B-7: When ingesting from an OJ source, native difficulty is stored in
+    // `[[source]].difficulty` and top-level `rating` is left unset for problem authors to fill in.
+    // Standalone manual problems without any OJ source keep their explicit `rating`.
+    let top_level_rating = if source.is_some() {
+        None
+    } else {
+        rating.and_then(|r| u32::try_from(r).ok())
+    };
     let options = CreateProblemOptions {
         sources: source.clone().into_iter().collect(),
         tags,
         difficulty: None,
-        rating: rating.and_then(|r| u32::try_from(r).ok()),
+        rating: top_level_rating,
     };
 
     // 6. Atomically create the problem (never writing training status into `problem.toml`).
@@ -503,10 +520,17 @@ fn ingest_problem_inner(
     )?;
 
     if let Some(ref r) = resolved {
+        let rewritten_md = r.statement_md.as_deref().map(|md| {
+            if let Some(ref base) = final_url {
+                rewrite_relative_markdown_links(md, base)
+            } else {
+                md.to_owned()
+            }
+        });
         persist_resolved_statement_and_samples(
             workspace,
             &created.id,
-            r.statement_md.as_deref(),
+            rewritten_md.as_deref(),
             &r.samples,
         )?;
     }
@@ -554,6 +578,163 @@ pub fn persist_resolved_statement_and_samples(
         workspace.save_samples(problem_id, &pairs)?;
     }
     Ok(())
+}
+
+/// Formats a platform's native difficulty string for `[[source]].difficulty`:
+/// - `kind = "tiers"` platforms (e.g. Luogu): native tier label such as `"入门"`
+/// - `kind = "rating"` platforms (e.g. Codeforces, AtCoder): numeric string such as `"1600"`
+fn format_native_source_difficulty(
+    data_dir: &Path,
+    plugins: Option<&PluginManager>,
+    platform: &str,
+    raw_rating: i64,
+) -> String {
+    let target = platform.trim().to_ascii_lowercase();
+    let owned_pm;
+    let pm = match plugins {
+        Some(p) => p,
+        None => {
+            owned_pm = PluginManager::new(data_dir);
+            &owned_pm
+        }
+    };
+    let spec = pm
+        .list_plugins()
+        .ok()
+        .and_then(|list| {
+            list.into_iter()
+                .find(|p| p.manifest.id.eq_ignore_ascii_case(&target))
+                .and_then(|p| p.manifest.difficulty)
+        })
+        .or_else(|| {
+            xcpc_plugin::builtin::BUILTIN_PLUGINS
+                .iter()
+                .filter_map(|b| xcpc_plugin::PluginManifest::from_toml_str(b.manifest_toml).ok())
+                .find(|m| m.id.eq_ignore_ascii_case(&target))
+                .and_then(|m| m.difficulty)
+        });
+
+    if let Some(spec) = spec
+        && spec.kind == xcpc_plugin::DifficultyKind::Tiers
+        && let Some(tier) = spec.match_tier(raw_rating)
+    {
+        return tier.label.clone();
+    }
+    raw_rating.to_string()
+}
+
+/// Extracts `scheme://host[:port]` from an absolute HTTP(S) URL.
+fn extract_url_origin(base_url: &str) -> Option<&str> {
+    let trimmed = base_url.trim();
+    let scheme_end = if trimmed.starts_with("https://") {
+        8
+    } else if trimmed.starts_with("http://") {
+        7
+    } else {
+        return None;
+    };
+    let rest = &trimmed[scheme_end..];
+    let host_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    if host_end == 0 {
+        return None;
+    }
+    Some(&trimmed[..scheme_end + host_end])
+}
+
+/// Rewrites site-relative Markdown links and images (`[text](/path)` / `![alt](/path)`) to
+/// absolute URLs using the origin of `base_url` (e.g. `https://www.luogu.com.cn`).
+///
+/// Protocol-relative (`//...`), already-absolute (`http://...`, `https://...`), anchor (`#...`),
+/// and links inside fenced code blocks or inline code spans are preserved untouched.
+pub fn rewrite_relative_markdown_links(md: &str, base_url: &str) -> String {
+    let Some(origin) = extract_url_origin(base_url) else {
+        return md.to_owned();
+    };
+
+    let mut out = String::with_capacity(md.len() + 64);
+    let mut in_fence = false;
+    let mut fence_char = b'`';
+    let mut fence_len = 0usize;
+
+    for (line_idx, line) in md.split_inclusive('\n').enumerate() {
+        let _ = line_idx;
+        let trimmed = line.trim_start();
+        if !in_fence {
+            if let Some(first) = trimmed.as_bytes().first().copied()
+                && (first == b'`' || first == b'~')
+            {
+                let count = trimmed.bytes().take_while(|&b| b == first).count();
+                if count >= 3 {
+                    in_fence = true;
+                    fence_char = first;
+                    fence_len = count;
+                    out.push_str(line);
+                    continue;
+                }
+            }
+            out.push_str(&rewrite_relative_links_in_line(line, origin));
+        } else {
+            if let Some(first) = trimmed.as_bytes().first().copied()
+                && first == fence_char
+            {
+                let count = trimmed.bytes().take_while(|&b| b == fence_char).count();
+                if count >= fence_len && trimmed[count..].trim().is_empty() {
+                    in_fence = false;
+                }
+            }
+            out.push_str(line);
+        }
+    }
+    out
+}
+
+fn rewrite_relative_links_in_line(line: &str, origin: &str) -> String {
+    let bytes = line.as_bytes();
+    let len = bytes.len();
+    let mut out = String::with_capacity(len + 32);
+    let mut i = 0usize;
+    let mut inline_code_ticks: Option<usize> = None;
+
+    while i < len {
+        // Track inline code spans (`...`).
+        if bytes[i] == b'`' {
+            let start = i;
+            while i < len && bytes[i] == b'`' {
+                i += 1;
+            }
+            let count = i - start;
+            match inline_code_ticks {
+                None => inline_code_ticks = Some(count),
+                Some(open) if open == count => inline_code_ticks = None,
+                _ => {}
+            }
+            out.push_str(&line[start..i]);
+            continue;
+        }
+
+        if inline_code_ticks.is_none() && bytes[i] == b']' && i + 1 < len && bytes[i + 1] == b'(' {
+            // Copy `](`
+            out.push_str("](");
+            i += 2;
+            // Preserve optional leading whitespace inside `(`.
+            let ws_start = i;
+            while i < len && (bytes[i] == b' ' || bytes[i] == b'\t') {
+                i += 1;
+            }
+            out.push_str(&line[ws_start..i]);
+
+            // Rewrite single-slash relative path (`/foo`), skipping protocol-relative (`//foo`).
+            if i < len && bytes[i] == b'/' && bytes.get(i + 1) != Some(&b'/') {
+                out.push_str(origin);
+            }
+            continue;
+        }
+
+        let ch = line[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
 }
 
 fn allocate_unique_slug(workspace: &Workspace, base: &str) -> Result<String> {

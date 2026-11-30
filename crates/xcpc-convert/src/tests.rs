@@ -236,6 +236,7 @@ fn contest_overrides_and_editorials() {
         platform: "codeforces".into(),
         id: "1A".into(),
         url: None,
+        difficulty: None,
     }];
     let q = problem("描述。\n", &[]);
     let meta = ContestMeta {

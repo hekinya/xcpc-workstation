@@ -61,6 +61,7 @@
                 wrapGAppsHook4
                 gtk4
                 webkitgtk_6_0
+                glib-networking
                 gsettings-desktop-schemas
                 stdenvNoCC
                 ;
@@ -101,6 +102,7 @@
               buildInputs = lib.optionals stdenv.hostPlatform.isLinux [
                 gtk4
                 webkitgtk_6_0
+                glib-networking
                 gsettings-desktop-schemas
                 stdenv.cc.cc.lib
               ];
@@ -150,6 +152,7 @@
           linuxLibraries = with pkgs; [
             gtk4
             webkitgtk_6_0
+            glib-networking
           ];
         in
         {
@@ -192,6 +195,8 @@
             ''
             + pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
               export XDG_DATA_DIRS="${pkgs.gtk4}/share:${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+              # WebKitGTK 6.0 relies on GIO TLS modules from glib-networking for HTTPS.
+              export GIO_EXTRA_MODULES="${pkgs.glib-networking}/lib/gio/modules''${GIO_EXTRA_MODULES:+:$GIO_EXTRA_MODULES}"
               # Use lld for much faster Linux incremental linking while keeping Nix's
               # wrapped `cc` so all Nix library rpaths (GTK4, OpenSSL, etc.) are preserved.
               export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld"

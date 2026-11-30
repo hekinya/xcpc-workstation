@@ -2146,6 +2146,14 @@ fn apply_sources(parent: &mut dyn TableLike, sources: &[Source]) {
         if let Some(url) = &src.url {
             tbl["url"] = toml_edit::value(url.as_str());
         }
+        if let Some(difficulty) = src
+            .difficulty
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            tbl["difficulty"] = toml_edit::value(difficulty);
+        }
         aot.push(tbl);
     }
     if let Some(slot) = parent.get_mut("source") {

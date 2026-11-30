@@ -685,10 +685,14 @@ impl FromStr for SkillManualStatus {
 /// Contents of `training/skill-states.toml` (Spec §2.2).
 ///
 /// Only non-`auto` entries are persisted; setting a node to `auto` removes its key.
+/// Each manual override also records its RFC 3339 `marked_at` timestamp (older entries without
+/// `marked_at` fall back to the file mtime when loaded by `xcpc-sync`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillStatesFile {
     #[serde(default)]
     pub states: BTreeMap<String, SkillManualStatus>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub marked_at: BTreeMap<String, String>,
 }
 
 impl SkillStatesFile {
@@ -700,32 +704,68 @@ impl SkillStatesFile {
             .unwrap_or(SkillManualStatus::Auto)
     }
 
+    /// Returns the recorded RFC 3339 `marked_at` timestamp for `node_id`, if present.
+    pub fn marked_at(&self, node_id: &str) -> Option<&str> {
+        self.marked_at
+            .get(node_id)
+            .map(String::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
+
     /// Updates the manual status for `node_id`. Setting [`SkillManualStatus::Auto`] removes the key.
     pub fn set(&mut self, node_id: impl Into<String>, status: SkillManualStatus) {
+        self.set_with_timestamp(node_id, status, None);
+    }
+
+    /// Updates the manual status for `node_id` along with an optional RFC 3339 `marked_at` timestamp.
+    /// Setting [`SkillManualStatus::Auto`] removes both the status and timestamp entries.
+    pub fn set_with_timestamp(
+        &mut self,
+        node_id: impl Into<String>,
+        status: SkillManualStatus,
+        marked_at: Option<String>,
+    ) {
         let key = node_id.into();
         if status == SkillManualStatus::Auto {
             self.states.remove(&key);
+            self.marked_at.remove(&key);
         } else {
-            self.states.insert(key, status);
+            self.states.insert(key.clone(), status);
+            if let Some(ts) = marked_at
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+            {
+                self.marked_at.insert(key, ts);
+            }
         }
     }
 
-    /// Parses `training/skill-states.toml`, stripping any redundant `auto` entries.
+    /// Parses `training/skill-states.toml`, stripping any redundant `auto` entries and orphaned timestamps.
     pub fn from_toml_str(raw: &str) -> Result<Self, toml::de::Error> {
         let mut file: Self = toml::from_str(raw)?;
         file.states.retain(|_, v| *v != SkillManualStatus::Auto);
+        file.marked_at
+            .retain(|k, v| file.states.contains_key(k) && !v.trim().is_empty());
         Ok(file)
     }
 
     /// Serializes `training/skill-states.toml` with deterministic sorted keys and no `auto` entries.
     pub fn to_toml_string(&self) -> Result<String, toml::ser::Error> {
         let mut cleaned = BTreeMap::new();
+        let mut cleaned_marked_at = BTreeMap::new();
         for (k, v) in &self.states {
             if *v != SkillManualStatus::Auto {
                 cleaned.insert(k.clone(), *v);
+                if let Some(ts) = self.marked_at(k) {
+                    cleaned_marked_at.insert(k.clone(), ts.to_owned());
+                }
             }
         }
-        let payload = Self { states: cleaned };
+        let payload = Self {
+            states: cleaned,
+            marked_at: cleaned_marked_at,
+        };
         let body = toml::to_string_pretty(&payload)?;
         Ok(format!(
             "# Manual skill node overrides (learning | proficient). Auto nodes are omitted.\n{body}"

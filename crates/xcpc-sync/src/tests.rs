@@ -253,6 +253,7 @@ fn full_and_incremental_sync_codeforces_and_atcoder() {
             platform: "CodeForces".into(),
             id: "1999b".into(),
             url: None,
+            difficulty: None,
         }])
         .unwrap();
     assert_eq!(
@@ -294,6 +295,7 @@ fn full_and_incremental_sync_codeforces_and_atcoder() {
             platform: "codeforces".into(),
             id: "1999B".into(),
             url: None,
+            difficulty: None,
         }])
         .unwrap();
     assert_eq!(
@@ -317,6 +319,105 @@ fn full_and_incremental_sync_codeforces_and_atcoder() {
     // Config last_synced_at updated.
     let updated_cfg = engine.load_config().unwrap();
     assert!(updated_cfg.last_synced_at.is_some());
+}
+
+#[test]
+fn phase8e_rewrite_relative_links_and_needs_login_sync_report() {
+    // 1. Relative markdown link rewriting preserves code blocks, inline code, and // URLs.
+    let md = "See [P1001](/problem/P1001) and ![fig](/img/a.png), keep [ext](https://example.com/x), [proto](//cdn.example.com/y), and `[code](/not-a-link)`.\n\n```\n[fenced](/ignore)\n```\n";
+    let rewritten = crate::ingest::rewrite_relative_markdown_links(
+        md,
+        "https://www.luogu.com.cn/problem/P1000",
+    );
+    assert!(rewritten.contains("[P1001](https://www.luogu.com.cn/problem/P1001)"));
+    assert!(rewritten.contains("![fig](https://www.luogu.com.cn/img/a.png)"));
+    assert!(rewritten.contains("[ext](https://example.com/x)"));
+    assert!(rewritten.contains("[proto](//cdn.example.com/y)"));
+    assert!(rewritten.contains("`[code](/not-a-link)`"));
+    assert!(rewritten.contains("[fenced](/ignore)"));
+
+    // 2. Web-login OJ plugin without cookie/web session reports needs_login = true.
+    let data_dir = TempDir::new().unwrap();
+    let plugin_src = TempDir::new().unwrap();
+    std::fs::write(
+        plugin_src.path().join("manifest.toml"),
+        r##"id = "luogu-auth"
+name = "Luogu Auth"
+version = "0.1.0"
+description = "Web login test plugin"
+entry = "index.js"
+capabilities = ["oj_source"]
+
+[permissions]
+domains = ["www.luogu.com.cn"]
+workspace_read = false
+
+[oj.web_login]
+login_url = "https://www.luogu.com.cn/auth/login"
+origin = "https://www.luogu.com.cn"
+check_js = "true"
+"##,
+    )
+    .unwrap();
+    std::fs::write(
+        plugin_src.path().join("index.js"),
+        r#"
+function verify(ctx) {
+  return { ok: true, handle: "1", display_name: "kkksc03", uid: "1" };
+}
+function syncSubmissions(ctx, cursor) {
+  return { submissions: [], next_cursor: null };
+}
+module.exports = { verify, syncSubmissions };
+"#,
+    )
+    .unwrap();
+
+    let pm = PluginManager::new(data_dir.path());
+    pm.install_from_dir(plugin_src.path()).unwrap();
+    pm.trust_plugin("luogu-auth").unwrap();
+
+    let http = Arc::new(MockHttpClient::new(|req| {
+        Err(PluginError::Http(format!("unexpected HTTP: {}", req.url)))
+    }));
+    let creds = Arc::new(MemoryCredentialStore::new());
+    let engine = SyncEngine::new(data_dir.path(), http, creds.clone());
+    let mut cfg = SyncConfig::default();
+    cfg.set_handle("luogu-auth", "1");
+    engine.save_config(&cfg).unwrap();
+
+    let rep = engine
+        .sync(&SyncOptions {
+            platform: Some("luogu-auth".into()),
+            full: false,
+        })
+        .unwrap();
+    assert_eq!(rep.platforms.len(), 1);
+    let p = &rep.platforms[0];
+    assert!(p.ok);
+    assert!(p.needs_login);
+    assert_eq!(p.status, "partial_needs_login");
+    assert_eq!(p.reason.as_deref(), Some("login_required"));
+
+    // Once cookie is stored, needs_login clears to false and status becomes "ok".
+    xcpc_plugin::CredentialStore::set(
+        creds.as_ref(),
+        "luogu-auth",
+        "cookie",
+        "__client_id=abc; _uid=1",
+    )
+    .unwrap();
+    let rep2 = engine
+        .sync(&SyncOptions {
+            platform: Some("luogu-auth".into()),
+            full: false,
+        })
+        .unwrap();
+    let p2 = &rep2.platforms[0];
+    assert!(p2.ok);
+    assert!(!p2.needs_login);
+    assert_eq!(p2.status, "ok");
+    assert_eq!(p2.reason, None);
 }
 
 #[test]
@@ -395,6 +496,7 @@ module.exports = { syncSummary };
             platform: "LUOGU-LITE".into(),
             id: "p1001".into(),
             url: None,
+            difficulty: None,
         }])
         .unwrap();
     assert_eq!(
@@ -410,16 +512,19 @@ module.exports = { syncSummary };
         platform: "luogu-lite".into(),
         id: "P1001".into(),
         url: None,
+        difficulty: None,
     }];
     let s2 = [ProblemSource {
         platform: "luogu-lite".into(),
         id: "p3372".into(),
         url: None,
+        difficulty: None,
     }];
     let s3 = [ProblemSource {
         platform: "luogu-lite".into(),
         id: "P9999".into(),
         url: None,
+        difficulty: None,
     }];
 
     let batch = db
@@ -476,6 +581,7 @@ fn multi_workspace_shares_global_oj_sync_db() {
         platform: "codeforces".into(),
         id: "1999a".into(),
         url: None,
+        difficulty: None,
     }];
     let db_from_a = SyncDb::open(data_dir.path()).unwrap();
     let db_from_b = SyncDb::open(data_dir.path()).unwrap();

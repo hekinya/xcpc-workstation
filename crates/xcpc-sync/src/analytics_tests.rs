@@ -80,6 +80,7 @@ fn dashboard_analytics_kpis_windows_heatmap_streaks_trend_buckets_tags_and_backl
                 platform: "codeforces".into(),
                 id: "1999A".into(),
                 url: None,
+                difficulty: None,
             }],
             tags: vec!["math".into()],
             difficulty: None,
@@ -95,6 +96,7 @@ fn dashboard_analytics_kpis_windows_heatmap_streaks_trend_buckets_tags_and_backl
                 platform: "codeforces".into(),
                 id: "1999C".into(),
                 url: None,
+                difficulty: None,
             }],
             tags: vec!["dp".into()],
             difficulty: None,
@@ -384,11 +386,10 @@ fn dashboard_analytics_kpis_windows_heatmap_streaks_trend_buckets_tags_and_backl
     assert_eq!(nov24.submission_count, 3);
     assert_eq!(nov24.max_rating, Some(2000));
 
-    // Rating series
+    // Rating series (Phase 8E-UI B-4: filtered by active time window; only 1 contest within 30d)
     assert_eq!(dash30.rating_series.len(), 1);
-    assert_eq!(dash30.rating_series[0].points.len(), 2);
+    assert_eq!(dash30.rating_series[0].points.len(), 1);
     assert_eq!(dash30.rating_series[0].points[0].delta, Some(50));
-    assert_eq!(dash30.rating_series[0].points[1].delta, Some(50));
 
     // Difficulty trend in 30d window uses ISO weeks
     assert!(
@@ -409,13 +410,14 @@ fn dashboard_analytics_kpis_windows_heatmap_streaks_trend_buckets_tags_and_backl
     assert_eq!(w48.p75, Some(1800));
     assert_eq!(w48.p90, Some(1920));
 
-    // Difficulty buckets (native Codeforces 7 tiers: <1200, 1200-1399, 1400-1599, 1600-1899, 1900-2099, 2100-2399, 2400+)
+    // Difficulty buckets (Phase 8E-UI B-2: rating platforms use 400-point buckets:
+    // <1200, 1200-1599, 1600-1999, 2000-2399, 2400-2799, 2800+)
     // 30d window CF ACs: 1100, 1600, 2000, 2400, 2700
-    assert_eq!(dash30.difficulty_buckets.len(), 7);
+    assert_eq!(dash30.difficulty_buckets.len(), 6);
     assert_eq!(dash30.difficulty_buckets[0].ac_count, 1); // <1200: 1100
-    assert_eq!(dash30.difficulty_buckets[3].ac_count, 1); // 1600-1899: 1600
-    assert_eq!(dash30.difficulty_buckets[4].ac_count, 1); // 1900-2099: 2000
-    assert_eq!(dash30.difficulty_buckets[6].ac_count, 2); // 2400+: 2400, 2700
+    assert_eq!(dash30.difficulty_buckets[2].ac_count, 1); // 1600-1999: 1600
+    assert_eq!(dash30.difficulty_buckets[3].ac_count, 1); // 2000-2399: 2000
+    assert_eq!(dash30.difficulty_buckets[4].ac_count, 2); // 2400-2799: 2400, 2700
 
     // Tag distribution with tag_min_rating = 1900 in 30d window:
     // Qualifying AC problems: 1999B (2000: dp, trees), 1999E (2400: graphs, dp), 1999F (2700: dp)
@@ -571,6 +573,7 @@ fn submissions_query_by_problem_dedup_unsolved_filters_and_library_link() {
                 platform: "codeforces".into(),
                 id: "1999A".into(),
                 url: None,
+                difficulty: None,
             }],
             tags: vec![],
             difficulty: None,
@@ -1105,6 +1108,7 @@ fn cross_source_dedup_prevents_double_counting_oj_ac_problems() {
                 platform: "codeforces".into(),
                 id: "1900A".into(),
                 url: Some("https://codeforces.com/problemset/problem/1900/A".into()),
+                difficulty: None,
             }],
             tags: vec!["greedy".into()],
             difficulty: None,

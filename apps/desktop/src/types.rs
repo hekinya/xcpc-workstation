@@ -313,6 +313,8 @@ pub struct ProblemSourceJs {
     pub id: String,
     #[prop(skip_none)]
     pub url: Option<String>,
+    #[prop(skip_none)]
+    pub difficulty: Option<String>,
 }
 
 /// Time/memory limits and optional file I/O names.
@@ -1853,6 +1855,10 @@ pub struct VerifyPluginResultJs {
     #[prop(skip_none)]
     pub handle: Option<String>,
     #[prop(skip_none)]
+    pub display_name: Option<String>,
+    #[prop(skip_none)]
+    pub uid: Option<String>,
+    #[prop(skip_none)]
     pub error: Option<String>,
 }
 
@@ -1862,6 +1868,12 @@ pub struct PlatformSyncReportJs {
     pub platform: String,
     pub handle: String,
     pub ok: bool,
+    #[prop(default)]
+    pub status: String,
+    #[prop(default)]
+    pub needs_login: bool,
+    #[prop(skip_none)]
+    pub reason: Option<String>,
     pub account_synced: bool,
     pub summary_synced: bool,
     pub submissions_synced: u32,
@@ -2596,6 +2608,7 @@ impl From<xcpc_app::ProblemSourceJs> for ProblemSourceJs {
             platform: v.platform,
             id: v.id,
             url: v.url,
+            difficulty: v.difficulty,
         }
     }
 }
@@ -2606,6 +2619,7 @@ impl From<ProblemSourceJs> for xcpc_app::ProblemSourceJs {
             platform: v.platform,
             id: v.id,
             url: v.url,
+            difficulty: v.difficulty,
         }
     }
 }
@@ -4630,6 +4644,8 @@ impl From<xcpc_app::VerifyPluginResultJs> for VerifyPluginResultJs {
             ok: v.ok,
             message: v.message,
             handle: v.handle,
+            display_name: v.display_name,
+            uid: v.uid,
             error: v.error,
         }
     }
@@ -4641,6 +4657,8 @@ impl From<VerifyPluginResultJs> for xcpc_app::VerifyPluginResultJs {
             ok: v.ok,
             message: v.message,
             handle: v.handle,
+            display_name: v.display_name,
+            uid: v.uid,
             error: v.error,
         }
     }
@@ -4652,6 +4670,9 @@ impl From<xcpc_app::PlatformSyncReportJs> for PlatformSyncReportJs {
             platform: v.platform,
             handle: v.handle,
             ok: v.ok,
+            status: v.status,
+            needs_login: v.needs_login,
+            reason: v.reason,
             account_synced: v.account_synced,
             summary_synced: v.summary_synced,
             submissions_synced: v.submissions_synced,
@@ -4668,6 +4689,9 @@ impl From<PlatformSyncReportJs> for xcpc_app::PlatformSyncReportJs {
             platform: v.platform,
             handle: v.handle,
             ok: v.ok,
+            status: v.status,
+            needs_login: v.needs_login,
+            reason: v.reason,
             account_synced: v.account_synced,
             summary_synced: v.summary_synced,
             submissions_synced: v.submissions_synced,

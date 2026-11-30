@@ -984,6 +984,7 @@ fn workspace_index_search_stats_refresh_and_fuzzy_frecency() {
                 platform: "atcoder".into(),
                 id: "ABC300G".into(),
                 url: None,
+                difficulty: None,
             }]),
             ..Default::default()
         },
@@ -2497,6 +2498,7 @@ fn training_logs_atomic_append_read_clear_and_derivation() {
         platform: "codeforces".into(),
         id: "1999A".into(),
         url: None,
+        difficulty: None,
     };
 
     // Append creates training/ dir and writes atomically.
@@ -2530,6 +2532,7 @@ fn training_logs_atomic_append_read_clear_and_derivation() {
             platform: "CODEFORCES".into(),
             id: "1999a".into(),
             url: None,
+            difficulty: None,
         }),
         TrainingLogStatus::Upsolved,
     ))
@@ -2671,6 +2674,7 @@ fn find_problem_by_source_and_create_problem_with_options() {
                     platform: "atcoder".into(),
                     id: "abc300_a".into(),
                     url: Some("https://atcoder.jp/contests/abc300/tasks/abc300_a".into()),
+                    difficulty: None,
                 }],
                 tags: vec!["implementation".into(), "math".into(), "math".into()],
                 difficulty: Some("400".into()),
@@ -2700,6 +2704,7 @@ fn find_problem_by_source_and_create_problem_with_options() {
                     platform: "luogu".into(),
                     id: "P1001".into(),
                     url: None,
+                    difficulty: None,
                 }],
                 tags: vec![],
                 difficulty: Some("入门".into()),
@@ -2813,6 +2818,7 @@ fn list_editorials_filters_empty_extracts_excerpt_and_sorts() {
                 platform: "codeforces".into(),
                 id: "2000A".into(),
                 url: None,
+                difficulty: None,
             }],
             tags: vec!["dp".into()],
             difficulty: None,
