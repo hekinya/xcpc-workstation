@@ -297,7 +297,7 @@ export function PickProblemsBody(props: { contestId: string }) {
         <If when={totalProblems() > 0}>
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE[6] }}>
             <View
-              class="border border-border bg-card focus-within:border-primary focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring"
+              class="border border-border bg-muted focus-within:border-input focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring"
               style={{
                 flex: 1,
                 minWidth: 140,

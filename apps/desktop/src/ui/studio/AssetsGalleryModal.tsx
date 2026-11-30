@@ -856,7 +856,7 @@ export function AssetsGalleryModal(props: {
                         >
                           <Text
                             style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis" }}
-                            class="text-primary"
+                            class="text-ring"
                           >
                             {ref0 ? referenceLabel(ref0.file, ref0.line, asset.references.length) : ""}
                           </Text>

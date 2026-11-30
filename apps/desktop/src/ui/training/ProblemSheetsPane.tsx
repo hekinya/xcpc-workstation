@@ -682,7 +682,7 @@ export function ProblemSheetsPane(props: {
                                 >
                                   <TruncText
                                     style={[TYPE.body, { fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1, textOverflow: "ellipsis" }]}
-                                    class={props.focusedSectionId === sec().id ? "text-primary" : "text-foreground"}
+                                    class={props.focusedSectionId === sec().id ? "text-ring" : "text-foreground"}
                                   >
                                     {resolveLocalized(sec().name) || sec().id}
                                   </TruncText>

@@ -2000,7 +2000,7 @@ export function BuildConsole(props: {
                             <Text
                               onPress={() => openFileInTree(compileFailureJumpTarget(cf()))}
                               style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }}
-                              class={`text-primary ${FOCUS_RING}`}
+                              class={`text-ring ${FOCUS_RING}`}
                             >
                               {t("build.compileError.openSource")}
                             </Text>

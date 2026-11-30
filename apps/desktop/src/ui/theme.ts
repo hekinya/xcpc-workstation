@@ -10,7 +10,7 @@ export { token };
 // light gray `accent` (one step above the `muted` hover),
 // a warning's amber `chart-4`, solid danger button fill `chart-5` (split from
 // `destructive` text so dark-mode white-on-red buttons keep ≥4.5:1 contrast).
-const BASE_LIGHT_THEME: Record<string, string> = {
+export const BASE_LIGHT_THEME: Record<string, string> = {
   background: "#FAFAFA",
   foreground: "#09090B",
   card: "#FFFFFF",
@@ -36,7 +36,7 @@ const BASE_LIGHT_THEME: Record<string, string> = {
   destructive: "#B91C1C",
 };
 
-const BASE_DARK_THEME: Record<string, string> = {
+export const BASE_DARK_THEME: Record<string, string> = {
   background: "#09090B",
   foreground: "#FAFAFA",
   card: "#111113",
@@ -44,7 +44,7 @@ const BASE_DARK_THEME: Record<string, string> = {
   popover: "#18181B",
   "popover-foreground": "#FAFAFA",
   muted: "#18181B",
-  "muted-foreground": "#71717A",
+  "muted-foreground": "#8B8B94",
   border: "#27272A",
   input: "#3F3F46",
   primary: "#0E7FA6",
@@ -54,13 +54,16 @@ const BASE_DARK_THEME: Record<string, string> = {
   secondary: "#18181B",
   "secondary-foreground": "#A1A1AA",
   sidebar: "#141417",
-  "sidebar-primary": "#118EB8",
+  "sidebar-primary": "#0C6F91",
   "chart-2": "#4ADE80",
   "chart-4": "#FBBF24",
   "chart-5": "#DC2626",
   ring: "#249AC2",
   destructive: "#F87171",
 };
+
+/** Theme-aware link & text accent class (`#0B6989` light / `#249AC2` dark, ≥4.5:1 across all surfaces). */
+export const TEXT_ACCENT = "text-ring";
 
 /** Cross-platform CJK system UI font fallback chain (Phase 6E §1). */
 const CJK = `"Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei UI", "Microsoft YaHei"`;
@@ -202,12 +205,12 @@ const EDITOR_INK_LIGHT: EditorInk = {
   codeNumber: "text-[#8C5328]",
 };
 
-const EDITOR_INK_DARK: EditorInk = {
+export const EDITOR_INK_DARK: EditorInk = {
   mathCommand: "text-[#D4A373]",
   mathOperator: "text-[#B8936A]",
   mathDelimiterMatch: "font-semibold text-[#D4A373] bg-[#D4A373]/18",
   codeKeyword: "text-[#76B5CE]",
-  codeComment: "italic text-[#787882]",
+  codeComment: "italic text-[#82828C]",
   codeString: "text-[#74B894]",
   codeNumber: "text-[#D69F6E]",
 };

@@ -517,7 +517,7 @@ export function SkillTreePane(props: {
                       class={`hover:bg-muted ${FOCUS_RING}`}
                       style={{ paddingLeft: SPACE[4], paddingRight: SPACE[4], borderRadius: RADIUS.xs, ...colorTransition() }}
                     >
-                      <Text style={TYPE.caption} class="text-primary">
+                      <Text style={TYPE.caption} class="text-ring">
                         {t("training.progression.manualUndo")}
                       </Text>
                     </View>

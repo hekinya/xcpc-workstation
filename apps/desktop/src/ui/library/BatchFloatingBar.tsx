@@ -59,7 +59,7 @@ export function BatchFloatingBar(props: {
       }}
     >
       <View
-        class="bg-card border border-border"
+        class="bg-popover border border-border"
         style={{
           height: 44,
           borderRadius: RADIUS.lg,

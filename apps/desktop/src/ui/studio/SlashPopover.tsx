@@ -609,7 +609,7 @@ export function SlashPopover(props: {
             gap: SPACE[4],
           }}
         >
-          <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-primary">
+          <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-ring">
             /
           </Text>
           <Input

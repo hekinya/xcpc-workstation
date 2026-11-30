@@ -1531,7 +1531,7 @@ export function StudioView(props: { active: boolean }) {
                                 >
                                   <Text
                                     style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold, letterSpacing: 0.4 }}
-                                    class={m() === "insert" ? "text-primary" : "text-secondary-foreground"}
+                                    class={m() === "insert" ? "text-ring" : "text-secondary-foreground"}
                                   >
                                     {m() === "visual-line" ? "V-LINE" : m().toUpperCase()}
                                   </Text>

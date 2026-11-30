@@ -433,7 +433,7 @@ function TracesTab(props: {
                 justifyContent: "center",
               }}
             >
-              <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }} class="text-primary">
+              <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }} class="text-ring">
                 {t("o11y.traces.newRecords", { count: pendingTraces().length })}
               </Text>
             </View>
@@ -483,7 +483,7 @@ function TracesTab(props: {
                         {formatSpanCount(tr().spans.length)}
                       </Text>
                       <If when={tr().inpMs !== undefined}>
-                        <Text style={{ fontSize: FONT_SIZE.micro, fontVariant: ["tabular-nums"] }} class="text-primary">
+                        <Text style={{ fontSize: FONT_SIZE.micro, fontVariant: ["tabular-nums"] }} class="text-ring">
                           INP {tr().inpMs?.toFixed(1)} ms
                         </Text>
                       </If>
@@ -645,7 +645,7 @@ function TracesTab(props: {
                   <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
                     {selectedSpan()!.name}
                   </Text>
-                  <Text style={{ fontSize: FONT_SIZE.caption }} class="text-primary">
+                  <Text style={{ fontSize: FONT_SIZE.caption }} class="text-ring">
                     {selectedSpan()!.service}
                   </Text>
                   <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">

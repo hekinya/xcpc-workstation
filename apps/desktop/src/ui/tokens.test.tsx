@@ -3,9 +3,9 @@
 // (`static_ui_design_token_guardrail`) so `nsh.json` does not need `capabilities.fs`.
 
 import { describe, expect, test } from "nsh/test";
-import { FOCUS_RING } from "./kit";
+import { FOCUS_RING, SOLID_FOCUS_RING } from "./kit";
 import { computeDropDeltaY, computeReleaseVelocity } from "./studio/reorder";
-import { MONO, SANS, setWindowActiveForTest, windowActive } from "./theme";
+import { BASE_DARK_THEME, BASE_LIGHT_THEME, EDITOR_INK_DARK, MONO, SANS, setWindowActiveForTest, windowActive } from "./theme";
 import {
   anchorOrigin,
   colorTransition,
@@ -248,8 +248,88 @@ describe("State completeness primitives (Phase 6F)", () => {
     setWindowActiveForTest(undefined);
   });
 
-  test("FOCUS_RING uses zero-layout-shift 1px inset ring", () => {
+  test("FOCUS_RING uses zero-layout-shift 1px inset ring and SOLID_FOCUS_RING uses high-contrast 2px inset ring", () => {
     expect(FOCUS_RING).toBe("focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring");
+    expect(SOLID_FOCUS_RING).toBe("focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-foreground/85");
+  });
+});
+
+function parseHexRgb(hex: string): [number, number, number] {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) throw new Error(`invalid hex color: ${hex}`);
+  const n = Number.parseInt(m[1], 16);
+  return [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
+}
+
+function blendRgb(fg: [number, number, number], alpha: number, bg: [number, number, number]): [number, number, number] {
+  return [
+    fg[0] * alpha + bg[0] * (1 - alpha),
+    fg[1] * alpha + bg[1] * (1 - alpha),
+    fg[2] * alpha + bg[2] * (1 - alpha),
+  ];
+}
+
+function relativeLuminance([r, g, b]: [number, number, number]): number {
+  const lin = (c: number) => {
+    const s = c / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+function contrastRatio(fg: string | [number, number, number], bg: string | [number, number, number]): number {
+  const l1 = relativeLuminance(typeof fg === "string" ? parseHexRgb(fg) : fg);
+  const l2 = relativeLuminance(typeof bg === "string" ? parseHexRgb(bg) : bg);
+  const hi = Math.max(l1, l2);
+  const lo = Math.min(l1, l2);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+describe("Dark mode WCAG contrast invariants (dark-mode-ui-polish §3)", () => {
+  const darkSurfaces = [
+    BASE_DARK_THEME.background,
+    BASE_DARK_THEME.card,
+    BASE_DARK_THEME.popover,
+    BASE_DARK_THEME.accent,
+  ];
+  const lightSurfaces = [
+    BASE_LIGHT_THEME.background,
+    BASE_LIGHT_THEME.card,
+    BASE_LIGHT_THEME.popover,
+    BASE_LIGHT_THEME.accent,
+  ];
+
+  test("dark foreground, muted-foreground, and text accent (ring) meet WCAG AA >= 4.5:1 across all surfaces", () => {
+    for (const bg of darkSurfaces) {
+      expect(contrastRatio(BASE_DARK_THEME.foreground, bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(BASE_DARK_THEME["muted-foreground"], bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(BASE_DARK_THEME.ring, bg)).toBeGreaterThanOrEqual(4.5);
+    }
+    for (const bg of lightSurfaces) {
+      expect(contrastRatio(BASE_LIGHT_THEME.ring, bg)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  test("dark primary, primary hover (sidebar-primary), and danger (chart-5) buttons keep white text >= 4.5:1", () => {
+    const white = BASE_DARK_THEME["primary-foreground"];
+    expect(contrastRatio(white, BASE_DARK_THEME.primary)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(white, BASE_DARK_THEME["sidebar-primary"])).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(white, BASE_DARK_THEME["chart-5"])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("EDITOR_INK_DARK.codeComment meets WCAG AA >= 4.5:1 on dark card", () => {
+    const hexMatch = /text-\[(#[0-9a-fA-F]{6})\]/.exec(EDITOR_INK_DARK.codeComment);
+    expect(hexMatch).not.toBeNull();
+    expect(contrastRatio(hexMatch![1], BASE_DARK_THEME.card)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("SOLID_FOCUS_RING (primary-foreground/85) meets WCAG 1.4.11 >= 3.0:1 on solid primary and danger buttons", () => {
+    const ringFg = parseHexRgb(BASE_DARK_THEME["primary-foreground"]);
+    for (const fill of [BASE_DARK_THEME.primary, BASE_DARK_THEME["sidebar-primary"], BASE_DARK_THEME["chart-5"]]) {
+      const bg = parseHexRgb(fill);
+      const blended = blendRgb(ringFg, 0.85, bg);
+      expect(contrastRatio(blended, bg)).toBeGreaterThanOrEqual(3.0);
+    }
   });
 });
 

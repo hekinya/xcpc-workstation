@@ -45,7 +45,7 @@ function slugify(text: string): string {
     .slice(0, 48);
 }
 
-const INPUT_BASE = "h-8 px-2.5 rounded-md border bg-card text-[13px] placeholder:text-muted-foreground focus:ring-1 focus:ring-inset focus:ring-ring transition-colors";
+const INPUT_BASE = "h-8 px-2.5 rounded-md border border-border bg-muted focus:border-input text-[13px] placeholder:text-muted-foreground focus:ring-1 focus:ring-inset focus:ring-ring transition-colors";
 
 function Field(props: {
   label: string;
@@ -608,7 +608,7 @@ function AddToContest(props: { problemId: string }) {
                     >
                       <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
                         <Icon name="check" size="sm" tone="primary" />
-                        <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-primary">
+                        <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-ring">
                           {t("dialogs.addToContest.added")}
                         </Text>
                       </View>
@@ -644,7 +644,7 @@ function AddToContest(props: { problemId: string }) {
         }}
       >
         <Icon name="plus" size="md" tone="primary" />
-        <Text style={{ fontSize: FONT_SIZE.body }} class="text-primary">
+        <Text style={{ fontSize: FONT_SIZE.body }} class="text-ring">
           {t("contests.newContest")}
         </Text>
       </View>
@@ -957,14 +957,12 @@ function BatchTags(props: { open: boolean; problemIds: readonly string[] }) {
                   mode() === "remove"
                     ? "bg-destructive/15 border border-destructive/40"
                     : mode() === "add"
-                      ? "bg-primary/15 border border-primary/50"
+                      ? "bg-accent border border-ring"
                       : "bg-muted border border-border hover:bg-accent";
                 const textCls = () =>
                   mode() === "remove"
                     ? "text-destructive"
-                    : mode() === "add"
-                      ? "text-primary"
-                      : "text-foreground";
+                    : "text-foreground";
                 const badge = () =>
                   mode() === "remove"
                     ? `− ${t("dialogs.batchTags.stateRemove")}`
@@ -1347,7 +1345,7 @@ function BatchAddToContest(props: { problemIds: readonly string[] }) {
                     >
                       <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
                         <Icon name="check" size="sm" tone="primary" />
-                        <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }} class="text-primary">
+                        <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }} class="text-ring">
                           {t("dialogs.batchAddToContest.addedCount", { count: addedCount() })}
                         </Text>
                       </View>

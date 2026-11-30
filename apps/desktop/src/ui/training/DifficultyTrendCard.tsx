@@ -259,7 +259,7 @@ export function DifficultyTrendCard(props: { points: readonly DifficultyTrendPoi
                       fontWeight: FONT_WEIGHT.semibold,
                       fontVariant: ["tabular-nums"],
                     }}
-                    class="text-primary"
+                    class="text-ring"
                   >
                     {`P90 ${pt().p90}`}
                   </Text>

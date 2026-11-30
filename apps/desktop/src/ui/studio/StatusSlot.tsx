@@ -196,7 +196,7 @@ export function StatusSlot(props: {
                     a().run();
                   }}
                   style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold }}
-                  class={`text-primary ${FOCUS_RING}`}
+                  class={`text-ring ${FOCUS_RING}`}
                 >
                   {a().label}
                 </Text>
@@ -252,7 +252,7 @@ function StatusRow(props: { item: StatusItem; tone: "issue" | "reminder"; onGo: 
               go()();
             }}
             style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, paddingTop: SPACE[2] }}
-            class={`text-primary ${FOCUS_RING}`}
+            class={`text-ring ${FOCUS_RING}`}
           >
             {t("status.go")}
           </Text>

@@ -578,7 +578,7 @@ export function SubmissionsTab(props: {
                               numberOfLines: 1,
                               textOverflow: "ellipsis",
                             }}
-                            class={row().problem_url ? `text-foreground hover:text-primary ${FOCUS_RING}` : "text-foreground"}
+                            class={row().problem_url ? `text-foreground hover:text-ring ${FOCUS_RING}` : "text-foreground"}
                           >
                             {row().problem_title || row().problem_key}
                           </TruncText>
@@ -655,7 +655,7 @@ export function SubmissionsTab(props: {
                                 testID={`submission-open-${row().problem_key}`}
                                 onPress={() => openProblemEditorial(pid())}
                                 style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, borderRadius: RADIUS.xs }}
-                                class={`text-primary hover:opacity-80 ${FOCUS_RING}`}
+                                class={`text-ring hover:opacity-80 ${FOCUS_RING}`}
                               >
                                 {t("training.submissions.open")}
                               </Text>

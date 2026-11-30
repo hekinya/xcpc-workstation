@@ -62,7 +62,7 @@ export function ErrorDisplay(props: {
             <Each of={props.locate ?? []} key={(l, i) => `${i}:${l.label}`}>
               {(l) => (
                 <View onPress={() => l().onPress()} class={FOCUS_RING} style={{ borderRadius: RADIUS.xs }}>
-                  <Text style={{ fontSize: FONT_SIZE.caption, textDecorationLine: "underline" }} class="text-primary">
+                  <Text style={{ fontSize: FONT_SIZE.caption, textDecorationLine: "underline" }} class="text-ring">
                     {l().label}
                   </Text>
                 </View>

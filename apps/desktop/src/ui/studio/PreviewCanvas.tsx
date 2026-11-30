@@ -1381,9 +1381,9 @@ export function PreviewCanvas(props: {
                     transform: `translateX(${left()}px)`,
                     backgroundColor: "#ffffff",
                     borderWidth: 1,
-                    borderColor: dark() ? "rgba(255,255,255,0.09)" : "rgba(0,0,0,0.06)",
+                    borderColor: dark() ? "rgba(0,0,0,0.45)" : "rgba(0,0,0,0.06)",
                     boxShadow: dark()
-                      ? "0 2px 10px rgba(0,0,0,0.38)"
+                      ? "0 4px 18px rgba(0,0,0,0.55)"
                       : "0 2px 8px rgba(0,0,0,0.08)",
                     overflow: "hidden",
                   }}
@@ -1450,7 +1450,7 @@ export function PreviewCanvas(props: {
               backdropFilter: "blur(12px)",
               boxShadow: popoverShadow(),
             }}
-            class="bg-popover border-border"
+            class="bg-popover/85 border-input/80"
           >
             {/* Zoom group */}
             <If when={!hudCompact()}>

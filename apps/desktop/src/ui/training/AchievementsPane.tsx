@@ -130,7 +130,7 @@ function AchievementCard(props: {
                   flexShrink: 0,
                 }}
               >
-                <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold }} class="text-primary">
+                <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold }} class="text-ring">
                   {t("training.progression.achievementNew")}
                 </Text>
               </View>

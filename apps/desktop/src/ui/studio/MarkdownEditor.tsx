@@ -73,13 +73,13 @@ function isInMathOrCodeContext(spans: readonly MarkdownSpanJs[], pos: EditorPosi
   return false;
 }
 
-function decoration(s: MarkdownSpanJs, ink: EditorInk): EditorDecoration | undefined {
+function decoration(s: MarkdownSpanJs, ink: EditorInk, dark: boolean): EditorDecoration | undefined {
   const range = { start: { line: s.startLine, column: s.startColumn }, end: { line: s.endLine, column: s.endColumn } };
   switch (s.kind) {
     case "heading":
       // Keep Regular weight so glyph advances match `<Editor>`'s Regular-400 `Metrics`
       // (bold CJK/Latin glyphs diverge from caret & selection hit-testing).
-      return { range, class: "text-primary" };
+      return { range, class: "text-ring" };
     case "strong":
       return { range, class: "text-foreground underline decoration-muted-foreground/45" };
     case "emphasis":
@@ -87,13 +87,13 @@ function decoration(s: MarkdownSpanJs, ink: EditorInk): EditorDecoration | undef
     case "strikethrough":
       return { range, class: "line-through text-secondary-foreground" };
     case "displayMath":
-      return { range, lineClass: "bg-muted/35" };
+      return { range, lineClass: dark ? "bg-accent/45" : "bg-muted/35" };
     case "mathCommand":
       return { range, class: ink.mathCommand };
     case "code":
       return { range, class: "bg-muted/75 text-foreground" };
     case "codeBlock":
-      return { range, class: "text-secondary-foreground", lineClass: "bg-muted/45" };
+      return { range, class: "text-secondary-foreground", lineClass: dark ? "bg-accent/80" : "bg-muted/45" };
     case "codeKeyword":
       return { range, class: ink.codeKeyword };
     case "codeComment":
@@ -103,10 +103,10 @@ function decoration(s: MarkdownSpanJs, ink: EditorInk): EditorDecoration | undef
     case "codeNumber":
       return { range, class: ink.codeNumber };
     case "link":
-      return { range, class: "text-primary underline" };
+      return { range, class: "text-ring underline" };
     case "url":
     case "markup":
-      return { range, class: "text-muted-foreground/45" };
+      return { range, class: dark ? "text-muted-foreground/80" : "text-muted-foreground/45" };
     default:
       return undefined;
   }
@@ -408,11 +408,12 @@ export function MarkdownEditor(props: {
   // Split static markdown span decorations from caret-driven math delimiter highlights
   // so moving the cursor never rebuilds O(N) decorations for the whole document.
   const baseDecorations = computed<EditorDecoration[]>(() => {
+    const dark = colorScheme() === "dark";
     const ink = editorInk();
     const spans = mdSpans();
     const base: EditorDecoration[] = [];
     for (const s of spans) {
-      const d = decoration(s, ink);
+      const d = decoration(s, ink, dark);
       if (d) base.push(d);
     }
     return base;
@@ -1459,12 +1460,14 @@ export function MarkdownEditor(props: {
           classes={{
             content: "pl-3 pr-5 pt-3",
             gutter: "pl-2.5 pr-2",
-            activeLine: "bg-muted/45",
-            lineNumber: "text-muted-foreground/45",
+            activeLine: colorScheme() === "dark" ? "bg-accent/55" : "bg-muted/45",
+            lineNumber: colorScheme() === "dark" ? "text-muted-foreground/80" : "text-muted-foreground/45",
             activeLineNumber: "text-secondary-foreground",
             caret:
               vimActive() && vimState().mode === "normal"
-                ? "bg-primary/35 border-l-2 border-primary"
+                ? colorScheme() === "dark"
+                  ? "bg-ring/45 border-l-2 border-ring"
+                  : "bg-primary/35 border-l-2 border-primary"
                 : "bg-primary",
           }}
           styles={{
@@ -1562,7 +1565,7 @@ export function MarkdownEditor(props: {
                   fontSize: editorFontSize(),
                   lineHeight: Math.round(editorFontSize() * editorLineHeight()),
                 }}
-                class="text-muted-foreground/40"
+                class={colorScheme() === "dark" ? "text-muted-foreground/75" : "text-muted-foreground/40"}
               >
                 {t("editor.emptyLineHint")}
               </Text>

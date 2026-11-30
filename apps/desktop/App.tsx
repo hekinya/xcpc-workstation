@@ -190,7 +190,6 @@ function BrandReplayOverlay(props: { version: string }) {
 function App() {
   cleanup(flushPrefs);
   const appVersion = formatAppVersion(readAboutInfo());
-  void hydrateAppearancePrefs();
 
   // Mounted synchronously on first use (no 1-frame blank flash), then kept mounted.
   const inStudio = computed(() => studio() !== undefined);
@@ -625,9 +624,9 @@ function loadExtraEditorFonts(): void {
   }
 }
 
-// Register bundled UI fonts (Inter + JetBrains Mono Regular/SemiBold) before mounting
-// the root component so the very first frame renders with zero font-swap flash or shift.
-void registerBundledUiFonts().finally(() => {
+// Register bundled UI fonts and hydrate persisted appearance preferences before mounting
+// the root component so the very first frame renders with zero font-swap or light/dark flash.
+void Promise.allSettled([registerBundledUiFonts(), hydrateAppearancePrefs()]).finally(() => {
   mount(App);
   loadExtraEditorFonts();
 });

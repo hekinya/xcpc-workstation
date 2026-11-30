@@ -410,7 +410,7 @@ export function CellDiagnosticDrawer(props: {
         style={{ flexDirection: "row", alignItems: "flex-start", gap: SPACE[8], paddingLeft: SPACE[8], borderLeftWidth: 2 }}
         class={toSolution ? "border-primary" : "border-chart-4"}
       >
-        <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, width: 12, flexShrink: 0 }} class={toSolution ? "text-primary" : "text-chart-4"}>
+        <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, width: 12, flexShrink: 0 }} class={toSolution ? "text-ring" : "text-chart-4"}>
           {toSolution ? "→" : "←"}
         </Text>
         <Text style={{ fontSize: FONT_SIZE.caption, fontFamily: MONO, lineHeight: LINE_HEIGHT.body, flex: 1 }} class="text-foreground">

@@ -201,7 +201,7 @@ export function FilterEmpty(props: {
             borderRadius: RADIUS.xs,
           }}
         >
-          <Text style={TYPE.caption} class="text-primary">
+          <Text style={TYPE.caption} class="text-ring">
             {props.clearLabel ?? t("library.filter.clear")}
           </Text>
         </View>

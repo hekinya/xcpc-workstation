@@ -190,7 +190,7 @@ export function ToastHost() {
               >
                 <Text
                   style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }}
-                  class="text-primary"
+                  class="text-ring"
                 >
                   {act().label}
                 </Text>

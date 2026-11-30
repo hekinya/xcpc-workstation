@@ -2,7 +2,7 @@
 // focus-visible ring (§8.3), keycaps, tooltips that name their shortcut, rating badges,
 // the freeze lock and a segmented control with a sliding indicator. All of them on `nsh` views.
 
-import { cleanup, effect, keymap, signal, Text, View, type JSX, type ViewStyle, type TextStyle, type StyleProp } from "nsh";
+import { cleanup, colorScheme, effect, keymap, signal, Text, View, type JSX, type ViewStyle, type TextStyle, type StyleProp } from "nsh";
 import { Tooltip } from "nsh/base";
 import { colorTransition, indicatorTransition, opacityTransition, pressActiveStyle, pressTransition } from "./tokens";
 import { cardShadow, popoverShadow, tierColor, tierSoft, windowActive } from "./theme";
@@ -22,7 +22,7 @@ export function keyLabel(keystroke: string): string {
 }
 
 /** A keycap. */
-export function Kbd(props: { keys: string; faint?: boolean }) {
+export function Kbd(props: { keys: string; faint?: boolean; onPopover?: boolean }) {
   return (
     <View
       style={{
@@ -33,7 +33,7 @@ export function Kbd(props: { keys: string; faint?: boolean }) {
         borderWidth: 1,
         justifyContent: "center",
       }}
-      class={props.faint ? "border-border" : "border-border bg-muted"}
+      class={props.faint ? "border-border" : props.onPopover ? "border-border bg-accent" : "border-border bg-muted"}
     >
       <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
         {keyLabel(props.keys)}
@@ -64,7 +64,7 @@ export function tip(label: string, keys?: string, side?: TooltipSide): JSX.Eleme
       <Text style={{ fontSize: FONT_SIZE.caption }} class="text-foreground">
         {label}
       </Text>
-      {keys && <Kbd keys={keys} />}
+      {keys && <Kbd keys={keys} onPopover />}
     </Tooltip>
   );
 }
@@ -481,8 +481,9 @@ export function Segmented<T extends string>(props: {
           alignItems: "stretch",
           opacity: props.disabled ? 0.5 : 1,
         };
+  const dark = () => colorScheme() === "dark";
   return (
-    <View style={trackStyle()} class={props.underline ? undefined : "bg-muted border-border"}>
+    <View style={trackStyle()} class={props.underline ? undefined : dark() ? "bg-background border-border" : "bg-muted border-border"}>
       <View
         style={{
           position: "absolute",
@@ -493,7 +494,15 @@ export function Segmented<T extends string>(props: {
           transform: `translateX(${index() * w}px)`,
           ...indicatorTransition(),
         }}
-        class={props.underline ? (windowActive() ? "bg-primary" : "bg-muted-foreground") : "bg-card"}
+        class={
+          props.underline
+            ? windowActive()
+              ? "bg-primary"
+              : "bg-muted-foreground"
+            : dark()
+              ? "bg-accent border border-border"
+              : "bg-card"
+        }
       />
       <Each of={props.items} key={(i) => i.value}>
         {(item) => {
@@ -513,7 +522,9 @@ export function Segmented<T extends string>(props: {
                     ? FOCUS_RING
                     : props.underline
                       ? `hover:bg-muted/60 active:bg-accent/60 rounded-[6px] ${FOCUS_RING}`
-                      : `hover:bg-background/60 active:bg-accent/60 rounded-[6px] ${FOCUS_RING}`
+                      : dark()
+                        ? `hover:bg-muted/80 active:bg-accent/70 rounded-[6px] ${FOCUS_RING}`
+                        : `hover:bg-background/60 active:bg-accent/60 rounded-[6px] ${FOCUS_RING}`
               }
               style={{
                 width: w,
