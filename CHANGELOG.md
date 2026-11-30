@@ -2,6 +2,27 @@
 
 所有值得注意的变更都会记录在本文件中。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.8.0-beta.3] - 2026-11-30
+
+Phase 8 第三个测试版：落地**多 OJ 原生难度体系、桌面端 WebView 网页登录代理与题面/样例拉取**，完成**训练成长语义与交互收敛（Phase 8E-UI）**，并将第三方 OJ 数据源插件（洛谷 / 牛客 / QOJ）拆分为独立仓库接入默认插件索引。
+
+### 新增功能
+
+- **多 OJ 原生难度、WebView 网页登录与题面拉取（`xcpc-domain`、`xcpc-plugin`、`xcpc-sync`、`apps/desktop`）**：
+  - `oj_source` 插件支持声明原生难度档位与色标（`[difficulty]` / `[rating]`）、`[oj.web_login]` 桌面端 WebView 网页登录代理、`[oj].short_name` 与题面/样例拉取；`[[source]]` 新增原生 `difficulty` 字段，导入外部题面时自动改写相对链接且不再覆写顶层 `rating`。
+  - 洛谷（`xcpc-plugin-luogu`）、牛客竞赛（`xcpc-plugin-nowcoder`）、QOJ（`xcpc-plugin-qoj`）拆分为独立仓库并收录至 `xcpc-plugins/registry.toml`，支持在「设置 → 插件 → 添加 OJ…」一键安装。
+- **训练成长模型与引导收敛（Phase 8E-UI）**：
+  - 统一技能树点亮/熟练口径（推理与自评全局一致），`training/skill-states.toml` 记录 `[marked_at]` 时间戳；新增整域标为熟练（`xcpc training domain-set` 及桌面端域菜单「把本领域标为熟练」）；成长成就 `min_rating` 改按 `effective_priority` 跨平台判定。
+  - 桌面端收敛训练总览（合并「难度」卡片、单模式「过去一年」热力图、无数据 KPI 显示 `—`）、单行提交筛选栏（移除手动改权弹窗）、新建工作区双入口（「刷题训练」/「出题与排版」）、共享 OJ 账号绑定卡片与自动同步 Toast（登录失效附「登录」快捷操作）。
+  - 同步更新中英双语产品与插件开发文档。
+
+### 修复
+
+- **Linux WebView 网页登录白屏（`flake.nix`、`apps/desktop`）**：
+  - 补齐 `glib-networking`（`GIO_EXTRA_MODULES`）修复 WebKitGTK TLS 请求失败，用 `injectJavaScript()` + `window.nsh.postMessage()` 替代 Linux 不支持的 `WebViewRef.evaluate()`，放行 `challenges.cloudflare.com` 并提供加载失败内联重试。
+- **窄屏布局与图表细节（`apps/desktop`）**：
+  - 修复 960px 窄屏技能树抽屉覆盖缩放栏、Rating 曲线左侧色条溢出，以及 macOS aarch64 更新归档命名对齐 `nsh/updater`。
+
 ## [0.8.0-beta.2] - 2026-11-30
 
 Phase 8 第二个测试版：引入**三层题单体系**与**统一 0–100 熟练度模型**，完成「成长」工作区与技能树自动布局打磨（Phase 8C / 8D），新增自定义 Checker 自测用例菜单入口，并全面修复桌面端深色模式与多处交互细节。
