@@ -234,10 +234,22 @@ export function PageLoading(props: { active: boolean; size?: number; style?: Sty
   );
 }
 
-/** A flat titled group (Phase 8E-Craft D-1 & D-8): `strong` heading, optional description, no outer card frame. */
-export function Section(props: { title: string; description?: string; trailing?: JSX.Element; children?: JSX.Element; style?: StyleProp<ViewStyle> }) {
+/** A flat titled group (Phase 8E-Craft D-1 & D-8): `strong` heading, optional description, no outer card frame.
+ *  Uses whitespace (`gap: SPACE[16]`) rather than row dividers by default; pass `divided` only for dense lists. */
+export function Section(props: {
+  title: string;
+  description?: string;
+  trailing?: JSX.Element;
+  divided?: boolean;
+  separated?: boolean;
+  children?: JSX.Element;
+  style?: StyleProp<ViewStyle>;
+}) {
   return (
-    <View style={[{ gap: SPACE[8] }, props.style]}>
+    <View
+      class={props.separated ? "border-t border-border" : undefined}
+      style={[{ gap: SPACE[16], paddingTop: props.separated ? SPACE[24] : undefined }, props.style]}
+    >
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: SPACE[8] }}>
         <View style={{ flex: 1, gap: SPACE[2] }}>
           <Text style={TYPE.strong} class="text-foreground">
@@ -251,30 +263,38 @@ export function Section(props: { title: string; description?: string; trailing?:
         </View>
         {props.trailing}
       </View>
-      <View>{props.children}</View>
+      <View style={{ gap: props.divided ? SPACE[0] : SPACE[16] }}>{props.children}</View>
     </View>
   );
 }
 
-/** A flat row inside a `Section`: content on the left, an action on the right, separated by `1px --border-subtle`. */
-export function SectionRow(props: { children?: JSX.Element; trailing?: JSX.Element; first?: boolean; style?: StyleProp<ViewStyle> }) {
+/** A flat row inside a `Section`: content on the left, an action on the right.
+ *  Borderless by default (spaced by parent `gap`); pass `divided` only for dense lists that need a hairline. */
+export function SectionRow(props: {
+  children?: JSX.Element;
+  trailing?: JSX.Element;
+  first?: boolean;
+  divided?: boolean;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const showBorder = () => Boolean(props.divided) && !props.first;
   return (
     <View
       style={[
         {
-          minHeight: TOOLBAR,
+          minHeight: props.divided ? TOOLBAR : CONTROL.lg,
           paddingLeft: SPACE[0],
           paddingRight: SPACE[0],
-          paddingTop: SPACE[12],
-          paddingBottom: SPACE[12],
+          paddingTop: props.divided ? SPACE[12] : SPACE[2],
+          paddingBottom: props.divided ? SPACE[12] : SPACE[2],
           flexDirection: "row",
           alignItems: "center",
           gap: SPACE[12],
-          borderTopWidth: props.first ? 0 : 1,
+          borderTopWidth: showBorder() ? 1 : 0,
         },
         props.style,
       ]}
-      class="border-border"
+      class={showBorder() ? "border-border" : undefined}
     >
       <View style={{ flex: 1, minWidth: 0 }}>{props.children}</View>
       {props.trailing}

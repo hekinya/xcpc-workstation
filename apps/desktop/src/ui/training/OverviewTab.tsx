@@ -1,7 +1,8 @@
-// Training space View 1: Overview dashboard (Phase 8E-Craft D-1, D-5, D-6, D-11).
-// Flat sections separated by 1px --border-subtle rules (no nested cards):
-// KPI band with vertical dividers & muted zero values, "Next Problem" strip,
-// rolling 12-month heatmap, Rating trajectory, and Difficulty & Tags with scoped time-range Segmented.
+// Training space View 1: Overview dashboard (Phase 8E-Craft).
+// Flat whitespace-separated sections (no nested cards, no redundant dividers):
+// two-row KPI band (core 3 metrics on row 1, adaptive OJ Rating grid on row 2),
+// "Next Problem" strip, rolling 12-month heatmap, Rating trajectory,
+// and Difficulty & Tags with scoped time-range Segmented.
 
 import { colorScheme, computed, Scroll, Text, View } from "nsh";
 import { Preview } from "xcpc-workstation/native";
@@ -33,20 +34,16 @@ function OverviewMetricCell(props: {
   dotColor?: string;
   muted?: boolean;
   sub?: string;
-  first?: boolean;
+  minWidth?: number;
   testID?: string;
 }) {
   return (
     <View
       testID={props.testID}
-      class={props.first ? undefined : "border-border"}
       style={{
-        flex: 1,
-        minWidth: 112,
+        minWidth: props.minWidth ?? 72,
+        flexShrink: 0,
         gap: SPACE[4],
-        borderLeftWidth: props.first ? 0 : 1,
-        paddingLeft: props.first ? SPACE[0] : SPACE[20],
-        paddingRight: SPACE[16],
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
@@ -141,7 +138,7 @@ export function OverviewTab(props: {
       style={{ flex: 1, minHeight: 0 }}
       contentStyle={{ alignItems: "center", padding: SPACE[20], paddingBottom: SPACE[32] }}
     >
-      <View style={{ width: "100%", maxWidth: 1120, gap: SPACE[20] }}>
+      <View style={{ width: "100%", maxWidth: 1120, gap: SPACE[32] }}>
       <If
         when={hasAnyData()}
         else={
@@ -152,22 +149,24 @@ export function OverviewTab(props: {
           />
         }
       >
-        {/* Flat Overview Band: OJ Ratings (primary text + 6pt tier dot) + Solved / Streak / Today */}
+        {/* Overview KPI Band: <= 3 OJs uses one balanced left/right split row; >= 4 OJs wraps cleanly to 2 rows */}
         <If when={d()}>
           {(cur) => {
             const hasAccounts = () => cur().accounts.length > 0;
-            return (
+            const splitTwoRows = () => cur().accounts.length > 3;
+            const renderAccounts = () => (
               <View
-                testID="training-overview-band"
+                testID="training-overview-accounts"
                 style={{
                   flexDirection: "row",
                   flexWrap: "wrap",
-                  alignItems: "stretch",
+                  alignItems: "flex-start",
+                  columnGap: SPACE[32],
                   rowGap: SPACE[16],
                 }}
               >
                 <Each of={cur().accounts} key={(a) => a.platform}>
-                  {(acc, idx) => {
+                  {(acc) => {
                     const curRating = () => {
                       const r = acc().rating;
                       return r != null && r > 0 ? r : null;
@@ -216,18 +215,28 @@ export function OverviewTab(props: {
                         dotColor={dotColor()}
                         muted={isMuted()}
                         sub={displaySub()}
-                        first={idx() === 0}
+                        minWidth={84}
                       />
                     );
                   }}
                 </Each>
+              </View>
+            );
+            const renderCoreMetrics = () => (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "flex-start",
+                  gap: SPACE[32],
+                  flexShrink: 0,
+                }}
+              >
                 <OverviewMetricCell
                   testID="training-kpi-window"
                   label={zhEn("过题", "Solved")}
                   value={String(cur().kpi.window_ac)}
                   muted={cur().kpi.window_ac === 0}
                   sub={t("training.kpi.subsCount", { count: cur().kpi.window_submissions })}
-                  first={!hasAccounts()}
                 />
                 <OverviewMetricCell
                   testID="training-kpi-streak"
@@ -245,10 +254,30 @@ export function OverviewTab(props: {
                 />
               </View>
             );
+            return (
+              <View
+                testID="training-overview-band"
+                style={
+                  splitTwoRows()
+                    ? { flexDirection: "column", gap: SPACE[20] }
+                    : {
+                        flexDirection: "row",
+                        flexWrap: "wrap",
+                        alignItems: "flex-start",
+                        justifyContent: hasAccounts() ? "space-between" : "flex-start",
+                        columnGap: SPACE[32],
+                        rowGap: SPACE[20],
+                      }
+                }
+              >
+                <If when={hasAccounts()}>{renderAccounts()}</If>
+                {renderCoreMetrics()}
+              </View>
+            );
           }}
         </If>
 
-        {/* Flat Next-Problem strip (D-11: only actionable "Next Problem" stays on Overview) */}
+        {/* Flat Next-Problem strip (only actionable "Next Problem" stays on Overview) */}
         <If when={props.progression}>
           {(prog) => {
             const nextProblem = () => prog().recommended_problems[0];
@@ -259,10 +288,7 @@ export function OverviewTab(props: {
             return (
               <View
                 testID="training-progression-strip"
-                class="border-border"
                 style={{
-                  borderTopWidth: 1,
-                  paddingTop: SPACE[12],
                   flexDirection: "row",
                   alignItems: "center",
                   gap: SPACE[8],
@@ -329,7 +355,7 @@ export function OverviewTab(props: {
         {/* Rolling 12-month heatmap (chapter divider separates top summary from timeline analytics) */}
         <If when={d()}>
           {(cur) => (
-            <View class="border-border" style={{ borderTopWidth: 1, paddingTop: SPACE[20] }}>
+            <View class="border-t border-border" style={{ paddingTop: SPACE[24] }}>
               <HeatmapCard cells={cur().heatmap} />
             </View>
           )}
@@ -337,15 +363,13 @@ export function OverviewTab(props: {
 
         {/* Rating curve (flat section, only when rating history exists; unaffected by time-range filter) */}
         <If when={d() && hasRatingHistory()}>
-          <View class="border-border" style={{ borderTopWidth: 1, paddingTop: SPACE[20] }}>
-            <RatingChartCard series={d()!.rating_series} />
-          </View>
+          <RatingChartCard series={d()!.rating_series} />
         </If>
 
-        {/* Difficulty & Tags flat section with scoped time-range Segmented size="sm" (D-11) */}
+        {/* Difficulty & Tags flat section (chapter divider marks start of time-window-scoped breakdown) */}
         <If when={d()}>
           {(cur) => (
-            <View class="border-border" style={{ borderTopWidth: 1, paddingTop: SPACE[20], gap: SPACE[16] }}>
+            <View class="border-t border-border" style={{ paddingTop: SPACE[24], gap: SPACE[16] }}>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: SPACE[8] }}>
                 <Text style={TYPE.strong} class="text-foreground">
                   {zhEn("难度与标签", "Difficulty & Tags")}

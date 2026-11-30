@@ -688,14 +688,8 @@ function OjAccountRow(props: {
   return (
     <View
       style={{
-        paddingTop: SPACE[12],
-        paddingBottom: SPACE[12],
-        paddingLeft: SPACE[0],
-        paddingRight: SPACE[0],
         gap: SPACE[8],
-        borderTopWidth: props.first ? 0 : 1,
       }}
-      class="border-border"
     >
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: SPACE[12] }}>
         <View
@@ -1335,7 +1329,7 @@ export function OjAccountsCard(props: OjAccountsCardProps) {
   const isSettings = () => props.mode === "settings";
 
   return (
-    <View>
+    <View style={{ gap: isSettings() ? SPACE[20] : SPACE[16] }}>
       <Each
         of={resolvedPlugins()}
         key={(p) => `${p.id}:${p.origin}:${Boolean(p.pendingTrust)}`}
@@ -1366,15 +1360,9 @@ export function OjAccountsCard(props: OjAccountsCardProps) {
       {/* C-1: "添加 OJ…" picker row at the bottom of the OJ list */}
       <View
         style={{
-          paddingTop: SPACE[8],
-          paddingBottom: isSettings() ? SPACE[8] : SPACE[0],
-          paddingLeft: SPACE[0],
-          paddingRight: SPACE[0],
-          borderTopWidth: resolvedPlugins().length > 0 ? 1 : 0,
           flexDirection: "row",
           alignItems: "center",
         }}
-        class="border-border"
       >
         <AddOjPicker
           installedIds={resolvedPlugins().map((p) => p.id)}

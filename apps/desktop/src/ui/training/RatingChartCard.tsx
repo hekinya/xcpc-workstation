@@ -1,6 +1,6 @@
-// Platform Rating trajectory chart on NSH <Canvas> (Phase 8E-Craft D-1, D-5, D-11):
-// Flat section (no card frame), solid brand-primary curve, 3pt vertical tier color strip
-// along the Y-axis, last-point dot by default, and hover/pin contest readout in the header.
+// Platform Rating trajectory chart on NSH <Canvas> (Phase 8E-Craft):
+// Flat section (no card frame), per-segment tier-colored curve using restrained low-saturation
+// tier hues, last-point tier dot by default, and hover/pin contest readout in the header.
 
 import { Canvas, colorScheme, computed, effect, signal, Text, View } from "nsh";
 import { t } from "../i18n";
@@ -21,7 +21,6 @@ import {
 
 import { FONT_SIZE, FONT_WEIGHT, SPACE, TYPE } from "../tokens";
 
-const TIER_THRESHOLDS = [1200, 1400, 1600, 1900, 2100, 2400] as const;
 function formatUnixDateShort(sec: number): string {
   const d = new Date(sec * 1000);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -77,20 +76,6 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
     }
     return token("primary");
   };
-
-  const activeThresholds = computed<number[]>(() => {
-    const spec = activeRatingSpec();
-    if (spec && spec.tiers.length > 0) {
-      return [...spec.tiers]
-        .map((t) => t.min)
-        .filter((v) => v > 0)
-        .sort((a, b) => a - b);
-    }
-    if (activePlatformKey() === "codeforces") {
-      return [...TIER_THRESHOLDS];
-    }
-    return [];
-  });
 
   const points = computed<readonly RatingPoint[]>(() => activeSeries()?.points ?? []);
 
@@ -260,7 +245,6 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
             const borderCol = token("border");
             const mutedText = token("muted-foreground");
             const cardBg = token("card");
-            const brandPrimary = token("primary");
 
             cx.clearRect(0, 0, size.width, size.height);
 
@@ -278,47 +262,27 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
               cx.moveTo(PAD_L, y);
               cx.lineTo(PAD_L + plotW, y);
               cx.stroke();
-              cx.fillText(String(v), PAD_L - 10, y);
+              cx.fillText(String(v), PAD_L - 8, y);
             }
 
-            // 3pt vertical tier color strip along the Y-axis (D-5 & design-system §3.4)
-            const thresholds = activeThresholds();
-            if (thresholds.length > 0) {
-              const edges: number[] = [minY];
-              for (const th of thresholds) {
-                if (th > minY && th < maxY) edges.push(th);
-              }
-              edges.push(maxY);
-              const stripX = PAD_L - 5;
-              const stripW = 3;
-              for (let i = 0; i < edges.length - 1; i++) {
-                const lo = edges[i];
-                const hi = edges[i + 1];
-                const yTop = yOfRating(hi, minY, maxY);
-                const yBot = yOfRating(lo, minY, maxY);
-                if (yBot - yTop > 0.5) {
-                  cx.fillStyle = colorForRating((lo + hi) / 2);
-                  cx.fillRect(stripX, yTop, stripW, yBot - yTop);
-                }
-              }
-            }
-
-            // Brand-primary single-color rating curve (D-5)
+            // Per-segment tier-colored rating curve (restrained low-saturation tier palette)
             if (pts.length > 0) {
-              cx.strokeStyle = brandPrimary;
               cx.lineWidth = 2;
               cx.lineJoin = "round";
               cx.lineCap = "round";
-              cx.beginPath();
-              for (let i = 0; i < pts.length; i++) {
-                const x = xOfIndex(i, pts.length, size.width);
-                const y = yOfRating(pts[i].rating_after, minY, maxY);
-                if (i === 0) cx.moveTo(x, y);
-                else cx.lineTo(x, y);
+              for (let i = 1; i < pts.length; i++) {
+                const x0 = xOfIndex(i - 1, pts.length, size.width);
+                const y0 = yOfRating(pts[i - 1].rating_after, minY, maxY);
+                const x1 = xOfIndex(i, pts.length, size.width);
+                const y1 = yOfRating(pts[i].rating_after, minY, maxY);
+                cx.strokeStyle = colorForRating(pts[i].rating_after);
+                cx.beginPath();
+                cx.moveTo(x0, y0);
+                cx.lineTo(x1, y1);
+                cx.stroke();
               }
-              cx.stroke();
 
-              // Default: mark last point; on hover/pin: vertical hairline + highlighted point (D-11)
+              // Default: mark last point; on hover/pin: vertical hairline + highlighted tier-colored point
               const sel = inspectedIndex();
               const dotIdx = sel !== undefined && sel < pts.length ? sel : pts.length - 1;
               const p = pts[dotIdx];
@@ -334,7 +298,7 @@ export function RatingChartCard(props: { series: readonly PlatformRatingSeries[]
                 cx.stroke();
               }
 
-              cx.fillStyle = brandPrimary;
+              cx.fillStyle = colorForRating(p.rating_after);
               cx.beginPath();
               cx.arc(dx, dy, sel !== undefined ? 4.5 : 3.5, 0, Math.PI * 2);
               cx.fill();

@@ -144,15 +144,17 @@ export function applyThemeOverrides(overrides: {
 export const TIERS = ["newbie", "pupil", "specialist", "expert", "candidate_master", "master", "grandmaster", "unrated"] as const;
 export type Tier = (typeof TIERS)[number];
 
+// Restrained HSL tier palette aligned with `readableNativeColor`:
+// light S <= 0.56 & L in [0.34, 0.46]; dark S <= 0.62 & L in [0.62, 0.74].
 const TIER_TEXT: Record<Tier, [light: string, dark: string]> = {
   newbie: ["#52525B", "#A1A1AA"],
-  pupil: ["#15803D", "#4ADE80"],
-  specialist: ["#0E7490", "#22D3EE"],
-  expert: ["#1D4ED8", "#60A5FA"],
-  candidate_master: ["#7E22CE", "#C084FC"],
-  master: ["#C2410C", "#FB923C"],
-  grandmaster: ["#B91C1C", "#F87171"],
-  unrated: ["#71717A", "#71717A"],
+  pupil: ["#26874A", "#62DA8E"],
+  specialist: ["#267287", "#62CADA"],
+  expert: ["#3456B7", "#7AA8E0"],
+  candidate_master: ["#7A34B7", "#BD94E6"],
+  master: ["#A14F2D", "#DA9862"],
+  grandmaster: ["#A62F2F", "#E38686"],
+  unrated: ["#71717A", "#9A9AA2"],
 };
 
 /** The tier's text color in the appearance shown. */

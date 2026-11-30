@@ -161,23 +161,85 @@ export function hexToSoftBg(hex: string | null | undefined, dark: boolean): stri
 }
 
 /**
- * Adjusts very dark native hex colors (e.g. Luogu black `#0e1d69`) in dark mode so badge text
- * remains legible on dark surfaces without altering light mode.
+ * Converges raw OJ native hex colors into a restrained, precision HSL palette so dots, labels,
+ * and rating curves share consistent saturation and legibility without neon primaries (`#FF0000`,
+ * `#00FF00`, `#0000FF`) or unreadable dark inks (`#0e1d69`):
+ * - Light mode: saturation capped at `<= 0.56`, lightness clamped to `[0.34, 0.46]`.
+ * - Dark mode: saturation capped at `<= 0.62`, lightness clamped to `[0.62, 0.74]`.
  */
 export function readableNativeColor(hex: string, dark: boolean): string {
-  if (!dark) return hex;
   const clean = hex.trim().replace(/^#/, "");
-  if (clean.length !== 6 || !/^[0-9a-fA-F]{6}$/.test(clean)) return hex;
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  // Relative perceived luminance (0..255).
-  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-  if (lum >= 85) return hex;
-  // Lift very dark colors (like Luogu #0e1d69) toward a legible bright tint in dark mode.
-  const mix = (c: number) => Math.min(255, Math.round(c + (255 - c) * 0.55));
-  const toHex = (c: number) => c.toString(16).padStart(2, "0");
-  return `#${toHex(mix(r))}${toHex(mix(g))}${toHex(mix(b))}`;
+  let r: number;
+  let g: number;
+  let b: number;
+  if (clean.length === 3 && /^[0-9a-fA-F]{3}$/.test(clean)) {
+    r = parseInt(clean[0] + clean[0], 16);
+    g = parseInt(clean[1] + clean[1], 16);
+    b = parseInt(clean[2] + clean[2], 16);
+  } else if (clean.length === 6 && /^[0-9a-fA-F]{6}$/.test(clean)) {
+    r = parseInt(clean.slice(0, 2), 16);
+    g = parseInt(clean.slice(2, 4), 16);
+    b = parseInt(clean.slice(4, 6), 16);
+  } else {
+    return hex;
+  }
+
+  // RGB (0..255) -> HSL (h in [0, 360), s & l in [0, 1])
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const d = max - min;
+  const l = (max + min) / 2;
+  let h = 0;
+  let s = 0;
+  if (d !== 0) {
+    s = d / (1 - Math.abs(2 * l - 1));
+    if (max === rn) {
+      h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60;
+    } else if (max === gn) {
+      h = ((bn - rn) / d + 2) * 60;
+    } else {
+      h = ((rn - gn) / d + 4) * 60;
+    }
+  }
+
+  const s2 = dark ? Math.min(s, 0.62) : Math.min(s, 0.56);
+  const l2 = dark ? Math.min(0.74, Math.max(0.62, l)) : Math.min(0.46, Math.max(0.34, l));
+
+  // HSL -> RGB
+  const c = (1 - Math.abs(2 * l2 - 1)) * s2;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l2 - c / 2;
+  let r1 = 0;
+  let g1 = 0;
+  let b1 = 0;
+  if (h < 60) {
+    r1 = c;
+    g1 = x;
+  } else if (h < 120) {
+    r1 = x;
+    g1 = c;
+  } else if (h < 180) {
+    g1 = c;
+    b1 = x;
+  } else if (h < 240) {
+    g1 = x;
+    b1 = c;
+  } else if (h < 300) {
+    r1 = x;
+    b1 = c;
+  } else {
+    r1 = c;
+    b1 = x;
+  }
+
+  const toHex = (v: number) =>
+    Math.max(0, Math.min(255, Math.round((v + m) * 255)))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${toHex(r1)}${toHex(g1)}${toHex(b1)}`;
 }
 
 /**

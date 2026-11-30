@@ -1,295 +1,266 @@
-// Modal for creating a new workspace (Phase 8E-UI C-5):
-// Step 1 ("intent"): two large cards — "刷题训练" (directly pick folder -> empty workspace
-//   with default template -> land in Training empty state) and "出题与排版" (step 2).
-// Step 2 ("authoring"): choose default publishing template (XCPC `olymp-classic` or
-//   OI `cnoi-classic`) and initialize from built-in example or empty workspace -> land in Library.
+// Compact single-page modal for creating a new workspace (Phase 8E-Craft R2):
+// - Top: Segmented intent switcher ("刷题训练 | 出题与排版") + one-line description.
+// - Middle: Location picker + workspace name input + conditional statement layout pills
+//   (`olymp-classic` / `cnoi-classic` / `minimal`) when authoring is selected.
+// - Bottom: Cancel (outline) + Create Workspace (primary).
 
-import { colorScheme, effect, signal, Text, View } from "nsh";
-import { t, type MessageKey } from "./i18n";
-import { Icon, type IconName } from "./Icon";
-import { FOCUS_RING, IconBtn, tip } from "./kit";
+import { colorScheme, computed, effect, signal, Text, View } from "nsh";
+import { Input } from "nsh/base";
+import { t } from "./i18n";
+import { Btn, FieldLabel, FOCUS_RING, IconBtn, Segmented, tip, TruncText } from "./kit";
+import { abbreviateHome } from "./logic";
 import { Modal } from "./Modal";
-import { newWorkspace, openExampleWorkspace } from "./store";
-import { colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, inner, LINE_HEIGHT, RADIUS, SPACE } from "./tokens";
+import { goSpace, info, openRecent, preview, refresh } from "./store";
+import { MONO } from "./theme";
+import { colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE } from "./tokens";
 import { zhEn } from "./training/locale";
 
-const STEP_CONTENT_HEIGHT = 240;
+type WorkspaceIntent = "training" | "authoring";
+type DefaultTemplate = "olymp-classic" | "cnoi-classic" | "minimal";
 
-type DefaultTemplate = "olymp-classic" | "cnoi-classic";
-type ModalStep = "intent" | "authoring";
-
-interface TemplateChoice {
-  readonly id: DefaultTemplate;
-  readonly labelKey: MessageKey;
-  readonly sub: string;
-}
-
-const TEMPLATES: readonly TemplateChoice[] = [
-  { id: "olymp-classic", labelKey: "newWorkspace.tpl.olympClassic", sub: "olymp-classic" },
-  { id: "cnoi-classic", labelKey: "newWorkspace.tpl.cnoiClassic", sub: "cnoi-classic" },
+const TEMPLATE_ITEMS: readonly { value: DefaultTemplate; label: string; testID: string }[] = [
+  { value: "olymp-classic", label: "olymp-classic", testID: "new-workspace-tpl-olymp-classic" },
+  { value: "cnoi-classic", label: "cnoi-classic", testID: "new-workspace-tpl-cnoi-classic" },
+  { value: "minimal", label: "minimal", testID: "new-workspace-tpl-minimal" },
 ];
-
-interface ChoiceOption {
-  readonly id: "template" | "empty";
-  readonly testID: string;
-  readonly icon: IconName;
-  readonly titleKey: MessageKey;
-  readonly descriptionKey: MessageKey;
-  readonly run: () => void;
-}
 
 export function NewWorkspaceModal(props: { open: boolean; onClose: () => void }) {
   const dark = () => colorScheme() === "dark";
-  const step = signal<ModalStep>("intent");
+  const intent = signal<WorkspaceIntent>("training");
+  const parentDir = signal("");
+  const workspaceName = signal("");
   const selectedTemplate = signal<DefaultTemplate>("olymp-classic");
+  const creating = signal(false);
+  const err = signal<string | undefined>(undefined);
 
   effect(() => {
     if (props.open) {
-      step.set("intent");
+      intent.set("training");
+      parentDir.set("");
+      workspaceName.set("");
+      selectedTemplate.set("olymp-classic");
+      creating.set(false);
+      err.set(undefined);
     }
   });
 
-  const options: readonly ChoiceOption[] = [
+  const intentItems = computed(() => [
     {
-      id: "template",
-      testID: "new-workspace-template",
-      icon: "fileText",
-      titleKey: "newWorkspace.fromExample.title",
-      descriptionKey: "newWorkspace.fromExample.desc",
-      run: () => {
-        const tpl = selectedTemplate();
-        props.onClose();
-        void openExampleWorkspace(tpl);
-      },
+      value: "training" as const,
+      label: zhEn("刷题训练", "Practice & Training"),
+      testID: "new-workspace-intent-training",
     },
     {
-      id: "empty",
-      testID: "new-workspace-empty",
-      icon: "folderPlus",
-      titleKey: "newWorkspace.empty.title",
-      descriptionKey: "newWorkspace.empty.desc",
-      run: () => {
-        const tpl = selectedTemplate();
-        props.onClose();
-        void newWorkspace(tpl, { initialSpace: "problems" });
-      },
+      value: "authoring" as const,
+      label: zhEn("出题与排版", "Problem Authoring"),
+      testID: "new-workspace-intent-authoring",
     },
-  ];
+  ]);
 
-  const startTrainingWorkspace = () => {
-    props.onClose();
-    void newWorkspace(undefined, { initialSpace: "training" });
+  const intentHint = () =>
+    intent() === "training"
+      ? zhEn(
+          "绑定 OJ 账号同步提交，追踪技能树与刷题进度。",
+          "Connect OJ accounts to sync submissions and track your skill tree.",
+        )
+      : zhEn(
+          "撰写题面与题解、组卷排版并导出 PDF 或数据包。",
+          "Write statements and editorials, compose contests, and export PDFs.",
+        );
+
+  const canSubmit = () => parentDir().trim().length > 0 && !creating();
+
+  const pickLocation = async () => {
+    err.set(undefined);
+    const picked = await preview.pickFolder({
+      title: t("dialog.pickFolder.title"),
+      buttonLabel: t("dialog.pickFolder.button"),
+    });
+    if (picked.cancelled) return;
+    if (picked.error) {
+      err.set(picked.error);
+      return;
+    }
+    if (picked.path) {
+      parentDir.set(picked.path);
+    }
+  };
+
+  const submit = () => {
+    if (!canSubmit()) return;
+    const base = parentDir().trim();
+    const rawName = workspaceName().trim();
+    if (rawName && (rawName.includes("/") || rawName.includes("\\") || rawName === "." || rawName === "..")) {
+      err.set(zhEn("工作区名称不能包含路径分隔符", "Workspace name cannot contain path separators"));
+      return;
+    }
+    const sep = base.includes("\\") && !base.includes("/") ? "\\" : "/";
+    const trimmedBase = base.replace(/[\\/]+$/, "") || base;
+    const targetPath = rawName ? `${trimmedBase}${sep}${rawName}` : base;
+    const template = intent() === "authoring" ? selectedTemplate() : null;
+    const targetSpace = intent() === "training" ? "training" : "problems";
+
+    creating.set(true);
+    err.set(undefined);
+    try {
+      const res = preview.initWorkspace(targetPath, template);
+      if (!res.root) {
+        err.set(res.error || t("ctx.newWorkspace"));
+        return;
+      }
+      if (res.root !== info().root) {
+        openRecent(res.root);
+      } else {
+        refresh();
+      }
+      goSpace(targetSpace);
+      props.onClose();
+    } catch (e) {
+      err.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      creating.set(false);
+    }
   };
 
   return (
     <Modal
       open={props.open}
       onClose={props.onClose}
-      width={480}
+      width={460}
       backdropColor={dark() ? "rgba(0,0,0,0.68)" : "rgba(9,9,11,0.36)"}
     >
       <View testID="new-workspace-modal" style={{ padding: SPACE[20], gap: SPACE[16] }}>
+        {/* Header */}
         <View style={{ height: CONTROL.md, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8] }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-            <If when={step() === "authoring"}>
-              <IconBtn
-                testID="new-workspace-back"
-                icon="arrowLeft"
-                size="sm"
-                tooltip={tip(t("common.back"))}
-                onPress={() => step.set("intent")}
-              />
-            </If>
-            <Text style={{ fontSize: FONT_SIZE.strong, lineHeight: LINE_HEIGHT.strong, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
-              {step() === "intent"
-                ? t("newWorkspace.title")
-                : zhEn("出题与排版", "Problem Authoring")}
-            </Text>
-          </View>
+          <Text style={{ fontSize: FONT_SIZE.strong, lineHeight: LINE_HEIGHT.strong, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
+            {t("newWorkspace.title")}
+          </Text>
           <IconBtn icon="x" size="sm" tooltip={tip(t("common.close"), "escape")} onPress={props.onClose} />
         </View>
 
-        <View style={{ height: STEP_CONTENT_HEIGHT, overflow: "hidden" }}>
-          <If
-            when={step() === "intent"}
-            else={
-              <View style={{ flex: 1, justifyContent: "space-between", gap: SPACE[12] }}>
-                <View style={{ gap: SPACE[6] }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8] }}>
-                    <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-secondary-foreground">
-                      {t("newWorkspace.defaultTemplate")}
-                    </Text>
-                    <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
-                      {t("newWorkspace.defaultTemplateHint")}
-                    </Text>
-                  </View>
-                  <View
-                    style={{ flexDirection: "row", gap: SPACE[4], padding: SPACE[4], borderRadius: RADIUS.md }}
-                    class="bg-muted"
-                  >
-                    <Each of={TEMPLATES} key={(tpl) => tpl.id}>
-                      {(tpl) => {
-                        const active = () => selectedTemplate() === tpl().id;
-                        return (
-                          <View
-                            testID={`new-workspace-tpl-${tpl().id}`}
-                            onPress={() => selectedTemplate.set(tpl().id)}
-                            class={
-                              active()
-                                ? dark()
-                                  ? `bg-accent ${FOCUS_RING}`
-                                  : `bg-card ${FOCUS_RING}`
-                                : `hover:bg-background/50 ${FOCUS_RING}`
-                            }
-                            style={{
-                              flex: 1,
-                              borderRadius: inner(RADIUS.md, SPACE[4]),
-                              paddingTop: SPACE[8],
-                              paddingBottom: SPACE[8],
-                              paddingLeft: SPACE[12],
-                              paddingRight: SPACE[12],
-                              alignItems: "center",
-                              gap: SPACE[2],
-                              ...colorTransition(),
-                            }}
-                          >
-                            <Text
-                              style={{
-                                fontSize: FONT_SIZE.caption,
-                                fontWeight: active() ? FONT_WEIGHT.semibold : FONT_WEIGHT.regular,
-                                lineHeight: LINE_HEIGHT.caption,
-                              }}
-                              class={active() ? "text-foreground" : "text-secondary-foreground"}
-                            >
-                              {t(tpl().labelKey)}
-                            </Text>
-                            <Text style={{ fontSize: FONT_SIZE.micro, lineHeight: LINE_HEIGHT.micro }} class="text-muted-foreground">
-                              {tpl().sub}
-                            </Text>
-                          </View>
-                        );
-                      }}
-                    </Each>
-                  </View>
-                </View>
-
-                <View style={{ gap: SPACE[8] }}>
-                  <Each of={options} key={(o) => o.id}>
-                    {(opt) => {
-                      const isTemplate = () => opt().id === "template";
-                      return (
-                        <View
-                          testID={opt().testID}
-                          onPress={() => opt().run()}
-                          class={`bg-muted/50 hover:bg-muted active:bg-accent ${FOCUS_RING}`}
-                          style={{
-                            borderRadius: RADIUS.md,
-                            paddingTop: SPACE[12],
-                            paddingBottom: SPACE[12],
-                            paddingLeft: SPACE[12],
-                            paddingRight: SPACE[12],
-                            flexDirection: "row",
-                            alignItems: "center",
-                            gap: SPACE[12],
-                            ...colorTransition(),
-                          }}
-                        >
-                          <View
-                            style={{
-                              width: 24,
-                              alignItems: "center",
-                              justifyContent: "center",
-                              flexShrink: 0,
-                            }}
-                          >
-                            <Icon name={opt().icon} size="md" tone={isTemplate() ? "primary" : "secondary-foreground"} />
-                          </View>
-                          <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
-                            <Text style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold, lineHeight: LINE_HEIGHT.body }} class="text-foreground">
-                              {t(opt().titleKey)}
-                            </Text>
-                            <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-muted-foreground">
-                              {t(opt().descriptionKey)}
-                            </Text>
-                          </View>
-                          <Icon name="chevronRight" size="md" tone="muted-foreground" />
-                        </View>
-                      );
-                    }}
-                  </Each>
-                </View>
-              </View>
-            }
+        {/* Top: Intent switcher + one-line description */}
+        <View style={{ gap: SPACE[8] }}>
+          <Segmented
+            items={intentItems()}
+            value={intent()}
+            onChange={(next) => intent.set(next)}
+            fullWidth
+            size="md"
+          />
+          <Text
+            testID="new-workspace-intent-desc"
+            style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }}
+            class="text-secondary-foreground"
           >
-            {/* Step 1: Two large borderless intent panels filling the fixed step height */}
-            <View style={{ flex: 1, flexDirection: "row", gap: SPACE[12] }}>
-              <View
-                testID="new-workspace-intent-training"
-                onPress={startTrainingWorkspace}
-                class={`bg-muted/50 hover:bg-muted active:bg-accent ${FOCUS_RING}`}
-                style={{
-                  flex: 1,
-                  borderRadius: RADIUS.md,
-                  padding: SPACE[16],
-                  justifyContent: "center",
-                  gap: SPACE[12],
-                  ...colorTransition(),
-                }}
-              >
-                <Icon name="activity" size="lg" tone="primary" />
-                <View style={{ gap: SPACE[4] }}>
-                  <Text
-                    style={{ fontSize: FONT_SIZE.strong, lineHeight: LINE_HEIGHT.strong, fontWeight: FONT_WEIGHT.semibold }}
-                    class="text-foreground"
-                  >
-                    {zhEn("刷题训练", "Practice & Training")}
-                  </Text>
-                  <Text
-                    style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.body }}
-                    class="text-muted-foreground"
-                  >
-                    {zhEn(
-                      "绑定 OJ 账号同步提交，追踪技能树与刷题进度。",
-                      "Connect OJ accounts to sync submissions and track your skill tree.",
-                    )}
-                  </Text>
-                </View>
-              </View>
+            {intentHint()}
+          </Text>
+        </View>
 
+        {/* Middle: Location + Name + conditional Statement Layout */}
+        <View style={{ gap: SPACE[12] }}>
+          <View style={{ gap: SPACE[6] }}>
+            <FieldLabel label={zhEn("工作区位置", "Location")} />
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
               <View
-                testID="new-workspace-intent-authoring"
-                onPress={() => step.set("authoring")}
-                class={`bg-muted/50 hover:bg-muted active:bg-accent ${FOCUS_RING}`}
+                testID="new-workspace-location"
+                onPress={() => void pickLocation()}
+                class={`border border-border bg-muted/40 hover:bg-muted/70 ${FOCUS_RING}`}
                 style={{
                   flex: 1,
-                  borderRadius: RADIUS.md,
-                  padding: SPACE[16],
+                  minWidth: 0,
+                  height: CONTROL.lg,
+                  borderRadius: RADIUS.sm,
+                  paddingLeft: SPACE[12],
+                  paddingRight: SPACE[12],
                   justifyContent: "center",
-                  gap: SPACE[12],
                   ...colorTransition(),
                 }}
               >
-                <Icon name="fileText" size="lg" tone="secondary-foreground" />
-                <View style={{ gap: SPACE[4] }}>
-                  <Text
-                    style={{ fontSize: FONT_SIZE.strong, lineHeight: LINE_HEIGHT.strong, fontWeight: FONT_WEIGHT.semibold }}
-                    class="text-foreground"
-                  >
-                    {zhEn("出题与排版", "Problem Authoring")}
-                  </Text>
-                  <Text
-                    style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.body }}
-                    class="text-muted-foreground"
-                  >
-                    {zhEn(
-                      "撰写题面与题解、组卷排版并导出 PDF 或数据包。",
-                      "Write statements and editorials, compose contests, and export PDFs.",
-                    )}
-                  </Text>
-                </View>
+                <TruncText
+                  label={parentDir() || undefined}
+                  style={{
+                    numberOfLines: 1,
+                    textOverflow: "ellipsis",
+                    fontSize: FONT_SIZE.caption,
+                    lineHeight: LINE_HEIGHT.caption,
+                    fontFamily: parentDir() ? MONO : undefined,
+                  }}
+                  class={parentDir() ? "text-foreground" : "text-muted-foreground"}
+                >
+                  {parentDir()
+                    ? abbreviateHome(parentDir())
+                    : zhEn("选择文件夹…", "Choose folder…")}
+                </TruncText>
               </View>
+              <Btn
+                testID="new-workspace-pick-dir"
+                variant="outline"
+                size="lg"
+                icon="folderOpen"
+                label={zhEn("选择…", "Browse…")}
+                onPress={() => void pickLocation()}
+              />
+            </View>
+          </View>
+
+          <View style={{ gap: SPACE[6] }}>
+            <FieldLabel label={zhEn("工作区名称", "Workspace Name")} />
+            <Input
+              testID="new-workspace-name"
+              value={workspaceName()}
+              placeholder={zhEn("例如 icpc-2026（留空则直接使用所选目录）", "e.g. icpc-2026 (optional)")}
+              autoCapitalize="none"
+              autoCorrect={false}
+              onChange={(e) => {
+                workspaceName.set(e.value);
+                if (err()) err.set(undefined);
+              }}
+              onSubmit={submit}
+              class="h-8 px-3 rounded-md border border-border bg-card text-[13px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring transition-colors"
+            />
+          </View>
+
+          <If when={intent() === "authoring"}>
+            <View style={{ gap: SPACE[6] }}>
+              <FieldLabel label={t("newWorkspace.defaultTemplate")} />
+              <Segmented
+                items={TEMPLATE_ITEMS}
+                value={selectedTemplate()}
+                onChange={(next) => selectedTemplate.set(next)}
+                fullWidth
+                size="md"
+              />
             </View>
           </If>
+
+          <If when={Boolean(err())}>
+            <Text
+              testID="new-workspace-error"
+              style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }}
+              class="text-destructive"
+            >
+              {err()}
+            </Text>
+          </If>
+        </View>
+
+        {/* Bottom: Cancel + Create Workspace */}
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: SPACE[8], paddingTop: SPACE[4] }}>
+          <Btn
+            testID="new-workspace-cancel"
+            variant="outline"
+            size="lg"
+            label={t("common.cancel")}
+            onPress={props.onClose}
+          />
+          <Btn
+            testID="new-workspace-submit"
+            variant="primary"
+            size="lg"
+            label={zhEn("创建工作区", "Create Workspace")}
+            disabled={!canSubmit()}
+            onPress={submit}
+          />
         </View>
       </View>
     </Modal>

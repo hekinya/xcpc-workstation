@@ -61,11 +61,19 @@ export function TitleBar(props: { leading?: JSX.Element; center?: JSX.Element; t
   }
   const content = (
     <>
+      <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: SPACE[8], paddingLeft: pad, paddingRight: pad }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], flexShrink: 1, minWidth: 0, overflow: "hidden" }}>{props.leading}</View>
+        <View style={{ flex: 1, minWidth: 4 }} />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], flexShrink: 0 }}>{props.trailing}</View>
+      </View>
       {/* The center is centered on the window, not between the sides, so the command
-          palette (centered on the window too) opens right over it. */}
+          palette (centered on the window too) opens right over it. Rendered after the
+          flex row so hit-testing reaches the center trigger above the middle spacer;
+          `box-none` on both wrappers keeps empty areas draggable. */}
       <View style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center", pointerEvents: "box-none" }}>
         {props.center ? (
           <View
+            style={{ pointerEvents: "box-none" }}
             onLayout={(e) => {
               if (!secondary && e.bounds.size.width > 0 && e.bounds.size.height > 0) {
                 titleBarCenterBounds.set({
@@ -80,11 +88,6 @@ export function TitleBar(props: { leading?: JSX.Element; center?: JSX.Element; t
             {props.center}
           </View>
         ) : null}
-      </View>
-      <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: SPACE[8], paddingLeft: pad, paddingRight: pad }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], flexShrink: 1, minWidth: 0, overflow: "hidden" }}>{props.leading}</View>
-        <View style={{ flex: 1, minWidth: 4 }} />
-        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], flexShrink: 0 }}>{props.trailing}</View>
       </View>
     </>
   );

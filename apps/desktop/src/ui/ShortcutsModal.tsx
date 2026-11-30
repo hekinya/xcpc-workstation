@@ -295,7 +295,7 @@ export function ShortcutsList(props: {
   const groups = computed(() => filterShortcutGroups(query()));
 
   const listContent = (
-    <View style={{ gap: SPACE[16] }}>
+    <View style={{ gap: SPACE[24] }}>
       <If
         when={groups().length > 0}
         else={
@@ -308,51 +308,46 @@ export function ShortcutsList(props: {
       >
         <Each of={groups()} key={(g) => g.id}>
           {(group) => (
-            <View style={{ gap: SPACE[6] }}>
+            <View style={{ gap: SPACE[8] }}>
               <Text
                 style={{ fontSize: FONT_SIZE.strong, lineHeight: LINE_HEIGHT.strong, fontWeight: FONT_WEIGHT.semibold }}
                 class="text-foreground"
               >
                 {group().title}
               </Text>
-              <View>
+              <View style={{ gap: SPACE[4] }}>
                 <Each of={group().items} key={(it) => it.id}>
-                  {(item, idx) => (
-                    <View>
-                      <If when={idx() > 0}>
-                        <View style={{ height: 1 }} class="bg-border" />
-                      </If>
-                      <View
-                        style={{
-                          height: ROW.table,
-                          flexDirection: "row",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: SPACE[12],
-                        }}
-                      >
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], flexShrink: 1, minWidth: 0 }}>
-                          <TruncText style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-foreground">
-                            {item().label}
-                          </TruncText>
-                          {item().context && (
-                            <View
-                              style={{ height: 18, paddingLeft: SPACE[6], paddingRight: SPACE[6], borderRadius: RADIUS.xs, justifyContent: "center", flexShrink: 0 }} // token-exempt: compact inline keycap height
-                              class="bg-muted"
-                            >
-                              <Text style={{ fontSize: FONT_SIZE.micro, lineHeight: LINE_HEIGHT.micro }} class="text-muted-foreground">
-                                {item().context}
-                              </Text>
-                            </View>
-                          )}
-                        </View>
-                        <View style={{ flexShrink: 0 }}>
-                          {item().keys ? (
-                            <Kbd keys={item().keys!} />
-                          ) : item().gesture ? (
-                            <GestureKbd label={formatGesture(item().gesture!)} />
-                          ) : null}
-                        </View>
+                  {(item) => (
+                    <View
+                      style={{
+                        height: ROW.menu,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: SPACE[12],
+                      }}
+                    >
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], flexShrink: 1, minWidth: 0 }}>
+                        <TruncText style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-foreground">
+                          {item().label}
+                        </TruncText>
+                        {item().context && (
+                          <View
+                            style={{ height: 18, paddingLeft: SPACE[6], paddingRight: SPACE[6], borderRadius: RADIUS.xs, justifyContent: "center", flexShrink: 0 }} // token-exempt: compact inline keycap height
+                            class="bg-muted"
+                          >
+                            <Text style={{ fontSize: FONT_SIZE.micro, lineHeight: LINE_HEIGHT.micro }} class="text-muted-foreground">
+                              {item().context}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                      <View style={{ flexShrink: 0 }}>
+                        {item().keys ? (
+                          <Kbd keys={item().keys!} />
+                        ) : item().gesture ? (
+                          <GestureKbd label={formatGesture(item().gesture!)} />
+                        ) : null}
                       </View>
                     </View>
                   )}

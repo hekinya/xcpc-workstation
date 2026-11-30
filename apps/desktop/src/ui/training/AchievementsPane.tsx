@@ -100,10 +100,6 @@ function AchievementCard(props: {
         maxWidth: 540,
         flexDirection: "column",
         justifyContent: "space-between",
-        borderBottomWidth: 1,
-        borderBottomColor: props.shimmer ? token("primary") : token("border"),
-        paddingTop: SPACE[16],
-        paddingBottom: SPACE[16],
         gap: SPACE[12],
         ...colorTransition(),
       }}
@@ -321,7 +317,7 @@ export function AchievementsPane(props: {
               flexWrap: "wrap",
               alignItems: "stretch",
               columnGap: SPACE[24],
-              rowGap: SPACE[0],
+              rowGap: SPACE[24],
             }}
           >
             <Each of={filtered()} key={(a) => a.id}>

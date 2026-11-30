@@ -304,49 +304,47 @@ function WorkspacePane(props: { active: boolean }) {
   };
 
   return (
-    <View style={{ gap: SPACE[24] }}>
+    <View style={{ gap: SPACE[32] }}>
       <Section title={t("settings.workspace.title")} description={t("settings.workspace.desc")}>
         <SectionRow first trailing={<Btn label={t("common.revealInFolder")} icon="folderOpen" onPress={() => void reveal()} />}>
           <Folder path={info().root} note={info().readOnly ? t("common.readOnly") : undefined} />
         </SectionRow>
         <If when={recent().length > 0}>
-          <View style={{ paddingTop: SPACE[12], paddingBottom: SPACE[4], borderTopWidth: 1 }} class="border-border">
+          <View style={{ gap: SPACE[6] }}>
             <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
               {t("settings.workspace.recent")}
             </Text>
-          </View>
-          <View style={{ paddingBottom: SPACE[8] }}>
-            <Each of={recent()} key={(p) => p}>
-              {(path) => (
-                <View
-                  onPress={() => openRecent(path())}
-                  class={`hover:bg-muted active:bg-accent ${FOCUS_RING}`}
-                  style={{
-                    height: 48,
-                    paddingLeft: SPACE[8],
-                    paddingRight: SPACE[8],
-                    borderRadius: RADIUS.md,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: SPACE[8],
-                    ...colorTransition(),
-                  }}
-                >
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Folder path={path()} />
+            <View style={{ gap: SPACE[4] }}>
+              <Each of={recent()} key={(p) => p}>
+                {(path) => (
+                  <View
+                    onPress={() => openRecent(path())}
+                    class={`hover:bg-muted active:bg-accent ${FOCUS_RING}`}
+                    style={{
+                      height: 48,
+                      paddingLeft: SPACE[8],
+                      paddingRight: SPACE[8],
+                      borderRadius: RADIUS.md,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: SPACE[8],
+                      ...colorTransition(),
+                    }}
+                  >
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Folder path={path()} />
+                    </View>
+                    <Icon name="arrowRight" size="md" tone="muted-foreground" />
                   </View>
-                  <Icon name="arrowRight" size="md" tone="muted-foreground" />
-                </View>
-              )}
-            </Each>
+                )}
+              </Each>
+            </View>
           </View>
         </If>
         <If when={sectionError()}>
-          <View style={{ paddingTop: SPACE[12], paddingBottom: SPACE[12], borderTopWidth: 1 }} class="border-border">
-            <ErrorDisplay error={sectionError()} onDismiss={clearErrors} />
-          </View>
+          <ErrorDisplay error={sectionError()} onDismiss={clearErrors} />
         </If>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: SPACE[8], paddingTop: SPACE[12], borderTopWidth: 1 }} class="border-border">
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: SPACE[8] }}>
           <Btn label={t("settings.workspace.openExisting")} icon="folderOpen" onPress={() => void pickWorkspace()} />
           <Btn label={t("settings.workspace.newWorkspace")} icon="folderPlus" onPress={() => requestNewWorkspace()} />
         </View>
@@ -379,42 +377,47 @@ function WorkspacePane(props: { active: boolean }) {
             </Text>
           </View>
         </SectionRow>
-        <View
-          onPress={() => showJson.set(!showJson())}
-          class={`hover:bg-muted active:bg-accent border-border ${FOCUS_RING}`}
-          style={{
-            height: ROW.table,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: SPACE[6],
-            borderTopWidth: 1,
-            ...colorTransition(),
-          }}
-        >
-          <Icon
-            name="chevronDown"
-            size="sm"
-            tone="muted-foreground"
+        <View style={{ gap: SPACE[8] }}>
+          <View
+            onPress={() => showJson.set(!showJson())}
+            class={`hover:bg-muted active:bg-accent ${FOCUS_RING}`}
             style={{
-              transform: showJson() ? "rotate(0deg)" : "rotate(-90deg)",
-              ...chevronTransition(),
+              height: ROW.menu,
+              alignSelf: "flex-start",
+              paddingLeft: SPACE[6],
+              paddingRight: SPACE[8],
+              borderRadius: RADIUS.sm,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: SPACE[6],
+              ...colorTransition(),
             }}
-          />
-          <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
-            {showJson() ? t("settings.mcp.hideConfig") : t("settings.mcp.showConfig")}
-          </Text>
-        </View>
-        <Collapsible open={showJson()}>
-          <View style={{ borderTopWidth: 1 }} class="border-border bg-muted/40">
-            <Scroll horizontal style={{ maxWidth: "100%" }}>
-              <View style={{ padding: SPACE[12] }}>
-                <Text style={{ fontSize: FONT_SIZE.caption, fontFamily: MONO, lineHeight: LINE_HEIGHT.body }} class="text-secondary-foreground">
-                  {snippet()}
-                </Text>
-              </View>
-            </Scroll>
+          >
+            <Icon
+              name="chevronDown"
+              size="sm"
+              tone="muted-foreground"
+              style={{
+                transform: showJson() ? "rotate(0deg)" : "rotate(-90deg)",
+                ...chevronTransition(),
+              }}
+            />
+            <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
+              {showJson() ? t("settings.mcp.hideConfig") : t("settings.mcp.showConfig")}
+            </Text>
           </View>
-        </Collapsible>
+          <Collapsible open={showJson()}>
+            <View style={{ borderRadius: RADIUS.md }} class="bg-muted/50">
+              <Scroll horizontal style={{ maxWidth: "100%" }}>
+                <View style={{ padding: SPACE[12] }}>
+                  <Text style={{ fontSize: FONT_SIZE.caption, fontFamily: MONO, lineHeight: LINE_HEIGHT.body }} class="text-secondary-foreground">
+                    {snippet()}
+                  </Text>
+                </View>
+              </Scroll>
+            </View>
+          </Collapsible>
+        </View>
       </Section>
     </View>
   );
@@ -551,7 +554,7 @@ function LayoutPane(props: { active: boolean }) {
   };
 
   return (
-    <View style={{ gap: SPACE[24] }}>
+    <View style={{ gap: SPACE[32] }}>
       <Section
         title={t("settings.layout.defaultTemplateTitle")}
         description={t("settings.layout.defaultTemplateDesc")}
@@ -871,7 +874,7 @@ function ToolchainPane() {
   const dirtyDraft = () => (normalizeCxxOverrideInput(draft()) ?? "") !== currentCustomVal();
 
   return (
-    <View testID="settings-toolchain-pane" style={{ gap: SPACE[24] }}>
+    <View testID="settings-toolchain-pane" style={{ gap: SPACE[32] }}>
       <Section
         title={t("settings.toolchain.title")}
         description={t("settings.toolchain.desc")}
@@ -1026,7 +1029,7 @@ function ToolchainPane() {
         </View>
         <Collapsible open={toolchainAdvancedOpen()}>
           <View testID="toolchain-advanced" style={{ gap: SPACE[12] }}>
-            <Section title={t("settings.lc.title")} description={t("settings.lc.desc")}>
+            <Section separated title={t("settings.lc.title")} description={t("settings.lc.desc")}>
               <SectionRow first>
                 <View style={{ gap: SPACE[6] }}>
                   <Text style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
@@ -1277,7 +1280,7 @@ function AccountsPane() {
   ];
 
   return (
-    <View testID="settings-accounts-pane" style={{ gap: SPACE[24] }}>
+    <View testID="settings-accounts-pane" style={{ gap: SPACE[32] }}>
       <Section title={t("settings.plugins.ojAccountsSection")}>
         <OjAccountsCard
           mode="settings"
@@ -1414,8 +1417,8 @@ function AppearancePane() {
   );
 
   return (
-    <View style={{ gap: SPACE[24] }}>
-      <View>
+    <View style={{ gap: SPACE[32] }}>
+      <View style={{ gap: SPACE[16] }}>
         <SectionRow
           first
           trailing={
@@ -1604,7 +1607,7 @@ export function AboutPane() {
   };
 
   return (
-    <View style={{ gap: SPACE[24] }}>
+    <View style={{ gap: SPACE[32] }}>
       {/* Centered brand mark, wordmark, and version subtitle */}
       <View style={{ alignItems: "center", paddingTop: SPACE[12], paddingBottom: SPACE[4], gap: SPACE[12] }}>
         <BrandIcon testID="about-brand-icon" size={88} replayOnPress />
@@ -1628,7 +1631,7 @@ export function AboutPane() {
       </View>
 
       {/* Software update, first-launch replay, and diagnostics */}
-      <View>
+      <View style={{ gap: SPACE[16] }}>
         <SectionRow
           first
           trailing={
@@ -1695,7 +1698,7 @@ export function AboutPane() {
       </View>
 
       {/* Credits & licenses */}
-      <Section title={t("settings.about.creditsTitle")}>
+      <Section separated title={t("settings.about.creditsTitle")}>
         <SectionRow first>
           <View style={{ gap: SPACE[4] }}>
             <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
