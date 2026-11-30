@@ -345,7 +345,7 @@ const SKILL_TREE_DARK: SkillTreePalette = {
   tealLight: "rgba(34,211,238,0.42)",
   tealDeep: "#22D3EE",
   tealInner: "rgba(34,211,238,0.22)",
-  untouchedBg: "#141417",
+  untouchedBg: "#18181B",
   mutedEdge: "rgba(161,161,170,0.34)",
   recommendedEdge: "rgba(34,211,238,0.62)",
   dotGrid: "rgba(255,255,255,0.08)",

@@ -11,6 +11,7 @@ import {
   Scroll,
   signal,
   Text,
+  token,
   untracked,
   View,
   type Bounds,
@@ -712,7 +713,7 @@ export function SlashPopover(props: {
                       >
                         {renderGlyph(
                           cmd(),
-                          dark() ? "#e5e7eb" : "#334155",
+                          token("foreground"),
                           "sm",
                         )}
                       </View>

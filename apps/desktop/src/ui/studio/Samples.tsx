@@ -164,7 +164,7 @@ export function Samples(props: { problemId: string; readOnly: boolean; onSaved: 
                     }}
                   >
                     <View
-                      class="bg-muted/50 border-b border-border"
+                      class="bg-muted/70 border-b border-border"
                       style={{
                         height: CONTROL.lg,
                         paddingLeft: SPACE[12],
@@ -303,7 +303,7 @@ function SampleField(props: { value: string; placeholder: string; readOnly: bool
       }}
       class={
         props.readOnly
-          ? "w-full px-2.5 py-1.5 bg-muted/50 text-secondary-foreground placeholder:text-muted-foreground"
+          ? "w-full px-2.5 py-1.5 bg-muted/70 text-secondary-foreground placeholder:text-muted-foreground"
           : "w-full px-2.5 py-1.5 bg-transparent placeholder:text-muted-foreground focus:ring-1 focus:ring-inset focus:ring-ring transition-colors"
       }
       style={{ fontFamily: EDITOR_MONO, fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.body, height: height() }}

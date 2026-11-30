@@ -179,19 +179,30 @@ export function suggestSnippetSlug(input: string): string {
 export function snippetStatusStyle(
   status: SnippetVerifyStatus,
   hasCode: boolean,
+  dark = false,
 ): { bg: string; fg: string; labelKey: string } {
   if (!hasCode) {
-    return { bg: "rgba(113,113,122,0.12)", fg: "#71717A", labelKey: "snippets.status.formula" };
+    return dark
+      ? { bg: "rgba(161, 161, 170, 0.18)", fg: "#D4D4D8", labelKey: "snippets.status.formula" }
+      : { bg: "rgba(113, 113, 122, 0.12)", fg: "#52525B", labelKey: "snippets.status.formula" };
   }
   switch (status) {
     case "passed":
-      return { bg: "rgba(16,185,129,0.12)", fg: "#10B981", labelKey: "snippets.status.passed" };
+      return dark
+        ? { bg: "rgba(34, 197, 94, 0.16)", fg: "#4ADE80", labelKey: "snippets.status.passed" }
+        : { bg: "rgba(21, 128, 61, 0.11)", fg: "#15803D", labelKey: "snippets.status.passed" };
     case "failed":
-      return { bg: "rgba(244,63,94,0.12)", fg: "#F43F5E", labelKey: "snippets.status.failed" };
+      return dark
+        ? { bg: "rgba(248, 113, 113, 0.16)", fg: "#F87171", labelKey: "snippets.status.failed" }
+        : { bg: "rgba(185, 28, 28, 0.11)", fg: "#B91C1C", labelKey: "snippets.status.failed" };
     case "stale":
-      return { bg: "rgba(245,158,11,0.12)", fg: "#F59E0B", labelKey: "snippets.status.stale" };
+      return dark
+        ? { bg: "rgba(251, 191, 36, 0.16)", fg: "#FBBF24", labelKey: "snippets.status.stale" }
+        : { bg: "rgba(180, 83, 9, 0.12)", fg: "#B45309", labelKey: "snippets.status.stale" };
     default:
-      return { bg: "rgba(113,113,122,0.10)", fg: "#71717A", labelKey: "snippets.status.unverified" };
+      return dark
+        ? { bg: "rgba(161, 161, 170, 0.16)", fg: "#A1A1AA", labelKey: "snippets.status.unverified" }
+        : { bg: "rgba(113, 113, 122, 0.10)", fg: "#52525B", labelKey: "snippets.status.unverified" };
   }
 }
 

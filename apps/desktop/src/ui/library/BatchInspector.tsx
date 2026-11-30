@@ -201,7 +201,7 @@ export function BatchInspector(props: {
             gap: SPACE[4],
             borderBottomWidth: 1,
           }}
-          class="border-border bg-muted/30"
+          class="border-border bg-muted/70"
         >
           <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-secondary-foreground">
             {summary().ratingText}

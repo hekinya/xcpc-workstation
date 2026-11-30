@@ -169,7 +169,7 @@ export function NewSnippetModal() {
                 checked={formulaOnly()}
                 onChange={(e) => formulaOnly.set(e.checked)}
                 trackClass="w-8 h-[18px] rounded-full bg-input checked:bg-primary transition-colors duration-[120ms]"
-                thumbClass="size-[14px] m-[2px] rounded-full bg-white shadow-sm checked:translate-x-[14px] transition-transform duration-[120ms]"
+                thumbClass="size-[14px] m-[2px] rounded-full bg-primary-foreground shadow-sm checked:translate-x-[14px] transition-transform duration-[120ms]"
               />
             </View>
           </If>

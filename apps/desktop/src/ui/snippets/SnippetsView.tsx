@@ -2,7 +2,7 @@
 // master-detail snippet library centered on live rendered preview (1.2 / S-6), and
 // Living TRD list with finalized lock icons and collapsible Archived section.
 
-import { cleanup, Clipboard, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
+import { cleanup, Clipboard, colorScheme, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { PreviewRequest } from "xcpc-workstation/native";
 import { Icon } from "../Icon";
@@ -347,7 +347,7 @@ export function SnippetsView(props: { active: boolean }) {
                     <Each of={filteredSnippets()} key={(s) => s.slug}>
                       {(s) => {
                         const selected = () => s().slug === selectedSnippetSlug();
-                        const st = () => snippetStatusStyle(s().status, s().has_code);
+                        const st = () => snippetStatusStyle(s().status, s().has_code, colorScheme() === "dark");
                         return (
                           <View
                             testID={`snippet-row-${s().slug}`}
@@ -669,7 +669,7 @@ function SnippetDetailPane(props: {
   const statusInfo = computed(() => {
     const p = payload();
     if (!p) return undefined;
-    return snippetStatusStyle(p.status, Boolean(p.detail.code));
+    return snippetStatusStyle(p.status, Boolean(p.detail.code), colorScheme() === "dark");
   });
 
   const deps = () => detail()?.reverse_refs?.deps ?? [];
@@ -1101,6 +1101,7 @@ function TrdDetailPane(props: {
                         when={Boolean(meta())}
                         else={
                           <View
+                            class="bg-destructive/12"
                             style={{
                               height: 22, // token-exempt: compact status badge height
                               paddingLeft: SPACE[8],
@@ -1109,7 +1110,6 @@ function TrdDetailPane(props: {
                               flexDirection: "row",
                               alignItems: "center",
                               gap: SPACE[4],
-                              backgroundColor: "rgba(244,63,94,0.12)",
                             }}
                           >
                             <Icon name="circleAlert" size="sm" tone="destructive" />

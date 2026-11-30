@@ -22,6 +22,8 @@ import { Input } from "nsh/base";
 import {
   createChartSync,
   LogView,
+  PALETTE_DARK,
+  PALETTE_LIGHT,
   TimeSeriesChart,
   TraceComparison,
   TraceWaterfall,
@@ -79,19 +81,21 @@ const WINDOW_OPTIONS: { value: TimeWindowPreset; label: string }[] = [
 
 function useChartColors(): () => ChartColors {
   return computed<ChartColors>(() => {
-    void colorScheme();
+    const dark = colorScheme() === "dark";
     const fg = token("foreground");
     const muted = token("muted-foreground");
-    const border = token("border");
+    const card = token("card");
     const primary = token("primary");
     const destructive = token("destructive");
     return {
+      background: card,
       text: fg,
       muted,
-      grid: withAlpha(border, 0.55),
+      grid: withAlpha(muted, dark ? 0.2 : 0.14),
       cursor: withAlpha(fg, 0.5),
-      selection: withAlpha(primary, 0.18),
+      selection: primary,
       error: destructive,
+      palette: dark ? PALETTE_DARK : PALETTE_LIGHT,
     };
   });
 }
@@ -137,35 +141,35 @@ function MetricsTab() {
 
   // Discrete events: `spanGaps: false` + no area fill so isolated events render as crisp pulses.
   const pipelineSeriesOpts = computed<SeriesOptions[]>(() => {
-    void colorScheme();
+    const pal = colorScheme() === "dark" ? PALETTE_DARK : PALETTE_LIGHT;
     return [
-      { label: "build_document", color: "#2a78d6", width: 2, spanGaps: false },
-      { label: "rasterize_cached", color: "#1baf7a", width: 2, spanGaps: false },
+      { label: "build_document", color: pal[0], width: 2, spanGaps: false },
+      { label: "rasterize_cached", color: pal[2], width: 2, spanGaps: false },
     ];
   });
 
   const latencySeriesOpts = computed<SeriesOptions[]>(() => {
-    void colorScheme();
+    const pal = colorScheme() === "dark" ? PALETTE_DARK : PALETTE_LIGHT;
     return [
-      { label: "IPC", color: "#8b5cf6", width: 2, spanGaps: false },
-      { label: "ux.inp.*", color: "#eda100", width: 2, spanGaps: false },
+      { label: "IPC", color: pal[6], width: 2, spanGaps: false },
+      { label: "ux.inp.*", color: token("chart-4"), width: 2, spanGaps: false },
     ];
   });
 
   const slowThreshold = computed<Threshold[]>(() => {
     void colorScheme();
     return [
-      { value: 50, color: withAlpha("#eda100", 0.7), label: "50ms", dash: [4, 3] },
+      { value: 50, color: withAlpha(token("chart-4"), 0.7), label: "50ms", dash: [4, 3] },
     ];
   });
 
   const cacheSeriesOpts = computed<SeriesOptions[]>(() => {
     void colorScheme();
     return [
-      { label: t("o11y.series.cacheMb"), color: "#0ea5e9", width: 1.5, fill: 0.1 },
+      { label: t("o11y.series.cacheMb"), color: token("ring"), width: 1.5, fill: 0.1 },
       {
         label: t("o11y.series.hitRate"),
-        color: "#10b981",
+        color: token("chart-2"),
         width: 1.5,
         axis: "right",
         unit: "percent",
@@ -595,6 +599,7 @@ function TracesTab(props: {
                 onSubmit={confirmSaveBaseline}
                 placeholder={t("o11y.traces.baselinePlaceholder")}
                 autoFocus
+                class="border border-border bg-card text-foreground placeholder:text-muted-foreground rounded-[6px] px-2 focus:ring-1 focus:ring-inset focus:ring-ring"
                 style={{ width: 210, height: CONTROL.md }}
               />
               <Btn
@@ -846,11 +851,11 @@ export function DiagnosticsWindowContent() {
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12] }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
               <View
+                class={diagnosticsPaused() ? "bg-chart-4" : "bg-chart-2"}
                 style={{
                   width: 8,
                   height: 8,
                   borderRadius: RADIUS.xs,
-                  backgroundColor: diagnosticsPaused() ? "#eda100" : "#1baf7a",
                 }}
               />
               <Text style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">

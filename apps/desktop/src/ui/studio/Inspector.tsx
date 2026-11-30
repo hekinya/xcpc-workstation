@@ -485,7 +485,7 @@ function Field(props: {
           }}
           class={
             props.readOnly
-              ? "flex-1 h-8 px-2.5 rounded-md border border-border bg-muted/50 text-[13px] text-secondary-foreground placeholder:text-muted-foreground"
+              ? "flex-1 h-8 px-2.5 rounded-md border border-border bg-muted/75 text-[13px] text-secondary-foreground placeholder:text-muted-foreground"
               : "flex-1 h-8 px-2.5 rounded-md border border-border bg-card text-[13px] placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-inset focus:ring-ring transition-colors"
           }
           style={{ fontVariant: ["tabular-nums"] }}
@@ -600,7 +600,7 @@ function ContestInfoTab(props: {
   return (
     <View>
       <Section>
-        <View class="border border-border bg-muted/40" style={{ borderRadius: RADIUS.md, padding: SPACE[12], gap: SPACE[6] }}>
+        <View class="border border-border bg-muted/70" style={{ borderRadius: RADIUS.md, padding: SPACE[12], gap: SPACE[6] }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
             <Icon name={archived() ? "folder" : frozen() ? "lock" : "stamp"} size="sm" tone={archived() || frozen() ? "secondary-foreground" : "foreground"} />
             <Text style={{ flex: 1, fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
@@ -956,7 +956,7 @@ function ContestLayoutTab(props: {
               }
             >
               <View style={{ gap: SPACE[8] }}>
-                <View class="border border-border bg-muted/40" style={{ borderRadius: RADIUS.md, padding: SPACE[12], gap: SPACE[6] }}>
+                <View class="border border-border bg-muted/70" style={{ borderRadius: RADIUS.md, padding: SPACE[12], gap: SPACE[6] }}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
                     <Icon name="triangleAlert" size="sm" tone="destructive" />
                     <Text style={{ flex: 1, fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
@@ -1015,7 +1015,7 @@ function ContestLayoutTab(props: {
             </If>
           }
         >
-          <View class="border border-border bg-muted/40" style={{ borderRadius: RADIUS.md, padding: SPACE[12], gap: SPACE[8] }}>
+          <View class="border border-border bg-muted/70" style={{ borderRadius: RADIUS.md, padding: SPACE[12], gap: SPACE[8] }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
               <Icon name="fileText" size="sm" tone="primary" />
               <Text style={{ flex: 1, fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
@@ -1081,7 +1081,7 @@ function ContestLayoutTab(props: {
             onRestore={() => meta({ editorialTemplate: null })}
           />
           <If when={hasDistinctEditorial() && !edTplInfo()}>
-            <View class="border border-border bg-muted/40" style={{ borderRadius: RADIUS.md, padding: SPACE[12], gap: SPACE[6] }}>
+            <View class="border border-border bg-muted/70" style={{ borderRadius: RADIUS.md, padding: SPACE[12], gap: SPACE[6] }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
                 <Icon name="triangleAlert" size="sm" tone="destructive" />
                 <Text style={{ flex: 1, fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
@@ -1236,7 +1236,7 @@ function ProblemLayoutTab(props: {
   return (
     <View>
       <Section title={t("inspector.layout.currentTemplate")} last={!hasProblemFields() && wsReadOnly()}>
-        <View class="border border-border bg-muted/40" style={{ borderRadius: RADIUS.md, padding: SPACE[12], gap: SPACE[6] }}>
+        <View class="border border-border bg-muted/70" style={{ borderRadius: RADIUS.md, padding: SPACE[12], gap: SPACE[6] }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
             <Icon name={tplInfo() ? "fileText" : "triangleAlert"} size="sm" tone={tplInfo() ? "secondary-foreground" : "destructive"} />
             <Text style={{ flex: 1, fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">

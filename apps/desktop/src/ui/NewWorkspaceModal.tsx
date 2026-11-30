@@ -85,7 +85,7 @@ export function NewWorkspaceModal(props: { open: boolean; onClose: () => void })
           </View>
           <View
             style={{ flexDirection: "row", gap: SPACE[6], padding: SPACE[4], borderRadius: RADIUS.md }}
-            class="bg-muted border border-border"
+            class={dark() ? "bg-background border border-border" : "bg-muted border border-border"}
           >
             <Each of={TEMPLATES} key={(t) => t.id}>
               {(tpl) => {
@@ -94,7 +94,15 @@ export function NewWorkspaceModal(props: { open: boolean; onClose: () => void })
                   <View
                     testID={`new-workspace-tpl-${tpl().id}`}
                     onPress={() => selectedTemplate.set(tpl().id)}
-                    class={active() ? `bg-card border border-border ${FOCUS_RING}` : `hover:bg-background/50 ${FOCUS_RING}`}
+                    class={
+                      active()
+                        ? dark()
+                          ? `bg-accent border border-border ${FOCUS_RING}`
+                          : `bg-card border border-border ${FOCUS_RING}`
+                        : dark()
+                          ? `hover:bg-muted/80 ${FOCUS_RING}`
+                          : `hover:bg-background/50 ${FOCUS_RING}`
+                    }
                     style={{
                       flex: 1,
                       borderRadius: RADIUS.sm,
@@ -128,27 +136,11 @@ export function NewWorkspaceModal(props: { open: boolean; onClose: () => void })
           <Each of={options} key={(o) => o.id}>
             {(opt) => {
               const isTemplate = () => opt().id === "template";
-              const iconBg = () =>
-                isTemplate()
-                  ? dark()
-                    ? "rgba(68, 178, 178, 0.16)"
-                    : "rgba(24, 118, 124, 0.10)"
-                  : dark()
-                    ? "rgba(255, 255, 255, 0.07)"
-                    : "rgba(15, 23, 42, 0.055)";
-              const iconFg = () =>
-                isTemplate()
-                  ? dark()
-                    ? "#63c4c4"
-                    : "#187076"
-                  : dark()
-                    ? "#d1d5db"
-                    : "#475569";
               return (
                 <View
                   testID={opt().testID}
                   onPress={() => opt().run()}
-                  class={`bg-background border border-border hover:bg-muted/70 active:bg-accent ${FOCUS_RING}`}
+                  class={`bg-muted/60 border border-border hover:bg-muted active:bg-accent ${FOCUS_RING}`}
                   style={{
                     borderRadius: RADIUS.lg,
                     paddingTop: SPACE[12],
@@ -162,17 +154,17 @@ export function NewWorkspaceModal(props: { open: boolean; onClose: () => void })
                   }}
                 >
                   <View
+                    class="bg-muted border border-border"
                     style={{
                       width: 34,
                       height: CONTROL.lg,
                       borderRadius: RADIUS.md,
-                      backgroundColor: iconBg(),
                       alignItems: "center",
                       justifyContent: "center",
                       flexShrink: 0,
                     }}
                   >
-                    <Icon name={opt().icon} size="md" color={iconFg()} />
+                    <Icon name={opt().icon} size="md" tone={isTemplate() ? "primary" : "secondary-foreground"} />
                   </View>
                   <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
                     <Text style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold, lineHeight: LINE_HEIGHT.body }} class="text-foreground">

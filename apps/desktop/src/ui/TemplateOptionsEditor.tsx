@@ -370,7 +370,7 @@ function SchemaFieldRow(props: {
                 ? "w-8 h-[18px] rounded-full bg-input checked:bg-primary opacity-50"
                 : "w-8 h-[18px] rounded-full bg-input checked:bg-primary transition-colors duration-[120ms]"
             }
-            thumbClass="size-[14px] m-[2px] rounded-full bg-white shadow-sm checked:translate-x-[14px] transition-transform duration-[120ms]"
+            thumbClass="size-[14px] m-[2px] rounded-full bg-primary-foreground shadow-sm checked:translate-x-[14px] transition-transform duration-[120ms]"
           />
         </View>
         <If when={!!fieldDesc()}>
@@ -612,7 +612,7 @@ function TextOptionField(props: {
   const isColor = () => props.field.type === "color";
   const swatchColor = () => {
     const v = draft().trim();
-    return /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3}|[0-9a-fA-F]{8})$/.test(v) ? v : "#0000ff";
+    return /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3}|[0-9a-fA-F]{8})$/.test(v) ? v : "transparent";
   };
 
   return (
@@ -633,7 +633,7 @@ function TextOptionField(props: {
         />
         <If when={isColor()}>
           <View
-            class="border border-border"
+            class="border border-border bg-muted"
             style={{ width: 22, height: 22, borderRadius: RADIUS.xs, backgroundColor: swatchColor(), flexShrink: 0 }} // token-exempt: color swatch square
           />
         </If>

@@ -207,8 +207,8 @@ export function ExportButton(props: {
         </Text>
       </View>
       <View
-        style={{ width: 1, alignSelf: "stretch", backgroundColor: sec() ? undefined : "rgba(255,255,255,0.22)" }}
-        class={sec() ? "bg-border" : undefined}
+        style={{ width: 1, alignSelf: "stretch" }}
+        class={sec() ? "bg-border" : "bg-primary-foreground/20"}
       />
       <If when={!busy()} else={chevronTrigger(true)}>
         <AppMenu entries={entries()} onSelect={onMenuSelect} align="end" minWidth={210} trigger={chevronTrigger(false)} />

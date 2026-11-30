@@ -172,7 +172,11 @@ describe("Phase 5 Snippet & TRD pure logic", () => {
   test("suggests valid ASCII slugs and maps status styles", () => {
     expect(suggestSnippetSlug("Fast NTT.cpp")).toBe("fast-ntt");
     expect(suggestSnippetSlug("快速数论变换")).toBe("snippet");
-    expect(snippetStatusStyle("passed", true).labelKey).toBe("snippets.status.passed");
-    expect(snippetStatusStyle("unverified", false).labelKey).toBe("snippets.status.formula");
+    expect(snippetStatusStyle("passed", true, false).labelKey).toBe("snippets.status.passed");
+    expect(snippetStatusStyle("passed", true, true).fg).toBe("#4ADE80");
+    expect(snippetStatusStyle("failed", true, true).fg).toBe("#F87171");
+    expect(snippetStatusStyle("stale", true, true).fg).toBe("#FBBF24");
+    expect(snippetStatusStyle("unverified", false, true).fg).toBe("#D4D4D8");
+    expect(snippetStatusStyle("unverified", false, false).labelKey).toBe("snippets.status.formula");
   });
 });

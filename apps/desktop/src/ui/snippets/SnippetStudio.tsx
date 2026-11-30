@@ -2,7 +2,7 @@
 // center live Typst preview (`PreviewCanvas` inheriting referencing TRD template & options),
 // and right collapsible 320pt Info drawer (`Cmd+I`) for title/tags/complexity/verify specs.
 
-import { cleanup, Clipboard, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
+import { cleanup, Clipboard, colorScheme, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
 import { Editor, Input, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import type { PreviewRequest } from "xcpc-workstation/native";
 import { Icon } from "../Icon";
@@ -280,7 +280,7 @@ export function SnippetStudio(props: { active: boolean }) {
   const statusInfo = computed(() => {
     const p = payload();
     if (!p) return undefined;
-    return snippetStatusStyle(p.status, Boolean(p.detail.code));
+    return snippetStatusStyle(p.status, Boolean(p.detail.code), colorScheme() === "dark");
   });
 
   const previewRequest = computed<PreviewRequest>(() => {
@@ -429,6 +429,7 @@ export function SnippetStudio(props: { active: boolean }) {
                     }}
                   >
                     <Editor
+                      class="bg-card"
                       style={{ flex: 1 }}
                       value={codeText()}
                       language="cpp"
@@ -459,6 +460,7 @@ export function SnippetStudio(props: { active: boolean }) {
                   }}
                 >
                   <Editor
+                    class="bg-card"
                     style={{ flex: 1 }}
                     value={notesText()}
                     language="markdown"

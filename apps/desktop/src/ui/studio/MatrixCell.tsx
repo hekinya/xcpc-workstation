@@ -74,7 +74,7 @@ export function MatrixCellView(props: {
                 paddingLeft: SPACE[8],
                 paddingRight: SPACE[8],
                 borderRadius: RADIUS.xs,
-                opacity: c().stale ? 0.5 : 1,
+                opacity: c().stale ? 0.65 : 1,
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "space-between",

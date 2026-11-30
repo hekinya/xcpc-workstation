@@ -1026,7 +1026,7 @@ function ToolchainPane() {
                     value={lcMirror()}
                     placeholder={t("settings.lc.mirrorPlaceholder")}
                     onChange={(e) => lcMirror.set(e.value)}
-                    class="bg-muted border border-border focus:ring-1 focus:ring-inset focus:ring-ring"
+                    class="bg-muted border border-border placeholder:text-muted-foreground focus:ring-1 focus:ring-inset focus:ring-ring"
                     style={{ height: CONTROL.lg, borderRadius: RADIUS.sm, paddingLeft: SPACE[12], paddingRight: SPACE[12], fontSize: FONT_SIZE.caption, fontFamily: MONO }}
                   />
                 </View>
@@ -1042,7 +1042,7 @@ function ToolchainPane() {
                       value={lcLocalRepo()}
                       placeholder={t("settings.lc.localRepoPlaceholder")}
                       onChange={(e) => lcLocalRepo.set(e.value)}
-                      class="bg-muted border border-border focus:ring-1 focus:ring-inset focus:ring-ring"
+                      class="bg-muted border border-border placeholder:text-muted-foreground focus:ring-1 focus:ring-inset focus:ring-ring"
                       style={{ flex: 1, height: CONTROL.lg, borderRadius: RADIUS.sm, paddingLeft: SPACE[12], paddingRight: SPACE[12], fontSize: FONT_SIZE.caption, fontFamily: MONO }}
                     />
                     <Btn variant="outline" icon="folderOpen" label={t("settings.lc.pickDir")} onPress={() => void pickLcDir()} />

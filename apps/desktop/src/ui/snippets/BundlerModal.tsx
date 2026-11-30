@@ -145,7 +145,7 @@ export function BundlerModal() {
               checked={compact()}
               onChange={(e) => compact.set(e.checked)}
               trackClass="w-8 h-[18px] rounded-full bg-input checked:bg-primary transition-colors duration-[120ms]"
-              thumbClass="size-[14px] m-[2px] rounded-full bg-white shadow-sm checked:translate-x-[14px] transition-transform duration-[120ms]"
+              thumbClass="size-[14px] m-[2px] rounded-full bg-primary-foreground shadow-sm checked:translate-x-[14px] transition-transform duration-[120ms]"
             />
           </View>
         </View>
@@ -212,6 +212,7 @@ export function BundlerModal() {
           <If when={mode() === "paste"}>
             <View style={{ flex: 1, borderRadius: RADIUS.md, borderWidth: 1, overflow: "hidden" }} class="border-border bg-card">
               <Editor
+                class="bg-card"
                 style={{ flex: 1 }}
                 value={sourceText()}
                 language="cpp"
@@ -247,6 +248,7 @@ export function BundlerModal() {
                 }
               >
                 <Editor
+                  class="bg-card"
                   style={{ flex: 1 }}
                   value={result()?.code ?? ""}
                   language="cpp"

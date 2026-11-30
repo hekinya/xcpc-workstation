@@ -1398,7 +1398,7 @@ export function BuildConsole(props: {
               paddingRight: SPACE[8],
               gap: SPACE[12],
             }}
-            class="border-border bg-background/30"
+            class="border-border bg-background/70"
           >
             {/* 题型 first: how this problem is judged, run and scored (§5.2) */}
             <TreeRow
@@ -1935,7 +1935,7 @@ export function BuildConsole(props: {
                       justifyContent: "space-between",
                       gap: SPACE[8],
                     }}
-                    class="border-b-border bg-background/30"
+                    class="border-b-border bg-background/70"
                   >
                     <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], flex: 1, minWidth: 0 }}>
                       <Icon name="triangleAlert" size="sm" tone="chart-4" />
@@ -1968,7 +1968,7 @@ export function BuildConsole(props: {
                       justifyContent: "space-between",
                       gap: SPACE[8],
                     }}
-                    class="border-b-border bg-background/30"
+                    class="border-b-border bg-background/70"
                   >
                     <Text style={{ fontSize: FONT_SIZE.caption }} class="text-foreground">
                       {t("build.dirtyInputs.fixedNotice", { count: dirtyUndoNotice()! })}
@@ -1988,7 +1988,7 @@ export function BuildConsole(props: {
 
                 {/* Compile failures (neutral clean row, no heavy box) */}
                 <If when={compileFailures().length > 0}>
-                  <View style={{ borderBottomWidth: 1 }} class="border-border bg-background/20">
+                  <View style={{ borderBottomWidth: 1 }} class="border-border bg-background/70">
                     <Each of={compileFailures()} key={(cf) => cf.target}>
                       {(cf) => (
                         <View style={{ paddingLeft: SPACE[16], paddingRight: SPACE[12], paddingTop: SPACE[8], paddingBottom: SPACE[8], gap: SPACE[4] }}>
@@ -2342,7 +2342,7 @@ export function BuildConsole(props: {
                       justifyContent: "space-between",
                       gap: SPACE[12],
                     }}
-                    class="border-border bg-background/30"
+                    class="border-border bg-background/70"
                   >
                     <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12], flex: 1, minWidth: 0 }}>
                       <If
@@ -2620,7 +2620,7 @@ export function BuildConsole(props: {
                           justifyContent: "space-between",
                           gap: SPACE[8],
                         }}
-                        class="border-b-border bg-muted/30"
+                        class="border-b-border bg-muted/70"
                       >
                         <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
                           <Icon name="circleAlert" size="sm" tone="destructive" />
@@ -2661,7 +2661,7 @@ export function BuildConsole(props: {
                               justifyContent: "space-between",
                               gap: SPACE[8],
                             }}
-                            class="border-border bg-background/30"
+                            class="border-border bg-background/70"
                           >
                             <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
                               <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
@@ -2721,7 +2721,7 @@ export function BuildConsole(props: {
                                 gap: SPACE[8],
                                 flexWrap: "wrap",
                               }}
-                              class="border-border bg-background/20"
+                              class="border-border bg-background/70"
                             >
                               <AppMenu
                                 align="start"
@@ -2794,7 +2794,7 @@ export function BuildConsole(props: {
                               <View
                                 testID="test-truncation-banner"
                                 style={{ paddingLeft: SPACE[12], paddingRight: SPACE[12], paddingTop: SPACE[6], paddingBottom: SPACE[6], borderRadius: RADIUS.sm, maxWidth: 680 }}
-                                class="bg-muted/40"
+                                class="bg-muted/70"
                               >
                                 <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-secondary-foreground">
                                   {activeContent().omitted != null
@@ -2810,7 +2810,7 @@ export function BuildConsole(props: {
                                 borderRadius: RADIUS.sm,
                                 maxWidth: activeContent().truncated ? 820 : 560,
                               }}
-                              class="bg-muted/40"
+                              class="bg-muted/70"
                             >
                               <Text style={{ fontSize: FONT_SIZE.caption, fontFamily: MONO, lineHeight: LINE_HEIGHT.body }} class="text-foreground">
                                 {activeContent().head || t("build.tests.emptyContent")}
@@ -3038,7 +3038,7 @@ export function BuildConsole(props: {
                               justifyContent: "space-between",
                               gap: SPACE[8],
                             }}
-                            class="border-border bg-background/30"
+                            class="border-border bg-background/70"
                           >
                             <View style={{ gap: SPACE[2] }}>
                               <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
@@ -3140,7 +3140,7 @@ export function BuildConsole(props: {
                         justifyContent: "space-between",
                         gap: SPACE[8],
                       }}
-                      class="border-border bg-background/30"
+                      class="border-border bg-background/70"
                     >
                       <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: SPACE[4] }}>
                         <Each of={graderTabs()} key={(tab) => tab.relPath}>
@@ -3285,7 +3285,7 @@ export function BuildConsole(props: {
                     justifyContent: "space-between",
                     gap: SPACE[8],
                   }}
-                  class="border-border bg-background/30"
+                  class="border-border bg-background/70"
                 >
                   <View style={{ gap: SPACE[2] }}>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
@@ -3479,7 +3479,7 @@ export function BuildConsole(props: {
                               justifyContent: "space-between",
                               gap: SPACE[8],
                             }}
-                            class="border-border bg-background/30"
+                            class="border-border bg-background/70"
                           >
                             <View style={{ gap: SPACE[2] }}>
                               <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>

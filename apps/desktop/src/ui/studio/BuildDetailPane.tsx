@@ -143,7 +143,7 @@ export function InlineFileEditor(props: {
           justifyContent: "space-between",
           gap: SPACE[12],
         }}
-        class="border-border bg-background/30"
+        class="border-border bg-background/70"
       >
         <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
           <If when={!!props.title}>
@@ -238,7 +238,7 @@ export function InlineFileEditor(props: {
             justifyContent: "space-between",
             gap: SPACE[8],
           }}
-          class="border-b-border bg-muted/40"
+          class="border-b-border bg-muted/70"
         >
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], flex: 1, minWidth: 0 }}>
             <Icon name="triangleAlert" size="sm" tone="chart-4" />
@@ -262,7 +262,7 @@ export function InlineFileEditor(props: {
       </If>
 
       <If when={err()}>
-        <View style={{ padding: SPACE[12], borderBottomWidth: 1 }} class="border-border bg-muted/30">
+        <View style={{ padding: SPACE[12], borderBottomWidth: 1 }} class="border-border bg-muted/70">
           <ErrorDisplay error={err()} onDismiss={() => err.set(undefined)} />
         </View>
       </If>

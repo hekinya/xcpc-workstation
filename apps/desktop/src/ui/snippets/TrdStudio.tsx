@@ -413,14 +413,12 @@ export function TrdStudio(props: { active: boolean }) {
                 when={!exporting() && !info().readOnly}
                 else={
                   <View
-                    class="bg-primary"
+                    class="bg-primary border-l border-primary-foreground/20"
                     style={{
                       width: 24,
                       height: CONTROL.md,
                       borderTopRightRadius: RADIUS.sm,
                       borderBottomRightRadius: RADIUS.sm,
-                      borderLeftWidth: 1,
-                      borderLeftColor: "rgba(255,255,255,0.18)",
                       alignItems: "center",
                       justifyContent: "center",
                       opacity: 0.6,
@@ -442,14 +440,12 @@ export function TrdStudio(props: { active: boolean }) {
                   }}
                   trigger={
                     <View
-                      class="bg-primary hover:bg-sidebar-primary focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+                      class="bg-primary hover:bg-sidebar-primary border-l border-primary-foreground/20 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
                       style={{
                         width: 24,
                         height: CONTROL.md,
                         borderTopRightRadius: RADIUS.sm,
                         borderBottomRightRadius: RADIUS.sm,
-                        borderLeftWidth: 1,
-                        borderLeftColor: "rgba(255,255,255,0.18)",
                         alignItems: "center",
                         justifyContent: "center",
                       }}

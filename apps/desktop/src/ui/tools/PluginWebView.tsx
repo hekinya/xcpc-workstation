@@ -393,10 +393,12 @@ export function injectPluginHtml(
   },
 ): string {
   const token = opts.bridgeToken ?? generateBridgeToken();
+  const hostBg = opts.cssVars["--xcpc-bg"] ?? (opts.theme === "dark" ? "#09090B" : "#FAFAFA");
   const hostCssParts = [
     opts.hostFontCss ?? "",
     `:root{${formatCssVarsBlock(opts.cssVars)}}`,
     HOST_WEBVIEW_BASE_CSS,
+    `:where(html,body){background:var(--xcpc-bg);}`,
   ].filter(Boolean);
   const innerPrefix = [
     `<meta charset="UTF-8">`,
@@ -405,11 +407,18 @@ export function injectPluginHtml(
     `<script>${buildIframeBridgeScript(opts)}</script>`,
   ].join("\n");
 
-  // Prepend cleanly after <!doctype> if present, never relying on regex-matching <head>.
+  // Prepend cleanly after <!doctype> and stamp initial data-theme on <html> so dark mode
+  // applies from byte 0 (preventing light-mode flash or color-scheme mismatch before script runs).
   const doctypeMatch = /^\s*<!doctype\b[^>]*>/i.exec(rawHtml);
-  const innerHtml = doctypeMatch
-    ? `${doctypeMatch[0]}\n${innerPrefix}\n${rawHtml.slice(doctypeMatch[0].length)}`
-    : `<!doctype html>\n${innerPrefix}\n${rawHtml}`;
+  const afterDoctype = doctypeMatch ? rawHtml.slice(doctypeMatch[0].length) : rawHtml;
+  const htmlTagMatch = /^(\s*<html\b)([^>]*)(>)/i.exec(afterDoctype);
+  const innerHtml = htmlTagMatch
+    ? `${doctypeMatch ? doctypeMatch[0] : "<!doctype html>"}\n${htmlTagMatch[1]}${
+        /\bdata-theme\s*=/i.test(htmlTagMatch[2])
+          ? htmlTagMatch[2]
+          : `${htmlTagMatch[2]} data-theme="${opts.theme}"`
+      }${htmlTagMatch[3]}\n${innerPrefix}\n${afterDoctype.slice(htmlTagMatch[0].length)}`
+    : `${doctypeMatch ? doctypeMatch[0] : "<!doctype html>"}\n<html data-theme="${opts.theme}">\n${innerPrefix}\n${afterDoctype}`;
 
   const outerBootstrap = escapeInlineScriptJson({
     token,
@@ -417,11 +426,11 @@ export function injectPluginHtml(
   });
 
   return `<!doctype html>
-<html>
+<html data-theme="${opts.theme}">
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${PLUGIN_WEBVIEW_CSP}">
-<style>html,body,iframe{margin:${SPACE[0]};padding:${SPACE[0]};width:100%;height:100%;border:0;display:block;overflow:hidden;background:transparent;}</style>
+<style>:root{--xcpc-bg:${hostBg};color-scheme:${opts.theme};}html,body,iframe{margin:${SPACE[0]};padding:${SPACE[0]};width:100%;height:100%;border:0;display:block;overflow:hidden;background:var(--xcpc-bg);}</style>
 </head>
 <body>
 <iframe id="xcpc-plugin-frame" sandbox="allow-scripts"></iframe>
@@ -429,6 +438,18 @@ export function injectPluginHtml(
 (function(){
 var cfg=${outerBootstrap};
 var frame=document.getElementById("xcpc-plugin-frame");
+var latestTheme=null;
+function syncOuterTheme(msg){
+  try{
+    if(msg&&typeof msg.theme==="string"){
+      document.documentElement.setAttribute("data-theme",msg.theme);
+      document.documentElement.style.colorScheme=msg.theme;
+    }
+    if(msg&&msg.cssVars&&typeof msg.cssVars["--xcpc-bg"]==="string"){
+      document.documentElement.style.setProperty("--xcpc-bg",msg.cssVars["--xcpc-bg"]);
+    }
+  }catch(_e){}
+}
 function sendToHost(payloadStr){
   try{
     if(window.nsh&&typeof window.nsh.postMessage==="function"){
@@ -446,7 +467,14 @@ function sendToHost(payloadStr){
   }catch(_e){}
   return false;
 }
-if(frame){frame.srcdoc=cfg.srcdoc;}
+if(frame){
+  frame.addEventListener("load",function(){
+    if(latestTheme&&frame&&frame.contentWindow){
+      frame.contentWindow.postMessage(latestTheme,"*");
+    }
+  });
+  frame.srcdoc=cfg.srcdoc;
+}
 window.addEventListener("message",function(ev){
   if(frame&&ev.source===frame.contentWindow){
     if(ev.origin!=="null")return;
@@ -470,6 +498,10 @@ window.addEventListener("message",function(ev){
     try{hostMsg=JSON.parse(hostMsg);}catch(_e){return;}
   }
   if(!hostMsg||typeof hostMsg!=="object")return;
+  if(hostMsg.__xcpc==="theme"){
+    latestTheme=hostMsg;
+    syncOuterTheme(hostMsg);
+  }
   if((hostMsg.__xcpc==="res"||hostMsg.__xcpc==="theme")&&frame&&frame.contentWindow){
     frame.contentWindow.postMessage(hostMsg,"*");
   }
@@ -857,7 +889,11 @@ export function PluginWebView(props: {
   };
 
   return (
-    <View testID={`plugin-webview-host-${props.pluginId}`} style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+    <View
+      testID={`plugin-webview-host-${props.pluginId}`}
+      class="bg-background"
+      style={{ flex: 1, minHeight: 0, flexDirection: "column" }}
+    >
       <If
         when={errorInfo()}
         else={

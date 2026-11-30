@@ -2,7 +2,7 @@
 // `text`, `markdown`, `table`, `svg` (via `resvg` PNG preview + Copy SVG + Save PNG),
 // `image` (PNG preview + Save PNG), and `graph` (read-only Canvas + open in graph-editor).
 
-import { Canvas, Clipboard, computed, Image, Scroll, Text, View, type JSX } from "nsh";
+import { Canvas, Clipboard, colorScheme, computed, Image, Scroll, Text, View, type JSX } from "nsh";
 import { Preview } from "xcpc-workstation/native";
 import { t } from "../i18n";
 import { Btn, TruncText } from "../kit";
@@ -467,18 +467,35 @@ function SvgBlockView(props: { block: Extract<ToolOutputBlock, { type: "svg" }> 
             </Text>
           }
         >
-          {(b64) => (
-            <Image
-              src={`data:image/png;base64,${b64()}`}
-              style={{
-                width: "100%",
-                maxWidth: Math.min(natW, 640),
-                height: displayH,
-                objectFit: "contain",
-                overflow: "hidden",
-              }}
-            />
-          )}
+          {(b64) => {
+            const dark = () => colorScheme() === "dark";
+            return (
+              <View
+                testID="tool-svg-surface"
+                style={{
+                  width: "100%",
+                  maxWidth: Math.min(natW, 640) + (dark() ? SPACE[16] : 0),
+                  padding: dark() ? SPACE[8] : 0,
+                  borderRadius: dark() ? RADIUS.md : 0,
+                  backgroundColor: dark() ? "#FFFFFF" : "transparent",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  overflow: "hidden",
+                }}
+              >
+                <Image
+                  src={`data:image/png;base64,${b64()}`}
+                  style={{
+                    width: "100%",
+                    maxWidth: Math.min(natW, 640),
+                    height: displayH,
+                    objectFit: "contain",
+                    overflow: "hidden",
+                  }}
+                />
+              </View>
+            );
+          }}
         </If>
       </View>
     </BlockCard>
@@ -586,14 +603,14 @@ function GraphBlockView(props: {
     >
       <View style={{ padding: SPACE[12], gap: SPACE[6] }}>
         <Canvas
+          class="border border-border"
           style={{
             width: "100%",
             height: 260,
             borderRadius: RADIUS.sm,
-            borderWidth: 1,
-            borderColor: token("border"),
           }}
           draw={(cx, size) => {
+            void colorScheme();
             cx.clearRect(0, 0, size.width, size.height);
             cx.fillStyle = token("card");
             cx.fillRect(0, 0, size.width, size.height);

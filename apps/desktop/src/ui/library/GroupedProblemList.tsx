@@ -56,7 +56,7 @@ export function GroupedProblemList(props: {
                         alignItems: "center",
                         borderBottomWidth: 1,
                       }}
-                      class="bg-muted/40 border-border"
+                      class="bg-muted/70 border-border"
                     >
                       <View
                         class={FOCUS_RING}
