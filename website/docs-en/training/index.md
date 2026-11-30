@@ -12,10 +12,17 @@ The training module in XCPC Workstation is designed for long-term personal pract
 
 Training data synchronization is powered by built-in and third-party `oj_source` capability plugins. Two official OJ data source plugins are built in:
 
-- **`codeforces`**: Syncs account profile, contest rating history, submissions, and contest schedule.
-- **`atcoder`**: Syncs account profile, contest rating history, submissions, and contest schedule.
+- **`codeforces`**: Syncs account profile, contest rating history, submissions, contest schedule, and login-free statement/sample import (gracefully degrading to metadata-only if rate-limited or challenged).
+- **`atcoder`**: Syncs account profile, contest rating history, submissions, contest schedule, and login-free statement/sample import (preferring English statements with Japanese fallback).
 
-To connect additional platforms, install a community `oj_source` plugin or build your own (see [Plugin Ecosystem & Development](../plugins/index.md)).
+To connect additional platforms (such as Luogu, NowCoder, or QOJ), install an official/community `oj_source` plugin or build your own (see [Plugin Ecosystem & Development](../plugins/index.md)).
+
+### Web Sign-in & Manual Cookie Auth
+
+Some external OJ platforms (such as Luogu, NowCoder, and QOJ) require a signed-in browser session (including `HttpOnly` or security-check cookies) to sync full submission histories. Desktop and CLI support two complementary flows:
+
+- **Built-in Desktop Web Sign-in (Recommended)**: When an `oj_source` plugin declares `[oj.web_login]` in `manifest.toml`, clicking **Web Sign-in** under **Settings → Plugins** opens a dedicated sign-in window. Once signed in (including CAPTCHA or anti-bot checks), completion is detected automatically (or confirmed via **I'm signed in**), and the handle/UID is auto-filled when empty. Subsequent syncs transparently proxy same-origin requests through a hidden desktop WebView so `HttpOnly` and session cookies work out of the box without copying headers.
+- **Manual Cookie (CLI / Advanced Fallback)**: Tucked inside the collapsible **Manual Cookie** section of the plugin card on desktop and stored in the OS keyring for both desktop and headless CLI usage. When both are present, an explicit manual Cookie takes precedence.
 
 ### Managing Account Handles
 

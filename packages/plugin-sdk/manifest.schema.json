@@ -480,8 +480,13 @@
     "oj": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Optional OJ platform UX and URL-ingestion metadata.",
+      "description": "Optional OJ platform UX, web sign-in, and URL-ingestion metadata.",
       "properties": {
+        "short_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional short platform display label (e.g. 'QOJ') used in training dashboards, filter chips, and chart tabs."
+        },
         "handle_placeholder": {
           "type": "string",
           "minLength": 1,
@@ -496,6 +501,34 @@
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9-]{0,15}$",
           "description": "Short slug prefix used when generating suggested problem IDs from URLs (defaults to plugin id when omitted)."
+        },
+        "web_login": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["login_url"],
+          "description": "Optional desktop WebView sign-in configuration for OJ platforms requiring HttpOnly or anti-bot cookies.",
+          "properties": {
+            "login_url": {
+              "type": "string",
+              "format": "uri",
+              "description": "Sign-in page URL loaded in the desktop WebView login window (must match permissions.domains)."
+            },
+            "origin": {
+              "type": "string",
+              "format": "uri",
+              "description": "Optional origin (scheme://host[:port]) used for the hidden same-origin fetch proxy; defaults to login_url's origin."
+            },
+            "check_js": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional JS expression evaluated in the login WebView returning truthy once the user is signed in."
+            },
+            "extract_handle_js": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional JS expression evaluated after sign-in returning the user's handle or UID string."
+            }
+          }
         }
       }
     }

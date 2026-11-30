@@ -33,9 +33,17 @@ domains = ["api.example-oj.org", "example-oj.org"]
 workspace_read = false
 
 [oj]
+short_name = "ExOJ"
 handle_placeholder = "输入用户名或个人主页链接"
 handle_placeholder_en = "Enter handle or profile URL"
 slug_prefix = "ex"
+
+# 可选：为需要浏览器 Cookie / 安全校验的平台启用桌面端内置网页登录
+[oj.web_login]
+login_url = "https://example-oj.org/login"
+origin = "https://example-oj.org"
+check_js = "Boolean(document.querySelector('a[href^=\"/user/\"]') && !location.pathname.startsWith('/login'))"
+extract_handle_js = "(document.querySelector('a[href^=\"/user/\"]')?.getAttribute('href')?.match(/^\\/user\\/([^/?#]+)/)?.[1] ?? null)"
 
 [difficulty]
 kind = "rating"
