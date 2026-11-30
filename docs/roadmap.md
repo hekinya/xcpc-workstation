@@ -473,6 +473,10 @@
    - 在独立仓库 `../xcpc-plugins` 按「**先 `luogu`**（验证 `tiers` 模式与 `builtin:sfoi-luogu` 题单自动点亮）→ **后 `nowcoder`**（验证 `tiers` 难度 + `[rating]` 账号色阶双段）」顺序实现完整 `oj_source` 插件（均配离线 Fixture 单测与可选 `cookie` 凭据）；
    - 登记至 `registry.toml`，同步更新 `xcpc-plugins/README.md` 与 `xcpc-plugin-sdk.tgz`（`v0.4.0`），两款插件均完成端到端安装、同步与 UI 实机验收后，同步发布 `xcpc-plugins` 与主仓库 **`v0.8.0` 正式版**。
 
+### Phase 8E-UI：训练区口径统一、难度按平台展示与首次上手收敛（待实施，`v0.8.0-beta.3` 前）
+
+2026-11-30 linux-cua 双环境实机走查（`tourist` 数据副本 + 空数据目录首次上手）+ `/grill-me` 对齐，规格见 [specs/phase-8e-ui-convergence.md](./specs/phase-8e-ui-convergence.md)：修复洛谷网页登录窗口白屏（P0）；点亮 / 熟练度单一口径（推断与自评全局计入，档位文案改为入门 / 熟悉 / 熟练，领域栏只留「点亮 x / 110」，题单只数题，领域一键标为熟练）；界面去除「优先级」，难度按平台原生展示（「难度」卡合并、删除热力图最高难度模式、时间范围除热力图外全部跟随、KPI 段位色数字、提交列表一行工具栏、`[[source]].difficulty`）；首次上手收敛（OJ 账号区块「添加 OJ」、单卡空状态、验证即同步与单槽 Toast、未登录如实提示、新建工作区「刷题 / 出题」分流）。完成后与 8E-2 一并切 `v0.8.0-beta.3`；`xcpc-plugins` 发布前须重新生成 `index.json` 哈希并加校验。
+
 **不做**（Phase 8 整体）：全局 RPG 经验值/人物等级数值体系、桌面端可视化拖拽式技能树编辑器、技能树/成就插件 QuickJS 脚本钩子、社交排行榜/好友对比/年度海报、混入出题/验题/定稿等创作者指标、初次或后台静默同步弹窗轰炸及礼花粒子动画、将 `luogu`/`nowcoder` 内置进主仓库、跨平台官方难度换算公式、把优先级写入工作区内容文件（`problem.toml` 等）。
 
 ## 待定与远期（尚未排期）

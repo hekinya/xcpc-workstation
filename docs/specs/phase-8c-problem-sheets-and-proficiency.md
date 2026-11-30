@@ -122,6 +122,8 @@ skill_nodes = ["dp-linear"]
 
 ### 3.1 5 级命名全栈重塑（移除「精通」）
 
+> 8E-UI 修订：`familiar` 中文展示名由「掌握」改为「熟悉」（入门 / 熟悉 / 熟练）；推断与自评节点全局计为熟练，详见 [phase-8e-ui-convergence.md](./phase-8e-ui-convergence.md) §2。
+
 项目尚未正式发布，枚举、配置键、API 字段与 UI 文案全栈统一更新，不留历史包袱：
 
 | 枚举 (`MasteryLevel`) | 中文展示名 | 英文展示名 | 熟练度参考区间 | 画布刻度 |
@@ -129,7 +131,7 @@ skill_nodes = ["dp-linear"]
 | `untouched` | 未接触 | Untouched | `0`（无记录） | `○○○` |
 | `learning` | 学习中 | Learning | 手工标记 | 琥珀状态点 |
 | `novice` | 入门 | Novice | `1–49`（或 ≥1 题/模板） | `●○○` |
-| `familiar` | 掌握 | Familiar | `50–84` | `●●○` |
+| `familiar` | 熟悉 | Familiar | `50–84` | `●●○` |
 | `proficient` | 熟练 | Proficient | `85–100` | `●●●` + 实绩菱标 |
 
 - 手工状态覆盖 `SkillManualStatus` 同步更新为：`auto` | `learning` | `proficient`（`training/skill-states.toml` 中的值同步改为 `learning` / `proficient`）。
@@ -158,11 +160,11 @@ skill_nodes = ["dp-linear"]
 - **路径 A 最终熟练度**：$\text{sheet\_proficiency} = \min(100, P_{\text{sheet}} + B_{\text{snippet}})$。
 - **路径 A 达标等级**：
   - `proficient`（熟练）：$\text{sheet\_proficiency} \ge 85$，且当存在必做/选做区分（$|R| > 0$ 且 $|O| > 0$）时要求必做题全部完成（$|R_{\text{ac}}| = |R|$）；
-  - `familiar`（掌握）：$\text{sheet\_proficiency} \ge 50$；
+  - `familiar`（熟悉）：$\text{sheet\_proficiency} \ge 50$；
   - `novice`（入门）：$|R_{\text{ac}}| + |O_{\text{ac}}| \ge 1$ 或 $B_{\text{snippet}} > 0$；
   - 否则 `untouched`。
 
-> 示例：某展开后的 SFOI 节点含 6 道题（全必做）：过 1 题 → 17 分（入门）；过 3 题 → 50 分（掌握）；过 5 题 → 83 分，若再有 1 份已验证模板 → 98 分（熟练），或过满 6 题 → 100 分（熟练）。整个过程完全不依赖题目是否有 Rating。
+> 示例：某展开后的 SFOI 节点含 6 道题（全必做）：过 1 题 → 17 分（入门）；过 3 题 → 50 分（熟悉）；过 5 题 → 83 分，若再有 1 份已验证模板 → 98 分（熟练），或过满 6 题 → 100 分（熟练）。整个过程完全不依赖题目是否有 Rating。
 
 #### 路径 B：标签通用路径（跨平台刷题补充 / 无绑定题单节点）
 
@@ -234,7 +236,7 @@ skill_nodes = ["dp-linear"]
 ### 5.1 推荐优先级算法
 
 1. **候选节点排序**：
-   - 第一优先级：用户手动标记为 `learning` 或已入门/掌握但未达熟练（`novice` / `familiar`）的「推进中节点」（按熟练度从高到低，鼓励先完成快达标的专题）；
+   - 第一优先级：用户手动标记为 `learning` 或已入门/熟悉但未达熟练（`novice` / `familiar`）的「推进中节点」（按熟练度从高到低，鼓励先完成快达标的专题）；
    - 第二优先级：前置均已点亮、当前 `untouched` 的「推荐下一步节点」（`recommended_next == true`，按领域顺序与自动分层的层序、列内序排序；8D 起每领域至多 1 个）。
 2. **候选题目抽取**：
    - 遍历上述候选节点所绑定的题单章节；
