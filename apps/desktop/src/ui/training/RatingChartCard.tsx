@@ -1,331 +1,338 @@
-// Platform Rating trajectory chart on NSH <Canvas> (Phase 8E-Craft):
-// Flat section (no card frame), per-segment tier-colored curve using restrained low-saturation
-// tier hues, last-point tier dot by default, and hover/pin contest readout in the header.
+// OJ section of the training overview (Phase 8F-Refine O-6).
+// - Metric tabs act as the section title: one per OJ with a Rating, showing tier dot + platform
+//   name / current Rating / 最高 N, sorted by current Rating, equal widths, wrapping when they do
+//   not fit; the selected one has an indicator bar. No rated OJ at all -> nothing renders.
+// - Curve: real-time horizontal axis (whole-year ticks), low-opacity tier bands behind it (only
+//   inside the visible range, no horizontal grid), foreground line, last point in its tier color.
+//   An OJ without declared tiers falls back to a plain grid. Hover / pin reads one contest.
 
 import { Canvas, colorScheme, computed, effect, signal, Text, View } from "nsh";
 import { t } from "../i18n";
-import { Segmented, TruncText } from "../kit";
+import { FOCUS_RING, TruncText } from "../kit";
 import { SectionEmpty } from "../layout";
 import { ratingTier } from "../logic";
-import { tierColor, token } from "../theme";
-import { matchRatingTier, readableNativeColor } from "./difficulty";
+import { withAlpha } from "../oklch";
+import { SANS, tierColor, token } from "../theme";
+import { buildPlatformRatingBands, matchRatingTier, readableNativeColor } from "./difficulty";
 import { ojPlatformsMetadataMap } from "./difficultyState";
 import { isEn } from "./locale";
-import {
-  niceRatingTicks,
-  niceXTickIndices,
-  platformDisplayName,
-  type PlatformRatingSeries,
-  type RatingPoint,
-} from "./types";
+import { SECTION_HEAD_GAP } from "./OverviewSection";
+import { niceRatingTicks, platformDisplayName, type PlatformAccountMetric, type PlatformRatingSeries } from "./types";
 
-import { FONT_SIZE, FONT_WEIGHT, SPACE, TYPE } from "../tokens";
+import { colorTransition, FONT_SIZE, LINE_HEIGHT, RADIUS, SPACE, TYPE } from "../tokens";
 
-function formatUnixDateShort(sec: number): string {
-  const d = new Date(sec * 1000);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-function formatUnixYearMonth(sec: number): string {
-  const d = new Date(sec * 1000);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-
-const CHART_H = 210;
+const CHART_H = 220;
 const PAD_L = 44;
 const PAD_R = 14;
 const PAD_T = 12;
 const PAD_B = 22;
+const TAB_MIN_W = 168;
+const TAB_GAP = SPACE[8];
+const BAND_ALPHA = 0.1;
 
-export function RatingChartCard(props: { series: readonly PlatformRatingSeries[] }) {
-  const selectedPlatform = signal<string>("");
+/** The tier color (graphics only) of `rating` on `platform`, or `undefined` without declared tiers. */
+function tierColorFor(platform: string, rating: number): string | undefined {
+  const key = platform.trim().toLowerCase();
+  const spec = ojPlatformsMetadataMap().get(key)?.rating ?? null;
+  const dark = colorScheme() === "dark";
+  if (spec && spec.tiers.length > 0) {
+    const tier = matchRatingTier(spec, rating);
+    if (tier?.color) return readableNativeColor(tier.color, dark);
+  }
+  if (key === "codeforces") return tierColor(ratingTier(rating));
+  return undefined;
+}
+
+export function RatingChartCard(props: {
+  accounts: readonly PlatformAccountMetric[];
+  series: readonly PlatformRatingSeries[];
+}) {
+  const selected = signal<string>("");
   const hoveredIdx = signal<number | undefined>(undefined);
   const pinnedIdx = signal<number | undefined>(undefined);
-  const chartW = signal(500);
+  const chartW = signal(600);
+  const tabsW = signal(0);
 
-  // Only platforms with rating history enter the platform switcher (Phase 8E B-4).
-  const nonEmptySeries = computed(() => props.series.filter((s) => s.points.length > 0));
+  const rated = computed(() =>
+    props.accounts
+      .filter((a) => a.rating != null && a.rating > 0)
+      .slice()
+      .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)),
+  );
 
   effect(() => {
-    const list = nonEmptySeries();
+    const list = rated();
     if (list.length === 0) return;
-    if (!list.some((s) => s.platform === selectedPlatform())) {
-      selectedPlatform.set(list[0].platform);
+    if (!list.some((a) => a.platform === selected())) {
+      selected.set(list[0].platform);
       hoveredIdx.set(undefined);
       pinnedIdx.set(undefined);
     }
   });
 
-  const activeSeries = computed(() => {
-    const list = nonEmptySeries();
-    return list.find((s) => s.platform === selectedPlatform()) ?? list[0];
+  const active = computed(() => rated().find((a) => a.platform === selected()) ?? rated()[0]);
+  const points = computed(() => {
+    const plat = active()?.platform.trim().toLowerCase();
+    return props.series.find((s) => s.platform.trim().toLowerCase() === plat)?.points ?? [];
+  });
+  const bands = computed(() => {
+    const key = (active()?.platform ?? "").trim().toLowerCase();
+    return buildPlatformRatingBands(ojPlatformsMetadataMap().get(key)?.rating ?? null, colorScheme() === "dark");
   });
 
-  const activePlatformKey = computed(() => (activeSeries()?.platform ?? "").trim().toLowerCase());
-  const activeRatingSpec = computed(() => ojPlatformsMetadataMap().get(activePlatformKey())?.rating ?? null);
-
-  const colorForRating = (r: number): string => {
-    const spec = activeRatingSpec();
-    const dark = colorScheme() === "dark";
-    if (spec && spec.tiers.length > 0) {
-      const tier = matchRatingTier(spec, r);
-      if (tier?.color) return readableNativeColor(tier.color, dark);
-    }
-    if (activePlatformKey() === "codeforces") {
-      return tierColor(ratingTier(r));
-    }
-    return token("primary");
-  };
-
-  const points = computed<readonly RatingPoint[]>(() => activeSeries()?.points ?? []);
-
-  const bounds = computed(() => {
-    const pts = points();
-    if (pts.length === 0) return { minY: 800, maxY: 2000 };
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (const p of pts) {
-      if (p.rating_after < lo) lo = p.rating_after;
-      if (p.rating_after > hi) hi = p.rating_after;
-    }
-    const minY = Math.floor((lo - 100) / 200) * 200;
-    const maxY = Math.max(minY + 400, Math.ceil((hi + 100) / 200) * 200);
-    return { minY, maxY };
+  const tabWidth = computed(() => {
+    const w = tabsW();
+    const n = rated().length;
+    if (w <= 0 || n === 0) return TAB_MIN_W;
+    const cols = Math.max(1, Math.min(n, Math.floor((w + TAB_GAP) / (TAB_MIN_W + TAB_GAP))));
+    return Math.floor((w - TAB_GAP * (cols - 1)) / cols);
   });
 
-  const inspectedIndex = () => {
+  const yRange = computed(() => {
+    const pts = points();
+    if (pts.length === 0) return { min: 800, max: 2000 };
+    const lo = Math.min(...pts.map((p) => p.rating_after));
+    const hi = Math.max(...pts.map((p) => p.rating_after));
+    const min = Math.floor((lo - 100) / 200) * 200;
+    return { min, max: Math.max(min + 400, Math.ceil((hi + 100) / 200) * 200) };
+  });
+  const xRange = computed(() => {
+    const pts = points();
+    if (pts.length === 0) return { min: 0, max: 1 };
+    return { min: pts[0].at, max: Math.max(pts[pts.length - 1].at, pts[0].at + 1) };
+  });
+
+  const xOf = (at: number, width: number) => {
+    const { min, max } = xRange();
+    return PAD_L + ((at - min) / Math.max(1, max - min)) * Math.max(1, width - PAD_L - PAD_R);
+  };
+  const yOf = (r: number) => {
+    const { min, max } = yRange();
+    const ratio = (r - min) / Math.max(1, max - min);
+    return PAD_T + (CHART_H - PAD_T - PAD_B) * (1 - Math.max(0, Math.min(1, ratio)));
+  };
+
+  const nearest = (x: number): number | undefined => {
     const pts = points();
     if (pts.length === 0) return undefined;
-    const idx = hoveredIdx() ?? pinnedIdx();
-    if (idx !== undefined && idx >= 0 && idx < pts.length) return idx;
-    return undefined;
-  };
-
-  const inspectedPoint = () => {
-    const pts = points();
-    const idx = inspectedIndex();
-    return idx !== undefined ? pts[idx] : undefined;
-  };
-
-  const xOfIndex = (idx: number, count: number, width: number): number => {
-    const plotW = Math.max(1, width - PAD_L - PAD_R);
-    if (count <= 1) return PAD_L + plotW / 2;
-    return PAD_L + (idx / (count - 1)) * plotW;
-  };
-
-  const yOfRating = (rating: number, minY: number, maxY: number): number => {
-    const plotH = CHART_H - PAD_T - PAD_B;
-    const ratio = (rating - minY) / Math.max(1, maxY - minY);
-    return PAD_T + plotH * (1 - Math.max(0, Math.min(1, ratio)));
-  };
-
-  const nearestIndex = (x: number): number | undefined => {
-    const pts = points();
-    if (pts.length === 0) return undefined;
-    const w = chartW();
     let best = 0;
-    let bestDist = Infinity;
-    for (let i = 0; i < pts.length; i++) {
-      const d = Math.abs(xOfIndex(i, pts.length, w) - x);
-      if (d < bestDist) {
-        bestDist = d;
-        best = i;
-      }
+    for (let i = 1; i < pts.length; i++) {
+      if (Math.abs(xOf(pts[i].at, chartW()) - x) < Math.abs(xOf(pts[best].at, chartW()) - x)) best = i;
     }
     return best;
   };
 
-  const platformItems = computed(() =>
-    nonEmptySeries().map((s) => ({
-      value: s.platform,
-      label: platformDisplayName(s.platform, isEn()),
-      testID: `rating-platform-${s.platform}`,
-    })),
-  );
+  const inspected = () => {
+    const i = hoveredIdx() ?? pinnedIdx();
+    return i === undefined ? undefined : points()[i];
+  };
 
   return (
-    <View
-      testID="training-rating-chart"
-      style={{
-        flex: 1,
-        minWidth: 320,
-        gap: SPACE[8],
-      }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[12] }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12], flex: 1, minWidth: 0 }}>
-          <Text style={[TYPE.strong, { flexShrink: 0 }]} class="text-foreground">
-            {t("training.rating.title")}
-          </Text>
-          {/* Hover/pin contest readout inline in header (zero layout shift, D-11) */}
-          <If when={inspectedPoint()}>
-            {(pt) => {
-              const delta = () => pt().delta;
+    <If when={rated().length > 0}>
+      <View testID="training-rating-chart" style={{ gap: SECTION_HEAD_GAP }}>
+        {/* Metric tabs (section title) */}
+        <View
+          testID="training-oj-tabs"
+          onLayout={(e) => {
+            const w = Math.round(e.bounds.size.width);
+            if (w > 0 && Math.abs(w - tabsW()) >= 2) tabsW.set(w);
+          }}
+          style={{ flexDirection: "row", flexWrap: "wrap", gap: TAB_GAP }}
+        >
+          <Each of={rated()} key={(a) => a.platform}>
+            {(acc) => {
+              const isActive = () => acc().platform === active()?.platform;
+              const dot = () => tierColorFor(acc().platform, acc().rating!);
               return (
                 <View
-                  testID="training-rating-detail"
-                  style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], flex: 1, minWidth: 0 }}
+                  testID={`training-account-${acc().platform}`}
+                  onPress={() => {
+                    selected.set(acc().platform);
+                    hoveredIdx.set(undefined);
+                    pinnedIdx.set(undefined);
+                  }}
+                  class={`hover:bg-muted ${FOCUS_RING}`}
+                  style={{
+                    width: tabWidth(),
+                    paddingTop: SPACE[8],
+                    paddingLeft: SPACE[12],
+                    paddingRight: SPACE[12],
+                    borderRadius: RADIUS.sm,
+                    gap: SPACE[2],
+                    ...colorTransition(),
+                  }}
                 >
-                  <TruncText
-                    style={{ fontSize: FONT_SIZE.caption, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
-                    class="text-secondary-foreground"
-                  >
-                    {pt().contest_name}
-                  </TruncText>
-                  <If when={pt().rank != null}>
-                    <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], flexShrink: 0 }} class="text-muted-foreground">
-                      {`#${pt().rank}`}
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+                    <If when={dot()}>
+                      <View
+                        style={{ width: SPACE[6], height: SPACE[6], borderRadius: RADIUS.full, backgroundColor: dot(), flexShrink: 0 }}
+                      />
+                    </If>
+                    <TruncText style={[TYPE.caption, { numberOfLines: 1, textOverflow: "ellipsis" }]} class="text-secondary-foreground">
+                      {platformDisplayName(acc().platform, isEn())}
+                    </TruncText>
+                  </View>
+                  <View style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE[8] }}>
+                    <Text style={[TYPE.title, { fontVariant: ["tabular-nums"] }]} class="text-foreground">
+                      {String(acc().rating)}
                     </Text>
-                  </If>
-                  <Text
-                    style={{
-                      fontSize: FONT_SIZE.caption,
-                      fontWeight: FONT_WEIGHT.semibold,
-                      fontVariant: ["tabular-nums"],
-                      flexShrink: 0,
-                      color: colorForRating(pt().rating_after),
-                    }}
-                  >
-                    {String(pt().rating_after)}
-                  </Text>
-                  <If when={delta() != null}>
-                    <Text
-                      style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"], flexShrink: 0 }}
-                      class={delta()! >= 0 ? "text-chart-2" : "text-destructive"}
-                    >
-                      {delta()! >= 0 ? `+${delta()}` : String(delta())}
-                    </Text>
-                  </If>
+                    <If when={acc().max_rating != null && acc().max_rating! > 0}>
+                      <Text style={[TYPE.caption, { fontVariant: ["tabular-nums"] }]} class="text-muted-foreground">
+                        {t("training.kpi.maxRating", { rating: acc().max_rating! })}
+                      </Text>
+                    </If>
+                  </View>
+                  <View
+                    class={isActive() ? "bg-primary" : undefined}
+                    style={{ height: 2, marginTop: SPACE[6], borderRadius: RADIUS.full, ...colorTransition() }}
+                  />
                 </View>
               );
             }}
+          </Each>
+        </View>
+
+        <View style={{ gap: SPACE[4] }}>
+          {/* Readout for the hovered / pinned contest; fixed height */}
+          <View testID="training-rating-detail" style={{ height: LINE_HEIGHT.caption, flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
+            <If when={inspected()}>
+              {(pt) => (
+                <>
+                  <TruncText style={[TYPE.caption, { flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }]} class="text-secondary-foreground">
+                    {pt().contest_name}
+                  </TruncText>
+                  <If when={pt().rank != null}>
+                    <Text style={[TYPE.caption, { fontVariant: ["tabular-nums"], flexShrink: 0 }]} class="text-muted-foreground">
+                      {`#${pt().rank}`}
+                    </Text>
+                  </If>
+                  <Text style={[TYPE.caption, { fontVariant: ["tabular-nums"], flexShrink: 0 }]} class="text-foreground">
+                    {String(pt().rating_after)}
+                  </Text>
+                  <If when={pt().delta != null}>
+                    <Text
+                      style={[TYPE.caption, { fontVariant: ["tabular-nums"], flexShrink: 0 }]}
+                      class={pt().delta! >= 0 ? "text-chart-2" : "text-destructive"}
+                    >
+                      {pt().delta! >= 0 ? `+${pt().delta}` : String(pt().delta)}
+                    </Text>
+                  </If>
+                </>
+              )}
+            </If>
+          </View>
+
+          <If
+            when={points().length >= 2}
+            else={<SectionEmpty message={points().length === 0 ? t("training.rating.empty") : t("training.chart.tooLittleData")} style={{ height: CHART_H }} />}
+          >
+            <Canvas
+              testID="training-rating-canvas"
+              style={{ width: "100%", height: CHART_H }}
+              onLayout={(e) => {
+                if (e.bounds.size.width > 0) chartW.set(e.bounds.size.width);
+              }}
+              onMouseMove={(e) => hoveredIdx.set(nearest(e.position.x))}
+              onMouseLeave={() => hoveredIdx.set(undefined)}
+              onPress={(e) => {
+                const idx = nearest(e.position.x);
+                if (idx !== undefined) pinnedIdx.set(pinnedIdx() === idx ? undefined : idx);
+              }}
+              draw={(cx, size) => {
+                const pts = points();
+                const w = size.width;
+                const { min, max } = yRange();
+                const plotR = w - PAD_R;
+                const muted = token("muted-foreground");
+                const border = token("border");
+                const fg = token("foreground");
+                const card = token("card");
+                const platform = active()?.platform ?? "";
+
+                cx.clearRect(0, 0, w, size.height);
+                cx.font = `${FONT_SIZE.micro - 0.5}px ${SANS}`;
+
+                // Tier bands (clipped to the visible range) or a plain grid without declared tiers.
+                const tierBands = bands();
+                const ticks = niceRatingTicks(min, max);
+                if (tierBands.length > 0) {
+                  for (const b of tierBands) {
+                    const lo = Math.max(min, b.min);
+                    const hi = Math.min(max, b.max);
+                    if (hi <= lo) continue;
+                    cx.fillStyle = withAlpha(b.color, BAND_ALPHA);
+                    cx.fillRect(PAD_L, yOf(hi), plotR - PAD_L, yOf(lo) - yOf(hi));
+                  }
+                } else {
+                  cx.strokeStyle = border;
+                  cx.lineWidth = 1;
+                  for (const v of ticks) {
+                    cx.beginPath();
+                    cx.moveTo(PAD_L, yOf(v));
+                    cx.lineTo(plotR, yOf(v));
+                    cx.stroke();
+                  }
+                }
+                cx.fillStyle = muted;
+                cx.textAlign = "right";
+                cx.textBaseline = "middle";
+                for (const v of ticks) cx.fillText(String(v), PAD_L - 8, yOf(v));
+
+                // Curve in the foreground color.
+                cx.strokeStyle = fg;
+                cx.lineWidth = 1.75;
+                cx.lineJoin = "round";
+                cx.lineCap = "round";
+                cx.beginPath();
+                pts.forEach((p, i) => {
+                  if (i === 0) cx.moveTo(xOf(p.at, w), yOf(p.rating_after));
+                  else cx.lineTo(xOf(p.at, w), yOf(p.rating_after));
+                });
+                cx.stroke();
+
+                // Hairline on inspect; the dot sits on the inspected (or last) point in its tier color.
+                const sel = hoveredIdx() ?? pinnedIdx();
+                const dotIdx = sel !== undefined && sel < pts.length ? sel : pts.length - 1;
+                const dp = pts[dotIdx];
+                const dx = xOf(dp.at, w);
+                if (sel !== undefined) {
+                  cx.strokeStyle = border;
+                  cx.lineWidth = 1;
+                  cx.beginPath();
+                  cx.moveTo(dx, PAD_T);
+                  cx.lineTo(dx, CHART_H - PAD_B);
+                  cx.stroke();
+                }
+                cx.fillStyle = tierColorFor(platform, dp.rating_after) ?? fg;
+                cx.beginPath();
+                cx.arc(dx, yOf(dp.rating_after), sel !== undefined ? 4.5 : 3.5, 0, Math.PI * 2);
+                cx.fill();
+                cx.strokeStyle = card;
+                cx.lineWidth = 1.5;
+                cx.stroke();
+
+                // Real-time axis: whole years; a span inside one year shows first / last month.
+                cx.fillStyle = muted;
+                cx.textBaseline = "top";
+                const first = new Date(pts[0].at * 1000);
+                const last = new Date(pts[pts.length - 1].at * 1000);
+                const years: number[] = [];
+                for (let y = first.getFullYear() + 1; y <= last.getFullYear(); y++) years.push(y);
+                if (years.length > 0) {
+                  cx.textAlign = "center";
+                  for (const y of years) cx.fillText(String(y), xOf(new Date(y, 0, 1).getTime() / 1000, w), CHART_H - PAD_B + 6);
+                } else {
+                  const ym = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+                  cx.textAlign = "left";
+                  cx.fillText(ym(first), PAD_L, CHART_H - PAD_B + 6);
+                  cx.textAlign = "right";
+                  cx.fillText(ym(last), plotR, CHART_H - PAD_B + 6);
+                }
+              }}
+            />
           </If>
         </View>
-        <If when={nonEmptySeries().length > 1}>
-          <Segmented
-            size="sm"
-            items={platformItems()}
-            value={activeSeries()?.platform ?? ""}
-            onChange={(plat) => {
-              selectedPlatform.set(plat);
-              hoveredIdx.set(undefined);
-              pinnedIdx.set(undefined);
-            }}
-            autoWidth
-          />
-        </If>
       </View>
-
-      <If
-        when={points().length >= 2}
-        else={
-          <SectionEmpty
-            message={points().length === 0 ? t("training.rating.empty") : t("training.chart.tooLittleData")}
-            style={{ height: CHART_H }}
-          />
-        }
-      >
-        <Canvas
-          testID="training-rating-canvas"
-          style={{ width: "100%", height: CHART_H }}
-          onLayout={(e) => {
-            if (e.bounds.size.width > 0) chartW.set(e.bounds.size.width);
-          }}
-          onMouseMove={(e) => hoveredIdx.set(nearestIndex(e.position.x))}
-          onMouseLeave={() => hoveredIdx.set(undefined)}
-          onPress={(e) => {
-            const idx = nearestIndex(e.position.x);
-            if (idx !== undefined) pinnedIdx.set(pinnedIdx() === idx ? undefined : idx);
-          }}
-          draw={(cx, size) => {
-            const pts = points();
-            const { minY, maxY } = bounds();
-            const plotW = Math.max(1, size.width - PAD_L - PAD_R);
-            const plotH = CHART_H - PAD_T - PAD_B;
-            const borderCol = token("border");
-            const mutedText = token("muted-foreground");
-            const cardBg = token("card");
-
-            cx.clearRect(0, 0, size.width, size.height);
-
-            // Clean round horizontal gridlines (including 3000+)
-            cx.strokeStyle = borderCol;
-            cx.lineWidth = 1;
-            cx.font = "10.5px system-ui, sans-serif";
-            cx.fillStyle = mutedText;
-            cx.textAlign = "right";
-            cx.textBaseline = "middle";
-            const ticks = niceRatingTicks(minY, maxY);
-            for (const v of ticks) {
-              const y = yOfRating(v, minY, maxY);
-              cx.beginPath();
-              cx.moveTo(PAD_L, y);
-              cx.lineTo(PAD_L + plotW, y);
-              cx.stroke();
-              cx.fillText(String(v), PAD_L - 8, y);
-            }
-
-            // Per-segment tier-colored rating curve (restrained low-saturation tier palette)
-            if (pts.length > 0) {
-              cx.lineWidth = 2;
-              cx.lineJoin = "round";
-              cx.lineCap = "round";
-              for (let i = 1; i < pts.length; i++) {
-                const x0 = xOfIndex(i - 1, pts.length, size.width);
-                const y0 = yOfRating(pts[i - 1].rating_after, minY, maxY);
-                const x1 = xOfIndex(i, pts.length, size.width);
-                const y1 = yOfRating(pts[i].rating_after, minY, maxY);
-                cx.strokeStyle = colorForRating(pts[i].rating_after);
-                cx.beginPath();
-                cx.moveTo(x0, y0);
-                cx.lineTo(x1, y1);
-                cx.stroke();
-              }
-
-              // Default: mark last point; on hover/pin: vertical hairline + highlighted tier-colored point
-              const sel = inspectedIndex();
-              const dotIdx = sel !== undefined && sel < pts.length ? sel : pts.length - 1;
-              const p = pts[dotIdx];
-              const dx = xOfIndex(dotIdx, pts.length, size.width);
-              const dy = yOfRating(p.rating_after, minY, maxY);
-
-              if (sel !== undefined) {
-                cx.strokeStyle = borderCol;
-                cx.lineWidth = 1;
-                cx.beginPath();
-                cx.moveTo(dx, PAD_T);
-                cx.lineTo(dx, PAD_T + plotH);
-                cx.stroke();
-              }
-
-              cx.fillStyle = colorForRating(p.rating_after);
-              cx.beginPath();
-              cx.arc(dx, dy, sel !== undefined ? 4.5 : 3.5, 0, Math.PI * 2);
-              cx.fill();
-              cx.strokeStyle = cardBg;
-              cx.lineWidth = 1.5;
-              cx.stroke();
-
-              // Intermediate X-axis date ticks
-              const spanSec = pts.length > 1 ? pts[pts.length - 1].at - pts[0].at : 0;
-              const useYearMonth = spanSec > 180 * 86_400;
-              const maxXTicks = Math.max(2, Math.min(5, Math.floor(plotW / 85)));
-              const xIndices = niceXTickIndices(pts.length, maxXTicks);
-              cx.fillStyle = mutedText;
-              cx.textBaseline = "top";
-              xIndices.forEach((idx, pos) => {
-                const x = xOfIndex(idx, pts.length, size.width);
-                const label = useYearMonth
-                  ? formatUnixYearMonth(pts[idx].at)
-                  : formatUnixDateShort(pts[idx].at);
-                cx.textAlign =
-                  pos === 0 ? "left" : pos === xIndices.length - 1 ? "right" : "center";
-                cx.fillText(label, x, CHART_H - 16);
-              });
-            }
-          }}
-        />
-      </If>
-    </View>
+    </If>
   );
 }

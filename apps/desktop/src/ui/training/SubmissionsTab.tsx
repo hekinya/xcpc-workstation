@@ -21,7 +21,7 @@ import {
   DEFAULT_SUBMISSIONS_FILTER,
   formatSubmissionTitle,
   formatTagLabel,
-  formatUnixDateTime,
+  formatSubmissionTime,
   hasActiveSubmissionsFilter,
   isHiddenInternalTag,
   platformDisplayName,
@@ -32,7 +32,7 @@ import {
   type SubmissionViewRow,
 } from "./types";
 
-import { CONTROL, FONT_SIZE, FONT_WEIGHT, RADIUS, SPACE } from "../tokens";
+import { CONTROL, FONT_SIZE, FONT_WEIGHT, RADIUS, ROW, SPACE } from "../tokens";
 type SubmissionMode = "raw" | "byProblem";
 type ResultFilterKind = "all" | "passed" | "failed";
 
@@ -46,11 +46,13 @@ interface DifficultyPreset {
 
 const DIFFICULTY_PRESETS: readonly DifficultyPreset[] = [
   { id: "all", labelZh: "全部难度", labelEn: "All Diff", minRating: null, maxRating: null },
+  // Unified rating bands (G-2), the same as Core's `RatingBand`.
   { id: "lt1200", labelZh: "<1200", labelEn: "<1200", minRating: null, maxRating: 1199 },
   { id: "1200", labelZh: "1200–1599", labelEn: "1200–1599", minRating: 1200, maxRating: 1599 },
   { id: "1600", labelZh: "1600–1999", labelEn: "1600–1999", minRating: 1600, maxRating: 1999 },
   { id: "2000", labelZh: "2000–2399", labelEn: "2000–2399", minRating: 2000, maxRating: 2399 },
-  { id: "2400", labelZh: "2400+", labelEn: "2400+", minRating: 2400, maxRating: null },
+  { id: "2400", labelZh: "2400–2799", labelEn: "2400–2799", minRating: 2400, maxRating: 2799 },
+  { id: "2800", labelZh: "2800+", labelEn: "2800+", minRating: 2800, maxRating: null },
 ];
 
 function DropdownChip(props: {
@@ -107,7 +109,10 @@ export function SubmissionsTab(props: {
   onPageChange: (offset: number) => void;
   onReload: () => void;
   onOpenProblem?: (id: string, opts?: { initialTab?: "statement" | "editorial" }) => void;
+  /** Skill-tree alias of an OJ tag (`segtree` -> 线段树); unmatched tags show as the OJ wrote them. */
+  tagName?: (tag: string) => string | undefined;
 }) {
+  const tagLabel = (tag: string) => props.tagName?.(tag) ?? tag;
   const ingestingKey = signal<string | undefined>(undefined);
   const hoveredRowKey = signal<string | undefined>(undefined);
 
@@ -306,45 +311,8 @@ export function SubmissionsTab(props: {
           })),
       ];
     }
-    // kind === "rating": build native numeric ranges from the platform's tiers.
-    const sorted = [...spec.tiers]
-      .filter((tier) => tier.min != null)
-      .sort((a, b) => a.min! - b.min!);
-    if (sorted.length === 0) return DIFFICULTY_PRESETS;
-    const out: DifficultyPreset[] = [
-      { id: "all", labelZh: "全部难度", labelEn: "All Diff", minRating: null, maxRating: null },
-    ];
-    for (let i = 0; i < sorted.length; i++) {
-      const curMin = sorted[i].min!;
-      const nextMin = i + 1 < sorted.length ? sorted[i + 1].min! : null;
-      if (i === 0 && curMin <= 0 && nextMin != null) {
-        out.push({
-          id: `lt-${nextMin}`,
-          labelZh: `<${nextMin}`,
-          labelEn: `<${nextMin}`,
-          minRating: null,
-          maxRating: nextMin - 1,
-        });
-      } else if (nextMin != null) {
-        const range = `${curMin}–${nextMin - 1}`;
-        out.push({
-          id: `range-${curMin}`,
-          labelZh: range,
-          labelEn: range,
-          minRating: curMin,
-          maxRating: nextMin - 1,
-        });
-      } else {
-        out.push({
-          id: `ge-${curMin}`,
-          labelZh: `${curMin}+`,
-          labelEn: `${curMin}+`,
-          minRating: curMin,
-          maxRating: null,
-        });
-      }
-    }
-    return out;
+    // kind === "rating": the unified bands (G-2).
+    return DIFFICULTY_PRESETS;
   });
 
   const activeDifficultyPreset = () => {
@@ -625,9 +593,7 @@ export function SubmissionsTab(props: {
                       }}
                       class="hover:bg-muted/40"
                       style={{
-                        minHeight: 42,
-                        paddingTop: SPACE[8],
-                        paddingBottom: SPACE[8],
+                        height: ROW.table,
                         paddingLeft: SPACE[4],
                         paddingRight: SPACE[4],
                         borderRadius: RADIUS.sm,
@@ -637,41 +603,29 @@ export function SubmissionsTab(props: {
                         ...colorTransition(),
                       }}
                     >
-                      {/* Problem key + title (deduplicated; no separate platform column, Phase 8E B-6) */}
-                      <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
-                        <View style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE[6], minWidth: 0 }}>
-                          <If when={formatSubmissionTitle(row()).keyPrefix !== ""}>
-                            <Text
-                              style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"], flexShrink: 0 }}
-                              class="text-secondary-foreground"
-                            >
-                              {formatSubmissionTitle(row()).keyPrefix}
-                            </Text>
-                          </If>
-                          <TruncText
-                            onPress={row().problem_url ? () => openExternal(row().problem_url) : undefined}
-                            style={{
-                              fontSize: FONT_SIZE.body,
-                              fontWeight: FONT_WEIGHT.semibold,
-                              flexShrink: 1,
-                              minWidth: 0,
-                              numberOfLines: 1,
-                              textOverflow: "ellipsis",
-                            }}
-                            class={row().problem_url ? `text-foreground hover:text-ring ${FOCUS_RING}` : "text-foreground"}
-                          >
-                            {formatSubmissionTitle(row()).title}
-                          </TruncText>
-                        </View>
+                      {/* P-1: fixed gray key column, title (no repeated key / contest letter), tags on the same line */}
+                      <TruncText
+                        style={{ width: 96, flexShrink: 0, fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis" }}
+                        class="text-muted-foreground"
+                      >
+                        {formatSubmissionTitle(row()).key}
+                      </TruncText>
+                      <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
+                        <TruncText
+                          onPress={row().problem_url ? () => openExternal(row().problem_url) : undefined}
+                          style={{ fontSize: FONT_SIZE.body, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
+                          class={row().problem_url ? `text-foreground hover:text-ring ${FOCUS_RING}` : "text-foreground"}
+                        >
+                          {formatSubmissionTitle(row()).title}
+                        </TruncText>
                         <If when={row().tags.filter((tg) => !isHiddenInternalTag(tg)).length > 0}>
                           <TruncText
-                            style={{ fontSize: FONT_SIZE.micro, numberOfLines: 1, textOverflow: "ellipsis" }}
+                            style={{ fontSize: FONT_SIZE.caption, flexShrink: 2, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
                             class="text-muted-foreground"
                           >
                             {row()
                               .tags.filter((tg) => !isHiddenInternalTag(tg))
-                              .slice(0, 4)
-                              .map((tag) => formatTagLabel(tag, isEn()))
+                              .map((tag) => tagLabel(tag))
                               .join("  ")}
                           </TruncText>
                         </If>
@@ -723,9 +677,9 @@ export function SubmissionsTab(props: {
                       </View>
 
                       {/* Submitted time */}
-                      <View style={{ width: 116, flexShrink: 0 }}>
+                      <View style={{ width: 116, flexShrink: 0, alignItems: "flex-end" }}>
                         <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-                          {formatUnixDateTime(row().submitted_at)}
+                          {formatSubmissionTime(row().submitted_at)}
                         </Text>
                       </View>
 

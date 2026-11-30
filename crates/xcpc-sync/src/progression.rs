@@ -3738,14 +3738,7 @@ fn format_trigger_label(
             });
         human.to_owned()
     } else {
-        let prefix = match platform {
-            "codeforces" => "CF".to_owned(),
-            "atcoder" => "AT".to_owned(),
-            "luogu" => "LG".to_owned(),
-            "nowcoder" => "NC".to_owned(),
-            other => other.to_ascii_uppercase(),
-        };
-        format!("{prefix} {problem_key}")
+        crate::analytics::platform_problem_key(platform, problem_key)
     };
     match rating {
         Some(r) => format!("{base}  {r}"),

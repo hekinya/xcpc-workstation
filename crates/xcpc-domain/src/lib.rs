@@ -1294,44 +1294,85 @@ pub struct SearchQuery {
     pub group: Option<GroupFilter>,
 }
 
-/// Difficulty tier matching `docs/design-system.md` §3.3, plus `Unrated`.
+/// Unified difficulty band for rating-scale difficulties (`docs/design-system.md` §3.3,
+/// Phase 8F-Refine G-2), plus `Unrated`. Shared by contest statistics, the training
+/// overview distribution and the submissions difficulty filter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RatingTier {
-    Newbie,
-    Pupil,
-    Specialist,
-    Expert,
-    CandidateMaster,
-    Master,
-    Grandmaster,
+pub enum RatingBand {
+    #[serde(rename = "<1200")]
+    Below1200,
+    #[serde(rename = "1200-1599")]
+    From1200,
+    #[serde(rename = "1600-1999")]
+    From1600,
+    #[serde(rename = "2000-2399")]
+    From2000,
+    #[serde(rename = "2400-2799")]
+    From2400,
+    #[serde(rename = "2800+")]
+    From2800,
+    #[serde(rename = "unrated")]
     Unrated,
 }
 
-impl RatingTier {
-    /// All 8 tiers in display order (`Newbie` .. `Grandmaster`, then `Unrated`).
-    pub const ALL: [RatingTier; 8] = [
-        RatingTier::Newbie,
-        RatingTier::Pupil,
-        RatingTier::Specialist,
-        RatingTier::Expert,
-        RatingTier::CandidateMaster,
-        RatingTier::Master,
-        RatingTier::Grandmaster,
-        RatingTier::Unrated,
+impl RatingBand {
+    /// The 6 rated bands in ascending order.
+    pub const RATED: [RatingBand; 6] = [
+        RatingBand::Below1200,
+        RatingBand::From1200,
+        RatingBand::From1600,
+        RatingBand::From2000,
+        RatingBand::From2400,
+        RatingBand::From2800,
     ];
 
-    /// Maps an optional numeric rating into one of the 7 tiers or `Unrated`.
-    pub fn from_rating(rating: Option<u32>) -> Self {
+    /// All 7 bands in display order (rated bands, then `Unrated`).
+    pub const ALL: [RatingBand; 7] = [
+        RatingBand::Below1200,
+        RatingBand::From1200,
+        RatingBand::From1600,
+        RatingBand::From2000,
+        RatingBand::From2400,
+        RatingBand::From2800,
+        RatingBand::Unrated,
+    ];
+
+    /// Maps an optional numeric rating into one of the 6 bands or `Unrated`.
+    pub fn from_rating(rating: Option<i64>) -> Self {
         match rating {
-            None => RatingTier::Unrated,
-            Some(r) if r < 1200 => RatingTier::Newbie,
-            Some(r) if r < 1400 => RatingTier::Pupil,
-            Some(r) if r < 1600 => RatingTier::Specialist,
-            Some(r) if r < 1900 => RatingTier::Expert,
-            Some(r) if r < 2100 => RatingTier::CandidateMaster,
-            Some(r) if r < 2400 => RatingTier::Master,
-            Some(_) => RatingTier::Grandmaster,
+            None => RatingBand::Unrated,
+            Some(r) if r < 1200 => RatingBand::Below1200,
+            Some(r) if r < 1600 => RatingBand::From1200,
+            Some(r) if r < 2000 => RatingBand::From1600,
+            Some(r) if r < 2400 => RatingBand::From2000,
+            Some(r) if r < 2800 => RatingBand::From2400,
+            Some(_) => RatingBand::From2800,
+        }
+    }
+
+    /// Stable label (also the serialized name), e.g. `"1200-1599"`.
+    pub fn label(self) -> &'static str {
+        match self {
+            RatingBand::Below1200 => "<1200",
+            RatingBand::From1200 => "1200-1599",
+            RatingBand::From1600 => "1600-1999",
+            RatingBand::From2000 => "2000-2399",
+            RatingBand::From2400 => "2400-2799",
+            RatingBand::From2800 => "2800+",
+            RatingBand::Unrated => "unrated",
+        }
+    }
+
+    /// Inclusive `(min, max)` bounds; `None` means open-ended (both `None` for `Unrated`).
+    pub fn bounds(self) -> (Option<i64>, Option<i64>) {
+        match self {
+            RatingBand::Below1200 => (None, Some(1199)),
+            RatingBand::From1200 => (Some(1200), Some(1599)),
+            RatingBand::From1600 => (Some(1600), Some(1999)),
+            RatingBand::From2000 => (Some(2000), Some(2399)),
+            RatingBand::From2400 => (Some(2400), Some(2799)),
+            RatingBand::From2800 => (Some(2800), None),
+            RatingBand::Unrated => (None, None),
         }
     }
 }
@@ -1340,8 +1381,8 @@ impl RatingTier {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContestStats {
     pub problem_count: usize,
-    /// Counts per rating tier (all 8 tiers populated for deterministic layout).
-    pub rating_distribution: BTreeMap<RatingTier, usize>,
+    /// Counts per rating band (all 7 bands populated for deterministic layout).
+    pub rating_distribution: BTreeMap<RatingBand, usize>,
     /// Tag counts sorted by count descending, then tag name ascending.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tag_counts: Vec<(String, usize)>,
@@ -1860,27 +1901,20 @@ custom_limit = true
 
     #[test]
     fn rating_tier_boundaries() {
-        assert_eq!(RatingTier::from_rating(None), RatingTier::Unrated);
-        assert_eq!(RatingTier::from_rating(Some(0)), RatingTier::Newbie);
-        assert_eq!(RatingTier::from_rating(Some(1199)), RatingTier::Newbie);
-        assert_eq!(RatingTier::from_rating(Some(1200)), RatingTier::Pupil);
-        assert_eq!(RatingTier::from_rating(Some(1399)), RatingTier::Pupil);
-        assert_eq!(RatingTier::from_rating(Some(1400)), RatingTier::Specialist);
-        assert_eq!(RatingTier::from_rating(Some(1599)), RatingTier::Specialist);
-        assert_eq!(RatingTier::from_rating(Some(1600)), RatingTier::Expert);
-        assert_eq!(RatingTier::from_rating(Some(1899)), RatingTier::Expert);
-        assert_eq!(
-            RatingTier::from_rating(Some(1900)),
-            RatingTier::CandidateMaster
-        );
-        assert_eq!(
-            RatingTier::from_rating(Some(2099)),
-            RatingTier::CandidateMaster
-        );
-        assert_eq!(RatingTier::from_rating(Some(2100)), RatingTier::Master);
-        assert_eq!(RatingTier::from_rating(Some(2399)), RatingTier::Master);
-        assert_eq!(RatingTier::from_rating(Some(2400)), RatingTier::Grandmaster);
-        assert_eq!(RatingTier::from_rating(Some(3500)), RatingTier::Grandmaster);
+        assert_eq!(RatingBand::from_rating(None), RatingBand::Unrated);
+        assert_eq!(RatingBand::from_rating(Some(0)), RatingBand::Below1200);
+        assert_eq!(RatingBand::from_rating(Some(1199)), RatingBand::Below1200);
+        assert_eq!(RatingBand::from_rating(Some(1200)), RatingBand::From1200);
+        assert_eq!(RatingBand::from_rating(Some(1599)), RatingBand::From1200);
+        assert_eq!(RatingBand::from_rating(Some(1600)), RatingBand::From1600);
+        assert_eq!(RatingBand::from_rating(Some(2399)), RatingBand::From2000);
+        assert_eq!(RatingBand::from_rating(Some(2400)), RatingBand::From2400);
+        assert_eq!(RatingBand::from_rating(Some(2800)), RatingBand::From2800);
+        assert_eq!(RatingBand::From1600.bounds(), (Some(1600), Some(1999)));
+        for band in RatingBand::ALL {
+            let json = serde_json::to_string(&band).unwrap();
+            assert_eq!(json, format!("\"{}\"", band.label()));
+        }
     }
 
     #[test]

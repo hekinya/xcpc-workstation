@@ -1,12 +1,14 @@
 // One status vocabulary for authoring (authoring-ui-refactor §3):
-// - `StatusMark`: a fixed 14pt slot — gray hollow circle (not checked), red dot (has issues),
-//   a very faint check (passed), a spinner (checking), nothing (statement-only problem).
+// - `StatusMark`: a fixed 14pt slot. In lists (library, contests, snippets; Phase 8F-Refine G-6)
+//   only conclusions show: a red alert icon (failed; hover says why), a faint check (passed),
+//   nothing otherwise. In the studio slot it also shows a hollow circle (not checked) and a
+//   spinner (checking) next to its sentence.
 // - `StatusSlot`: mark + one sentence at a fixed width; pressing it opens the status popover,
 //   which lists each problem in plain words with 「前往」, a quiet 「提醒」 section for
 //   warnings, an optional way out (「去设置」) and 「复制详情」. Errors land here instead of
 //   in a banner, so nothing around it moves.
 
-import { cleanup, Clipboard, Scroll, signal, Text, View } from "nsh";
+import { cleanup, Clipboard, Scroll, signal, Text, View, type JSX } from "nsh";
 import { Popover } from "nsh/base";
 import { t } from "../i18n";
 import { Icon } from "../Icon";
@@ -48,27 +50,36 @@ export interface StatusModel {
   details?: string;
 }
 
-export function StatusMark(props: { kind: StatusMarkKind; emphasis?: "slot" | "list"; testID?: string }) {
+export function StatusMark(props: {
+  kind: StatusMarkKind;
+  emphasis?: "slot" | "list";
+  tooltip?: JSX.Element;
+  testID?: string;
+}) {
+  const slot = () => props.emphasis === "slot";
   return (
     <View
       testID={props.testID}
+      tooltip={props.tooltip}
       style={{ width: 14, height: 14, alignItems: "center", justifyContent: "center", flexShrink: 0 }}
     >
-      <If when={props.kind === "unchecked"}>
+      <If when={slot() && props.kind === "unchecked"}>
         <View style={{ width: 8, height: 8, borderRadius: RADIUS.xs, borderWidth: 1.5 }} class="border-muted-foreground" />
       </If>
       <If when={props.kind === "issues"}>
-        <View style={{ width: 7, height: 7, borderRadius: RADIUS.xs }} class="bg-destructive" />
+        <If when={slot()} else={<Icon name="circleAlert" size="sm" tone="destructive" />}>
+          <View style={{ width: 7, height: 7, borderRadius: RADIUS.xs }} class="bg-destructive" />
+        </If>
       </If>
       <If when={props.kind === "passed"}>
         <Icon
           name="check"
           size="sm"
-          tone={props.emphasis === "slot" ? "chart-2" : "muted-foreground"}
-          style={props.emphasis === "slot" ? undefined : { opacity: 0.6 }}
+          tone={slot() ? "chart-2" : "muted-foreground"}
+          style={slot() ? undefined : { opacity: 0.6 }}
         />
       </If>
-      <If when={props.kind === "running"}>
+      <If when={slot() && props.kind === "running"}>
         <DelayedSpinner active size={11} class="border-muted-foreground" />
       </If>
     </View>

@@ -327,6 +327,7 @@ export const en: Record<MessageKey, string> = {
   "palette.action.newProblem": "New Problem",
   "palette.action.newContest": "New Contest",
   "palette.action.appearance": "Appearance Settings",
+  "palette.action.editorSettings": "Editor Settings",
   "palette.action.shortcuts": "Keyboard Shortcuts",
   "palette.action.about": "About",
   "palette.action.switchWorkspace": "Switch Workspace",
@@ -337,6 +338,7 @@ export const en: Record<MessageKey, string> = {
   "settings.nav.layout": "Statement Layout",
   "settings.nav.accounts": "Accounts",
   "settings.nav.appearance": "Appearance",
+  "settings.nav.editor": "Editor",
   "settings.nav.shortcuts": "Shortcuts",
   "settings.nav.about": "About",
 
@@ -382,8 +384,6 @@ export const en: Record<MessageKey, string> = {
   "settings.appearance.themeCustom": "Theme Customization",
   "settings.appearance.themeCustomDesc": "Override interface colors, fonts, and radius",
   "settings.appearance.openThemeFile": "Customize Colors…",
-  "settings.editor.title": "Editor",
-  "settings.editor.desc": "Adjust font size, line height, and ligatures for the statement and editorial editor.",
   "settings.editor.fontSize": "Font Size",
   "settings.editor.fontSizeDesc": "Range 12 to 18px",
   "settings.editor.lineHeight": "Line Height",
@@ -1235,7 +1235,10 @@ export const en: Record<MessageKey, string> = {
   "library.sidebar.all": "All Problems",
   "library.sidebar.ungrouped": "Ungrouped",
   "library.sidebar.newGroup": "New Group",
-  "library.sidebar.toggle": "Toggle Group Sidebar",
+  "sidebar.collapse": "Hide Sidebar",
+  "snippets.printHash": "Check {hash}",
+  "snippets.printHashHint": "After printing, compare to confirm the copy matches",
+  "sidebar.expand": "Show Sidebar",
   "library.sidebar.renameGroup": "Rename Group…",
   "library.sidebar.deleteGroup": "Delete Group…",
 
@@ -1713,7 +1716,7 @@ export const en: Record<MessageKey, string> = {
 
   "training.window.30d": "30 Days",
   "training.window.90d": "90 Days",
-  "training.window.year": "This Year",
+  "training.window.year": "Past Year",
   "training.window.all": "All Time",
 
   "training.kpi.windowSummary": "Window: {ac} solved  {subs} submissions",
@@ -1729,7 +1732,7 @@ export const en: Record<MessageKey, string> = {
   "training.kpi.longestStreak": "Longest {count}d",
 
   "training.heatmap.title": "Past Year",
-  "training.heatmap.yearSummary": "{ac} solved  {days} active days",
+  "training.heatmap.yearSummary": "{ac} solved · {days} active days",
   "training.heatmap.modeCount": "Daily Count",
   "training.heatmap.modeRating": "Max Difficulty",
   "training.heatmap.hoverHint": "Hover or click a day to inspect details",
@@ -1752,9 +1755,10 @@ export const en: Record<MessageKey, string> = {
   "training.buckets.title": "Difficulty",
   "training.buckets.clickHint": "Click a bar to view submissions",
 
-  "training.tags.title": "Tag Distribution",
+  "training.tags.title": "Tags",
   "training.tags.filterAll": "All",
   "training.tags.empty": "No tag stats for this filter",
+  "training.tags.showAll": "Show all {count}",
 
   "training.contests.allPlatforms": "All Platforms",
   "training.contests.includeFinished": "Show finished",

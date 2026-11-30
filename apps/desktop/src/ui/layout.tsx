@@ -6,14 +6,21 @@
 import { cleanup, effect, signal, Text, untracked, View, type JSX, type StyleProp, type ViewRef, type ViewStyle } from "nsh";
 import { t } from "./i18n";
 import { Icon, type IconName } from "./Icon";
-import { DelayedSpinner, FOCUS_RING, TruncText } from "./kit";
+import { DelayedSpinner, FOCUS_RING, IconBtn, tip, TruncText } from "./kit";
 import { panelShadow } from "./theme";
 import {
   animateLayoutStandard,
+  colorTransition,
   CONTROL,
+  FONT_SIZE,
   GUTTER,
+  LINE_HEIGHT,
   opacityTransition,
+  panelExitMs,
+  panelTransform,
+  panelTransition,
   RADIUS,
+  SIDEBAR,
   SPACE,
   insertFadeDelayMs,
   structuralFadeMs,
@@ -78,6 +85,218 @@ export function Toolbar(props: { children?: JSX.Element; style?: StyleProp<ViewS
   );
 }
 
+/**
+ * The shared collapsible left sidebar (Phase 8F-Refine G-3): fully hidden when collapsed (no
+ * rail), `standard` 240 / `wide` 280 for sidebars with a search field. Opening commits the
+ * width once and slides the content in; closing slides it out on the compositor and commits
+ * the width once at the end (§8.1). The toggle lives at the left end of the content toolbar
+ * (`SidebarToggle`), never inside the sidebar, so it does not jump between columns.
+ */
+export function Sidebar(props: {
+  open: boolean;
+  width?: keyof typeof SIDEBAR;
+  footer?: JSX.Element;
+  testID?: string;
+  children?: JSX.Element;
+}) {
+  const width = () => SIDEBAR[props.width ?? "standard"];
+  const mounted = signal(props.open);
+  const shown = signal(props.open);
+  let initialized = false;
+  let raf: number | undefined;
+  let closeTimer: ReturnType<typeof setTimeout> | undefined;
+  const cancel = () => {
+    if (raf !== undefined) cancelAnimationFrame(raf);
+    if (closeTimer !== undefined) clearTimeout(closeTimer);
+    raf = undefined;
+    closeTimer = undefined;
+  };
+  effect(() => {
+    const open = props.open;
+    if (!initialized) {
+      initialized = true;
+      return;
+    }
+    cancel();
+    if (open) {
+      const wasMounted = untracked(mounted);
+      mounted.set(true);
+      if (wasMounted) shown.set(true);
+      else
+        raf = afterFirstPaint(
+          () => {
+            raf = undefined;
+            shown.set(true);
+          },
+          (next) => (raf = next),
+        );
+    } else {
+      shown.set(false);
+      closeTimer = setTimeout(() => {
+        closeTimer = undefined;
+        mounted.set(false);
+      }, panelExitMs());
+    }
+  });
+  cleanup(cancel);
+  return (
+    <If when={mounted()}>
+      <View
+        testID={props.testID}
+        class="bg-card border-border"
+        style={{ width: width(), flexShrink: 0, borderRightWidth: 1, overflow: "hidden" }}
+      >
+        <View
+          style={{
+            flex: 1,
+            minHeight: 0,
+            opacity: shown() ? 1 : 0,
+            transform: panelTransform(shown(), -width()),
+            ...panelTransition(),
+          }}
+        >
+          <View style={{ flex: 1, minHeight: 0 }}>{props.children}</View>
+          {props.footer && (
+            <View
+              class="border-border"
+              style={{ flexShrink: 0, borderTopWidth: 1, padding: SPACE[8], flexDirection: "row", alignItems: "center", gap: SPACE[4] }}
+            >
+              {props.footer}
+            </View>
+          )}
+        </View>
+      </View>
+    </If>
+  );
+}
+
+/** The sidebar collapse toggle, always the first item of the content toolbar (G-3). */
+export function SidebarToggle(props: { open: boolean; onToggle: () => void; testID?: string }) {
+  return (
+    <IconBtn
+      testID={props.testID}
+      icon="panelLeft"
+      tone={props.open ? "foreground" : "muted-foreground"}
+      tooltip={tip(props.open ? t("sidebar.collapse") : t("sidebar.expand"))}
+      onPress={props.onToggle}
+    />
+  );
+}
+
+/** A text action in a sidebar's bottom row (G-4), e.g. 「+ 新建分组」. */
+export function SidebarAction(props: {
+  label?: string;
+  icon?: IconName;
+  trailingIcon?: IconName;
+  /** Omitted when the action is a menu trigger. */
+  onPress?: () => void;
+  disabled?: boolean;
+  tooltip?: JSX.Element;
+  testID?: string;
+}) {
+  return (
+    <View
+      testID={props.testID}
+      disabled={props.disabled}
+      tooltip={props.tooltip}
+      onPress={
+        props.onPress
+          ? () => {
+              if (!props.disabled) props.onPress!();
+            }
+          : undefined
+      }
+      class={props.disabled ? "" : `hover:bg-muted active:bg-accent ${FOCUS_RING}`}
+      style={{
+        height: CONTROL.md,
+        paddingLeft: SPACE[8],
+        paddingRight: SPACE[8],
+        borderRadius: RADIUS.sm,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: SPACE[6],
+        opacity: props.disabled ? 0.4 : 1,
+        ...colorTransition(),
+      }}
+    >
+      {props.icon && <Icon name={props.icon} size="sm" tone="secondary-foreground" />}
+      {props.label && (
+        <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body }} class="text-secondary-foreground">
+          {props.label}
+        </Text>
+      )}
+      {props.trailingIcon && <Icon name={props.trailingIcon} size="sm" tone="muted-foreground" />}
+    </View>
+  );
+}
+
+/**
+ * Second-level navigation (Phase 8F-Refine G-5): one row of smaller text labels at the top of
+ * the content area, left-aligned under the toolbar's underline tabs. The active label differs
+ * by color only (no weight change, so nothing shifts); `trailing` holds that view's controls.
+ */
+export function SubTabs<T extends string>(props: {
+  items: readonly { value: T; label: string; testID?: string; dot?: boolean }[];
+  value: T;
+  onChange: (value: T) => void;
+  trailing?: JSX.Element;
+  testID?: string;
+}) {
+  return (
+    <View
+      testID={props.testID}
+      style={{
+        height: CONTROL.lg + SPACE[8],
+        flexShrink: 0,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: SPACE[4],
+        paddingLeft: GUTTER - SPACE[8],
+        paddingRight: GUTTER,
+      }}
+    >
+      <Each of={props.items} key={(it) => it.value}>
+        {(it) => {
+          const active = () => it().value === props.value;
+          return (
+            <View
+              testID={it().testID}
+              onPress={() => props.onChange(it().value)}
+              class={active() ? FOCUS_RING : `hover:bg-muted ${FOCUS_RING}`}
+              style={{
+                height: CONTROL.md,
+                paddingLeft: SPACE[8],
+                paddingRight: SPACE[8],
+                borderRadius: RADIUS.sm,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: SPACE[4],
+                ...colorTransition(),
+              }}
+            >
+              <Text
+                style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body }}
+                class={active() ? "text-foreground" : "text-muted-foreground"}
+              >
+                {it().label}
+              </Text>
+              {it().dot && (
+                <View
+                  testID={it().testID ? `${it().testID}-dot` : undefined}
+                  style={{ width: SPACE[6], height: SPACE[6], borderRadius: RADIUS.full }}
+                  class="bg-primary"
+                />
+              )}
+            </View>
+          );
+        }}
+      </Each>
+      <View style={{ flex: 1 }} />
+      {props.trailing}
+    </View>
+  );
+}
+
 /** A flexible gap in a row. */
 export function Spacer() {
   return <View style={{ flex: 1 }} />;
@@ -89,6 +308,8 @@ export function Spacer() {
  * the left toolbar without a blank metadata row. When `second` is present, tags/facts
  * wrap cleanly rather than being sliced mid-chip. */
 export function DetailHeader(props: {
+  /** Leading control before the title (the sidebar toggle, G-3). */
+  leading?: JSX.Element;
   title: string;
   badge?: JSX.Element;
   second?: JSX.Element;
@@ -114,6 +335,7 @@ export function DetailHeader(props: {
       ]}
     >
       <View style={{ height: CONTROL.md, flexDirection: "row", alignItems: "center", gap: SPACE[8], overflow: "hidden" }}>
+        {props.leading && <View style={{ flexShrink: 0, marginLeft: -SPACE[8] }}>{props.leading}</View>}
         <TruncText style={{ numberOfLines: 1, textOverflow: "ellipsis", flexShrink: 1, minWidth: 0, ...TYPE.title }} class="text-foreground">
           {props.title}
         </TruncText>

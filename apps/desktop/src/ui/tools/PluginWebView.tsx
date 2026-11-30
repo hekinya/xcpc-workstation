@@ -393,12 +393,13 @@ export function injectPluginHtml(
   },
 ): string {
   const token = opts.bridgeToken ?? generateBridgeToken();
-  const hostBg = opts.cssVars["--xcpc-bg"] ?? (opts.theme === "dark" ? "#09090B" : "#FAFAFA");
+  // G-8: the page sits on the card surface; paint it opaque from the first frame (no flash).
+  const hostSurface = opts.cssVars["--xcpc-card"] ?? (opts.theme === "dark" ? "#111113" : "#FFFFFF");
   const hostCssParts = [
     opts.hostFontCss ?? "",
     `:root{${formatCssVarsBlock(opts.cssVars)}}`,
     HOST_WEBVIEW_BASE_CSS,
-    `:where(html,body){background:var(--xcpc-bg);}`,
+    `:where(html,body){background:var(--xcpc-card);}`,
   ].filter(Boolean);
   const innerPrefix = [
     `<meta charset="UTF-8">`,
@@ -430,7 +431,7 @@ export function injectPluginHtml(
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${PLUGIN_WEBVIEW_CSP}">
-<style>:root{--xcpc-bg:${hostBg};color-scheme:${opts.theme};}html,body,iframe{margin:${SPACE[0]};padding:${SPACE[0]};width:100%;height:100%;border:0;display:block;overflow:hidden;background:var(--xcpc-bg);}</style>
+<style>:root{--xcpc-surface:${hostSurface};color-scheme:${opts.theme};}html{background:${hostSurface};}html,body,iframe{margin:${SPACE[0]};padding:${SPACE[0]};width:100%;height:100%;border:0;display:block;overflow:hidden;background:var(--xcpc-surface);}</style>
 </head>
 <body>
 <iframe id="xcpc-plugin-frame" sandbox="allow-scripts"></iframe>
@@ -445,8 +446,9 @@ function syncOuterTheme(msg){
       document.documentElement.setAttribute("data-theme",msg.theme);
       document.documentElement.style.colorScheme=msg.theme;
     }
-    if(msg&&msg.cssVars&&typeof msg.cssVars["--xcpc-bg"]==="string"){
-      document.documentElement.style.setProperty("--xcpc-bg",msg.cssVars["--xcpc-bg"]);
+    if(msg&&msg.cssVars&&typeof msg.cssVars["--xcpc-card"]==="string"){
+      document.documentElement.style.setProperty("--xcpc-surface",msg.cssVars["--xcpc-card"]);
+      document.documentElement.style.background=msg.cssVars["--xcpc-card"];
     }
   }catch(_e){}
 }
@@ -891,7 +893,7 @@ export function PluginWebView(props: {
   return (
     <View
       testID={`plugin-webview-host-${props.pluginId}`}
-      class="bg-background"
+      class="bg-card"
       style={{ flex: 1, minHeight: 0, flexDirection: "column" }}
     >
       <If
@@ -920,7 +922,7 @@ export function PluginWebView(props: {
                   }
                 }}
                 onError={handleWebViewError}
-                style={{ flex: 1 }}
+                style={{ flex: 1, backgroundColor: token("card") }}
               />
             )}
           </If>

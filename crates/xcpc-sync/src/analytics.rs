@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use xcpc_domain::{
-    EditorialSummary, ProblemMeta, ProblemSource, TrainingLogEntry, TrainingLogStatus,
+    EditorialSummary, ProblemMeta, ProblemSource, RatingBand, TrainingLogEntry, TrainingLogStatus,
     TrainingStatus,
 };
 use xcpc_plugin::DifficultyKind;
@@ -27,6 +27,7 @@ pub enum TimeWindow {
     Days30,
     #[serde(rename = "90d")]
     Days90,
+    /// Rolling past 365 days (「近一年」).
     #[serde(rename = "year")]
     Year,
     #[default]
@@ -48,10 +49,7 @@ impl TimeWindow {
         match self {
             TimeWindow::Days30 => Some(now_unix - 30 * SECS_PER_DAY),
             TimeWindow::Days90 => Some(now_unix - 90 * SECS_PER_DAY),
-            TimeWindow::Year => {
-                let (year, _, _) = unix_secs_to_ymd(now_unix);
-                Some(ymd_to_unix_secs(year, 1, 1))
-            }
+            TimeWindow::Year => Some(now_unix - 365 * SECS_PER_DAY),
             TimeWindow::All => None,
         }
     }
@@ -188,7 +186,7 @@ pub struct DifficultyTrendPoint {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub p75: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub p90: Option<i64>,
+    pub p25: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub median: Option<i64>,
     pub ac_count: u64,
@@ -366,6 +364,9 @@ pub struct SubmissionViewRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem_index: Option<String>,
     pub problem_key: String,
+    /// Short display key with the platform abbreviation (`CF 165D`, `AT agc079D`, `LG P5594`).
+    #[serde(default)]
+    pub display_key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem_title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -505,8 +506,8 @@ pub fn compute_training_dashboard_with_resolver(
     }
     let mut window_ac_problems: HashMap<(String, String), WindowAcProblem> = HashMap::new();
 
-    // Per-platform difficulty trend periods: platform -> period -> (problem_key -> raw_rating).
-    let use_iso_week = matches!(query.window, TimeWindow::Days30 | TimeWindow::Days90);
+    // Per-platform monthly difficulty trend (full history, independent of the time window):
+    // platform -> `YYYY-MM` -> (problem_key -> raw_rating).
     let mut platform_trend_periods: BTreeMap<
         String,
         BTreeMap<String, HashMap<String, Option<i64>>>,
@@ -586,23 +587,19 @@ pub fn compute_training_dashboard_with_resolver(
                 if entry.tags.is_empty() && !sub.tags.is_empty() {
                     entry.tags = sub.tags.clone();
                 }
+            }
+        }
 
-                let period = if use_iso_week {
-                    let (iy, iw) = iso_week_from_days(sub_day);
-                    format!("{iy:04}-W{iw:02}")
-                } else {
-                    format!("{sub_year:04}-{sub_month:02}")
-                };
-                let period_entry = platform_trend_periods
-                    .entry(p_lower.clone())
-                    .or_default()
-                    .entry(period)
-                    .or_default()
-                    .entry(k_lower.clone())
-                    .or_insert(None);
-                if period_entry.is_none() && sub.raw_rating.is_some() {
-                    *period_entry = sub.raw_rating;
-                }
+        if ac {
+            let period_entry = platform_trend_periods
+                .entry(p_lower.clone())
+                .or_default()
+                .entry(format!("{sub_year:04}-{sub_month:02}"))
+                .or_default()
+                .entry(k_lower.clone())
+                .or_insert(None);
+            if period_entry.is_none() && sub.raw_rating.is_some() {
+                *period_entry = sub.raw_rating;
             }
         }
 
@@ -800,23 +797,17 @@ pub fn compute_training_dashboard_with_resolver(
                 if entry.tags.is_empty() && !rec.tags.is_empty() {
                     entry.tags = rec.tags.clone();
                 }
+            }
 
-                let period = if use_iso_week {
-                    let (iy, iw) = iso_week_from_days(ac_day);
-                    format!("{iy:04}-W{iw:02}")
-                } else {
-                    format!("{ac_year:04}-{ac_month:02}")
-                };
-                let period_entry = platform_trend_periods
-                    .entry(manual_platform.clone())
-                    .or_default()
-                    .entry(period)
-                    .or_default()
-                    .entry(pk.1.clone())
-                    .or_insert(None);
-                if period_entry.is_none() && rec.rating.is_some() {
-                    *period_entry = rec.rating;
-                }
+            let period_entry = platform_trend_periods
+                .entry(manual_platform.clone())
+                .or_default()
+                .entry(format!("{ac_year:04}-{ac_month:02}"))
+                .or_default()
+                .entry(pk.1.clone())
+                .or_insert(None);
+            if period_entry.is_none() && rec.rating.is_some() {
+                *period_entry = rec.rating;
             }
 
             let in_heatmap = match query.heatmap_year {
@@ -901,12 +892,10 @@ pub fn compute_training_dashboard_with_resolver(
     // Available years descending.
     let available_years: Vec<i32> = years_set.into_iter().rev().collect();
 
-    // Rating series grouped by platform, filtered by global window, sorted by `at` asc.
+    // Rating series grouped by platform over full history (independent of the time window),
+    // sorted by `at` asc.
     let mut series_map: BTreeMap<String, Vec<RatingPoint>> = BTreeMap::new();
     for item in rating_history {
-        if window_cutoff.is_some_and(|c| item.at < c) {
-            continue;
-        }
         let p = item.platform.trim().to_ascii_lowercase();
         let delta = item.rating_before.map(|before| item.rating_after - before);
         series_map.entry(p).or_default().push(RatingPoint {
@@ -953,6 +942,27 @@ pub fn compute_training_dashboard_with_resolver(
             .map(Vec::as_slice)
             .unwrap_or(&[]);
 
+        // Monthly trend over full history: median and P25–P75 band of native difficulty values.
+        let trend: Vec<DifficultyTrendPoint> = platform_trend_periods
+            .remove(&plat)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(period, probs)| {
+                let ac_count = probs.len() as u64;
+                let mut ratings: Vec<i64> = probs.into_values().flatten().collect();
+                ratings.sort_unstable();
+                let rated_ac_count = ratings.len() as u64;
+                DifficultyTrendPoint {
+                    period,
+                    p25: percentile_i64(&ratings, 0.25),
+                    p75: percentile_i64(&ratings, 0.75),
+                    median: percentile_i64(&ratings, 0.50),
+                    ac_count,
+                    rated_ac_count,
+                }
+            })
+            .collect();
+
         match kind {
             DifficultyKind::Tiers => {
                 let mut tier_counts: HashMap<i64, u64> = HashMap::new();
@@ -979,41 +989,15 @@ pub fn compute_training_dashboard_with_resolver(
                 platform_difficulty.push(PlatformDifficultyStats {
                     platform: plat,
                     kind,
-                    trend: Vec::new(),
+                    trend,
                     buckets: Vec::new(),
                     tier_distribution,
                 });
             }
             DifficultyKind::Rating => {
-                let trend: Vec<DifficultyTrendPoint> = platform_trend_periods
-                    .remove(&plat)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|(period, probs)| {
-                        let ac_count = probs.len() as u64;
-                        let mut ratings: Vec<i64> = probs.into_values().flatten().collect();
-                        ratings.sort_unstable();
-                        let rated_ac_count = ratings.len() as u64;
-                        DifficultyTrendPoint {
-                            period,
-                            p75: percentile_i64(&ratings, 0.75),
-                            p90: percentile_i64(&ratings, 0.90),
-                            median: percentile_i64(&ratings, 0.50),
-                            ac_count,
-                            rated_ac_count,
-                        }
-                    })
-                    .collect();
-
-                let mut buckets = if let Some(s) = spec {
-                    buckets_from_rating_spec(s)
-                } else {
-                    default_difficulty_buckets()
-                };
+                let mut buckets = rating_band_buckets();
                 for &r in raw_list {
-                    if let Some(idx) = bucket_index_for_buckets(&buckets, r) {
-                        buckets[idx].ac_count += 1;
-                    }
+                    buckets[RatingBand::from_rating(Some(r)) as usize].ac_count += 1;
                 }
                 platform_difficulty.push(PlatformDifficultyStats {
                     platform: plat,
@@ -1045,7 +1029,7 @@ pub fn compute_training_dashboard_with_resolver(
         .unwrap_or_default();
     let difficulty_buckets = selected_rating_stats
         .map(|s| s.buckets.clone())
-        .unwrap_or_else(default_difficulty_buckets);
+        .unwrap_or_else(rating_band_buckets);
 
     // Tag distribution (filtered by global window + tag_min_rating against effective_priority/raw_rating).
     struct TagAgg {
@@ -1347,6 +1331,7 @@ pub fn query_submissions_with_resolver(
                         contest_id: None,
                         problem_index: None,
                         problem_key: rec.display_key,
+                        display_key: String::new(),
                         problem_title: rec.title,
                         problem_url: rec.url,
                         raw_rating: rec.rating,
@@ -1389,6 +1374,7 @@ pub fn query_submissions_with_resolver(
                     contest_id: sub.contest_id,
                     problem_index: sub.problem_index,
                     problem_key: sub.problem_key,
+                    display_key: String::new(),
                     problem_title: sub.problem_title,
                     problem_url: sub.problem_url,
                     raw_rating: sub.raw_rating,
@@ -1457,6 +1443,7 @@ pub fn query_submissions_with_resolver(
                     contest_id: None,
                     problem_index: None,
                     problem_key: ctx.display_key,
+                    display_key: String::new(),
                     problem_title: ctx.title,
                     problem_url: ctx.url,
                     raw_rating: ctx.rating,
@@ -1771,6 +1758,7 @@ fn aggregate_submissions_by_problem(
                     contest_id: sub.contest_id.clone(),
                     problem_index: sub.problem_index.clone(),
                     problem_key: sub.problem_key.clone(),
+                    display_key: String::new(),
                     problem_title: sub.problem_title.clone(),
                     problem_url: sub.problem_url.clone(),
                     raw_rating: sub.raw_rating,
@@ -2270,6 +2258,7 @@ fn percentile_i64(sorted: &[i64], p: f64) -> Option<i64> {
 }
 
 fn enrich_submission_row_difficulty(row: &mut SubmissionViewRow, resolver: &DifficultyResolver) {
+    row.display_key = platform_problem_key(&row.platform, &row.problem_key);
     row.effective_priority =
         resolver.resolve_priority(&row.platform, &row.problem_key, row.raw_rating);
     row.priority_overridden = resolver.has_problem_override(&row.platform, &row.problem_key);
@@ -2280,117 +2269,48 @@ fn enrich_submission_row_difficulty(row: &mut SubmissionViewRow, resolver: &Diff
     }
 }
 
-fn buckets_from_rating_spec(spec: &xcpc_plugin::DifficultySpec) -> Vec<DifficultyBucket> {
-    // Phase 8E-UI B-2: Rating-based platforms bucket by 400-point intervals anchored to the
-    // platform's native rating scale (e.g. AtCoder: <400, 400-799, ..., 2800+; Codeforces:
-    // <1200, 1200-1599, 1600-1999, 2000-2399, 2400-2799, 2800+).
-    let mins: Vec<i64> = spec.tiers.iter().filter_map(|t| t.min).collect();
-    let first_positive = mins.iter().copied().find(|&m| m > 0);
-    let max_min = mins.iter().copied().max();
-    let Some(first_pos) = first_positive else {
-        return default_difficulty_buckets();
-    };
-    let start = ((first_pos / 400) * 400).max(400);
-    let top = max_min
-        .map(|m| ((m + 399) / 400) * 400)
-        .unwrap_or(2800)
-        .max(2800);
-
-    let mut out = Vec::new();
-    out.push(DifficultyBucket {
-        label: format!("<{start}"),
-        min_rating: None,
-        max_rating: Some(start - 1),
-        ac_count: 0,
-    });
-    let mut cur = start;
-    while cur < top {
-        let hi = cur + 399;
-        out.push(DifficultyBucket {
-            label: format!("{cur}-{hi}"),
-            min_rating: Some(cur),
-            max_rating: Some(hi),
-            ac_count: 0,
-        });
-        cur += 400;
+/// Short platform abbreviation shown before problem keys (`CF`, `AT`, `LG`, `NC`, else uppercase).
+pub(crate) fn platform_abbrev(platform: &str) -> String {
+    match platform {
+        "codeforces" => "CF".to_owned(),
+        "atcoder" => "AT".to_owned(),
+        "luogu" => "LG".to_owned(),
+        "nowcoder" => "NC".to_owned(),
+        other => other.to_ascii_uppercase(),
     }
-    out.push(DifficultyBucket {
-        label: format!("{top}+"),
-        min_rating: Some(top),
-        max_rating: None,
-        ac_count: 0,
-    });
-    out
 }
 
-fn bucket_index_for_buckets(buckets: &[DifficultyBucket], rating: i64) -> Option<usize> {
-    for (idx, b) in buckets.iter().enumerate() {
-        let lo_ok = b.min_rating.is_none_or(|lo| rating >= lo);
-        let hi_ok = b.max_rating.is_none_or(|hi| rating <= hi);
-        if lo_ok && hi_ok {
-            return Some(idx);
-        }
+/// `CF 165D`; local or platform-less keys stay as they are.
+pub(crate) fn platform_problem_key(platform: &str, problem_key: &str) -> String {
+    let platform = platform.trim().to_ascii_lowercase();
+    if platform.is_empty() || platform == "local" {
+        return problem_key.to_owned();
     }
-    if buckets.is_empty() { None } else { Some(0) }
+    let abbrev = platform_abbrev(&platform);
+    let already = problem_key
+        .get(..abbrev.len() + 1)
+        .is_some_and(|head| head.eq_ignore_ascii_case(&format!("{abbrev} ")));
+    if already {
+        problem_key.to_owned()
+    } else {
+        format!("{abbrev} {problem_key}")
+    }
 }
 
-fn default_difficulty_buckets() -> Vec<DifficultyBucket> {
-    vec![
-        DifficultyBucket {
-            label: "<1200".into(),
-            min_rating: None,
-            max_rating: Some(1199),
-            ac_count: 0,
-        },
-        DifficultyBucket {
-            label: "1200-1399".into(),
-            min_rating: Some(1200),
-            max_rating: Some(1399),
-            ac_count: 0,
-        },
-        DifficultyBucket {
-            label: "1400-1599".into(),
-            min_rating: Some(1400),
-            max_rating: Some(1599),
-            ac_count: 0,
-        },
-        DifficultyBucket {
-            label: "1600-1799".into(),
-            min_rating: Some(1600),
-            max_rating: Some(1799),
-            ac_count: 0,
-        },
-        DifficultyBucket {
-            label: "1800-1999".into(),
-            min_rating: Some(1800),
-            max_rating: Some(1999),
-            ac_count: 0,
-        },
-        DifficultyBucket {
-            label: "2000-2199".into(),
-            min_rating: Some(2000),
-            max_rating: Some(2199),
-            ac_count: 0,
-        },
-        DifficultyBucket {
-            label: "2200-2399".into(),
-            min_rating: Some(2200),
-            max_rating: Some(2399),
-            ac_count: 0,
-        },
-        DifficultyBucket {
-            label: "2400-2599".into(),
-            min_rating: Some(2400),
-            max_rating: Some(2599),
-            ac_count: 0,
-        },
-        DifficultyBucket {
-            label: "2600+".into(),
-            min_rating: Some(2600),
-            max_rating: None,
-            ac_count: 0,
-        },
-    ]
+/// Empty buckets for the unified rating bands (Phase 8F-Refine G-2), in ascending order.
+fn rating_band_buckets() -> Vec<DifficultyBucket> {
+    RatingBand::RATED
+        .into_iter()
+        .map(|band| {
+            let (min_rating, max_rating) = band.bounds();
+            DifficultyBucket {
+                label: band.label().to_owned(),
+                min_rating,
+                max_rating,
+                ac_count: 0,
+            }
+        })
+        .collect()
 }
 
 /// Converts days since 1970-01-01 to proleptic Gregorian `(year, month, day)`.
@@ -2420,22 +2340,8 @@ pub(crate) fn ymd_to_days(year: i32, month: u32, day: u32) -> i64 {
     era * 146_097 + doe as i64 - 719_468
 }
 
-pub(crate) fn unix_secs_to_ymd(secs: i64) -> (i32, u32, u32) {
-    days_to_ymd(secs.div_euclid(SECS_PER_DAY))
-}
-
 pub(crate) fn ymd_to_unix_secs(year: i32, month: u32, day: u32) -> i64 {
     ymd_to_days(year, month, day) * SECS_PER_DAY
-}
-
-/// Computes ISO-8601 `(iso_year, iso_week)` for a Unix day number.
-pub(crate) fn iso_week_from_days(days: i64) -> (i32, u32) {
-    let iso_weekday = (days + 3).rem_euclid(7) + 1; // 1 = Mon .. 7 = Sun
-    let thu_days = days + (4 - iso_weekday);
-    let (iso_year, _, _) = days_to_ymd(thu_days);
-    let jan1_days = ymd_to_days(iso_year, 1, 1);
-    let iso_week = ((thu_days - jan1_days) / 7 + 1) as u32;
-    (iso_year, iso_week)
 }
 
 /// Parses an RFC 3339 timestamp (e.g. `2026-11-24T12:34:56Z`, `2026-11-24T20:34:56+08:00`,

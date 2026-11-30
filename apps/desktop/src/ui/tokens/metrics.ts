@@ -1,6 +1,6 @@
 // Spacing, corner radii, control/row heights, and icon sizing tokens (Phase 6D §2.2–§2.3).
 
-/** 9-step spacing scale (plus 0 reset): 2 · 4 · 6 · 8 · 12 · 16 · 20 · 24 · 32. */
+/** 10-step spacing scale (plus 0 reset): 2 · 4 · 6 · 8 · 12 · 16 · 20 · 24 · 32 · 48 (48 = dashboard section gap). */
 export const SPACE = {
   0: 0,
   2: 2,
@@ -12,6 +12,7 @@ export const SPACE = {
   20: 20,
   24: 24,
   32: 32,
+  48: 48,
 } as const;
 
 export type SpaceToken = keyof typeof SPACE;
@@ -64,6 +65,12 @@ export type RowKind = keyof typeof ROW;
 
 /** Standard space toolbar height (52pt). */
 export const TOOLBAR = 52;
+
+/** Left `Sidebar` widths (Phase 8F-Refine G-3): `wide` for sidebars that carry a search field. */
+export const SIDEBAR = {
+  standard: 240,
+  wide: 280,
+} as const;
 
 /** Vector icon sizes (14 / 16 / 20 pt). */
 export const ICON_SIZE = {

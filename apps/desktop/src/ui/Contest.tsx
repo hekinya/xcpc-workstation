@@ -1,54 +1,26 @@
 // What the contests space and the studio share about a contest: its composition
-// statistics (the 8-tier bar and tag counts), finalizing (定稿), and the confirmation
+// statistics (difficulty bands and tag counts), finalizing (定稿), and the confirmation
 // before editing a finalized one again, listing what changed since (GUI only, never MCP).
 
-import { cleanup, colorScheme, computed, Scroll, signal, Text, View } from "nsh";
+import { cleanup, computed, Scroll, signal, Text, View } from "nsh";
 import type { PreviewDiagnostic } from "xcpc-workstation/native";
 import { t } from "./i18n";
-import { Btn, Chip, tip, TruncText } from "./kit";
+import { Btn, Chip, TruncText } from "./kit";
 import { ErrorDisplay } from "./ErrorDisplay";
 import { DialogHeader, Modal } from "./Modal";
-import { diffKind, TIER_RANGES } from "./logic";
+import { diffKind } from "./logic";
 import { MONO } from "./theme";
 import { activeRevision, errorOf, info, preview, refresh, unfreezeFor, type UiError } from "./store";
 
 import { FONT_SIZE, FONT_WEIGHT, RADIUS, SPACE, TYPE } from "./tokens";
-const TIER_RANGE_LABEL: Record<string, string> = Object.fromEntries(
-  TIER_RANGES.map((r) => [r.tier, r.label]),
-);
 
-// D-5: Brand-hue monochrome ramp (H:195° Deep Petrol / Teal-Blue), light to dark by difficulty tier.
-const CONTEST_TIER_SHADES_LIGHT: Record<string, string> = {
-  newbie: "#B8DFE8",
-  pupil: "#8CC9DA",
-  specialist: "#5FB1C9",
-  expert: "#3698B7",
-  candidate_master: "#1880A2",
-  master: "#0B6989",
-  grandmaster: "#074B63",
-};
-
-const CONTEST_TIER_SHADES_DARK: Record<string, string> = {
-  newbie: "#A5DCEB",
-  pupil: "#7DCBE0",
-  specialist: "#56B8D3",
-  expert: "#33A3C2",
-  candidate_master: "#1A8CAF",
-  master: "#0E7FA6",
-  grandmaster: "#095D7A",
-};
-
-function contestTierShade(tier: string, dark: boolean): string {
-  const palette = dark ? CONTEST_TIER_SHADES_DARK : CONTEST_TIER_SHADES_LIGHT;
-  return palette[tier] ?? (dark ? "#0E7FA6" : "#0B6989");
+/** Displays a Core band label (`"1200-1599"`) with an en dash. */
+function bandLabel(band: string): string {
+  return band.replace("-", "–");
 }
 
-function tierLabel(tier: string): string {
-  if (tier === "unrated") return t("contests.stats.unrated");
-  return TIER_RANGE_LABEL[tier] ?? tier;
-}
-
-/** The 8-tier distribution as one 6pt bar with its compact legend (and tags in studio compact mode). */
+/** Mini horizontal bar chart over the unified rating bands (G-2): only bands with problems,
+ *  one brand color, bar length = count. Studio compact mode adds the top tags below. */
 export function ContestStats(props: { id: string; compact?: boolean; active?: boolean }) {
   const rev = activeRevision(() => props.active ?? true);
   const stats = computed(() => {
@@ -56,38 +28,30 @@ export function ContestStats(props: { id: string; compact?: boolean; active?: bo
     return preview.contestStats(props.id);
   });
   const ratedBuckets = computed(() =>
-    stats().ratingDistribution.filter((b) => b.tier !== "unrated" && b.count > 0),
+    stats().ratingDistribution.filter((b) => b.band !== "unrated" && b.count > 0),
   );
   const hasRatedProblems = () => ratedBuckets().length > 0;
-  const ratedTotal = () => Math.max(1, ratedBuckets().reduce((sum, b) => sum + b.count, 0));
-  const dark = () => colorScheme() === "dark";
-  const bar = (
-    <View style={{ gap: SPACE[8], minWidth: 0 }}>
-      <View style={{ height: SPACE[6], flexDirection: "row", borderRadius: RADIUS.xs, overflow: "hidden", gap: SPACE[2] }} class="bg-muted">
-        <Each of={ratedBuckets()} key={(b) => b.tier}>
-          {(b) => <View style={{ flexGrow: b().count / ratedTotal(), flexBasis: 0, backgroundColor: contestTierShade(b().tier, dark()) }} />}
-        </Each>
-      </View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: SPACE[12], rowGap: SPACE[4] }}>
-        <Each of={ratedBuckets()} key={(b) => b.tier}>
-          {(b) => (
-            <View
-              tooltip={props.compact ? tip(tierLabel(b().tier)) : undefined}
-              style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}
-            >
-              <View style={{ width: SPACE[6], height: SPACE[6], borderRadius: RADIUS.full, backgroundColor: contestTierShade(b().tier, dark()) }} />
-              <If when={!props.compact}>
-                <Text style={{ ...TYPE.caption, fontVariant: ["tabular-nums"] }} class="text-secondary-foreground">
-                  {tierLabel(b().tier)}
-                </Text>
-              </If>
-              <Text style={{ ...TYPE.caption, fontVariant: ["tabular-nums"], fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
-                {t("contests.problemCount", { count: b().count })}
-              </Text>
+  const maxCount = () => Math.max(1, ...ratedBuckets().map((b) => b.count));
+  const bars = (
+    <View testID="contest-difficulty-bars" style={{ gap: SPACE[4], minWidth: 0, maxWidth: 360 }}>
+      <Each of={ratedBuckets()} key={(b) => b.band}>
+        {(b) => (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
+            <Text style={{ ...TYPE.caption, width: 72, fontVariant: ["tabular-nums"] }} class="text-secondary-foreground">
+              {bandLabel(b().band)}
+            </Text>
+            <View style={{ flex: 1, height: SPACE[6] }}>
+              <View
+                class="bg-primary"
+                style={{ width: `${(b().count / maxCount()) * 100}%`, height: SPACE[6], borderRadius: RADIUS.xs }}
+              />
             </View>
-          )}
-        </Each>
-      </View>
+            <Text style={{ ...TYPE.caption, width: 20, textAlign: "right", fontVariant: ["tabular-nums"] }} class="text-foreground">
+              {String(b().count)}
+            </Text>
+          </View>
+        )}
+      </Each>
     </View>
   );
   if (props.compact) {
@@ -101,13 +65,13 @@ export function ContestStats(props: { id: string; compact?: boolean; active?: bo
     return (
       <If when={hasRatedProblems() || stats().tagCounts.length > 0}>
         <View style={{ gap: SPACE[8] }}>
-          <If when={hasRatedProblems()}>{bar}</If>
+          <If when={hasRatedProblems()}>{bars}</If>
           <If when={stats().tagCounts.length > 0}>{tags}</If>
         </View>
       </If>
     );
   }
-  return <If when={hasRatedProblems()}>{bar}</If>;
+  return <If when={hasRatedProblems()}>{bars}</If>;
 }
 
 /** Freezing a contest: in flight, delayed visibility (>=150 ms), and what stopped it (preflight findings, a rule). */

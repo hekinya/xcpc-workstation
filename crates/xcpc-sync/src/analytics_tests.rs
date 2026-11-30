@@ -386,31 +386,37 @@ fn dashboard_analytics_kpis_windows_heatmap_streaks_trend_buckets_tags_and_backl
     assert_eq!(nov24.submission_count, 3);
     assert_eq!(nov24.max_rating, Some(2000));
 
-    // Rating series (Phase 8E-UI B-4: filtered by active time window; only 1 contest within 30d)
+    // Rating series (Phase 8F-Refine R-2): full history regardless of the time window.
     assert_eq!(dash30.rating_series.len(), 1);
-    assert_eq!(dash30.rating_series[0].points.len(), 1);
-    assert_eq!(dash30.rating_series[0].points[0].delta, Some(50));
+    assert_eq!(dash30.rating_series[0].points.len(), 2);
+    assert_eq!(dash30.rating_series[0].points[1].delta, Some(50));
 
-    // Difficulty trend in 30d window uses ISO weeks
+    // Difficulty trend: monthly over full history regardless of the time window.
     assert!(
         dash30
             .difficulty_trend
             .iter()
-            .all(|p| p.period.contains("-W"))
+            .all(|p| p.period.len() == 7 && !p.period.contains("-W"))
     );
-    // Week containing Nov 22..24: Nov 22 (Sun 2026-W47: 2400), Nov 23-24 (Mon-Tue 2026-W48: 1100, 1600, 2000)
-    let w48 = dash30
+    assert!(
+        dash30
+            .difficulty_trend
+            .iter()
+            .any(|p| p.period == "2025-01")
+    );
+    // November 2026: 1999F 2700 (Nov 4), 1999E 2400 (Nov 22), plus Nov 23-24 ACs 1100, 1600, 2000.
+    let nov = dash30
         .difficulty_trend
         .iter()
-        .find(|p| p.period == "2026-W48")
-        .expect("2026-W48 present");
-    assert_eq!(w48.ac_count, 3);
-    assert_eq!(w48.rated_ac_count, 3);
-    assert_eq!(w48.median, Some(1600));
-    assert_eq!(w48.p75, Some(1800));
-    assert_eq!(w48.p90, Some(1920));
+        .find(|p| p.period == "2026-11")
+        .expect("2026-11 present");
+    assert_eq!(nov.ac_count, 5);
+    assert_eq!(nov.rated_ac_count, 5);
+    assert_eq!(nov.median, Some(2000));
+    assert!(nov.p25.unwrap() <= nov.median.unwrap());
+    assert!(nov.p75.unwrap() >= nov.median.unwrap());
 
-    // Difficulty buckets (Phase 8E-UI B-2: rating platforms use 400-point buckets:
+    // Difficulty buckets (Phase 8F-Refine G-2: unified rating bands
     // <1200, 1200-1599, 1600-1999, 2000-2399, 2400-2799, 2800+)
     // 30d window CF ACs: 1100, 1600, 2000, 2400, 2700
     assert_eq!(dash30.difficulty_buckets.len(), 6);
@@ -472,7 +478,7 @@ fn dashboard_analytics_kpis_windows_heatmap_streaks_trend_buckets_tags_and_backl
             .iter()
             .all(|p| !p.period.contains("-W"))
     );
-    assert_eq!(dash_year.difficulty_trend.len(), 2); // 2026-09 and 2026-11
+    assert_eq!(dash_year.difficulty_trend.len(), 3); // 2025-01, 2026-09 and 2026-11 (full history)
 }
 
 #[test]
@@ -1062,10 +1068,10 @@ fn manual_logs_merge_into_dashboard_with_zero_oj_accounts_and_handle_clear() {
         "cleared entry must not appear in heatmap"
     );
 
-    // Difficulty buckets: 1800 (idx 4) and 2200 (idx 6)
-    assert_eq!(dash.difficulty_buckets[4].ac_count, 1);
-    assert_eq!(dash.difficulty_buckets[6].ac_count, 1);
-    assert_eq!(dash.difficulty_buckets[8].ac_count, 0); // 2700 was cleared
+    // Difficulty buckets: 1800 (1600-1999) and 2200 (2000-2399)
+    assert_eq!(dash.difficulty_buckets[2].ac_count, 1);
+    assert_eq!(dash.difficulty_buckets[3].ac_count, 1);
+    assert_eq!(dash.difficulty_buckets[4].ac_count, 0); // 2700 was cleared
 
     // Difficulty trend
     assert!(!dash.difficulty_trend.is_empty());

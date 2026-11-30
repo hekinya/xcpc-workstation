@@ -215,7 +215,7 @@ use std::time::Duration;
 
 use xcpc_domain::{
     ContestMetaPatch, DiffKind, FuzzyMatchKind, LimitsPatch, OverridePatch, Patch,
-    ProblemMetaPatch, RatingTier, SearchQuery, Source,
+    ProblemMetaPatch, RatingBand, SearchQuery, Source,
 };
 
 #[test]
@@ -1056,13 +1056,13 @@ fn workspace_index_search_stats_refresh_and_fuzzy_frecency() {
     assert_eq!(plat.len(), 1);
     assert_eq!(plat[0].id, "two-sum");
 
-    // Contest stats: rating tiers + unrated + sorted tag counts.
+    // Contest stats: rating bands + unrated + sorted tag counts.
     let stats = idx.contest_stats_by_id("icpc-sh").unwrap();
     assert_eq!(stats.problem_count, 3);
-    assert_eq!(stats.rating_distribution[&RatingTier::Newbie], 1);
-    assert_eq!(stats.rating_distribution[&RatingTier::Master], 1);
-    assert_eq!(stats.rating_distribution[&RatingTier::Unrated], 1);
-    assert_eq!(stats.rating_distribution[&RatingTier::Expert], 0);
+    assert_eq!(stats.rating_distribution[&RatingBand::Below1200], 1);
+    assert_eq!(stats.rating_distribution[&RatingBand::From2000], 1);
+    assert_eq!(stats.rating_distribution[&RatingBand::Unrated], 1);
+    assert_eq!(stats.rating_distribution[&RatingBand::From1600], 0);
     assert_eq!(stats.tag_counts[0], ("math".to_owned(), 2));
 
     // Incremental refresh on edit and deletion.

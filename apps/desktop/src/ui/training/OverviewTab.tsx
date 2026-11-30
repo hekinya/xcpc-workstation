@@ -1,90 +1,156 @@
-// Training space View 1: Overview dashboard (Phase 8E-Craft).
-// Flat whitespace-separated sections (no nested cards, no redundant dividers):
-// two-row KPI band (core 3 metrics on row 1, adaptive OJ Rating grid on row 2),
-// "Next Problem" strip, rolling 12-month heatmap, Rating trajectory,
-// and Difficulty & Tags with scoped time-range Segmented.
+// Training space View 1: Overview (Phase 8F-Refine §3) — a panoramic dashboard, top to bottom:
+// header (cross-OJ numbers) → progress band (点亮 · 下一题 · 成就) → heatmap → 难度与标签 →
+// OJ section. Unified data first, OJ-specific last; recent to long-term. No rules or cards:
+// sections are separated by space (48) and titled by `SectionTitle` (O-1).
 
-import { colorScheme, computed, Scroll, Text, View } from "nsh";
+import { computed, Scroll, Text, View, type JSX } from "nsh";
 import { Preview } from "xcpc-workstation/native";
 import { resolveLocalized, t } from "../i18n";
 import { FOCUS_RING, Segmented, TruncText } from "../kit";
-import { ratingTier } from "../logic";
-import { tierColor } from "../theme";
 import { showToast } from "../Toast";
-import { colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE, TYPE } from "../tokens";
-import { readableNativeColor, resolveAccountRatingColor } from "./difficulty";
-import { ojPlatformsMetadataMap } from "./difficultyState";
+import { colorTransition, inner, LINE_HEIGHT, RADIUS, SPACE, TYPE } from "../tokens";
 import { DifficultyTrendCard } from "./DifficultyTrendCard";
 import { TagDistributionCard } from "./DistributionsRow";
 import { HeatmapCard } from "./HeatmapCard";
-import { isEn, zhEn } from "./locale";
+import { zhEn } from "./locale";
 import { OnboardingEmptyState, type OnboardingOjSource } from "./OnboardingEmptyState";
+import { SECTION_GAP, SECTION_HEAD_GAP, SectionTitle } from "./OverviewSection";
 import type { TrainingProgression } from "./progressionLogic";
 import { RatingChartCard } from "./RatingChartCard";
-import {
-  platformDisplayName,
-  type DifficultyBucket,
-  type TimeWindow,
-  type TrainingDashboardData,
-} from "./types";
+import type { DifficultyBucket, TimeWindow, TrainingDashboardData } from "./types";
 
-function OverviewMetricCell(props: {
-  label: string;
-  value: string;
-  dotColor?: string;
-  muted?: boolean;
-  sub?: string;
-  minWidth?: number;
-  testID?: string;
-}) {
+const BAND_RADIUS = RADIUS.md;
+const BAND_PAD = SPACE[4];
+
+/** One header cell: caption label, display number, caption sub line. 0 looks like any number. */
+function HeaderMetric(props: { label: string; value: string; sub: string; testID?: string }) {
+  return (
+    <View testID={props.testID} style={{ flex: 1, minWidth: 0, gap: SPACE[4] }}>
+      <Text style={TYPE.caption} class="text-muted-foreground">
+        {props.label}
+      </Text>
+      <Text style={[TYPE.display, { fontVariant: ["tabular-nums"] }]} class="text-foreground">
+        {props.value}
+      </Text>
+      <TruncText
+        style={[TYPE.caption, { fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis" }]}
+        class="text-muted-foreground"
+      >
+        {props.sub}
+      </TruncText>
+    </View>
+  );
+}
+
+/** One progress-band segment: a single click target, hover darkens. */
+function BandSegment(props: { label: string; onPress?: () => void; testID?: string; children?: JSX.Element }) {
   return (
     <View
       testID={props.testID}
+      onPress={props.onPress}
+      class={props.onPress ? `hover:bg-accent ${FOCUS_RING}` : undefined}
       style={{
-        minWidth: props.minWidth ?? 72,
-        flexShrink: 0,
+        flex: 1,
+        minWidth: 0,
+        paddingTop: SPACE[8],
+        paddingBottom: SPACE[8],
+        paddingLeft: SPACE[12],
+        paddingRight: SPACE[12],
+        borderRadius: inner(BAND_RADIUS, BAND_PAD),
         gap: SPACE[4],
+        ...colorTransition(),
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-        <If when={props.dotColor}>
-          <View
-            style={{
-              width: 6, // token-exempt: 6pt OJ tier indicator dot (§3.4)
-              height: 6,
-              borderRadius: RADIUS.full,
-              backgroundColor: props.dotColor,
-              flexShrink: 0,
-            }}
-          />
-        </If>
-        <Text style={TYPE.caption} class="text-muted-foreground">
-          {props.label}
-        </Text>
-      </View>
-      <Text
-        style={
-          props.muted
-            ? {
-                fontSize: FONT_SIZE.title,
-                lineHeight: LINE_HEIGHT.display,
-                fontWeight: FONT_WEIGHT.regular,
-                fontVariant: ["tabular-nums"],
-              }
-            : [TYPE.display, { fontVariant: ["tabular-nums"] }]
-        }
-        class={props.muted ? "text-muted-foreground" : "text-foreground"}
-      >
-        {props.value}
+      <Text style={TYPE.caption} class="text-muted-foreground">
+        {props.label}
       </Text>
-      <If when={props.sub}>
-        <TruncText
-          style={[TYPE.caption, { fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis" }]}
-          class="text-muted-foreground"
+      <View style={{ height: LINE_HEIGHT.strong, flexDirection: "row", alignItems: "center", gap: SPACE[8], minWidth: 0 }}>{props.children}</View>
+    </View>
+  );
+}
+
+function ProgressBand(props: {
+  progression: TrainingProgression;
+  onOpenSkillTree?: (opts?: { domainId?: string; nodeId?: string }) => void;
+  onOpenAchievements?: () => void;
+}) {
+  const p = () => props.progression;
+  const lit = () => p().tree_summary.lit_nodes;
+  const total = () => p().tree_summary.total_nodes;
+  const next = () => p().recommended_problems[0];
+  const ach = () => p().achievement_summary;
+  const latest = () => {
+    const id = ach().latest_unlocked_id;
+    const found = id ? p().achievements.find((a) => a.id === id) : undefined;
+    return found ? resolveLocalized(found.title) : undefined;
+  };
+  // The skill tree opens on the next node to light, if any.
+  const openSkills = () => {
+    const id = p().recommended_next_ids[0];
+    const node = id ? p().nodes.find((n) => n.id === id) : undefined;
+    props.onOpenSkillTree?.(node ? { domainId: node.domain, nodeId: node.id } : undefined);
+  };
+  const openNext = () => {
+    const rec = next();
+    if (!rec) {
+      props.onOpenSkillTree?.();
+      return;
+    }
+    if (rec.url) {
+      const res = Preview.openExternalUrl(rec.url);
+      if (!res.ok && res.error) showToast({ tone: "issues", text: res.error });
+    } else {
+      props.onOpenSkillTree?.({ domainId: rec.domain_id, nodeId: rec.node_id });
+    }
+  };
+
+  return (
+    <View
+      testID="training-progression-strip"
+      class="bg-muted"
+      style={{ flexDirection: "row", padding: BAND_PAD, gap: BAND_PAD, borderRadius: BAND_RADIUS }}
+    >
+      <BandSegment testID="progression-strip-skills" label={zhEn("点亮", "Lit")} onPress={openSkills}>
+        <Text style={[TYPE.strong, { fontVariant: ["tabular-nums"], flexShrink: 0 }]} class="text-foreground">
+          {`${lit()} / ${total()}`}
+        </Text>
+        <View style={{ flex: 1, height: SPACE[4], borderRadius: RADIUS.full, overflow: "hidden" }} class="bg-border">
+          <View class="bg-primary" style={{ width: `${total() > 0 ? (lit() / total()) * 100 : 0}%`, height: SPACE[4] }} />
+        </View>
+      </BandSegment>
+
+      <BandSegment testID="progression-strip-next-problem" label={t("training.progression.stripNext")} onPress={openNext}>
+        <If
+          when={next()}
+          else={
+            <Text style={TYPE.body} class="text-secondary-foreground">
+              {t("training.progression.stripAllLit")}
+            </Text>
+          }
         >
-          {props.sub!}
-        </TruncText>
-      </If>
+          {(rec) => (
+            <>
+              <TruncText style={[TYPE.body, { flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }]} class="text-foreground">
+                {[rec().problem_key ?? rec().problem_id, rec().title].filter(Boolean).join(" ")}
+              </TruncText>
+              <TruncText style={[TYPE.caption, { flexShrink: 2, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }]} class="text-muted-foreground">
+                {`· ${resolveLocalized(rec().node_name) || rec().node_id}`}
+              </TruncText>
+            </>
+          )}
+        </If>
+      </BandSegment>
+
+      <BandSegment testID="progression-strip-achievements" label={zhEn("成就", "Achievements")} onPress={props.onOpenAchievements}>
+        <Text style={[TYPE.strong, { fontVariant: ["tabular-nums"], flexShrink: 0 }]} class="text-foreground">
+          {`${ach().unlocked_count} / ${ach().total_count}`}
+        </Text>
+        <If when={latest()}>
+          <TruncText style={[TYPE.caption, { flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }]} class="text-muted-foreground">
+            {zhEn(`最近：${latest()}`, `Latest: ${latest()}`)}
+          </TruncText>
+        </If>
+      </BandSegment>
     </View>
   );
 }
@@ -96,10 +162,8 @@ export function OverviewTab(props: {
   hasConfiguredAccounts?: boolean;
   window: TimeWindow;
   onWindowChange?: (w: TimeWindow) => void;
-  tagMinRating: number | null;
-  onTagMinRatingChange: (min: number | null) => void;
   onDrilldownBucket: (bucket: DifficultyBucket, platform?: string) => void;
-  onDrilldownTag: (tag: string, minRating: number | null) => void;
+  onDrilldownTag: (tag: string) => void;
   onOpenSkillTree?: (opts?: { domainId?: string; nodeId?: string }) => void;
   onOpenAchievements?: () => void;
   onAccountConfigured?: () => void;
@@ -118,14 +182,7 @@ export function OverviewTab(props: {
     );
   };
 
-  const hasRatingHistory = () => {
-    const cur = d();
-    if (!cur) return false;
-    return cur.rating_series.some((s) => s.points.length > 0);
-  };
-
   const windowItems = computed(() => [
-    { value: "30d" as const, label: t("training.window.30d"), testID: "training-window-30d" },
     { value: "90d" as const, label: t("training.window.90d"), testID: "training-window-90d" },
     { value: "year" as const, label: t("training.window.year"), testID: "training-window-year" },
     { value: "all" as const, label: t("training.window.all"), testID: "training-window-all" },
@@ -136,300 +193,82 @@ export function OverviewTab(props: {
       smoothWheel
       testID="training-overview-scroll"
       style={{ flex: 1, minHeight: 0 }}
-      contentStyle={{ alignItems: "center", padding: SPACE[20], paddingBottom: SPACE[32] }}
+      contentStyle={{ alignItems: "center", padding: SPACE[20], paddingTop: SPACE[24], paddingBottom: SPACE[48] }}
     >
-      <View style={{ width: "100%", maxWidth: 1120, gap: SPACE[32] }}>
-      <If
-        when={hasAnyData()}
-        else={
-          <OnboardingEmptyState
-            sources={props.ojSources ?? []}
-            onAccountConfigured={props.onAccountConfigured ?? (() => {})}
-            onOpenManualLog={props.onOpenManualLog}
-          />
-        }
-      >
-        {/* Overview KPI Band: <= 3 OJs uses one balanced left/right split row; >= 4 OJs wraps cleanly to 2 rows */}
-        <If when={d()}>
-          {(cur) => {
-            const hasAccounts = () => cur().accounts.length > 0;
-            const splitTwoRows = () => cur().accounts.length > 3;
-            const renderAccounts = () => (
-              <View
-                testID="training-overview-accounts"
-                style={{
-                  flexDirection: "row",
-                  flexWrap: "wrap",
-                  alignItems: "flex-start",
-                  columnGap: SPACE[32],
-                  rowGap: SPACE[16],
-                }}
-              >
-                <Each of={cur().accounts} key={(a) => a.platform}>
-                  {(acc) => {
-                    const curRating = () => {
-                      const r = acc().rating;
-                      return r != null && r > 0 ? r : null;
-                    };
-                    const maxRating = () => {
-                      const m = acc().max_rating;
-                      return m != null && m > 0 ? m : null;
-                    };
-                    const dotColor = () => {
-                      const r = curRating();
-                      if (r == null) return undefined;
-                      const native = resolveAccountRatingColor(acc().platform, r, ojPlatformsMetadataMap());
-                      if (native) return readableNativeColor(native, colorScheme() === "dark");
-                      if (acc().platform.trim().toLowerCase() === "codeforces") {
-                        return tierColor(ratingTier(r));
-                      }
-                      return undefined;
-                    };
-                    const displayValue = () => {
-                      const r = curRating();
-                      if (r != null) return String(r);
-                      if (acc().solved_count > 0) {
-                        return zhEn(`过题 ${acc().solved_count}`, `${acc().solved_count} solved`);
-                      }
-                      return "—";
-                    };
-                    const isMuted = () => curRating() == null && acc().solved_count <= 0;
-                    const displaySub = () => {
-                      if (curRating() != null) {
-                        if (maxRating() != null) {
-                          return t("training.kpi.maxRating", { rating: maxRating()! });
-                        }
-                        return acc().submission_count > 0
-                          ? t("training.kpi.subsCount", { count: acc().submission_count })
-                          : undefined;
-                      }
-                      return acc().submission_count > 0
-                        ? t("training.kpi.subsCount", { count: acc().submission_count })
-                        : undefined;
-                    };
-                    return (
-                      <OverviewMetricCell
-                        testID={`training-account-${acc().platform}`}
-                        label={platformDisplayName(acc().platform, isEn())}
-                        value={displayValue()}
-                        dotColor={dotColor()}
-                        muted={isMuted()}
-                        sub={displaySub()}
-                        minWidth={84}
+      <View style={{ width: "100%", maxWidth: 1120, gap: SECTION_GAP }}>
+        <If
+          when={hasAnyData()}
+          else={
+            <OnboardingEmptyState
+              sources={props.ojSources ?? []}
+              onAccountConfigured={props.onAccountConfigured ?? (() => {})}
+              onOpenManualLog={props.onOpenManualLog}
+            />
+          }
+        >
+          <If when={d()}>
+            {(cur) => (
+              <>
+                {/* Header + progress band read as one block */}
+                <View style={{ gap: SPACE[24] }}>
+                  <View testID="training-overview-band" style={{ flexDirection: "row", gap: SPACE[24] }}>
+                    <HeaderMetric
+                      testID="training-kpi-total"
+                      label={zhEn("过题", "Solved")}
+                      value={String(cur().kpi.total_ac)}
+                      sub={zhEn(`近 30 天 +${cur().kpi.month_ac}`, `+${cur().kpi.month_ac} in 30 days`)}
+                    />
+                    <HeaderMetric
+                      testID="training-kpi-streak"
+                      label={zhEn("连续", "Streak")}
+                      value={t("training.kpi.days", { count: cur().kpi.streak_days })}
+                      sub={t("training.kpi.longestStreak", { count: cur().kpi.longest_streak_days })}
+                    />
+                    <HeaderMetric
+                      testID="training-kpi-today"
+                      label={zhEn("今日", "Today")}
+                      value={String(cur().kpi.today_ac)}
+                      sub={t("training.kpi.subsCount", { count: cur().kpi.today_submissions })}
+                    />
+                  </View>
+                  <If when={props.progression}>
+                    {(prog) => (
+                      <ProgressBand
+                        progression={prog()}
+                        onOpenSkillTree={props.onOpenSkillTree}
+                        onOpenAchievements={props.onOpenAchievements}
                       />
-                    );
-                  }}
-                </Each>
-              </View>
-            );
-            const renderCoreMetrics = () => (
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "flex-start",
-                  gap: SPACE[32],
-                  flexShrink: 0,
-                }}
-              >
-                <OverviewMetricCell
-                  testID="training-kpi-window"
-                  label={zhEn("过题", "Solved")}
-                  value={String(cur().kpi.window_ac)}
-                  muted={cur().kpi.window_ac === 0}
-                  sub={t("training.kpi.subsCount", { count: cur().kpi.window_submissions })}
-                />
-                <OverviewMetricCell
-                  testID="training-kpi-streak"
-                  label={zhEn("连续", "Streak")}
-                  value={t("training.kpi.days", { count: cur().kpi.streak_days })}
-                  muted={cur().kpi.streak_days === 0}
-                  sub={t("training.kpi.longestStreak", { count: cur().kpi.longest_streak_days })}
-                />
-                <OverviewMetricCell
-                  testID="training-kpi-today"
-                  label={zhEn("今日", "Today")}
-                  value={String(cur().kpi.today_ac)}
-                  muted={cur().kpi.today_ac === 0}
-                  sub={t("training.kpi.subsCount", { count: cur().kpi.today_submissions })}
-                />
-              </View>
-            );
-            return (
-              <View
-                testID="training-overview-band"
-                style={
-                  splitTwoRows()
-                    ? { flexDirection: "column", gap: SPACE[20] }
-                    : {
-                        flexDirection: "row",
-                        flexWrap: "wrap",
-                        alignItems: "flex-start",
-                        justifyContent: hasAccounts() ? "space-between" : "flex-start",
-                        columnGap: SPACE[32],
-                        rowGap: SPACE[20],
-                      }
-                }
-              >
-                <If when={hasAccounts()}>{renderAccounts()}</If>
-                {renderCoreMetrics()}
-              </View>
-            );
-          }}
-        </If>
+                    )}
+                  </If>
+                </View>
 
-        {/* Flat Next-Problem strip (only actionable "Next Problem" stays on Overview) */}
-        <If when={props.progression}>
-          {(prog) => {
-            const nextProblem = () => prog().recommended_problems[0];
-            const nextNode = () => {
-              const firstId = prog().recommended_next_ids[0];
-              return firstId ? prog().nodes.find((n) => n.id === firstId) : undefined;
-            };
-            return (
-              <View
-                testID="training-progression-strip"
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: SPACE[8],
-                  minWidth: 0,
-                }}
-              >
-                <Text style={[TYPE.caption, { flexShrink: 0 }]} class="text-muted-foreground">
-                  {t("training.progression.stripNext")}
-                </Text>
-                <If
-                  when={nextProblem()}
-                  else={
-                    <If
-                      when={nextNode()}
-                      else={
-                        <Text style={TYPE.caption} class="text-secondary-foreground">
-                          {t("training.progression.stripAllLit")}
-                        </Text>
-                      }
-                    >
-                      {(rec) => (
-                        <StripLink
-                          testID="progression-strip-next-node"
-                          label={resolveLocalized(rec().name) || rec().id}
-                          onPress={() => props.onOpenSkillTree?.({ domainId: rec().domain, nodeId: rec().id })}
-                        />
-                      )}
-                    </If>
-                  }
-                >
-                  {(rec) => (
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4], minWidth: 0, flexShrink: 1 }}>
-                      <If when={rec().problem_key ?? rec().problem_id}>
-                        <Text style={[TYPE.caption, { fontVariant: ["tabular-nums"], flexShrink: 0 }]} class="text-muted-foreground">
-                          {rec().problem_key ?? rec().problem_id}
-                        </Text>
-                      </If>
-                      <StripLink
-                        testID="progression-strip-next-problem"
-                        label={rec().title}
-                        strong
-                        onPress={() => {
-                          if (rec().url) {
-                            const res = Preview.openExternalUrl(rec().url!);
-                            if (!res.ok && res.error) showToast({ tone: "issues", text: res.error });
-                          } else {
-                            props.onOpenSkillTree?.({ domainId: rec().domain_id, nodeId: rec().node_id });
-                          }
-                        }}
+                <HeatmapCard cells={cur().heatmap} />
+
+                <View testID="training-difficulty-section" style={{ gap: SECTION_HEAD_GAP }}>
+                  <SectionTitle
+                    title={zhEn("难度与标签", "Difficulty & Tags")}
+                    trailing={
+                      <Segmented
+                        size="sm"
+                        items={windowItems()}
+                        value={props.window === "30d" ? "90d" : props.window}
+                        onChange={(w) => props.onWindowChange?.(w)}
+                        autoWidth
                       />
-                      <StripLink
-                        testID="progression-strip-next-node"
-                        label={resolveLocalized(rec().node_name) || rec().node_id}
-                        onPress={() => props.onOpenSkillTree?.({ domainId: rec().domain_id, nodeId: rec().node_id })}
-                      />
-                    </View>
-                  )}
-                </If>
-              </View>
-            );
-          }}
-        </If>
+                    }
+                  />
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[32] }}>
+                    <DifficultyTrendCard platformDifficulty={cur().platform_difficulty} onSelectBucket={props.onDrilldownBucket} />
+                    <TagDistributionCard tags={cur().tag_distribution} onSelectTag={props.onDrilldownTag} />
+                  </View>
+                </View>
 
-        {/* Rolling 12-month heatmap (chapter divider separates top summary from timeline analytics) */}
-        <If when={d()}>
-          {(cur) => (
-            <View class="border-t border-border" style={{ paddingTop: SPACE[24] }}>
-              <HeatmapCard cells={cur().heatmap} />
-            </View>
-          )}
+                <RatingChartCard accounts={cur().accounts} series={cur().rating_series} />
+              </>
+            )}
+          </If>
         </If>
-
-        {/* Rating curve (flat section, only when rating history exists; unaffected by time-range filter) */}
-        <If when={d() && hasRatingHistory()}>
-          <RatingChartCard series={d()!.rating_series} />
-        </If>
-
-        {/* Difficulty & Tags flat section (chapter divider marks start of time-window-scoped breakdown) */}
-        <If when={d()}>
-          {(cur) => (
-            <View class="border-t border-border" style={{ paddingTop: SPACE[24], gap: SPACE[16] }}>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: SPACE[8] }}>
-                <Text style={TYPE.strong} class="text-foreground">
-                  {zhEn("难度与标签", "Difficulty & Tags")}
-                </Text>
-                <Segmented
-                  size="sm"
-                  items={windowItems()}
-                  value={props.window}
-                  onChange={(w) => props.onWindowChange?.(w)}
-                  autoWidth
-                />
-              </View>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[24] }}>
-                <DifficultyTrendCard
-                  points={cur().difficulty_trend}
-                  buckets={cur().difficulty_buckets}
-                  platformDifficulty={cur().platform_difficulty}
-                  onSelectBucket={props.onDrilldownBucket}
-                />
-                <TagDistributionCard
-                  tags={cur().tag_distribution}
-                  tagMinRating={props.tagMinRating}
-                  onTagMinRatingChange={props.onTagMinRatingChange}
-                  onSelectTag={props.onDrilldownTag}
-                />
-              </View>
-            </View>
-          )}
-        </If>
-      </If>
       </View>
     </Scroll>
-  );
-}
-
-/** A compact text link inside the progression strip. */
-function StripLink(props: { label: string; onPress: () => void; testID: string; strong?: boolean }) {
-  return (
-    <View
-      testID={props.testID}
-      onPress={props.onPress}
-      class={`hover:bg-muted active:bg-accent ${FOCUS_RING}`}
-      style={{
-        height: CONTROL.sm,
-        paddingLeft: SPACE[4],
-        paddingRight: SPACE[4],
-        borderRadius: RADIUS.xs,
-        justifyContent: "center",
-        minWidth: 0,
-        flexShrink: 1,
-        maxWidth: 240,
-        ...colorTransition(),
-      }}
-    >
-      <TruncText
-        style={[TYPE.caption, { fontWeight: props.strong ? FONT_WEIGHT.semibold : undefined, numberOfLines: 1, textOverflow: "ellipsis" }]}
-        class={props.strong ? "text-foreground" : "text-secondary-foreground"}
-      >
-        {props.label}
-      </TruncText>
-    </View>
   );
 }

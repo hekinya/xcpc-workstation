@@ -55,7 +55,7 @@ xcpc problem from-url "https://codeforces.com/problemset/problem/1999/A"
 Press ++ctrl+k++ (++cmd+k++ on macOS) anywhere in the desktop app to open the **Command Palette**:
 
 - **Type keywords directly**: Searches across problems (ID and title), contests, algorithm snippets, Team Reference Documents (TRD), and common actions with grouped quotas; press Enter to jump straight to the target.
-- **Prefix with `>`**: Switches to action-only search to run commands such as **New Problem**, **New Contest**, **Import Polygon ZIP**, **Appearance Settings**, or **Open Performance & Diagnostics Window**.
+- **Prefix with `>`**: Switches to action-only search to run commands such as **New Problem**, **New Contest**, **Import Polygon ZIP**, **Appearance Settings**, **Editor Settings**, or **Open Performance & Diagnostics Window**.
 
 ## CLI Library Operations
 

@@ -404,7 +404,7 @@ export type RatingBadgeTone = "neutral" | "oj";
 /**
  * A difficulty / rating display (§3.3 / Phase 8E-Craft D-5), `tabular-nums`; an unrated problem keeps the slot, empty.
  * - `tone="neutral"` (default): neutral secondary-foreground number without tier color (library, contests, studio).
- * - `tone="oj"`: 6pt tier-colored dot + tier-colored number without solid tinted pill background (training).
+ * - `tone="oj"`: 6pt native-colored dot + foreground number (training; G-1: text never takes the native color).
  */
 export function RatingBadge(props: {
   rating?: number | null;
@@ -470,12 +470,11 @@ export function RatingBadge(props: {
         />
       </If>
       <Text
-        class={isOj() ? undefined : "text-secondary-foreground"}
+        class={isOj() ? "text-foreground" : "text-secondary-foreground"}
         style={{
           fontSize: FONT_SIZE.caption,
-          fontWeight: isOj() ? FONT_WEIGHT.semibold : FONT_WEIGHT.regular,
+          fontWeight: FONT_WEIGHT.regular,
           fontVariant: ["tabular-nums"],
-          ...(isOj() ? { color: fg() } : {}),
         }}
       >
         {resolved()?.text ?? ""}

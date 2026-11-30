@@ -234,16 +234,26 @@ export function syncPrefsCache(patch: Partial<AppPrefsJs>) {
 export let splitRatio = clampRatio(prefs.splitRatio);
 export const splitRatioSignal = signal(splitRatio);
 
-/** Persisted library left group sidebar open preference (default true). */
-export const librarySidebarOpen = signal<boolean>(prefs.librarySidebarOpen ?? true);
+/** Views with a collapsible left `Sidebar` (Phase 8F-Refine G-3); each remembers its own state. */
+export type SidebarView = "library" | "contests" | "snippets" | "trd" | "tools";
 
-export function setLibrarySidebarOpen(open: boolean) {
-  librarySidebarOpen.set(open);
-  savePrefs({ librarySidebarOpen: open });
+/** Persisted set of views whose sidebar is collapsed (default: all open). */
+const collapsedSidebars = signal<ReadonlySet<string>>(new Set(prefs.collapsedSidebars ?? []));
+
+export function sidebarOpen(view: SidebarView): boolean {
+  return !collapsedSidebars().has(view);
 }
 
-export function toggleLibrarySidebar() {
-  setLibrarySidebarOpen(!librarySidebarOpen());
+export function setSidebarOpen(view: SidebarView, open: boolean) {
+  const next = new Set(collapsedSidebars());
+  if (open) next.delete(view);
+  else next.add(view);
+  collapsedSidebars.set(next);
+  savePrefs({ collapsedSidebars: [...next].sort() });
+}
+
+export function toggleSidebar(view: SidebarView) {
+  setSidebarOpen(view, !sidebarOpen(view));
 }
 
 /** Persisted library dynamic grouping mode (default "none"). */
@@ -333,7 +343,7 @@ function initialSpace(): Space {
 }
 
 export const space = signal<Space>(initialSpace());
-export type SettingsSection = "workspace" | "layout" | "toolchain" | "accounts" | "appearance" | "shortcuts" | "about";
+export type SettingsSection = "workspace" | "layout" | "toolchain" | "accounts" | "appearance" | "editor" | "shortcuts" | "about";
 export const settingsSection = signal<SettingsSection>("workspace");
 export const toolsShowCatalog = signal(false);
 export const brandReplayOpen = signal(false);

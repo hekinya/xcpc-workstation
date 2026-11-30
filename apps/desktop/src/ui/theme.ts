@@ -1,4 +1,5 @@
 import { batch, colorScheme, computed, lifecycle, setColorScheme, setTheme, signal, token } from "nsh";
+import { oklchToHex, readableGraphicColor, withAlpha } from "./oklch";
 export { token };
 
 // The design tokens of docs/design-system.md §3 on shadcn's names, which the classes
@@ -144,29 +145,21 @@ export function applyThemeOverrides(overrides: {
 export const TIERS = ["newbie", "pupil", "specialist", "expert", "candidate_master", "master", "grandmaster", "unrated"] as const;
 export type Tier = (typeof TIERS)[number];
 
-// Restrained HSL tier palette aligned with `readableNativeColor`:
-// light S <= 0.56 & L in [0.34, 0.46]; dark S <= 0.62 & L in [0.62, 0.74].
-const TIER_TEXT: Record<Tier, [light: string, dark: string]> = {
-  newbie: ["#52525B", "#A1A1AA"],
-  pupil: ["#26874A", "#62DA8E"],
-  specialist: ["#267287", "#62CADA"],
-  expert: ["#3456B7", "#7AA8E0"],
-  candidate_master: ["#7A34B7", "#BD94E6"],
-  master: ["#A14F2D", "#DA9862"],
-  grandmaster: ["#A62F2F", "#E38686"],
-  unrated: ["#71717A", "#9A9AA2"],
+// Codeforces native tier colors; tuned in OKLCH for non-text graphics (Phase 8F-Refine G-1).
+const TIER_NATIVE: Record<Tier, string> = {
+  newbie: "#808080",
+  pupil: "#008000",
+  specialist: "#03A89E",
+  expert: "#0000FF",
+  candidate_master: "#AA00AA",
+  master: "#FF8C00",
+  grandmaster: "#FF0000",
+  unrated: "#A1A1AA",
 };
 
-/** The tier's text color in the appearance shown. */
+/** The tier's graphic color (dots, bars, bands) in the appearance shown; never a text color. */
 export function tierColor(tier: Tier): string {
-  return TIER_TEXT[tier][colorScheme() === "dark" ? 1 : 0];
-}
-
-/** The tier's badge background: its color at 10–12 %. */
-export function tierSoft(tier: Tier): string {
-  const hex = tierColor(tier);
-  const alpha = tier === "newbie" || tier === "unrated" ? "1A" : "1F";
-  return `${hex}${alpha}`;
+  return readableGraphicColor(TIER_NATIVE[tier], colorScheme() === "dark");
 }
 
 /** Flipped to `true` after `registerFont` finishes loading extra editor JetBrains Mono faces. */
@@ -288,37 +281,22 @@ export function hexTierPalette(tier: number, unlocked: boolean, dark = colorSche
       doubleRing: false,
     };
   }
-  switch (tier) {
-    case 1: // Bronze I: low-saturation antique bronze, kept apart from warning amber `chart-4` (design-system §3.5)
-      return {
-        stroke: dark ? "#C4A484" : "#8A6A4F",
-        fill: dark ? "rgba(196,164,132,0.12)" : "rgba(138,106,79,0.08)",
-        text: dark ? "#D6BC9F" : "#7A5C43",
-        doubleRing: false,
-      };
-    case 2: // Silver II
-      return {
-        stroke: dark ? "#CBD5E1" : "#64748B",
-        fill: dark ? "rgba(203,213,225,0.12)" : "rgba(100,116,139,0.08)",
-        text: dark ? "#E2E8F0" : "#475569",
-        doubleRing: false,
-      };
-    case 3: // Gold III
-      return {
-        stroke: dark ? "#FACC15" : "#B8860B",
-        fill: dark ? "rgba(250,204,21,0.12)" : "rgba(184,134,11,0.09)",
-        text: dark ? "#FDE047" : "#9A6F08",
-        doubleRing: false,
-      };
-    default: // Max IV: Brand Deep Petrol / Teal-Blue double-ring hexagon
-      return {
-        stroke: dark ? "#22D3EE" : "#0B6989",
-        fill: dark ? "rgba(34,211,238,0.12)" : "rgba(11,105,137,0.08)",
-        text: dark ? "#22D3EE" : "#0B6989",
-        doubleRing: true,
-      };
-  }
+  const metal = ACHIEVEMENT_METALS[Math.min(4, Math.max(1, tier)) as 1 | 2 | 3 | 4];
+  const stroke = oklchToHex({ l: dark ? METAL_L_DARK : METAL_L_LIGHT, c: metal.c, h: metal.h });
+  return { stroke, fill: withAlpha(stroke, dark ? 0.12 : 0.08), text: stroke, doubleRing: tier >= 4 };
 }
+
+// Achievement metals (Phase 8F-Refine P-2): bronze / silver / amber gold / brand teal, tuned in
+// OKLCH at one shared lightness per appearance so no tier reads louder than another. Gold takes
+// an amber hue (≈ 75°), away from the greenish mustard zone.
+const METAL_L_LIGHT = 0.56;
+const METAL_L_DARK = 0.8;
+const ACHIEVEMENT_METALS = {
+  1: { h: 50, c: 0.075 }, // bronze I
+  2: { h: 250, c: 0.025 }, // silver II
+  3: { h: 75, c: 0.13 }, // gold III
+  4: { h: 222, c: 0.1 }, // max IV: brand teal, double ring
+} as const;
 
 export interface SkillTreePalette {
   readonly tealSoft: string;

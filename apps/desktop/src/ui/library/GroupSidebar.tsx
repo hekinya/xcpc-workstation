@@ -1,15 +1,14 @@
-// Collapsible persistent group sidebar for LibraryView (§5.1):
-// 0 ms outer width toggle (handled by parent <If>) to prevent DataTable reflow jank,
-// with subtle 120 ms inner fade/slide that respects `prefers-reduced-motion`.
+// Library group sidebar on the shared `Sidebar` (Phase 8F-Refine G-3 / G-4): no top toolbar,
+// the list starts at the top, and 「+ 新建分组」 sits in the fixed bottom action row.
 
-import { effect, Scroll, signal, Text, View, type ContextMenuEvent } from "nsh";
+import { Scroll, Text, View, type ContextMenuEvent } from "nsh";
 import { Menu as DesktopMenu } from "nsh/desktop";
 import type { GroupSummaryJs } from "xcpc-workstation/native";
 import { t } from "../i18n";
 import { Icon, type IconName } from "../Icon";
-import { Btn, FOCUS_RING, tip, TruncText } from "../kit";
-import { createListMotion } from "../layout";
-import { colorTransition, isReducedMotion, panelTransform, panelTransition } from "../tokens";
+import { FOCUS_RING, tip, TruncText } from "../kit";
+import { createListMotion, Sidebar, SidebarAction } from "../layout";
+import { colorTransition } from "../tokens";
 
 import { CONTROL, FONT_SIZE, LINE_HEIGHT, RADIUS, SPACE } from "../tokens";
 export type SidebarGroupSelection =
@@ -79,6 +78,7 @@ function SidebarRow(props: {
 }
 
 export function GroupSidebar(props: {
+  open: boolean;
   selection: SidebarGroupSelection;
   onSelect: (sel: SidebarGroupSelection) => void;
   totalCount: number;
@@ -91,16 +91,6 @@ export function GroupSidebar(props: {
 }) {
   const groupListMotion = createListMotion();
   groupListMotion.watchKeys(() => props.groups.map((g) => g.name));
-
-  const revealed = signal(isReducedMotion());
-  effect(() => {
-    if (isReducedMotion()) {
-      revealed.set(true);
-      return;
-    }
-    const raf = requestAnimationFrame(() => revealed.set(true));
-    return () => cancelAnimationFrame(raf);
-  });
 
   const openGroupMenu = (name: string, x: number, y: number) => {
     const ro = props.readOnly;
@@ -123,26 +113,21 @@ export function GroupSidebar(props: {
   };
 
   return (
-    <View
+    <Sidebar
+      open={props.open}
       testID="library-group-sidebar"
-      style={{
-        width: 180,
-        flexShrink: 0,
-        borderRightWidth: 1,
-        overflow: "hidden",
-      }}
-      class="bg-background border-border"
+      footer={
+        <SidebarAction
+          testID="group-sidebar-new"
+          icon="plus"
+          label={t("library.sidebar.newGroup")}
+          disabled={props.readOnly}
+          tooltip={props.readOnly ? tip(t("library.readOnlyCannotCreate")) : undefined}
+          onPress={props.onNewGroup}
+        />
+      }
     >
-      <View
-        style={{
-          flex: 1,
-          padding: SPACE[8],
-          gap: SPACE[2],
-          opacity: revealed() ? 1 : 0,
-          transform: panelTransform(revealed(), -4),
-          ...panelTransition(),
-        }}
-      >
+      <View style={{ flex: 1, minHeight: 0, padding: SPACE[8], gap: SPACE[2] }}>
         <SidebarRow
           testID="group-item-all"
           icon="libraryBig"
@@ -159,7 +144,7 @@ export function GroupSidebar(props: {
           active={props.selection.kind === "ungrouped"}
           onPress={() => props.onSelect({ kind: "ungrouped" })}
         />
-        <View style={{ height: 1, marginTop: SPACE[6], marginBottom: SPACE[6] }} class="bg-border" />
+        <View style={{ height: SPACE[12] }} />
         <Scroll style={{ flex: 1 }}>
           <View ref={(r) => groupListMotion.containerRef(r)} style={{ gap: SPACE[2] }}>
             <Each of={props.groups} key={(g) => g.name}>
@@ -177,19 +162,7 @@ export function GroupSidebar(props: {
             </Each>
           </View>
         </Scroll>
-        <View style={{ paddingTop: SPACE[6], borderTopWidth: 1 }} class="border-border">
-          <Btn
-            testID="group-sidebar-new"
-            variant="ghost"
-            icon="plus"
-            label={t("library.sidebar.newGroup")}
-            disabled={props.readOnly}
-            tooltip={tip(props.readOnly ? t("library.readOnlyCannotCreate") : t("library.sidebar.newGroup"))}
-            onPress={props.onNewGroup}
-            style={{ justifyContent: "flex-start", paddingLeft: SPACE[8] }}
-          />
-        </View>
       </View>
-    </View>
+    </Sidebar>
   );
 }

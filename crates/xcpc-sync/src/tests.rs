@@ -1163,7 +1163,10 @@ priority = 2000
         .find(|p| p.platform == "luogu")
         .expect("luogu stats");
     assert_eq!(lg_stats.kind, DifficultyKind::Tiers);
-    assert!(lg_stats.trend.is_empty());
+    assert!(
+        !lg_stats.trend.is_empty(),
+        "tiers platforms also get a monthly trend"
+    );
     assert_eq!(
         lg_stats
             .tier_distribution

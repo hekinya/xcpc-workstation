@@ -30,7 +30,7 @@ import {
   resolveSourceDifficulty,
   type OjPlatformMetadata,
 } from "./training/difficulty";
-import { groupRatingBuckets400 } from "./training/DifficultyTrendCard";
+import { drawableTrend, MIN_TREND_SAMPLES } from "./training/DifficultyTrendCard";
 import {
   buildRollingHeatmapGrid,
   DEFAULT_SUBMISSIONS_FILTER,
@@ -42,10 +42,11 @@ import {
   formatTagLabel,
   groupContestsByTime,
   hasActiveSubmissionsFilter,
-  heatmapCellColor,
+  heatmapLevel,
+  heatmapLevelColor,
+  heatmapThresholds,
   isHiddenInternalTag,
   niceRatingTicks,
-  niceXTickIndices,
   platformDisplayName,
   verdictDisplayLabel,
   verdictTone,
@@ -71,17 +72,17 @@ describe("Training space helpers & drill-down state", () => {
     expect(hasActiveSubmissionsFilter(DEFAULT_SUBMISSIONS_FILTER)).toBe(false);
   });
 
-  test("drilldownFromTag fills tag, minRating, byProblem, and AC verdict", () => {
-    const f = drilldownFromTag("graphs", 1900);
+  test("drilldownFromTag fills tag, byProblem, and AC verdict", () => {
+    const f = drilldownFromTag("graphs");
     expect(f.byProblem).toBe(true);
     expect(f.verdict).toBe("AC");
     expect(f.tag).toBe("graphs");
-    expect(f.minRating).toBe(1900);
+    expect(f.minRating).toBeNull();
     expect(f.maxRating).toBeNull();
     expect(hasActiveSubmissionsFilter(f)).toBe(true);
   });
 
-  test("buildRollingHeatmapGrid builds a 53-week GitHub-style rolling 12-month grid and merges sparse cells", () => {
+  test("buildRollingHeatmapGrid builds a 53-week Monday-start rolling 12-month grid and merges sparse cells", () => {
     const endDate = new Date(2026, 10, 26); // 2026-11-26 (Thu)
     const grid = buildRollingHeatmapGrid(
       [
@@ -92,7 +93,10 @@ describe("Training space helpers & drill-down state", () => {
       endDate,
     );
     expect(grid.weeks).toBe(53);
-    expect(grid.days[0].dayOfWeek).toBe(0); // Sunday-aligned start
+    expect(grid.days[0].dayOfWeek).toBe(0); // Monday-aligned start
+    expect(new Date(`${grid.days[0].date}T00:00:00Z`).getUTCDay()).toBe(1);
+    // 2026-11-26 is a Thursday -> row 3 (Mon = 0).
+    expect(grid.days[grid.days.length - 1].dayOfWeek).toBe(3);
     expect(grid.days[grid.days.length - 1].date).toBe("2026-11-26");
     expect(grid.days.length).toBeGreaterThanOrEqual(365);
     expect(grid.days.length).toBeLessThanOrEqual(371);
@@ -122,29 +126,28 @@ describe("Training space helpers & drill-down state", () => {
     expect(leapDay!.acCount).toBe(4);
   });
 
-  test("dual-mode heatmapCellColor distinguishes count vs rating modes and empty days", () => {
-    const emptyDay = {
-      date: "2025-01-01",
-      weekIndex: 0,
-      dayOfWeek: 3,
-      month: 1,
-      acCount: 0,
-      submissionCount: 0,
-      maxRating: null,
-    };
-    const highRatingLowCount = {
-      ...emptyDay,
-      acCount: 1,
-      submissionCount: 2,
-      maxRating: 2500,
-    };
-    const emptyColor = heatmapCellColor(emptyDay, "count", false);
-    const countColor = heatmapCellColor(highRatingLowCount, "count", false);
-    const ratingColor = heatmapCellColor(highRatingLowCount, "rating", false);
+  test("heatmap levels adapt to the person's own P25 / P50 / P75 over active days", () => {
+    const days = [0, 1, 1, 2, 3, 4, 6, 10].map((acCount) => ({ acCount }));
+    const th = heatmapThresholds(days);
+    expect(th).toEqual([1, 3, 6]);
+    expect(heatmapLevel(0, th)).toBe(0);
+    expect(heatmapLevel(1, th)).toBe(1);
+    expect(heatmapLevel(2, th)).toBe(2);
+    expect(heatmapLevel(4, th)).toBe(3);
+    expect(heatmapLevel(10, th)).toBe(4);
+    expect(heatmapLevelColor(0, false)).not.toBe(heatmapLevelColor(4, false));
+    // A flat rhythm still lights every active day at the first step.
+    expect(heatmapLevel(2, heatmapThresholds([{ acCount: 2 }, { acCount: 2 }]))).toBe(1);
+  });
 
-    expect(countColor).not.toBe(emptyColor);
-    expect(ratingColor).not.toBe(emptyColor);
-    expect(ratingColor).not.toBe(countColor);
+  test("difficulty trend skips months with too few rated problems", () => {
+    const pts = drawableTrend([
+      { period: "2026-01", median: 1500, p25: 1400, p75: 1600, ac_count: 9, rated_ac_count: 9 },
+      { period: "2026-02", median: 1700, ac_count: 2, rated_ac_count: MIN_TREND_SAMPLES - 1 },
+      { period: "2026-03", median: null, ac_count: 5, rated_ac_count: 0 },
+      { period: "2026-04", median: 1800, p25: 1600, p75: 1900, ac_count: 4, rated_ac_count: 4 },
+    ]);
+    expect(pts.map((p) => p.period)).toEqual(["2026-01", "2026-04"]);
   });
 
   test("time, duration, rating ticks, local platform/verdict, and contest grouping helpers behave cleanly", () => {
@@ -171,7 +174,6 @@ describe("Training space helpers & drill-down state", () => {
     const highTicks = niceRatingTicks(1200, 4000);
     expect(highTicks.some((v) => v >= 3000)).toBe(true);
     expect(highTicks.some((v) => v >= 3500)).toBe(true);
-    expect(niceXTickIndices(10, 5)).toEqual([0, 2, 5, 7, 9]);
 
     // Contest grouping into Today / This Week / Later / Finished
     const now = Math.floor(new Date(2026, 10, 24, 12, 0, 0).getTime() / 1000);
@@ -226,7 +228,7 @@ describe("Training space helpers & drill-down state", () => {
 });
 
 describe("Training UI headless layout & interaction tests (960x980)", () => {
-  test("Overview renders unified Overview Band, rolling 12-month heatmap without year switcher/hint, and scrolls to 标签分布", async () => {
+  test("Overview (8F O-1..O-6): unified header, heatmap, 难度与标签 with scoped window, OJ metric tabs", async () => {
     const app = await open("./training/testHarness.tsx", {
       width: 960,
       height: 980,
@@ -235,44 +237,35 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
 
     expect(app.shows("id:training-overview-scroll")).toBe(true);
     expect(app.shows("id:training-overview-band")).toBe(true);
-    expect(app.shows("id:training-account-codeforces")).toBe(true);
-    expect(app.shows("id:training-kpi-window")).toBe(true);
+    expect(app.shows("id:training-kpi-total")).toBe(true);
     expect(app.shows("id:training-kpi-streak")).toBe(true);
     expect(app.shows("id:training-kpi-today")).toBe(true);
     expect(app.shows("id:training-heatmap-card")).toBe(true);
-    // Phase 8E B-3: heatmap has no mode switcher, no year switcher, and no static hover hint text
-    expect(app.shows("id:heatmap-mode-count")).toBe(false);
-    expect(app.shows("id:heatmap-mode-rating")).toBe(false);
-    expect(app.shows("id:heatmap-year-2026")).toBe(false);
-    expect(app.shows("id:heatmap-year-2025")).toBe(false);
-    // Phase 8E-Craft D-11: time-window selector lives in OverviewTab's "难度与标签" section header
-    expect(app.shows("id:training-window-30d")).toBe(true);
-    expect(app.shows("id:training-rating-chart")).toBe(true);
-    expect(app.shows("id:training-kpi-month")).toBe(false);
-    expect(app.shows("id:training-window-caption")).toBe(false);
 
     const topTexts = app.texts();
-    expect(topTexts).toContain("Codeforces");
-    expect(topTexts).toContain("3769");
-    // Phase 8E B-5: platform with rating=0 and solved_count=0 renders "—", not "0"
-    expect(app.shows("id:training-account-luogu")).toBe(true);
-    expect(topTexts).toContain("洛谷");
-    expect(topTexts).toContain("—");
-    expect(topTexts).toContain("过题");
-    expect(topTexts).toContain("连续");
-    expect(topTexts).toContain("今日");
-    expect(topTexts).toContain("过去一年");
-    expect(topTexts).not.toContain("悬停或点击方格查看当日明细");
-
-    // Merged Difficulty card + Tag distribution card on 960x980
-    expect(app.shows("id:training-tags-card")).toBe(true);
-    expect(app.shows("id:training-tags-header")).toBe(true);
-    expect(topTexts).toContain("标签分布");
-    expect(topTexts).toContain("标签");
-    expect(topTexts).toContain("均难");
+    // O-2: fixed totals (not the window); 0 is never grayed out.
+    expect(topTexts).toContain("1500");
+    expect(topTexts).toContain("近 30 天 +45");
+    expect(topTexts).toContain("最长 30 天");
+    expect(topTexts).toContain("3 次提交");
+    // O-4: the readout row always shows a day (today by default).
+    expect(app.shows("id:training-heatmap-readout")).toBe(true);
+    // O-5: window 近 90 天 / 近一年 / 全部 only; no tag thresholds, no 均难.
+    expect(app.shows("id:training-window-30d")).toBe(false);
+    expect(app.shows("id:training-window-90d")).toBe(true);
+    expect(app.shows("id:training-window-year")).toBe(true);
+    expect(app.shows("id:training-window-all")).toBe(true);
+    expect(app.shows("id:training-tag-min-1600")).toBe(false);
+    expect(topTexts).not.toContain("均难");
+    expect(topTexts).toContain("难度与标签");
+    expect(topTexts).toContain("1600–1999");
     expect(topTexts).toContain("动态规划");
-    expect(topTexts).toContain("图论");
-    expect(topTexts).toContain("难度");
+    expect(app.shows("id:training-tags-card")).toBe(true);
+    // O-6: only OJs with a Rating get a metric tab (luogu has none).
+    expect(app.shows("id:training-rating-chart")).toBe(true);
+    expect(app.shows("id:training-account-codeforces")).toBe(true);
+    expect(app.shows("id:training-account-luogu")).toBe(false);
+    expect(topTexts).toContain("3769");
   });
 
   test("TrainingView Toolbar shows time range ONLY on Overview and keeps last-synced out of permanent toolbar text", async () => {
@@ -283,7 +276,6 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     });
 
     expect(app.shows("id:training-topbar")).toBe(true);
-    expect(app.shows("id:training-window-30d")).toBe(true);
     expect(app.shows("id:training-window-90d")).toBe(true);
     expect(app.shows("id:training-window-year")).toBe(true);
     expect(app.shows("id:training-window-all")).toBe(true);
@@ -295,17 +287,17 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
 
     // Switching to Contests hides the time-range selector
     await app.press("id:training-tab-contests");
-    expect(app.shows("id:training-window-30d")).toBe(false);
+    expect(app.shows("id:training-window-90d")).toBe(false);
     expect(app.shows("id:training-sync-btn")).toBe(true);
     expect(app.shows("id:training-manual-log-btn")).toBe(true);
 
     // Switching to Submissions also keeps time-range hidden
     await app.press("id:training-tab-submissions");
-    expect(app.shows("id:training-window-30d")).toBe(false);
+    expect(app.shows("id:training-window-90d")).toBe(false);
 
     // Switching back to Overview restores the time-range selector
     await app.press("id:training-tab-overview");
-    expect(app.shows("id:training-window-30d")).toBe(true);
+    expect(app.shows("id:training-window-90d")).toBe(true);
     expect(app.shows("id:training-overview-band")).toBe(true);
   });
 
@@ -317,7 +309,7 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     });
 
     expect(app.shows("id:training-overview-empty")).toBe(false);
-    expect(app.shows("id:training-kpi-window")).toBe(true);
+    expect(app.shows("id:training-kpi-total")).toBe(true);
     expect(app.shows("id:training-kpi-streak")).toBe(true);
     expect(app.shows("id:training-kpi-today")).toBe(true);
     expect(app.shows("id:training-rating-chart")).toBe(false);
@@ -335,7 +327,7 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(app.shows("id:training-onboarding-oj-card")).toBe(true);
     expect(app.shows("id:training-onboarding-manual-log-btn")).toBe(true);
     expect(app.shows("id:training-onboarding-manual-card")).toBe(false);
-    expect(app.shows("id:training-kpi-window")).toBe(false);
+    expect(app.shows("id:training-kpi-total")).toBe(false);
   });
 
   test("SubmissionsTab uses single-row toolbar, platform-gated native difficulty filter, and opens editorial", async () => {
@@ -358,9 +350,9 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(app.shows("id:submission-ingest-tree-dp-note")).toBe(true);
 
     const initialTexts = app.texts();
-    expect(initialTexts).toContain("贪心");
+    // P-1: tags read through skill-tree aliases only; unmatched ones show as the OJ wrote them.
+    expect(initialTexts).toContain("greedy");
     expect(initialTexts).toContain("尝试中");
-    expect(initialTexts).not.toContain("greedy");
 
     // Select "未通过" from result dropdown
     await app.press("id:submissions-verdict-menu");
@@ -377,14 +369,14 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(app.shows("id:submissions-diff-menu")).toBe(true);
 
-    // Open compact difficulty dropdown chip and select CF native range 1600–1899
+    // Open compact difficulty dropdown chip and select the unified band 1600–1999 (G-2)
     await app.press("id:submissions-diff-menu");
-    await app.press("1600–1899");
+    await app.press("1600–1999");
     await new Promise((r) => setTimeout(r, 20));
     const afterDiff = app.texts().find((s) => s.startsWith("{")) ?? "{}";
     const parsedDiff = JSON.parse(afterDiff) as { minRating: number | null; maxRating: number | null };
     expect(parsedDiff.minRating).toBe(1600);
-    expect(parsedDiff.maxRating).toBe(1899);
+    expect(parsedDiff.maxRating).toBe(1999);
 
     // Click Open on an already-ingested problem and verify editorial handoff
     await app.press("id:submission-open-1900A");
@@ -874,10 +866,10 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(app.shows("id:training-tab-progression-dot")).toBe(true);
     expect(app.shows("id:training-progression-strip")).toBe(true);
     expect(app.shows("id:progression-strip-next-problem")).toBe(true);
-    expect(app.texts()).toContain("树状数组 1");
+    expect(app.texts()).toContain("P3374 树状数组 1");
 
-    // Skill name in the strip jumps to the Skill Tree with the node selected
-    await app.press("id:progression-strip-next-node");
+    // 点亮 jumps to the Skill Tree with the next node to light selected
+    await app.press("id:progression-strip-skills");
     await new Promise((r) => setTimeout(r, 30));
     expect(app.shows("id:training-skill-tree-pane")).toBe(true);
     expect(app.shows("id:progression-preset-menu")).toBe(true);
@@ -1020,7 +1012,7 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(resolveHandlePlaceholder(null, false, "fallback")).toBe("fallback");
   });
 
-  test("Phase 8E: z-index heatmapCellColor uses topProblemColor directly in difficulty mode", () => {
+  test("Phase 8E: heatmap grid keeps the day's top problem for the readout", () => {
     const grid = buildRollingHeatmapGrid(
       [
         {
@@ -1043,28 +1035,22 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(cell.topProblemPlatform).toBe("luogu");
     expect(cell.topProblemKey).toBe("P1001");
     expect(cell.topProblemLabel).toBe("提高+/省选-");
-    expect(heatmapCellColor(cell, "rating", false)).toBe("#3498db");
-    expect(heatmapCellColor(cell, "rating", true)).toBe("#3498db");
   });
 
   test("Phase 8E UI: native tier rendering, no priority override modal, and Phase 8E-UI pure helpers", async () => {
     // Pure helpers: title dedup (B-6), 400-pt buckets (B-2), source difficulty (B-7), hidden tags (§5), domain batch & inferred source (A-7/A-8)
-    expect(formatSubmissionTitle({ problem_key: "165D", problem_title: "CF 165D - Beard Graph" })).toEqual({
-      keyPrefix: "",
-      title: "CF 165D - Beard Graph",
+    expect(formatSubmissionTitle({ problem_key: "165D", display_key: "CF 165D", problem_title: "CF 165D - Beard Graph" })).toEqual({
+      key: "CF 165D",
+      title: "Beard Graph",
     });
-    expect(formatSubmissionTitle({ problem_key: "1900A", problem_title: "Cover in Water" })).toEqual({
-      keyPrefix: "1900A",
+    expect(formatSubmissionTitle({ problem_key: "CF 165D - Beard Graph", display_key: "CF 165D - Beard Graph", problem_title: "CF 165D - Beard Graph" })).toEqual({
+      key: "CF 165D",
+      title: "Beard Graph",
+    });
+    expect(formatSubmissionTitle({ problem_key: "1900A", display_key: "CF 1900A", problem_title: "A. Cover in Water" })).toEqual({
+      key: "CF 1900A",
       title: "Cover in Water",
     });
-
-    const grouped = groupRatingBuckets400([
-      { label: "800–999", min_rating: 800, max_rating: 999, ac_count: 5 },
-      { label: "1000–1199", min_rating: 1000, max_rating: 1199, ac_count: 3 },
-      { label: "1600–1799", min_rating: 1600, max_rating: 1799, ac_count: 7 },
-    ]);
-    expect(grouped.find((b) => b.label === "<1200")?.ac_count).toBe(8);
-    expect(grouped.find((b) => b.label === "1600–1999")?.ac_count).toBe(7);
 
     expect(isHiddenInternalTag("*special")).toBe(true);
     expect(isHiddenInternalTag("dp")).toBe(false);
@@ -1178,7 +1164,7 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     await new Promise((r) => setTimeout(r, 40));
 
     // Native tier distribution rendered in DifficultyTrendCard and native tier badge in SubmissionsTab
-    expect(app.shows("id:training-trend-tiers")).toBe(true);
+    expect(app.shows("id:training-buckets-card")).toBe(true);
     expect(app.shows("id:training-tier-bar-5")).toBe(true);
     expect(app.texts()).toContain("提高+/省选-");
 
@@ -1194,7 +1180,7 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
       storage: { mode: "shell-populated" },
     });
     await new Promise((r) => setTimeout(r, 40));
-    await app.press("id:progression-strip-next-node");
+    await app.press("id:progression-strip-skills");
     await new Promise((r) => setTimeout(r, 40));
     expect(app.shows("id:skill-inspector-drawer")).toBe(true);
     expect(app.shows("id:skill-zoom-hud")).toBe(true);

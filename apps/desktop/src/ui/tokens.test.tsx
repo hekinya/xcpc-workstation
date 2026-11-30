@@ -182,7 +182,7 @@ describe("Design tokens (Phase 6D §2)", () => {
   });
 
   test("spacing, radii, concentric inner(), control heights, and row heights match §2.2", () => {
-    expect(Object.values(SPACE).sort((a, b) => a - b)).toEqual([0, 2, 4, 6, 8, 12, 16, 20, 24, 32]);
+    expect(Object.values(SPACE).sort((a, b) => a - b)).toEqual([0, 2, 4, 6, 8, 12, 16, 20, 24, 32, 48]);
     expect(GUTTER).toBe(20);
     expect(RADIUS).toEqual({ none: 0, xs: 4, sm: 6, md: 8, lg: 12, full: 9999 });
     expect(inner(RADIUS.md, SPACE[2])).toBe(6);

@@ -12,7 +12,7 @@ import type {
 import { t } from "./i18n";
 import { Icon } from "./Icon";
 import { Btn, FOCUS_RING, IconBtn, tip, TruncText } from "./kit";
-import { GUTTER, PageLoading, Spacer, Toolbar } from "./layout";
+import { GUTTER, PageLoading, Sidebar, SidebarAction, SidebarToggle, Spacer, Toolbar } from "./layout";
 import { AppMenu, MoreTrigger, type MenuEntry } from "./Menu";
 import { DialogHeader, Modal } from "./Modal";
 import {
@@ -34,6 +34,8 @@ import {
   pluginsRevision,
   preview,
   refreshPluginsOverview,
+  setSidebarOpen,
+  sidebarOpen,
   toolsShowCatalog,
 } from "./store";
 import { MONO } from "./theme";
@@ -117,7 +119,6 @@ export function ToolsView(props: { active?: boolean }) {
   );
 
   const selectedPluginId = signal<string>("");
-  const sidebarCollapsed = signal<boolean>(false);
 
   // Unmount idle WebView2 plugin surfaces 15s after leaving Tools to reclaim GPU/renderer RAM
   // while keeping quick tab-switching back to Tools instant (plugin state persists in xcpc.storage).
@@ -625,43 +626,19 @@ export function ToolsView(props: { active?: boolean }) {
 
   return (
     <View testID="tools-view" style={{ flex: 1, flexDirection: "row", minHeight: 0 }} class="bg-card">
-      {/* Left sidebar: hidden completely when 0 tools are installed (D-3) */}
+      {/* Left sidebar: hidden completely when 0 tools are installed (D-3); shared `Sidebar` (G-3 / G-4) */}
       <If when={toolGroups().length > 0}>
-        <If
-          when={!sidebarCollapsed()}
-          else={
-            <View
-              testID="tools-sidebar-collapsed"
-              style={{
-                width: 36,
-                flexShrink: 0,
-                borderRightWidth: 1,
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "space-between",
-                paddingTop: SPACE[8],
-                paddingBottom: SPACE[8],
-              }}
-              class="border-border bg-card"
-            >
-              <IconBtn
-                testID="tools-sidebar-expand"
-                icon="panelLeft"
-                tooltip={tip(zhEn("展开工具列表", "Show tools list"))}
-                onPress={() => sidebarCollapsed.set(false)}
-              />
-              <IconBtn
+          <Sidebar
+            open={sidebarOpen("tools")}
+            testID="tools-sidebar"
+            footer={
+              <SidebarAction
                 testID="tools-browse-more"
                 icon="package"
-                tooltip={tip(t("tools.browseExtensions"))}
+                label={t("tools.browseExtensions")}
                 onPress={() => toolsShowCatalog.set(true)}
               />
-            </View>
-          }
-        >
-          <View
-            style={{ width: 188, flexShrink: 0, borderRightWidth: 1, flexDirection: "column" }}
-            class="border-border bg-card"
+            }
           >
             <Scroll style={{ flex: 1 }} contentStyle={{ padding: SPACE[8], gap: SPACE[4] }}>
               <Each of={toolGroups()} key={(g) => g.plugin_id}>
@@ -723,38 +700,7 @@ export function ToolsView(props: { active?: boolean }) {
                 }}
               </Each>
             </Scroll>
-            <View
-              class="border-t border-border"
-              style={{
-                padding: SPACE[8],
-                flexShrink: 0,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: SPACE[4],
-              }}
-            >
-              <Btn
-                testID="tools-browse-more"
-                variant="ghost"
-                size="sm"
-                icon="package"
-                label={t("tools.browseExtensions")}
-                onPress={() => toolsShowCatalog.set(true)}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  justifyContent: "flex-start",
-                }}
-              />
-              <IconBtn
-                testID="tools-sidebar-collapse"
-                icon="panelLeft"
-                tooltip={tip(zhEn("收起工具列表", "Hide tools list"))}
-                onPress={() => sidebarCollapsed.set(true)}
-              />
-            </View>
-          </View>
-        </If>
+          </Sidebar>
       </If>
 
       {/* Main area: either Extensions Catalog or active Tool surface */}
@@ -763,7 +709,14 @@ export function ToolsView(props: { active?: boolean }) {
           when={activeGroup()}
           else={
             <View testID="tools-catalog-view" style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
-              <Toolbar style={{ paddingLeft: GUTTER, paddingRight: GUTTER }}>
+              <Toolbar style={{ paddingLeft: toolGroups().length > 0 ? SPACE[12] : GUTTER, paddingRight: GUTTER }}>
+                <If when={toolGroups().length > 0}>
+                  <SidebarToggle
+                    testID="tools-sidebar-toggle"
+                    open={sidebarOpen("tools")}
+                    onToggle={() => setSidebarOpen("tools", !sidebarOpen("tools"))}
+                  />
+                </If>
                 <Text style={TYPE.strong} class="text-foreground">
                   {t("tools.catalogTitle")}
                 </Text>
@@ -1198,19 +1151,20 @@ export function ToolsView(props: { active?: boolean }) {
         >
           {(group) => (
             <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
-              {/* Headless (`index.js`) tools get the standard 52pt Toolbar header; pure-Web
-                  (`ui.html`) plugins render their own top toolbar directly below the window
-                  chrome so there is no redundant title bar or double divider. */}
-              <If when={!group().has_ui}>
-                <Toolbar style={{ paddingLeft: GUTTER, paddingRight: GUTTER }}>
-                  <TruncText
-                    style={{ ...TYPE.strong, numberOfLines: 1, textOverflow: "ellipsis" }}
-                    class="text-foreground"
-                  >
-                    {group().plugin_name}
-                  </TruncText>
-                </Toolbar>
-              </If>
+              {/* Every tool gets the host 52pt Toolbar so the sidebar toggle always sits at its left end (G-3). */}
+              <Toolbar style={{ paddingLeft: SPACE[12], paddingRight: GUTTER }}>
+                <SidebarToggle
+                  testID="tools-sidebar-toggle"
+                  open={sidebarOpen("tools")}
+                  onToggle={() => setSidebarOpen("tools", !sidebarOpen("tools"))}
+                />
+                <TruncText
+                  style={{ ...TYPE.strong, numberOfLines: 1, textOverflow: "ellipsis" }}
+                  class="text-foreground"
+                >
+                  {group().plugin_name}
+                </TruncText>
+              </Toolbar>
 
               {/* Render interactive UI (`ui.html`) if available, otherwise headless (`index.js`) runner */}
               <View style={{ flex: 1, minHeight: 0 }}>

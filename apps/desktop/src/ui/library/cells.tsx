@@ -113,36 +113,12 @@ export function TriCheckbox(props: {
   );
 }
 
-/** Fixed 16pt status icon slot (D-10: only actionable package states — failed / stale). */
+/** Fixed 16pt status slot (G-6): only conclusions — failed (red, hover says why) or passed (faint ✓). */
 function LibraryStatusIcon(props: { row: LibraryRow }) {
   const st = props.row.packageStatus;
-  if (st !== "failed" && st !== "stale") {
-    return (
-      <View
-        style={{
-          width: 16,
-          height: 16,
-          alignItems: "center",
-          justifyContent: "center",
-          flexShrink: 0,
-        }}
-      />
-    );
-  }
-  const label = st === "failed" ? t("library.status.failed") : t("library.status.stale");
-
   return (
-    <View
-      tooltip={tip(label)}
-      style={{
-        width: 16,
-        height: 16,
-        alignItems: "center",
-        justifyContent: "center",
-        flexShrink: 0,
-      }}
-    >
-      <StatusMark kind={markForPackageStatus(st)} />
+    <View style={{ width: 16, height: 16, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+      <StatusMark kind={markForPackageStatus(st)} tooltip={st === "failed" ? tip(t("library.status.failed")) : undefined} />
     </View>
   );
 }

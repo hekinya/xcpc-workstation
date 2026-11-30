@@ -1000,21 +1000,21 @@ fn contest_compose_override_stats_freeze_and_unfreeze() {
     assert!(!restored.items[0].overridden_time);
     assert!(restored.items[0].overridden_show_metadata);
 
-    // Contest stats: 8 tiers + sorted tag counts.
+    // Contest stats: 6 rating bands + unrated + sorted tag counts.
     let stats = preview.contest_stats("r1".into());
     assert!(stats.error.is_none());
     assert_eq!(stats.problem_count, 3);
-    assert_eq!(stats.rating_distribution.len(), 8);
-    let count_of = |tier: &str| {
+    assert_eq!(stats.rating_distribution.len(), 7);
+    let count_of = |band: &str| {
         stats
             .rating_distribution
             .iter()
-            .find(|b| b.tier == tier)
+            .find(|b| b.band == band)
             .unwrap()
             .count
     };
-    assert_eq!(count_of("newbie"), 1);
-    assert_eq!(count_of("expert"), 1);
+    assert_eq!(count_of("<1200"), 1);
+    assert_eq!(count_of("1600-1999"), 1);
     assert_eq!(count_of("unrated"), 1);
     assert_eq!(stats.tag_counts[0].tag, "greedy");
     assert_eq!(stats.tag_counts[0].count, 2);
@@ -2856,9 +2856,9 @@ fn prefs_round_trip_library_sidebar_and_group_by() {
     let data = TempDir::new("prefs-library-ui");
     let preview = Preview::new(Some(data.0.display().to_string()));
 
-    // Defaults: sidebar open, no dynamic grouping override.
+    // Defaults: every sidebar open, no dynamic grouping override.
     let initial = preview.load_prefs();
-    assert!(initial.library_sidebar_open);
+    assert!(initial.collapsed_sidebars.is_empty());
     assert_eq!(initial.library_group_by, None);
 
     // Save valid preferences and verify JSON keys & reload round-trip.
@@ -2871,27 +2871,30 @@ fn prefs_round_trip_library_sidebar_and_group_by() {
         "package_status",
     ] {
         let mut p = preview.load_prefs();
-        p.library_sidebar_open = false;
+        p.collapsed_sidebars = vec!["library".to_owned(), "contests".to_owned()];
         p.library_group_by = Some(valid.to_owned());
         preview.save_prefs(p);
 
         let reloaded = Preview::new(Some(data.0.display().to_string())).load_prefs();
-        assert!(!reloaded.library_sidebar_open);
+        assert_eq!(reloaded.collapsed_sidebars, vec!["contests", "library"]);
         assert_eq!(reloaded.library_group_by.as_deref(), Some(valid));
     }
 
     let raw_json = std::fs::read_to_string(data.0.join("prefs.json")).unwrap();
     let parsed: JsonValue = raw_json.parse().expect("valid prefs.json");
-    assert_eq!(parsed["librarySidebarOpen"], false);
+    assert_eq!(
+        parsed["collapsedSidebars"].as_array().map(Vec::len),
+        Some(2)
+    );
     assert_eq!(parsed["libraryGroupBy"], "package_status");
 
     // Invalid libraryGroupBy values are rejected/cleared to None.
     let mut bad = preview.load_prefs();
-    bad.library_sidebar_open = true;
+    bad.collapsed_sidebars.clear();
     bad.library_group_by = Some("not_a_valid_mode".to_owned());
     preview.save_prefs(bad);
     let after_bad = Preview::new(Some(data.0.display().to_string())).load_prefs();
-    assert!(after_bad.library_sidebar_open);
+    assert!(after_bad.collapsed_sidebars.is_empty());
     assert_eq!(after_bad.library_group_by, None);
 }
 

@@ -1,7 +1,8 @@
-// Pure TypeScript types & helpers for declarative OJ native difficulty, rating scales,
-// and 3-tier priority overrides (Phase 8E). Free of `nsh` runtime imports for headless tests.
+// Pure TypeScript types & helpers for declarative OJ native difficulty and rating scales
+// (Phase 8E), with OKLCH-tuned native colors for graphics (Phase 8F-Refine G-1). Free of `nsh` runtime imports for headless tests.
 
 import { ratingTier } from "../logic";
+import { readableGraphicColor } from "../oklch";
 
 export type DifficultyKind = "rating" | "tiers";
 
@@ -138,108 +139,13 @@ export function localizedTierLabel(
   return tier.label;
 }
 
-/** Converts a `#RGB` or `#RRGGBB` hex color to a soft translucent pill background. */
-export function hexToSoftBg(hex: string | null | undefined, dark: boolean): string {
-  if (!hex) return dark ? "rgba(161,161,170,0.14)" : "rgba(113,113,122,0.10)";
-  const clean = hex.trim().replace(/^#/, "");
-  let r = 113;
-  let g = 113;
-  let b = 122;
-  if (clean.length === 3 && /^[0-9a-fA-F]{3}$/.test(clean)) {
-    r = parseInt(clean[0] + clean[0], 16);
-    g = parseInt(clean[1] + clean[1], 16);
-    b = parseInt(clean[2] + clean[2], 16);
-  } else if (clean.length === 6 && /^[0-9a-fA-F]{6}$/.test(clean)) {
-    r = parseInt(clean.slice(0, 2), 16);
-    g = parseInt(clean.slice(2, 4), 16);
-    b = parseInt(clean.slice(4, 6), 16);
-  } else {
-    return dark ? "rgba(161,161,170,0.14)" : "rgba(113,113,122,0.10)";
-  }
-  const alpha = dark ? 0.2 : 0.12;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
 /**
- * Converges raw OJ native hex colors into a restrained, precision HSL palette so dots, labels,
- * and rating curves share consistent saturation and legibility without neon primaries (`#FF0000`,
- * `#00FF00`, `#0000FF`) or unreadable dark inks (`#0e1d69`):
- * - Light mode: saturation capped at `<= 0.56`, lightness clamped to `[0.34, 0.46]`.
- * - Dark mode: saturation capped at `<= 0.62`, lightness clamped to `[0.62, 0.74]`.
+ * Tunes an OJ native color for non-text graphics (dots, bars, bands) on the current surface
+ * (Phase 8F-Refine G-1): tuned in OKLCH — hue kept, lightness clamped to >= 3:1 contrast,
+ * chroma lowered only to stay in gamut. Never use the result as a text color.
  */
 export function readableNativeColor(hex: string, dark: boolean): string {
-  const clean = hex.trim().replace(/^#/, "");
-  let r: number;
-  let g: number;
-  let b: number;
-  if (clean.length === 3 && /^[0-9a-fA-F]{3}$/.test(clean)) {
-    r = parseInt(clean[0] + clean[0], 16);
-    g = parseInt(clean[1] + clean[1], 16);
-    b = parseInt(clean[2] + clean[2], 16);
-  } else if (clean.length === 6 && /^[0-9a-fA-F]{6}$/.test(clean)) {
-    r = parseInt(clean.slice(0, 2), 16);
-    g = parseInt(clean.slice(2, 4), 16);
-    b = parseInt(clean.slice(4, 6), 16);
-  } else {
-    return hex;
-  }
-
-  // RGB (0..255) -> HSL (h in [0, 360), s & l in [0, 1])
-  const rn = r / 255;
-  const gn = g / 255;
-  const bn = b / 255;
-  const max = Math.max(rn, gn, bn);
-  const min = Math.min(rn, gn, bn);
-  const d = max - min;
-  const l = (max + min) / 2;
-  let h = 0;
-  let s = 0;
-  if (d !== 0) {
-    s = d / (1 - Math.abs(2 * l - 1));
-    if (max === rn) {
-      h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60;
-    } else if (max === gn) {
-      h = ((bn - rn) / d + 2) * 60;
-    } else {
-      h = ((rn - gn) / d + 4) * 60;
-    }
-  }
-
-  const s2 = dark ? Math.min(s, 0.62) : Math.min(s, 0.56);
-  const l2 = dark ? Math.min(0.74, Math.max(0.62, l)) : Math.min(0.46, Math.max(0.34, l));
-
-  // HSL -> RGB
-  const c = (1 - Math.abs(2 * l2 - 1)) * s2;
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-  const m = l2 - c / 2;
-  let r1 = 0;
-  let g1 = 0;
-  let b1 = 0;
-  if (h < 60) {
-    r1 = c;
-    g1 = x;
-  } else if (h < 120) {
-    r1 = x;
-    g1 = c;
-  } else if (h < 180) {
-    g1 = c;
-    b1 = x;
-  } else if (h < 240) {
-    g1 = x;
-    b1 = c;
-  } else if (h < 300) {
-    r1 = x;
-    b1 = c;
-  } else {
-    r1 = c;
-    b1 = x;
-  }
-
-  const toHex = (v: number) =>
-    Math.max(0, Math.min(255, Math.round((v + m) * 255)))
-      .toString(16)
-      .padStart(2, "0");
-  return `#${toHex(r1)}${toHex(g1)}${toHex(b1)}`;
+  return readableGraphicColor(hex, dark);
 }
 
 /**
@@ -383,28 +289,21 @@ export function resolveAccountRatingColor(
 }
 
 /**
- * Builds rating chart horizontal background bands from a platform's `[rating]` spec.
- * Falls back to empty array when the platform has no `[rating]` spec.
+ * Builds the Rating chart's background tier bands from a platform's `[rating]` spec
+ * (Phase 8F-Refine O-6): each band spans `[min, nextMin)` and carries the tuned tier color.
+ * Empty when the platform declares no tiers (the chart then falls back to a plain grid).
  */
 export function buildPlatformRatingBands(
   spec: RatingSpec | null | undefined,
   dark: boolean,
-): { min: number; max: number; fill: string }[] {
+): { min: number; max: number; color: string }[] {
   if (!spec || spec.tiers.length === 0) return [];
   const sorted = [...spec.tiers].sort((a, b) => a.min - b.min);
-  const alpha = dark ? 0.06 : 0.05;
-  return sorted.map((tier, idx) => {
-    const nextMin = idx + 1 < sorted.length ? sorted[idx + 1].min : Math.max(tier.min + 1500, 4500);
-    const clean = tier.color.trim().replace(/^#/, "");
-    let fill = dark ? "rgba(161,161,170,0.05)" : "rgba(161,161,170,0.05)";
-    if (clean.length === 6 && /^[0-9a-fA-F]{6}$/.test(clean)) {
-      const r = parseInt(clean.slice(0, 2), 16);
-      const g = parseInt(clean.slice(2, 4), 16);
-      const b = parseInt(clean.slice(4, 6), 16);
-      fill = `rgba(${r},${g},${b},${alpha})`;
-    }
-    return { min: tier.min, max: nextMin, fill };
-  });
+  return sorted.map((tier, idx) => ({
+    min: idx === 0 ? Number.NEGATIVE_INFINITY : tier.min,
+    max: idx + 1 < sorted.length ? sorted[idx + 1].min : Number.POSITIVE_INFINITY,
+    color: readableGraphicColor(tier.color, dark),
+  }));
 }
 
 /** Returns the localized handle placeholder from `[oj]` metadata, or `fallback` when absent. */

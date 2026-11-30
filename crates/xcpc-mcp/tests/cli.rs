@@ -411,8 +411,8 @@ fn search_and_show_problem_and_contest() {
     assert_eq!(sc["problems"][1]["overrides"]["title"], "Overridden B");
     assert!(sc["problems"][1]["first"].as_u64().unwrap() > 2);
     assert_eq!(sc["stats"]["problem_count"], 2);
-    assert_eq!(sc["stats"]["rating_distribution"]["newbie"], 1);
-    assert_eq!(sc["stats"]["rating_distribution"]["candidate_master"], 1);
+    assert_eq!(sc["stats"]["rating_distribution"]["<1200"], 1);
+    assert_eq!(sc["stats"]["rating_distribution"]["1600-1999"], 1);
 
     // Human-readable `xcpc show problem` and `xcpc show contest`.
     let show_p_human = run_xcpc(Some(dir.path()), &["show", "problem", "p1"], None);

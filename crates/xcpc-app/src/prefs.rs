@@ -294,8 +294,17 @@ fn parse_prefs_json(text: &str) -> Option<StoredPrefs> {
     }
     app.language = normalize_language_pref(obj.get("language").and_then(JsonValue::as_str));
     app.cxx_override = normalize_cxx_override(obj.get("cxxOverride").and_then(JsonValue::as_str));
-    if let Some(open) = obj.get("librarySidebarOpen").and_then(JsonValue::as_bool) {
-        app.library_sidebar_open = open;
+    if let Some(arr) = obj.get("collapsedSidebars").and_then(JsonValue::as_array) {
+        let mut views: Vec<String> = arr
+            .iter()
+            .filter_map(JsonValue::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect();
+        views.sort();
+        views.dedup();
+        app.collapsed_sidebars = views;
     }
     app.library_group_by =
         normalize_library_group_by(obj.get("libraryGroupBy").and_then(JsonValue::as_str));
@@ -372,7 +381,17 @@ fn serialize_prefs_json(prefs: &StoredPrefs) -> String {
     if let Some(ref cxx) = prefs.app.cxx_override {
         root["cxxOverride"] = JsonValue::from(cxx.as_str());
     }
-    root["librarySidebarOpen"] = JsonValue::from(prefs.app.library_sidebar_open);
+    if !prefs.app.collapsed_sidebars.is_empty() {
+        root["collapsedSidebars"] = JsonValue::Array(
+            prefs
+                .app
+                .collapsed_sidebars
+                .iter()
+                .cloned()
+                .map(JsonValue::from)
+                .collect(),
+        );
+    }
     if let Some(ref group_by) = prefs.app.library_group_by {
         root["libraryGroupBy"] = JsonValue::from(group_by.as_str());
     }

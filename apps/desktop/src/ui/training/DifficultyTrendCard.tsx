@@ -1,167 +1,128 @@
-// Merged "Difficulty" card (Phase 8E B-2 & B-4):
-// Header: "难度" + right-side platform switcher (hidden when <= 1 platform).
-// Upper: native difficulty distribution for the selected platform (400-pt buckets for rating,
-//        plugin tiers for tiers), clickable to drill down to Submissions.
-// Lower: P90 / P75 trend line (rating platforms); shows "这段时间数据太少" when < 2 points.
+// "难度" block of the overview's 难度与标签 section (Phase 8F-Refine O-5), per platform in its
+// native terms (R-1), platform switch on the right of the caption sub-title:
+// - Distribution: unified rating bands (G-2, from Core) or the platform's native tiers; one brand
+//   color, length = count; hover darkens, click drills into 提交.
+// - Trend: monthly median line over a P25–P75 band, full history (not the time window), months
+//   with too few rated problems are skipped; the readout appears only while hovering. Tiers
+//   platforms label the vertical axis with their tier names.
 
-import { colorScheme, computed, effect, signal, Text, View } from "nsh";
-import {
-  TimeSeriesChart,
-  type ArrayData,
-  type ChartColors,
-  type SeriesOptions,
-} from "nsh-o11y";
+import { Canvas, computed, effect, signal, Text, View } from "nsh";
 import { t } from "../i18n";
 import { FOCUS_RING, Segmented, TruncText } from "../kit";
 import { SectionEmpty } from "../layout";
-import { token } from "../theme";
-import { localizedTierLabel, readableNativeColor } from "./difficulty";
+import { SANS, token } from "../theme";
+import { localizedTierLabel } from "./difficulty";
 import { isEn, zhEn } from "./locale";
+import { SubTitle } from "./OverviewSection";
 import {
+  niceRatingTicks,
   platformDisplayName,
   type DifficultyBucket,
   type DifficultyTrendPoint,
   type PlatformDifficultyStats,
+  type PlatformTierCount,
 } from "./types";
 
-import { CONTROL, FONT_SIZE, FONT_WEIGHT, RADIUS, SPACE, TYPE } from "../tokens";
-const CHART_H = 180;
+import { colorTransition, CONTROL, FONT_SIZE, LINE_HEIGHT, RADIUS, SPACE, TYPE } from "../tokens";
 
-/** Converts a trend period (`YYYY-MM`, `YYYY-Www`, or `YYYY-MM-DD`) into a local ms timestamp. */
-function periodToTimestampMs(period: string, fallbackIndex: number): number {
-  const weekMatch = /^(\d{4})-W(\d{2})$/.exec(period);
-  if (weekMatch) {
-    const year = Number(weekMatch[1]);
-    const week = Number(weekMatch[2]);
-    // ISO week 1 always contains Jan 4; compute Monday of that week in local time.
-    const jan4 = new Date(year, 0, 4);
-    const dow = (jan4.getDay() + 6) % 7; // Mon = 0 .. Sun = 6
-    return new Date(year, 0, 4 - dow + (week - 1) * 7).getTime();
-  }
-  const ymMatch = /^(\d{4})-(\d{2})$/.exec(period);
-  if (ymMatch) {
-    return new Date(Number(ymMatch[1]), Number(ymMatch[2]) - 1, 1).getTime();
-  }
-  const ymdMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(period);
-  if (ymdMatch) {
-    return new Date(Number(ymdMatch[1]), Number(ymdMatch[2]) - 1, Number(ymdMatch[3])).getTime();
-  }
-  const parsed = Date.parse(period);
-  if (Number.isFinite(parsed)) return parsed;
-  return Date.UTC(2020, 0, 1) + fallbackIndex * 86_400_000;
+const CHART_H = 160;
+const PAD_L = 44;
+const PAD_R = 8;
+const PAD_T = 8;
+const PAD_B = 20;
+/** Months with fewer rated problems than this are not drawn (too noisy to read a median). */
+export const MIN_TREND_SAMPLES = 3;
+
+/** `YYYY-MM` -> local ms timestamp of the month start. */
+function monthStartMs(period: string): number | null {
+  const m = /^(\d{4})-(\d{2})$/.exec(period);
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, 1).getTime() : null;
 }
 
-/** Converts a trend period (`YYYY-MM`, `YYYY-Www`, or `YYYY-MM-DD`) into a `YYYY-MM` month key. */
-function periodToMonthKey(period: string): string {
-  const ymMatch = /^(\d{4})-(\d{2})$/.exec(period);
-  if (ymMatch) return period;
-  const ymdMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(period);
-  if (ymdMatch) return `${ymdMatch[1]}-${ymdMatch[2]}`;
-  const weekMatch = /^(\d{4})-W(\d{2})$/.exec(period);
-  if (weekMatch) {
-    const year = Number(weekMatch[1]);
-    const week = Number(weekMatch[2]);
-    const jan4 = new Date(year, 0, 4);
-    const dow = (jan4.getDay() + 6) % 7;
-    const d = new Date(year, 0, 4 - dow + (week - 1) * 7);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-  }
-  return period;
-}
-
-/** Aggregates weekly/daily points into monthly buckets so multi-year histories remain legible. */
-function aggregateMonthly(points: readonly DifficultyTrendPoint[]): DifficultyTrendPoint[] {
-  const buckets = new Map<
-    string,
-    { p75Sum: number; p75W: number; p90Sum: number; p90W: number; medSum: number; medW: number; ac: number; totalAc: number }
-  >();
+/** Trend points worth drawing: monthly, with a median and enough rated problems. */
+export function drawableTrend(points: readonly DifficultyTrendPoint[]): (DifficultyTrendPoint & { ms: number })[] {
+  const out: (DifficultyTrendPoint & { ms: number })[] = [];
   for (const p of points) {
-    if (p.p75 == null && p.p90 == null && p.median == null) continue;
-    const key = periodToMonthKey(p.period);
-    let b = buckets.get(key);
-    if (!b) {
-      b = { p75Sum: 0, p75W: 0, p90Sum: 0, p90W: 0, medSum: 0, medW: 0, ac: 0, totalAc: 0 };
-      buckets.set(key, b);
-    }
-    const w = Math.max(1, p.rated_ac_count);
-    if (p.p75 != null) {
-      b.p75Sum += p.p75 * w;
-      b.p75W += w;
-    }
-    if (p.p90 != null) {
-      b.p90Sum += p.p90 * w;
-      b.p90W += w;
-    }
-    if (p.median != null) {
-      b.medSum += p.median * w;
-      b.medW += w;
-    }
-    b.ac += p.rated_ac_count;
-    b.totalAc += p.ac_count;
+    const ms = monthStartMs(p.period);
+    if (ms == null || p.median == null || p.rated_ac_count < MIN_TREND_SAMPLES) continue;
+    out.push({ ...p, ms });
   }
-  return [...buckets.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([period, b]) => ({
-      period,
-      p75: b.p75W > 0 ? Math.round(b.p75Sum / b.p75W) : null,
-      p90: b.p90W > 0 ? Math.round(b.p90Sum / b.p90W) : null,
-      median: b.medW > 0 ? Math.round(b.medSum / b.medW) : null,
-      ac_count: b.totalAc,
-      rated_ac_count: b.ac,
-    }));
+  return out.sort((a, b) => a.ms - b.ms);
 }
 
-/** Merges fine-grained rating buckets into clean 400-point bands (Phase 8E B-2). */
-export function groupRatingBuckets400(buckets: readonly DifficultyBucket[]): DifficultyBucket[] {
-  if (buckets.length === 0) return [];
-  const bands: { label: string; min_rating: number | null; max_rating: number | null; ac_count: number }[] = [
-    { label: "<1200", min_rating: null, max_rating: 1199, ac_count: 0 },
-    { label: "1200–1599", min_rating: 1200, max_rating: 1599, ac_count: 0 },
-    { label: "1600–1999", min_rating: 1600, max_rating: 1999, ac_count: 0 },
-    { label: "2000–2399", min_rating: 2000, max_rating: 2399, ac_count: 0 },
-    { label: "2400–2799", min_rating: 2400, max_rating: 2799, ac_count: 0 },
-    { label: "2800+", min_rating: 2800, max_rating: null, ac_count: 0 },
-  ];
-  for (const b of buckets) {
-    if (b.ac_count <= 0) continue;
-    const rep = b.min_rating ?? (b.max_rating != null ? b.max_rating : 0);
-    if (rep < 1200) bands[0].ac_count += b.ac_count;
-    else if (rep < 1600) bands[1].ac_count += b.ac_count;
-    else if (rep < 2000) bands[2].ac_count += b.ac_count;
-    else if (rep < 2400) bands[3].ac_count += b.ac_count;
-    else if (rep < 2800) bands[4].ac_count += b.ac_count;
-    else bands[5].ac_count += b.ac_count;
-  }
-  return bands;
+/** Months between two month-start timestamps (consecutive months -> 1). */
+function monthGap(a: number, b: number): number {
+  const da = new Date(a);
+  const db = new Date(b);
+  return (db.getFullYear() - da.getFullYear()) * 12 + (db.getMonth() - da.getMonth());
 }
 
-/** Computes a 3-period moving average over nullable values (NaN for missing). */
-function smooth3(values: readonly (number | null | undefined)[]): number[] {
-  return values.map((v, idx) => {
-    if (v == null) return NaN;
-    let sum = 0;
-    let count = 0;
-    for (let j = Math.max(0, idx - 1); j <= Math.min(values.length - 1, idx + 1); j += 1) {
-      const val = values[j];
-      if (val != null) {
-        sum += val;
-        count += 1;
-      }
-    }
-    return count > 0 ? Math.round(sum / count) : NaN;
-  });
+function bandLabel(label: string): string {
+  return label.replace("-", "–");
+}
+
+/** One distribution row: label, single-brand-color bar (hover darkens), count. */
+function DistributionRow(props: {
+  label: string;
+  count: number;
+  max: number;
+  labelWidth: number;
+  onPress?: () => void;
+  testID?: string;
+}) {
+  const pct = () => (props.count > 0 ? Math.max(2, (props.count / props.max) * 100) : 0);
+  return (
+    <View
+      testID={props.testID}
+      onPress={props.count > 0 ? props.onPress : undefined}
+      class={props.count > 0 && props.onPress ? `group hover:bg-muted ${FOCUS_RING}` : ""}
+      style={{
+        height: CONTROL.sm,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: SPACE[8],
+        paddingLeft: SPACE[6],
+        paddingRight: SPACE[6],
+        borderRadius: RADIUS.sm,
+        ...colorTransition(),
+      }}
+    >
+      <TruncText
+        style={[TYPE.caption, { width: props.labelWidth, fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis" }]}
+        class="text-secondary-foreground"
+      >
+        {props.label}
+      </TruncText>
+      <View style={{ flex: 1, height: SPACE[8] }}>
+        <View
+          class="bg-primary/75 group-hover:bg-primary"
+          style={{ width: `${pct()}%`, height: SPACE[8], borderRadius: RADIUS.xs, ...colorTransition() }}
+        />
+      </View>
+      <Text style={[TYPE.caption, { width: 32, textAlign: "right", fontVariant: ["tabular-nums"] }]} class="text-foreground">
+        {String(props.count)}
+      </Text>
+    </View>
+  );
 }
 
 export function DifficultyTrendCard(props: {
-  points: readonly DifficultyTrendPoint[];
-  buckets?: readonly DifficultyBucket[];
   platformDifficulty?: readonly PlatformDifficultyStats[];
   onSelectBucket?: (bucket: DifficultyBucket, platform?: string) => void;
 }) {
-  const hoveredIdx = signal<number | undefined>(undefined);
   const selectedPlatform = signal<string>("");
+  const hoveredIdx = signal<number | undefined>(undefined);
+  const chartW = signal(400);
 
-  const platforms = computed(() => props.platformDifficulty ?? []);
+  // Only platforms with difficulty data are listed.
+  const platforms = computed(() =>
+    (props.platformDifficulty ?? []).filter(
+      (p) =>
+        (p.buckets ?? []).some((b) => b.ac_count > 0) ||
+        (p.tier_distribution ?? []).some((x) => x.ac_count > 0) ||
+        drawableTrend(p.trend ?? []).length > 0,
+    ),
+  );
 
   effect(() => {
     const list = platforms();
@@ -172,35 +133,69 @@ export function DifficultyTrendCard(props: {
     }
   });
 
-  const activePlatformStats = computed(() => {
-    const list = platforms();
-    if (list.length === 0) return undefined;
-    return list.find((p) => p.platform === selectedPlatform()) ?? list[0];
+  const active = computed(() => platforms().find((p) => p.platform === selectedPlatform()) ?? platforms()[0]);
+  const isTiers = () => active()?.kind === "tiers";
+  const buckets = computed(() => active()?.buckets ?? []);
+  const tiers = computed<PlatformTierCount[]>(() => active()?.tier_distribution ?? []);
+  const maxCount = computed(() =>
+    Math.max(1, ...(isTiers() ? tiers().map((x) => x.ac_count) : buckets().map((b) => b.ac_count))),
+  );
+  const trend = computed(() => drawableTrend(active()?.trend ?? []));
+
+  const tierLabelOf = (value: number): string => {
+    const list = tiers();
+    if (list.length === 0) return String(Math.round(value));
+    let best = list[0];
+    for (const x of list) if (Math.abs(x.value - value) < Math.abs(best.value - value)) best = x;
+    return localizedTierLabel(best, isEn());
+  };
+
+  const yRange = computed(() => {
+    const pts = trend();
+    if (isTiers()) {
+      const vals = tiers().map((x) => x.value);
+      const lo = Math.min(...vals, ...pts.map((p) => p.p25 ?? p.median!));
+      const hi = Math.max(...vals, ...pts.map((p) => p.p75 ?? p.median!));
+      return { min: lo - 0.5, max: hi + 0.5 };
+    }
+    if (pts.length === 0) return { min: 800, max: 2000 };
+    const lo = Math.min(...pts.map((p) => p.p25 ?? p.median!));
+    const hi = Math.max(...pts.map((p) => p.p75 ?? p.median!));
+    const min = Math.max(0, Math.floor((lo - 100) / 200) * 200);
+    return { min, max: Math.max(min + 400, Math.ceil((hi + 100) / 200) * 200) };
   });
 
-  const isTiersPlatform = computed(() => activePlatformStats()?.kind === "tiers");
-
-  const activeBuckets = computed<DifficultyBucket[]>(() => {
-    const st = activePlatformStats();
-    const raw = st?.kind === "rating" && (st.buckets?.length ?? 0) > 0
-      ? st.buckets!
-      : (props.buckets ?? []);
-    return groupRatingBuckets400(raw);
+  const xRange = computed(() => {
+    const pts = trend();
+    if (pts.length === 0) return { min: 0, max: 1 };
+    return { min: pts[0].ms, max: Math.max(pts[pts.length - 1].ms, pts[0].ms + 1) };
   });
 
-  const maxBucketAc = computed(() => Math.max(1, ...activeBuckets().map((b) => b.ac_count)));
-  const hasAnyBucketData = computed(() => activeBuckets().some((b) => b.ac_count > 0));
+  const xOf = (ms: number, width: number) => {
+    const { min, max } = xRange();
+    return PAD_L + ((ms - min) / Math.max(1, max - min)) * Math.max(1, width - PAD_L - PAD_R);
+  };
+  const yOf = (v: number) => {
+    const { min, max } = yRange();
+    const ratio = (v - min) / Math.max(1e-6, max - min);
+    return PAD_T + (CHART_H - PAD_T - PAD_B) * (1 - Math.max(0, Math.min(1, ratio)));
+  };
 
-  const activeTrendSource = computed<readonly DifficultyTrendPoint[]>(() => {
-    const st = activePlatformStats();
-    if (st && st.kind === "rating") return st.trend ?? [];
-    return props.points;
-  });
+  const nearest = (x: number): number | undefined => {
+    const pts = trend();
+    if (pts.length === 0) return undefined;
+    let best = 0;
+    for (let i = 1; i < pts.length; i++) {
+      if (Math.abs(xOf(pts[i].ms, chartW()) - x) < Math.abs(xOf(pts[best].ms, chartW()) - x)) best = i;
+    }
+    return best;
+  };
 
-  const ratedPoints = computed(() => aggregateMonthly(activeTrendSource()));
-
-  const tierDistribution = computed(() => activePlatformStats()?.tier_distribution ?? []);
-  const maxTierAc = computed(() => Math.max(1, ...tierDistribution().map((x) => x.ac_count)));
+  const hovered = () => {
+    const i = hoveredIdx();
+    return i === undefined ? undefined : trend()[i];
+  };
+  const fmt = (v: number | null | undefined) => (v == null ? "—" : isTiers() ? tierLabelOf(v) : String(v));
 
   const platformItems = computed(() =>
     platforms().map((p) => ({
@@ -210,342 +205,199 @@ export function DifficultyTrendCard(props: {
     })),
   );
 
-  const bounds = computed(() => {
-    const pts = ratedPoints();
-    if (pts.length === 0) return { minY: 800, maxY: 2200 };
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (const p of pts) {
-      if (p.p75 != null) {
-        lo = Math.min(lo, p.p75);
-        hi = Math.max(hi, p.p75);
-      }
-      if (p.p90 != null) {
-        lo = Math.min(lo, p.p90);
-        hi = Math.max(hi, p.p90);
-      }
-    }
-    const minY = Math.max(0, Math.floor((lo - 150) / 200) * 200);
-    const maxY = Math.max(minY + 400, Math.ceil((hi + 150) / 200) * 200);
-    return { minY, maxY };
-  });
-
-  const chartData = computed<ArrayData>(() => {
-    const pts = ratedPoints();
-    return {
-      x: pts.map((p, i) => periodToTimestampMs(p.period, i)),
-      ys: [
-        smooth3(pts.map((p) => p.p90)),
-        smooth3(pts.map((p) => p.p75)),
-      ],
-    };
-  });
-
-  const chartSeries = computed<SeriesOptions[]>(() => [
-    {
-      label: "P90",
-      color: token("primary"),
-      width: 2,
-      spanGaps: true,
-    },
-    {
-      label: "P75",
-      color: token("chart-2"),
-      width: 2,
-      spanGaps: true,
-    },
-  ]);
-
-  const chartColors = computed<ChartColors>(() => ({
-    background: token("card"),
-    text: token("foreground"),
-    muted: token("muted-foreground"),
-    grid: token("border"),
-    cursor: token("muted-foreground"),
-    selection: token("primary"),
-    error: token("destructive"),
-  }));
-
-  const activePoint = () => {
-    const pts = ratedPoints();
-    if (pts.length === 0) return undefined;
-    const idx = hoveredIdx();
-    if (idx !== undefined && idx >= 0 && idx < pts.length) return pts[idx];
-    return pts[pts.length - 1];
-  };
-
   return (
-    <View
-      testID="training-trend-chart"
-      style={{
-        flex: 1,
-        minWidth: 320,
-        gap: SPACE[12],
-      }}
-    >
-      {/* Header: "难度" + single right-side platform switcher (hidden when <= 1 platform) */}
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: SPACE[8] }}>
-        <Text style={TYPE.strong} class="text-foreground">
-          {t("training.trend.title")}
-        </Text>
-        <If when={platforms().length > 1}>
-          <Segmented
-            size="sm"
-            items={platformItems()}
-            value={activePlatformStats()?.platform ?? ""}
-            onChange={(plat) => {
-              selectedPlatform.set(plat);
-              hoveredIdx.set(undefined);
-            }}
-            autoWidth
-          />
-        </If>
-      </View>
-
-      {/* Upper section: Native difficulty distribution (tiers for tiers-platform, 400-pt buckets for rating-platform) */}
-      <If
-        when={isTiersPlatform()}
-        else={
-          <If
-            when={hasAnyBucketData()}
-            else={<SectionEmpty message={t("training.chart.tooLittleData")} style={{ height: 120 }} />}
-          >
-            <View testID="training-buckets-card" style={{ gap: SPACE[4] }}>
-              <Each of={activeBuckets()} key={(b) => b.label}>
-                {(bucket, idx) => {
-                  const pct = () =>
-                    Math.max(bucket().ac_count > 0 ? 4 : 0, Math.round((bucket().ac_count / maxBucketAc()) * 100));
-                  const barOpacity = () => {
-                    const denom = Math.max(1, activeBuckets().length - 1);
-                    return 0.42 + 0.58 * (idx() / denom);
-                  };
-                  return (
-                    <View
-                      testID={`training-bucket-${bucket().label}`}
-                      onPress={
-                        bucket().ac_count > 0 && props.onSelectBucket
-                          ? () => props.onSelectBucket?.(bucket(), activePlatformStats()?.platform)
-                          : undefined
-                      }
-                      class={bucket().ac_count > 0 ? `hover:bg-muted/70 rounded-[6px] ${FOCUS_RING}` : ""}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: SPACE[8],
-                        paddingLeft: SPACE[6],
-                        paddingRight: SPACE[6],
-                        height: CONTROL.sm,
-                        opacity: bucket().ac_count > 0 ? 1 : 0.45,
-                      }}
-                    >
-                      <Text
-                        style={{ width: 78, fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }}
-                        class="text-secondary-foreground"
-                      >
-                        {bucket().label}
-                      </Text>
-                      <View style={{ flex: 1, height: 10, borderRadius: RADIUS.xs, overflow: "hidden" }} class="bg-muted">
-                        <View
-                          style={{
-                            width: `${pct()}%`,
-                            height: 10,
-                            borderRadius: RADIUS.xs,
-                            opacity: barOpacity(),
-                          }}
-                          class="bg-primary"
-                        />
-                      </View>
-                      <Text
-                        style={{ width: 36, textAlign: "right", fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }}
-                        class="text-secondary-foreground"
-                      >
-                        {String(bucket().ac_count)}
-                      </Text>
-                    </View>
-                  );
-                }}
-              </Each>
-            </View>
+    <View testID="training-trend-chart" style={{ flex: 1, minWidth: 320, gap: SPACE[12] }}>
+      <SubTitle
+        title={t("training.trend.title")}
+        trailing={
+          <If when={platforms().length > 1}>
+            <Segmented
+              size="sm"
+              items={platformItems()}
+              value={active()?.platform ?? ""}
+              onChange={(plat) => {
+                selectedPlatform.set(plat);
+                hoveredIdx.set(undefined);
+              }}
+              autoWidth
+            />
           </If>
         }
-      >
-        <If
-          when={tierDistribution().length > 0}
-          else={<SectionEmpty message={t("training.chart.tooLittleData")} style={{ height: CHART_H }} />}
-        >
-          <View testID="training-trend-tiers" style={{ gap: SPACE[6], paddingTop: SPACE[4] }}>
-            <Each of={tierDistribution()} key={(item) => String(item.value)}>
-              {(tier) => {
-                const pct = () =>
-                  tier().ac_count > 0 ? Math.max(4, Math.round((tier().ac_count / maxTierAc()) * 100)) : 0;
-                const barColor = () => readableNativeColor(tier().color, colorScheme() === "dark");
-                return (
-                  <View
-                    testID={`training-tier-bar-${tier().value}`}
-                    onPress={
-                      tier().ac_count > 0 && props.onSelectBucket
-                        ? () =>
-                            props.onSelectBucket?.(
-                              {
-                                label: localizedTierLabel(tier(), isEn()),
-                                min_rating: tier().value,
-                                max_rating: tier().value,
-                                ac_count: tier().ac_count,
-                              },
-                              activePlatformStats()?.platform,
-                            )
-                        : undefined
-                    }
-                    class={tier().ac_count > 0 ? `hover:bg-muted/70 rounded-[6px] ${FOCUS_RING}` : ""}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: SPACE[8],
-                      paddingLeft: SPACE[6],
-                      paddingRight: SPACE[6],
-                      height: CONTROL.sm,
-                      opacity: tier().ac_count > 0 ? 1 : 0.45,
-                    }}
-                  >
-                    <TruncText
-                      style={{
-                        width: 108,
-                        fontSize: FONT_SIZE.caption,
-                        fontWeight: FONT_WEIGHT.semibold,
-                        color: barColor(),
-                        numberOfLines: 1,
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {localizedTierLabel(tier(), isEn())}
-                    </TruncText>
-                    <View style={{ flex: 1, height: 10, borderRadius: RADIUS.xs, overflow: "hidden" }} class="bg-muted">
-                      <View
-                        style={{
-                          width: `${pct()}%`,
-                          height: 10,
-                          borderRadius: RADIUS.xs,
-                          backgroundColor: barColor(),
-                        }}
-                      />
-                    </View>
-                    <Text
-                      style={{
-                        width: 36,
-                        textAlign: "right",
-                        fontSize: FONT_SIZE.caption,
-                        fontVariant: ["tabular-nums"],
-                      }}
-                      class="text-secondary-foreground"
-                    >
-                      {String(tier().ac_count)}
-                    </Text>
-                  </View>
-                );
-              }}
-            </Each>
-          </View>
-        </If>
-      </If>
+      />
 
-      {/* Lower section: P90 / P75 trend line (rating platforms only) */}
-      <If when={!isTiersPlatform()}>
-        <View style={{ gap: SPACE[6], paddingTop: SPACE[8], borderTopWidth: 1 }} class="border-border">
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8] }}>
-            <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
-              {zhEn("P90 / P75 趋势", "P90 / P75 Trend")}
-            </Text>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
-                <View style={{ width: 8, height: 8, borderRadius: RADIUS.xs }} class="bg-primary" />
-                <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
-                  P90
-                </Text>
-              </View>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
-                <View style={{ width: 8, height: 8, borderRadius: RADIUS.xs }} class="bg-chart-2" />
-                <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
-                  P75
-                </Text>
-              </View>
-            </View>
-          </View>
-
+      <If when={active()} else={<SectionEmpty message={t("training.chart.tooLittleData")} style={{ height: 120 }} />}>
+        <View testID="training-buckets-card" style={{ gap: SPACE[2] }}>
           <If
-            when={ratedPoints().length >= 2}
+            when={isTiers()}
             else={
-              <SectionEmpty message={t("training.chart.tooLittleData")} style={{ height: CHART_H }} />
+              <Each of={buckets()} key={(b) => b.label}>
+                {(b) => (
+                  <DistributionRow
+                    testID={`training-bucket-${b().label}`}
+                    label={bandLabel(b().label)}
+                    count={b().ac_count}
+                    max={maxCount()}
+                    labelWidth={72}
+                    onPress={() => props.onSelectBucket?.(b(), active()?.platform)}
+                  />
+                )}
+              </Each>
             }
           >
-            <TimeSeriesChart
-              testID="training-trend-canvas"
-              data={chartData()}
-              series={chartSeries()}
-              unit="none"
-              yMin={bounds().minY}
-              yMax={bounds().maxY}
-              colors={chartColors()}
-              fontSize={10.5}
-              legend={false}
-              onCursor={(info) => hoveredIdx.set(info ? info.index : undefined)}
-              style={{ width: "100%", height: CHART_H }}
-            />
+            <Each of={tiers()} key={(x) => String(x.value)}>
+              {(x) => (
+                <DistributionRow
+                  testID={`training-tier-bar-${x().value}`}
+                  label={localizedTierLabel(x(), isEn())}
+                  count={x().ac_count}
+                  max={maxCount()}
+                  labelWidth={96}
+                  onPress={() =>
+                    props.onSelectBucket?.(
+                      { label: localizedTierLabel(x(), isEn()), min_rating: x().value, max_rating: x().value, ac_count: x().ac_count },
+                      active()?.platform,
+                    )
+                  }
+                />
+              )}
+            </Each>
+          </If>
+        </View>
 
-            <If when={activePoint()}>
+        <View style={{ gap: SPACE[4] }}>
+          {/* Readout only while hovering; fixed height so nothing shifts */}
+          <View testID="training-trend-detail" style={{ height: LINE_HEIGHT.caption, flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
+            <If when={hovered()}>
               {(pt) => (
-                <View
-                  testID="training-trend-detail"
-                  style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8] }}
-                >
-                  <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }} class="text-secondary-foreground">
+                <>
+                  <Text style={[TYPE.caption, { fontVariant: ["tabular-nums"] }]} class="text-foreground">
                     {pt().period}
                   </Text>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
-                    <If when={pt().p90 != null}>
-                      <Text
-                        testID="training-trend-p90-val"
-                        style={{
-                          fontSize: FONT_SIZE.caption,
-                          fontWeight: FONT_WEIGHT.semibold,
-                          fontVariant: ["tabular-nums"],
-                        }}
-                        class="text-ring"
-                      >
-                        {`P90 ${pt().p90}`}
-                      </Text>
-                    </If>
-                    <If when={pt().p75 != null}>
-                      <Text
-                        testID="training-trend-p75-val"
-                        style={{
-                          fontSize: FONT_SIZE.caption,
-                          fontWeight: FONT_WEIGHT.semibold,
-                          fontVariant: ["tabular-nums"],
-                        }}
-                        class="text-chart-2"
-                      >
-                        {`P75 ${pt().p75}`}
-                      </Text>
-                    </If>
-                    <If when={pt().median != null}>
-                      <Text
-                        testID="training-trend-median-val"
-                        style={{
-                          fontSize: FONT_SIZE.caption,
-                          fontVariant: ["tabular-nums"],
-                        }}
-                        class="text-secondary-foreground"
-                      >
-                        {`${zhEn("中位", "Med")} ${pt().median}`}
-                      </Text>
-                    </If>
-                    <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-                      {t("training.trend.ratedAc", { count: pt().rated_ac_count })}
-                    </Text>
-                  </View>
-                </View>
+                  <Text style={[TYPE.caption, { fontVariant: ["tabular-nums"] }]} class="text-secondary-foreground">
+                    {`${zhEn("中位", "Median")} ${fmt(pt().median)} · P25–P75 ${fmt(pt().p25)}–${fmt(pt().p75)} · ${t("training.trend.ratedAc", { count: pt().rated_ac_count })}`}
+                  </Text>
+                </>
               )}
             </If>
+          </View>
+          <If
+            when={trend().length >= 2}
+            else={<SectionEmpty message={t("training.chart.tooLittleData")} style={{ height: CHART_H }} />}
+          >
+            <Canvas
+              testID="training-trend-canvas"
+              style={{ width: "100%", height: CHART_H }}
+              onLayout={(e) => {
+                if (e.bounds.size.width > 0) chartW.set(e.bounds.size.width);
+              }}
+              onMouseMove={(e) => hoveredIdx.set(nearest(e.position.x))}
+              onMouseLeave={() => hoveredIdx.set(undefined)}
+              draw={(cx, size) => {
+                const pts = trend();
+                const w = size.width;
+                const muted = token("muted-foreground");
+                const border = token("border");
+                const primary = token("primary");
+                cx.clearRect(0, 0, w, size.height);
+                cx.font = `${FONT_SIZE.micro - 0.5}px ${SANS}`;
+                cx.textBaseline = "middle";
+                cx.textAlign = "right";
+
+                // Y axis: rating ticks, or the platform's tier labels.
+                const { min, max } = yRange();
+                const yTicks = isTiers()
+                  ? tiers().map((x) => x.value).filter((v) => v >= min && v <= max)
+                  : niceRatingTicks(min, max);
+                cx.strokeStyle = border;
+                cx.lineWidth = 1;
+                for (const v of yTicks) {
+                  const y = yOf(v);
+                  cx.beginPath();
+                  cx.moveTo(PAD_L, y);
+                  cx.lineTo(w - PAD_R, y);
+                  cx.stroke();
+                  cx.fillStyle = muted;
+                  const label = isTiers() ? tierLabelOf(v) : String(v);
+                  cx.fillText(label.length > 5 ? `${label.slice(0, 4)}…` : label, PAD_L - 6, y);
+                }
+
+                // Runs of consecutive months form one band + line; gaps break them.
+                const runs: (typeof pts)[] = [];
+                for (const p of pts) {
+                  const last = runs[runs.length - 1];
+                  if (last && monthGap(last[last.length - 1].ms, p.ms) === 1) last.push(p);
+                  else runs.push([p]);
+                }
+                cx.fillStyle = primary;
+                cx.globalAlpha = 0.14;
+                for (const run of runs) {
+                  if (run.length < 2) continue;
+                  cx.beginPath();
+                  run.forEach((p, i) => {
+                    const x = xOf(p.ms, w);
+                    const y = yOf(p.p75 ?? p.median!);
+                    if (i === 0) cx.moveTo(x, y);
+                    else cx.lineTo(x, y);
+                  });
+                  for (let i = run.length - 1; i >= 0; i--) cx.lineTo(xOf(run[i].ms, w), yOf(run[i].p25 ?? run[i].median!));
+                  cx.closePath();
+                  cx.fill();
+                }
+                cx.globalAlpha = 1;
+                cx.strokeStyle = primary;
+                cx.lineWidth = 2;
+                cx.lineJoin = "round";
+                cx.lineCap = "round";
+                cx.fillStyle = primary;
+                for (const run of runs) {
+                  cx.beginPath();
+                  if (run.length === 1) {
+                    cx.arc(xOf(run[0].ms, w), yOf(run[0].median!), 2.5, 0, Math.PI * 2);
+                    cx.fill();
+                    continue;
+                  }
+                  run.forEach((p, i) => {
+                    if (i === 0) cx.moveTo(xOf(p.ms, w), yOf(p.median!));
+                    else cx.lineTo(xOf(p.ms, w), yOf(p.median!));
+                  });
+                  cx.stroke();
+                }
+
+                // Hover hairline + point.
+                const hi = hoveredIdx();
+                if (hi !== undefined && pts[hi]) {
+                  const x = xOf(pts[hi].ms, w);
+                  cx.strokeStyle = border;
+                  cx.lineWidth = 1;
+                  cx.beginPath();
+                  cx.moveTo(x, PAD_T);
+                  cx.lineTo(x, CHART_H - PAD_B);
+                  cx.stroke();
+                  cx.fillStyle = primary;
+                  cx.beginPath();
+                  cx.arc(x, yOf(pts[hi].median!), 3.5, 0, Math.PI * 2);
+                  cx.fill();
+                }
+
+                // X axis: whole years when the span allows, else first / last month.
+                cx.fillStyle = muted;
+                cx.textBaseline = "top";
+                const { min: x0, max: x1 } = xRange();
+                const y0 = new Date(x0).getFullYear();
+                const y1 = new Date(x1).getFullYear();
+                const yearTicks: number[] = [];
+                for (let y = y0 + 1; y <= y1; y++) yearTicks.push(new Date(y, 0, 1).getTime());
+                if (yearTicks.length >= 1) {
+                  cx.textAlign = "center";
+                  for (const ms of yearTicks) cx.fillText(String(new Date(ms).getFullYear()), xOf(ms, w), CHART_H - PAD_B + 6);
+                } else {
+                  cx.textAlign = "left";
+                  cx.fillText(pts[0].period, PAD_L, CHART_H - PAD_B + 6);
+                  cx.textAlign = "right";
+                  cx.fillText(pts[pts.length - 1].period, w - PAD_R, CHART_H - PAD_B + 6);
+                }
+              }}
+            />
           </If>
         </View>
       </If>

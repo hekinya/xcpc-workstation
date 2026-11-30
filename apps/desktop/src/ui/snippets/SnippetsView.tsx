@@ -1,6 +1,6 @@
-// Top-level 「模板」 space: isomorphic 52pt toolbar (`算法库 | 模板册`, `展开提交代码`, `新建`),
-// master-detail snippet library centered on live rendered preview (1.2 / S-6), and
-// Living TRD list with finalized lock icons and collapsible Archived section.
+// Top-level 「算法库」 space: a second-level `SubTabs` row (`算法库 | 模板册`, G-5), the snippet
+// library (wide `Sidebar` keeping its search toolbar) beside the selected snippet, and the TRD
+// list (standard `Sidebar`, 「+ 新建模板册」 in its bottom row) with a collapsible Archived section.
 
 import { cleanup, Clipboard, colorScheme, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
 import { Editor, Input, Popover, ResizablePanel, ResizablePanelGroup } from "nsh/base";
@@ -8,7 +8,20 @@ import type { PreviewRequest } from "xcpc-workstation/native";
 import { Icon } from "../Icon";
 import { t, type MessageKey } from "../i18n";
 import { Btn, Chevron, Chip, DelayedSpinner, FOCUS_RING, IconBtn, Lock, Segmented, tip, TruncText } from "../kit";
-import { Collapsible, createListMotion, DetailHeader, EmptyState, FilterEmpty, GUTTER, Spacer, Toolbar } from "../layout";
+import {
+  Collapsible,
+  createListMotion,
+  DetailHeader,
+  EmptyState,
+  FilterEmpty,
+  GUTTER,
+  Sidebar,
+  SidebarAction,
+  SidebarToggle,
+  SubTabs,
+  Toolbar,
+} from "../layout";
+import { StatusMark } from "../studio/StatusSlot";
 import { AppMenu, MoreTrigger, type MenuEntry } from "../Menu";
 import { Modal } from "../Modal";
 import { PreviewCanvas, type CanvasController } from "../studio/PreviewCanvas";
@@ -27,6 +40,8 @@ import {
   preview,
   selectedSnippetSlug,
   selectedTrdId,
+  setSidebarOpen,
+  sidebarOpen,
   snippetsRevision,
   snippetsSubTab,
 } from "../store";
@@ -36,7 +51,7 @@ import {
   parseJsonPayload,
   partitionTrds,
   resolveSnippetPreviewTemplate,
-  snippetStatusStyle,
+  snippetMark,
   type SnippetStatusFilter,
 } from "./snippetLogic";
 import type {
@@ -57,8 +72,6 @@ const STATUS_FILTERS: { id: SnippetStatusFilter; labelKey: MessageKey }[] = [
   { id: "failed", labelKey: "snippets.filter.failed" },
   { id: "passed", labelKey: "snippets.filter.passed" },
 ];
-
-const LIST_PANE_WIDTH = 310;
 
 export function SnippetsView(props: { active: boolean }) {
   const snippetList = signal<SnippetSummaryItem[]>([]);
@@ -182,19 +195,18 @@ export function SnippetsView(props: { active: boolean }) {
 
   return (
     <View style={{ flex: 1, flexDirection: "column" }} class="bg-card">
-      {/* Unified 52pt top bar: navigation-level underline tabs only (D-6 & D-10: Bundler moved to ⋯, New moved to list toolbar icon button) */}
-      <Toolbar>
-        <Segmented
+      {/* Second-level navigation (G-5): smaller text labels, left-aligned */}
+      <View class="border-border" style={{ borderBottomWidth: 1, flexShrink: 0 }}>
+        <SubTabs
+          testID="snippets-subtabs"
           items={[
-            { value: "library" as const, label: t("snippets.tab.library") },
-            { value: "trds" as const, label: t("snippets.tab.trds") },
+            { value: "library" as const, label: t("snippets.tab.library"), testID: "snippets-subtab-library" },
+            { value: "trds" as const, label: t("snippets.tab.trds"), testID: "snippets-subtab-trds" },
           ]}
           value={snippetsSubTab()}
           onChange={(v) => snippetsSubTab.set(v)}
-          itemWidth={92}
-          underline
         />
-      </Toolbar>
+      </View>
 
       {/* Sub-view 1: 算法库 */}
       <If when={snippetsSubTab() === "library"}>
@@ -218,8 +230,8 @@ export function SnippetsView(props: { active: boolean }) {
           }
         >
           <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
-            {/* Left list column with 52pt Toolbar (search + filter + New icon button per D-6) */}
-            <View style={{ width: LIST_PANE_WIDTH, borderRightWidth: 1, flexDirection: "column" }} class="border-border">
+            {/* Wide sidebar keeping its 52pt toolbar (search + filter + New, G-4) */}
+            <Sidebar open={sidebarOpen("snippets") || !selectedSnippetSlug()} width="wide" testID="snippets-sidebar">
               <Toolbar style={{ paddingLeft: SPACE[12], paddingRight: SPACE[12] }}>
                 <View
                   class="bg-card border border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring transition-colors"
@@ -424,7 +436,6 @@ export function SnippetsView(props: { active: boolean }) {
                     <Each of={filteredSnippets()} key={(s) => s.slug}>
                       {(s) => {
                         const selected = () => s().slug === selectedSnippetSlug();
-                        const st = () => snippetStatusStyle(s().status, s().has_code, colorScheme() === "dark");
                         return (
                           <View
                             testID={`snippet-row-${s().slug}`}
@@ -464,20 +475,10 @@ export function SnippetsView(props: { active: boolean }) {
                               </If>
                             </View>
                           </View>
-                          <View
-                            style={{
-                              height: 20, // token-exempt: compact status badge height
-                              paddingLeft: SPACE[6],
-                              paddingRight: SPACE[6],
-                              borderRadius: RADIUS.xs,
-                              justifyContent: "center",
-                              backgroundColor: st().bg,
-                            }}
-                          >
-                            <Text style={{ fontSize: FONT_SIZE.caption, color: st().fg }}>
-                              {t(st().labelKey as MessageKey)}
-                            </Text>
-                          </View>
+                          <StatusMark
+                            kind={snippetMark(s().status, s().has_code)}
+                            tooltip={s().status === "failed" && s().has_code ? tip(t("snippets.status.failed")) : undefined}
+                          />
                         </View>
                       );
                     }}
@@ -485,7 +486,7 @@ export function SnippetsView(props: { active: boolean }) {
                   </View>
                 </Scroll>
               </If>
-            </View>
+            </Sidebar>
 
             {/* Right detail pane centered on live rendered snippet preview */}
             <View style={{ flex: 1, minWidth: 0 }}>
@@ -525,18 +526,19 @@ export function SnippetsView(props: { active: boolean }) {
           }
         >
           <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
-            <View style={{ width: LIST_PANE_WIDTH, borderRightWidth: 1, flexDirection: "column" }} class="border-border">
-              <Toolbar style={{ paddingLeft: SPACE[12], paddingRight: SPACE[12] }}>
-                <Spacer />
-                <IconBtn
-                  testID="snippets-new-primary"
+            <Sidebar
+              open={sidebarOpen("trd") || !selectedTrdId()}
+              testID="trd-sidebar"
+              footer={
+                <SidebarAction
+                  testID="trd-new"
                   icon="plus"
-                  tone="foreground"
+                  label={t("snippets.newTrd")}
                   disabled={info().readOnly}
-                  tooltip={tip(t("snippets.newTrd"))}
                   onPress={() => newTrdModalOpen.set(true)}
                 />
-              </Toolbar>
+              }
+            >
               <Scroll style={{ flex: 1 }} contentStyle={{ padding: SPACE[8], gap: SPACE[2] }}>
                 <View ref={(r) => trdListMotion.containerRef(r)} style={{ gap: SPACE[2] }}>
                   <Each of={trdParts().active} key={(trd) => trd.id}>
@@ -598,7 +600,7 @@ export function SnippetsView(props: { active: boolean }) {
                   </View>
                 </If>
               </Scroll>
-            </View>
+            </Sidebar>
 
             <View style={{ flex: 1, minWidth: 0 }}>
               <If when={!!selectedTrdId()}>
@@ -757,10 +759,9 @@ function SnippetDetailPane(props: {
   const hasCode = () => Boolean(detail()?.code);
   const hasNotes = () => Boolean(detail()?.notes?.text?.trim());
   const totalHash = () => detail()?.printed_code?.total_hash?.trim() || "";
-  const statusInfo = computed(() => {
+  const mark = computed(() => {
     const p = payload();
-    if (!p) return undefined;
-    return snippetStatusStyle(p.status, Boolean(p.detail.code), colorScheme() === "dark");
+    return p ? snippetMark(p.status, Boolean(p.detail.code)) : "none";
   });
 
   const deps = () => detail()?.reverse_refs?.deps ?? [];
@@ -803,31 +804,24 @@ function SnippetDetailPane(props: {
     <View style={{ flex: 1, flexDirection: "column" }} class="bg-card">
       <View style={{ borderBottomWidth: 1 }} class="border-border">
         <DetailHeader
+          leading={
+            <SidebarToggle
+              testID="snippets-sidebar-toggle"
+              open={sidebarOpen("snippets")}
+              onToggle={() => setSidebarOpen("snippets", !sidebarOpen("snippets"))}
+            />
+          }
           title={detail()?.meta.title ?? props.slug}
           badge={
-            statusInfo() ? (
-              <View
-                style={{
-                  height: 20, // token-exempt: compact status badge height
-                  paddingLeft: SPACE[8],
-                  paddingRight: SPACE[8],
-                  borderRadius: RADIUS.xs,
-                  justifyContent: "center",
-                  backgroundColor: statusInfo()!.bg,
-                }}
-              >
-                <Text style={{ fontSize: FONT_SIZE.caption, color: statusInfo()!.fg }}>
-                  {t(statusInfo()!.labelKey as MessageKey)}
-                </Text>
-              </View>
+            mark() !== "none" ? (
+              <StatusMark kind={mark()} tooltip={mark() === "issues" ? tip(t("snippets.status.failed")) : undefined} />
             ) : undefined
           }
           second={
             detail() &&
             ((detail()!.meta.tags ?? []).length > 0 ||
               detail()!.meta.time_complexity ||
-              detail()!.meta.space_complexity ||
-              (hasCode() && Boolean(totalHash()))) ? (
+              detail()!.meta.space_complexity) ? (
               <>
                 <If when={!!detail()!.meta.time_complexity}>
                   <Chip label={detail()!.meta.time_complexity!} />
@@ -838,26 +832,6 @@ function SnippetDetailPane(props: {
                 <Each of={detail()!.meta.tags ?? []} key={(tg) => tg}>
                   {(tg) => <Chip label={tg()} />}
                 </Each>
-                <If when={hasCode() && Boolean(totalHash())}>
-                  <View
-                    style={{
-                      height: 20, // token-exempt: compact inline hash badge height
-                      paddingLeft: SPACE[6],
-                      paddingRight: SPACE[6],
-                      borderRadius: RADIUS.xs,
-                      flexDirection: "row",
-                      alignItems: "center",
-                    }}
-                    class="bg-muted"
-                  >
-                    <Text
-                      style={{ fontSize: FONT_SIZE.caption, fontFamily: MONO, fontVariant: ["tabular-nums"] }}
-                      class="text-secondary-foreground"
-                    >
-                      {`#${totalHash()}`}
-                    </Text>
-                  </View>
-                </If>
               </>
             ) : undefined
           }
@@ -1067,6 +1041,20 @@ function SnippetDetailPane(props: {
               />
             }
           >
+            <If when={Boolean(totalHash())}>
+              <View
+                style={{ height: CONTROL.md, flexShrink: 0, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", paddingRight: GUTTER }}
+              >
+                <Text
+                  testID="snippet-print-hash"
+                  tooltip={tip(t("snippets.printHashHint"))}
+                  style={{ fontSize: FONT_SIZE.caption, fontFamily: MONO }}
+                  class="text-muted-foreground"
+                >
+                  {t("snippets.printHash", { hash: totalHash() })}
+                </Text>
+              </View>
+            </If>
             <Editor
               style={{ flex: 1 }}
               value={detail()?.code?.text ?? ""}
@@ -1208,6 +1196,13 @@ function TrdDetailPane(props: {
     <View style={{ flex: 1, flexDirection: "column" }} class="bg-card">
       <View style={{ borderBottomWidth: 1 }} class="border-border">
         <DetailHeader
+          leading={
+            <SidebarToggle
+              testID="trd-sidebar-toggle"
+              open={sidebarOpen("trd")}
+              onToggle={() => setSidebarOpen("trd", !sidebarOpen("trd"))}
+            />
+          }
           title={detail()?.meta.name ?? props.id}
           badge={
             frozen() ? (

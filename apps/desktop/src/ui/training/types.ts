@@ -1,11 +1,9 @@
 // Pure TypeScript types & helpers for the Phase 4B Training space.
 // Free of `nsh` runtime imports so unit tests can exercise all data transforms headlessly.
 
-import { ratingTier, type TierName } from "../logic";
 
 export type TimeWindow = "30d" | "90d" | "year" | "all";
 export type TrainingTab = "overview" | "progression" | "contests" | "submissions" | "editorials";
-export type HeatmapMode = "count" | "rating";
 export type ManualLogStatus = "ac" | "upsolved" | "attempted" | "todo";
 
 export interface EditorialSourceItem {
@@ -99,8 +97,8 @@ export interface PlatformRatingSeries {
 
 export interface DifficultyTrendPoint {
   period: string;
+  p25?: number | null;
   p75?: number | null;
-  p90?: number | null;
   median?: number | null;
   ac_count: number;
   rated_ac_count: number;
@@ -128,6 +126,8 @@ export interface SubmissionViewRow {
   contest_id?: string | null;
   problem_index?: string | null;
   problem_key: string;
+  /** `CF 165D` — Core's platform abbreviation + key. */
+  display_key?: string;
   problem_title?: string | null;
   problem_url?: string | null;
   raw_rating?: number | null;
@@ -260,36 +260,44 @@ export function drilldownFromBucket(bucket: DifficultyBucket, platform?: string)
 }
 
 /**
- * Formats a submission row's key and title without repeating the problem key when
- * `problem_title` already contains it (e.g. `CF 165D - Beard Graph`, Phase 8E B-6).
+ * Splits a submission row into its gray key column (`CF 165D`, from Core) and a title that
+ * repeats neither the key nor the contest letter (`D. Beard Graph` -> `Beard Graph`, P-1).
  */
-export function formatSubmissionTitle(row: Pick<SubmissionViewRow, "problem_key" | "problem_title">): {
-  keyPrefix: string;
-  title: string;
-} {
-  const key = (row.problem_key ?? "").trim();
-  const title = (row.problem_title ?? "").trim();
-  if (!title) return { keyPrefix: "", title: key };
-  if (!key) return { keyPrefix: "", title };
-  const normKey = key.toLowerCase();
-  const normTitle = title.toLowerCase();
-  // Match either exact prefix/inclusion of key, or key with platform prefix stripped (e.g. "CF165D" vs "CF 165D")
-  const compactKey = normKey.replace(/\s+/g, "");
-  const compactTitle = normTitle.replace(/\s+/g, "");
-  if (normTitle.includes(normKey) || (compactKey.length >= 2 && compactTitle.includes(compactKey))) {
-    return { keyPrefix: "", title };
+export function formatSubmissionTitle(
+  row: Pick<SubmissionViewRow, "problem_key" | "problem_title" | "display_key">,
+): { key: string; title: string } {
+  const rawKey = (row.problem_key ?? "").trim();
+  let key = (row.display_key ?? "").trim() || rawKey;
+  let title = (row.problem_title ?? "").trim();
+  // Manual records may carry `CF 165D - Beard Graph` as their key: split it into key and title.
+  const joined = /^(.+?)\s+[-–—]\s+(.+)$/.exec(key);
+  if (joined && (!title || title.toLowerCase().startsWith(joined[1].toLowerCase()))) {
+    key = joined[1];
+    title = joined[2];
   }
-  return { keyPrefix: key, title };
+  for (const k of [key, rawKey]) {
+    if (k && title.toLowerCase().startsWith(k.toLowerCase())) {
+      title = title.slice(k.length).replace(/^[\s.:：\-–—]+/, "");
+    }
+  }
+  title = title.replace(/^[A-Z][0-9]?\.\s+/, "");
+  return { key, title: title || rawKey };
+}
+
+/** `MM-DD HH:mm` within the current year, `YYYY-MM-DD HH:mm` otherwise (P-1). */
+export function formatSubmissionTime(unixSec: number, now: Date = new Date()): string {
+  const full = formatUnixDateTime(unixSec);
+  if (!full) return "";
+  return new Date(unixSec * 1000).getFullYear() === now.getFullYear() ? full.slice(5) : full;
 }
 
 /** Builds a submissions filter when drilling down from a tag bar on Overview. */
-export function drilldownFromTag(tag: string, minRating: number | null): SubmissionsFilter {
+export function drilldownFromTag(tag: string): SubmissionsFilter {
   return {
     ...DEFAULT_SUBMISSIONS_FILTER,
     byProblem: true,
     verdict: "AC",
     tag,
-    minRating,
   };
 }
 
@@ -500,26 +508,6 @@ export function formatTagLabel(tag: string, isEn = false): string {
   return TAG_ZH_LABELS[key] ?? tag;
 }
 
-// ── Rating bands (classic Codeforces / AtCoder scale) ────────────────────────
-
-export interface RatingBand {
-  min: number;
-  max: number;
-  lightFill: string;
-  darkFill: string;
-}
-
-export const RATING_BANDS: readonly RatingBand[] = [
-  { min: 0, max: 1200, lightFill: "rgba(161,161,170,0.05)", darkFill: "rgba(161,161,170,0.05)" },
-  { min: 1200, max: 1400, lightFill: "rgba(21,128,61,0.045)", darkFill: "rgba(74,222,128,0.05)" },
-  { min: 1400, max: 1600, lightFill: "rgba(14,116,144,0.05)", darkFill: "rgba(34,211,238,0.05)" },
-  { min: 1600, max: 1900, lightFill: "rgba(29,78,216,0.045)", darkFill: "rgba(96,165,250,0.05)" },
-  { min: 1900, max: 2100, lightFill: "rgba(126,34,206,0.045)", darkFill: "rgba(192,132,252,0.05)" },
-  { min: 2100, max: 2400, lightFill: "rgba(194,65,12,0.045)", darkFill: "rgba(251,146,60,0.05)" },
-  { min: 2400, max: 3000, lightFill: "rgba(185,28,28,0.045)", darkFill: "rgba(248,113,113,0.05)" },
-  { min: 3000, max: 4500, lightFill: "rgba(153,27,27,0.065)", darkFill: "rgba(239,68,68,0.07)" },
-];
-
 /** Generates clean round Y-axis tick values covering `[minY, maxY]` (including 3000+). */
 export function niceRatingTicks(minY: number, maxY: number): number[] {
   const span = Math.max(200, maxY - minY);
@@ -532,27 +520,12 @@ export function niceRatingTicks(minY: number, maxY: number): number[] {
   return ticks;
 }
 
-/** Picks evenly spaced X-axis tick indices for a chart with `count` points. */
-export function niceXTickIndices(count: number, maxTicks = 5): number[] {
-  if (count <= 0) return [];
-  if (count === 1) return [0];
-  if (count <= maxTicks) return Array.from({ length: count }, (_, i) => i);
-  const res: number[] = [0];
-  const segments = maxTicks - 1;
-  for (let i = 1; i < segments; i++) {
-    const idx = Math.round((i / segments) * (count - 1));
-    if (idx > res[res.length - 1] && idx < count - 1) res.push(idx);
-  }
-  res.push(count - 1);
-  return res;
-}
-
 // ── Rolling 12-month dual-mode heatmap grid builder ──────────────────────────
 
 export interface HeatmapGridDay {
   date: string;
   weekIndex: number;
-  dayOfWeek: number; // 0 = Sun .. 6 = Sat
+  dayOfWeek: number; // 0 = Mon .. 6 = Sun
   month: number; // 1..12
   acCount: number;
   submissionCount: number;
@@ -578,8 +551,8 @@ function pad2(n: number): string {
 }
 
 /**
- * Builds a GitHub-style rolling 12-month calendar grid (Sunday-start weeks, 53 columns ending on
- * `endDate` / today) merged with sparse `HeatmapCell`s.
+ * Builds a rolling 12-month calendar grid (Monday-start weeks, row 0 = Monday, 53 columns
+ * ending on `endDate` / today) merged with sparse `HeatmapCell`s.
  */
 export function buildRollingHeatmapGrid(
   cells: readonly HeatmapCell[],
@@ -589,7 +562,7 @@ export function buildRollingHeatmapGrid(
   for (const c of cells) byDate.set(c.date, c);
 
   const endUtc = Date.UTC(endDate.getFullYear(), endDate.getMonth(), endDate.getDate());
-  const endDow = new Date(endUtc).getUTCDay(); // 0 = Sun .. 6 = Sat
+  const endDow = (new Date(endUtc).getUTCDay() + 6) % 7; // 0 = Mon .. 6 = Sun
   const totalDays = 52 * 7 + endDow + 1; // 365..371 days -> always 53 weeks (col 0..52)
   const startUtc = endUtc - (totalDays - 1) * 86_400_000;
 
@@ -631,55 +604,36 @@ export function buildRollingHeatmapGrid(
   return { weeks, days, monthStarts };
 }
 
-// Brand Deep Petrol / Teal-Blue (H:195°) 5-step heatmap scale (§3.4 / Phase 8E-Craft D-11); green is reserved for AC / pass.
+// Brand Deep Petrol / Teal-Blue (H:195°) 5-step heatmap scale (§3.4); green is reserved for AC / pass.
 const COUNT_PALETTE_LIGHT = ["#EFEFF1", "#CBE5EE", "#7DC0D6", "#2B92B3", "#0B6989"];
 const COUNT_PALETTE_DARK = ["#1B1B1F", "#113B4A", "#13617C", "#1689B0", "#45C4E8"];
 
-const RATING_HEAT_LIGHT: Record<TierName, string> = {
-  newbie: "#9CA3AF",
-  pupil: "#22C55E",
-  specialist: "#06B6D4",
-  expert: "#3B82F6",
-  candidate_master: "#A855F7",
-  master: "#F97316",
-  grandmaster: "#EF4444",
-  unrated: "#CBD5E1",
-};
+/** Nearest-rank percentile of an ascending list. */
+function percentileOf(sorted: readonly number[], p: number): number {
+  if (sorted.length === 0) return 0;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1));
+  return sorted[idx];
+}
 
-const RATING_HEAT_DARK: Record<TierName, string> = {
-  newbie: "#71717A",
-  pupil: "#4ADE80",
-  specialist: "#22D3EE",
-  expert: "#60A5FA",
-  candidate_master: "#C084FC",
-  master: "#FB923C",
-  grandmaster: "#F87171",
-  unrated: "#52525B",
-};
+/**
+ * Adaptive level boundaries (O-4): P25 / P50 / P75 of the AC counts on active days in the grid
+ * (the past year), so the scale follows the person's own rhythm.
+ */
+export function heatmapThresholds(days: readonly { acCount: number }[]): [number, number, number] {
+  const active = days.map((d) => d.acCount).filter((n) => n > 0).sort((a, b) => a - b);
+  return [percentileOf(active, 0.25), percentileOf(active, 0.5), percentileOf(active, 0.75)];
+}
 
-/** Returns the fill color for one heatmap cell in `"count"` or `"rating"` (difficulty z-index) mode. */
-export function heatmapCellColor(day: HeatmapGridDay, mode: HeatmapMode, dark: boolean): string {
-  const empty = dark ? COUNT_PALETTE_DARK[0] : COUNT_PALETTE_LIGHT[0];
-  if (mode === "count") {
-    if (day.acCount <= 0) return empty;
-    const level = day.acCount >= 6 ? 4 : day.acCount >= 4 ? 3 : day.acCount >= 2 ? 2 : 1;
-    return (dark ? COUNT_PALETTE_DARK : COUNT_PALETTE_LIGHT)[level];
-  }
-  if (day.acCount <= 0) return empty;
-  // Phase 8E z-index difficulty mode: use the winning AC problem's native difficulty color directly.
-  if (day.topProblemColor && day.topProblemColor.trim() !== "") {
-    return day.topProblemColor;
-  }
-  if (day.maxRating == null) {
-    return dark ? RATING_HEAT_DARK.unrated : RATING_HEAT_LIGHT.unrated;
-  }
-  // Only fall back to CF palette when the winning problem is Codeforces or unknown local.
-  const plat = day.topProblemPlatform?.trim().toLowerCase() ?? "";
-  if (plat && plat !== "codeforces" && plat !== "local") {
-    return dark ? RATING_HEAT_DARK.unrated : RATING_HEAT_LIGHT.unrated;
-  }
-  const tier = ratingTier(day.maxRating);
-  return dark ? RATING_HEAT_DARK[tier] : RATING_HEAT_LIGHT[tier];
+/** The 0–4 level of a day: 0 = no AC, then one step past each boundary it exceeds. */
+export function heatmapLevel(acCount: number, thresholds: readonly [number, number, number]): number {
+  if (acCount <= 0) return 0;
+  return 1 + thresholds.filter((t) => acCount > t).length;
+}
+
+/** The fill color for a heatmap level (0–4). */
+export function heatmapLevelColor(level: number, dark: boolean): string {
+  const palette = dark ? COUNT_PALETTE_DARK : COUNT_PALETTE_LIGHT;
+  return palette[Math.max(0, Math.min(4, level))];
 }
 
 // ── Time formatting ──────────────────────────────────────────────────────────

@@ -206,6 +206,14 @@ export function snippetStatusStyle(
   }
 }
 
+/** The list / title status mark (Phase 8F-Refine G-6): only conclusions — failed or passed. */
+export function snippetMark(status: SnippetVerifyStatus, hasCode: boolean): "issues" | "passed" | "none" {
+  if (!hasCode) return "none";
+  if (status === "failed") return "issues";
+  if (status === "passed") return "passed";
+  return "none";
+}
+
 /** Helper to safely parse a `JsonReportResultJs` payload. */
 export function parseJsonPayload<T>(res: { ok: boolean; reportJson?: string | null } | undefined): T | undefined {
   if (!res || !res.ok || !res.reportJson) return undefined;

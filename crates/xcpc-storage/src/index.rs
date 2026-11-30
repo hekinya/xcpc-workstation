@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use xcpc_domain::{
     ContestMeta, ContestStats, FuzzyHit, FuzzyMatchKind, GroupFilter, GroupSummary, Language,
-    ProblemSummary, RatingTier, SearchQuery, check_id, normalize_group_name,
+    ProblemSummary, RatingBand, SearchQuery, check_id, normalize_group_name,
 };
 
 use crate::{Error, Result, Workspace};
@@ -371,24 +371,24 @@ impl WorkspaceIndex {
         ranked.into_iter().map(|(_, s)| s.clone()).collect()
     }
 
-    /// Computes difficulty distribution (7 rating tiers + `unrated`) and tag counts for
+    /// Computes difficulty distribution (6 rating bands + `unrated`) and tag counts for
     /// a contest's problems.
     pub fn contest_stats(&self, contest: &ContestMeta) -> ContestStats {
-        let mut rating_distribution: BTreeMap<RatingTier, usize> =
-            RatingTier::ALL.into_iter().map(|tier| (tier, 0)).collect();
+        let mut rating_distribution: BTreeMap<RatingBand, usize> =
+            RatingBand::ALL.into_iter().map(|band| (band, 0)).collect();
         let mut tag_map: BTreeMap<String, usize> = BTreeMap::new();
 
         for item in &contest.problems {
             match self.problems.get(&item.id) {
                 Some(entry) => {
-                    let tier = RatingTier::from_rating(entry.summary.rating);
-                    *rating_distribution.entry(tier).or_insert(0) += 1;
+                    let band = RatingBand::from_rating(entry.summary.rating.map(i64::from));
+                    *rating_distribution.entry(band).or_insert(0) += 1;
                     for tag in &entry.summary.tags {
                         *tag_map.entry(tag.clone()).or_insert(0) += 1;
                     }
                 }
                 None => {
-                    *rating_distribution.entry(RatingTier::Unrated).or_insert(0) += 1;
+                    *rating_distribution.entry(RatingBand::Unrated).or_insert(0) += 1;
                 }
             }
         }

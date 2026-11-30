@@ -325,6 +325,7 @@ export const zhCN = {
   "palette.action.newProblem": "新建题目",
   "palette.action.newContest": "新建比赛",
   "palette.action.appearance": "外观设置",
+  "palette.action.editorSettings": "编辑器设置",
   "palette.action.shortcuts": "快捷键速查",
   "palette.action.about": "关于",
   "palette.action.switchWorkspace": "切换工作区",
@@ -335,6 +336,7 @@ export const zhCN = {
   "settings.nav.layout": "题面版式",
   "settings.nav.accounts": "账号",
   "settings.nav.appearance": "外观",
+  "settings.nav.editor": "编辑器",
   "settings.nav.shortcuts": "快捷键",
   "settings.nav.about": "关于",
 
@@ -371,7 +373,7 @@ export const zhCN = {
   "settings.layout.editorialParamsDesc": "对当前题解模板生效的工作区级默认值；单场比赛可在「版式」属性中单独覆写。",
 
   "settings.appearance.themeMode": "主题模式",
-  "settings.appearance.themeModeDesc": "浅色、深色或跟随系统",
+  "settings.appearance.themeModeDesc": "跟随系统、浅色或深色",
   "settings.appearance.light": "浅色",
   "settings.appearance.dark": "深色",
   "settings.appearance.system": "跟随系统",
@@ -380,8 +382,6 @@ export const zhCN = {
   "settings.appearance.themeCustom": "主题定制",
   "settings.appearance.themeCustomDesc": "覆写界面配色、字体与圆角",
   "settings.appearance.openThemeFile": "自定义配色…",
-  "settings.editor.title": "编辑器",
-  "settings.editor.desc": "调整题面与题解源码编辑区的字号、行高与连字显示。",
   "settings.editor.fontSize": "字体大小",
   "settings.editor.fontSizeDesc": "范围 12 至 18px",
   "settings.editor.lineHeight": "行高倍数",
@@ -1233,7 +1233,10 @@ export const zhCN = {
   "library.sidebar.all": "全部题目",
   "library.sidebar.ungrouped": "未分组",
   "library.sidebar.newGroup": "新建分组",
-  "library.sidebar.toggle": "显示/隐藏分组侧栏",
+  "sidebar.collapse": "收起侧栏",
+  "snippets.printHash": "校验 {hash}",
+  "snippets.printHashHint": "打印后用于核对抄写是否一致",
+  "sidebar.expand": "展开侧栏",
   "library.sidebar.renameGroup": "重命名分组…",
   "library.sidebar.deleteGroup": "删除分组…",
 
@@ -1711,7 +1714,7 @@ export const zhCN = {
 
   "training.window.30d": "近 30 天",
   "training.window.90d": "近 90 天",
-  "training.window.year": "今年",
+  "training.window.year": "近一年",
   "training.window.all": "全部",
 
   "training.kpi.windowSummary": "窗口内过题 {ac}  提交 {subs}",
@@ -1727,7 +1730,7 @@ export const zhCN = {
   "training.kpi.longestStreak": "最长 {count} 天",
 
   "training.heatmap.title": "过去一年",
-  "training.heatmap.yearSummary": "{ac} 题  活跃 {days} 天",
+  "training.heatmap.yearSummary": "{ac} 题 · 活跃 {days} 天",
   "training.heatmap.modeCount": "每日题数",
   "training.heatmap.modeRating": "每日最高难度",
   "training.heatmap.hoverHint": "悬停或点击方格查看当日明细",
@@ -1750,9 +1753,10 @@ export const zhCN = {
   "training.buckets.title": "难度",
   "training.buckets.clickHint": "点击查看对应提交",
 
-  "training.tags.title": "标签分布",
+  "training.tags.title": "标签",
   "training.tags.filterAll": "全部",
   "training.tags.empty": "当前筛选下暂无标签统计",
+  "training.tags.showAll": "显示全部 {count} 个",
 
   "training.contests.allPlatforms": "全部平台",
   "training.contests.includeFinished": "显示已结束",

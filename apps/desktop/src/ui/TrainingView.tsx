@@ -6,7 +6,7 @@
 import { computed, effect, signal, untracked, View } from "nsh";
 import { resolveLocalized, t } from "./i18n";
 import { Btn, Chevron, FOCUS_RING, IconBtn, Segmented, tip, TruncText } from "./kit";
-import { GUTTER, Spacer, Toolbar } from "./layout";
+import { GUTTER, Spacer, SubTabs, Toolbar } from "./layout";
 import { AppMenu, type MenuEntry } from "./Menu";
 import {
   globalLastSyncedAt,
@@ -165,7 +165,6 @@ function mergeHeatmapCells(prev: readonly HeatmapCell[], current: readonly Heatm
 export function TrainingView(props: TrainingViewProps) {
   const tab = signal<TrainingTab>("overview");
   const windowVal = signal<TimeWindow>("all");
-  const tagMinRating = signal<number | null>(null);
 
   const contestsPlatform = signal<string>("");
   const includeFinished = signal<boolean>(false);
@@ -235,8 +234,8 @@ export function TrainingView(props: TrainingViewProps) {
 
   const loadDashboard = () => {
     const win = windowVal();
-    const minRating = tagMinRating();
-    const cacheKey = `${win}|${minRating ?? ""}`;
+    const minRating = null;
+    const cacheKey = win;
     try {
       if (props.fetchDashboard) {
         const next = props.fetchDashboard(win, null, minRating);
@@ -791,8 +790,22 @@ export function TrainingView(props: TrainingViewProps) {
     applyDrilldown(drilldownFromBucket(bucket, platform));
   };
 
-  const handleDrilldownTag = (tag: string, minRating: number | null) => {
-    applyDrilldown(drilldownFromTag(tag, minRating));
+  // P-1: OJ tags read through the skill tree's existing aliases (`segtree` -> 线段树).
+  const skillTagNames = computed(() => {
+    const map = new Map<string, string>();
+    for (const node of progression()?.nodes ?? []) {
+      const name = resolveLocalized(node.name);
+      if (!name) continue;
+      for (const tag of node.tags) {
+        const k = tag.trim().toLowerCase();
+        if (k && !map.has(k)) map.set(k, name);
+      }
+    }
+    return map;
+  });
+
+  const handleDrilldownTag = (tag: string) => {
+    applyDrilldown(drilldownFromTag(tag));
   };
 
   const handleDrilldownSkillNode = (node: SkillNodeState) => {
@@ -898,53 +911,6 @@ export function TrainingView(props: TrainingViewProps) {
         />
         <Spacer />
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], flexShrink: 0 }}>
-          <If when={tab() === "progression"}>
-            <If when={progressionSubTab() === "skills" && (progression()?.available_presets.length ?? 0) > 1}>
-              <AppMenu
-                entries={presetMenuEntries()}
-                align="end"
-                minWidth={200}
-                onSelect={(presetId) => {
-                  selectedPreset.set(presetId);
-                  selectedNodeId.set(null);
-                }}
-                trigger={
-                  <View
-                    testID="progression-preset-menu"
-                    class={`border border-border bg-card hover:bg-muted active:bg-accent ${FOCUS_RING}`}
-                    style={{
-                      height: CONTROL.md,
-                      maxWidth: isNarrowToolbar() ? 120 : 180,
-                      paddingLeft: SPACE[8],
-                      paddingRight: SPACE[8],
-                      borderRadius: RADIUS.sm,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: SPACE[6],
-                      ...colorTransition(),
-                    }}
-                  >
-                    <TruncText
-                      style={[TYPE.caption, { flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }]}
-                      class="text-foreground"
-                    >
-                      {resolveLocalized(progression()?.active_preset_name) || progression()?.active_preset_id || ""}
-                    </TruncText>
-                    <Chevron />
-                  </View>
-                }
-              />
-            </If>
-            <Segmented
-              items={progressionSubItems()}
-              value={progressionSubTab()}
-              onChange={(sub) => {
-                progressionSubTab.set(sub);
-              }}
-              autoWidth
-            />
-          </If>
-
           <If when={hasConfiguredAccounts()}>
             <IconBtn
               testID="training-sync-btn"
@@ -993,8 +959,6 @@ export function TrainingView(props: TrainingViewProps) {
             hasConfiguredAccounts={hasConfiguredAccounts()}
             window={windowVal()}
             onWindowChange={(w) => windowVal.set(w)}
-            tagMinRating={tagMinRating()}
-            onTagMinRatingChange={(m) => tagMinRating.set(m)}
             onDrilldownBucket={handleDrilldownBucket}
             onDrilldownTag={handleDrilldownTag}
             onOpenSkillTree={openSkillTree}
@@ -1005,6 +969,53 @@ export function TrainingView(props: TrainingViewProps) {
               reloadTick.set(reloadTick() + 1);
               void runSync();
             }}
+          />
+        </If>
+
+        <If when={tab() === "progression"}>
+          <SubTabs
+            testID="progression-subtabs"
+            items={progressionSubItems()}
+            value={progressionSubTab()}
+            onChange={(sub) => progressionSubTab.set(sub)}
+            trailing={
+              <If when={progressionSubTab() === "skills" && (progression()?.available_presets.length ?? 0) > 1}>
+                <AppMenu
+                  entries={presetMenuEntries()}
+                  align="end"
+                  minWidth={200}
+                  onSelect={(presetId) => {
+                    selectedPreset.set(presetId);
+                    selectedNodeId.set(null);
+                  }}
+                  trigger={
+                    <View
+                      testID="progression-preset-menu"
+                      class={`border border-border bg-card hover:bg-muted active:bg-accent ${FOCUS_RING}`}
+                      style={{
+                        height: CONTROL.md,
+                        maxWidth: isNarrowToolbar() ? 120 : 180,
+                        paddingLeft: SPACE[8],
+                        paddingRight: SPACE[8],
+                        borderRadius: RADIUS.sm,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: SPACE[6],
+                        ...colorTransition(),
+                      }}
+                    >
+                      <TruncText
+                        style={[TYPE.caption, { flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }]}
+                        class="text-foreground"
+                      >
+                        {resolveLocalized(progression()?.active_preset_name) || progression()?.active_preset_id || ""}
+                      </TruncText>
+                      <Chevron />
+                    </View>
+                  }
+                />
+              </If>
+            }
           />
         </If>
 
@@ -1092,6 +1103,7 @@ export function TrainingView(props: TrainingViewProps) {
             onPageChange={(nextOffset) => subOffset.set(nextOffset)}
             onReload={() => reloadTick.set(reloadTick() + 1)}
             onOpenProblem={props.onOpenProblem}
+            tagName={(tag) => skillTagNames().get(tag.trim().toLowerCase())}
           />
         </If>
 

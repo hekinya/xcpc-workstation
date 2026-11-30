@@ -7,13 +7,13 @@ import { computed, effect, keymap, Scroll, signal, Text, View, type ScrollRef, t
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Menu as DesktopMenu } from "nsh/desktop";
 import type { PreviewRequest, WorkspaceContest } from "xcpc-workstation/native";
-import { Btn, DelayedSpinner, FOCUS_RING, IconBtn, RatingBadge, tip, TruncText } from "./kit";
+import { Btn, DelayedSpinner, FOCUS_RING, RatingBadge, tip, TruncText } from "./kit";
 import { t } from "./i18n";
 import { Icon } from "./Icon";
 import { AppMenu, MoreTrigger } from "./Menu";
 import { ErrorDisplay } from "./ErrorDisplay";
 import { ContestStats, createFreeze, freezeBlockedCopy } from "./Contest";
-import { Collapsible, createListMotion, DetailHeader, EmptyState, GUTTER, Spacer, Toolbar } from "./layout";
+import { Collapsible, createListMotion, DetailHeader, EmptyState, GUTTER, Sidebar, SidebarAction, SidebarToggle } from "./layout";
 import { labels, moveItem, partitionContests } from "./logic";
 import { PreviewCanvas, type CanvasController } from "./studio/PreviewCanvas";
 import { popoverShadow } from "./theme";
@@ -29,6 +29,8 @@ import {
   preview,
   refresh,
   selectedContest,
+  setSidebarOpen,
+  sidebarOpen,
   unfreezeFor,
   workspaceVersion,
   type UiError,
@@ -278,26 +280,36 @@ export function ContestsView(props: { active: boolean }) {
           />
         }
       >
-      <View style={{ width: 280, borderRightWidth: 1 }} class="border-border bg-card">
-        <Toolbar>
-          <Spacer />
-          <IconBtn
-            testID="contests-import-polygon"
-            icon="folderOpen"
-            tone="secondary-foreground"
-            disabled={readOnly() || importingPolygon()}
-            tooltip={tip(readOnly() ? t("packages.readOnlyCannotImport") : t("packages.importPolygonTooltip"))}
-            onPress={() => void importPolygon()}
-          />
-          <IconBtn
-            testID="contests-new-contest"
-            icon="plus"
-            tone="foreground"
-            disabled={readOnly()}
-            tooltip={tip(readOnly() ? t("library.readOnlyCannotCreate") : t("contests.newContest"), readOnly() ? undefined : "mod+shift+n")}
-            onPress={() => dialog.set({ kind: "newContest" })}
-          />
-        </Toolbar>
+      <Sidebar
+        open={sidebarOpen("contests") || !contests().some((c) => c.id === selectedContest())}
+        testID="contests-sidebar"
+        footer={
+          <>
+            <SidebarAction
+              testID="contests-new-contest"
+              icon="plus"
+              label={t("contests.newContest")}
+              disabled={readOnly()}
+              tooltip={tip(readOnly() ? t("library.readOnlyCannotCreate") : t("contests.newContest"), readOnly() ? undefined : "mod+shift+n")}
+              onPress={() => dialog.set({ kind: "newContest" })}
+            />
+            <AppMenu
+              entries={[
+                {
+                  id: "importPolygon",
+                  label: `${t("packages.importPolygon")}…`,
+                  icon: "folderOpen",
+                  disabled: readOnly() || importingPolygon(),
+                },
+              ]}
+              onSelect={(id) => {
+                if (id === "importPolygon") void importPolygon();
+              }}
+              trigger={<SidebarAction testID="contests-new-more" icon="chevronDown" tooltip={tip(t("packages.importPolygonTooltip"))} />}
+            />
+          </>
+        }
+      >
         <Scroll
           ref={(r) => (listScroll = r)}
           style={{ flex: 1 }}
@@ -367,7 +379,7 @@ export function ContestsView(props: { active: boolean }) {
             </Collapsible>
           </View>
         </If>
-      </View>
+      </Sidebar>
         <If
           when={selectedContest() && contests().some((c) => c.id === selectedContest())}
           else={
@@ -450,8 +462,9 @@ function ContestPanel(props: { id: string; active: boolean }) {
 
   const hasRated = computed(() => items().some((x) => x.item.rating != null));
   const canDrag = () => !viewOnly() && items().length > 1;
+  // P-3: 「日期 · 副标题」; the language shows only when it is not the default (中文).
   const metaItems = computed(() =>
-    [detail().language === "english" ? "English" : "中文", detail().date?.trim() ?? "", detail().location?.trim() ?? ""].filter(Boolean),
+    [detail().date?.trim() ?? "", detail().location?.trim() ?? "", detail().language === "english" ? "English" : ""].filter(Boolean),
   );
 
   const reorder = createReorder((from, to) => {
@@ -485,6 +498,13 @@ function ContestPanel(props: { id: string; active: boolean }) {
       <DetailHeader
         bordered
         size="lg"
+        leading={
+          <SidebarToggle
+            testID="contests-sidebar-toggle"
+            open={sidebarOpen("contests")}
+            onToggle={() => setSidebarOpen("contests", !sidebarOpen("contests"))}
+          />
+        }
         title={detail().name}
         badge={
           detail().frozen || detail().archived ? (
@@ -685,15 +705,9 @@ function ContestPanel(props: { id: string; active: boolean }) {
             >
               <View style={{ paddingTop: SPACE[12], paddingLeft: GUTTER, paddingRight: GUTTER, paddingBottom: SPACE[24], gap: SPACE[16] }}>
                 <If when={metaItems().length > 0}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12], paddingLeft: SPACE[8] }}>
-                    <Each of={metaItems()} key="index">
-                      {(meta) => (
-                        <Text style={{ ...TYPE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-                          {meta()}
-                        </Text>
-                      )}
-                    </Each>
-                  </View>
+                  <Text style={{ ...TYPE.caption, fontVariant: ["tabular-nums"], paddingLeft: SPACE[8] }} class="text-muted-foreground">
+                    {metaItems().join(" · ")}
+                  </Text>
                 </If>
                 <View ref={(v) => reorder.container(v)}>
                   <Each of={items()} key={(x) => x.item.id}>
@@ -757,19 +771,19 @@ function ContestPanel(props: { id: string; active: boolean }) {
                           >
                             {x().item.missing ? t("contests.missingSuffix", { title: x().item.title }) : x().item.title}
                           </TruncText>
-                          <View
-                            tooltip={
-                              x().item.missing
-                                ? tip(t("contests.missingProblemTooltip"))
-                                : x().item.packageStatus && x().item.packageStatus !== "verified_fresh"
-                                  ? tip(x().item.packageStatus === "failed" ? t("library.package.failed") : t("library.package.unverified"))
-                                  : undefined
+                          <If
+                            when={x().item.missing}
+                            else={
+                              <StatusMark
+                                kind={markForPackageStatus(x().item.packageStatus)}
+                                tooltip={x().item.packageStatus === "failed" ? tip(t("library.package.failed")) : undefined}
+                              />
                             }
                           >
-                            <If when={x().item.missing} else={<StatusMark kind={markForPackageStatus(x().item.packageStatus)} />}>
+                            <View tooltip={tip(t("contests.missingProblemTooltip"))}>
                               <Icon name="triangleAlert" size="sm" tone="destructive" />
-                            </If>
-                          </View>
+                            </View>
+                          </If>
                           <Text
                             style={{ width: 110, ...TYPE.caption, textAlign: "right", fontVariant: ["tabular-nums"] }}
                             class="text-secondary-foreground"

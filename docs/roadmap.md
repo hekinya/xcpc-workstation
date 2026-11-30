@@ -477,7 +477,7 @@
 
 2026-11-30 linux-cua 双环境实机走查（`tourist` 数据副本 + 空数据目录首次上手）+ `/grill-me` 对齐，规格见 [specs/phase-8e-ui-convergence.md](./specs/phase-8e-ui-convergence.md)：修复洛谷网页登录窗口白屏（P0）；点亮 / 熟练度单一口径（推断与自评全局计入，档位文案改为入门 / 熟悉 / 熟练，领域栏只留「点亮 x / 110」，题单只数题，领域一键标为熟练）；界面去除「优先级」，难度按平台原生展示（「难度」卡合并、删除热力图最高难度模式、时间范围除热力图外全部跟随、KPI 段位色数字、提交列表一行工具栏、`[[source]].difficulty`）；首次上手收敛（OJ 账号区块「添加 OJ」、单卡空状态、验证即同步与单槽 Toast、未登录如实提示、新建工作区「刷题 / 出题」分流）。完成后与 8E-2 一并切 `v0.8.0-beta.3`；`xcpc-plugins` 发布前须重新生成 `index.json` 哈希并加校验。
 
-### Phase 8F-Refine：训练总览重构与全站精致度收敛（待实施，8E-UI 之后）
+### Phase 8F-Refine：训练总览重构与全站精致度收敛（已实施，待验收）
 
 2026-12-01 linux-cua 独立实机走查 + `/grill-me` 对齐，规格见 [specs/phase-8f-ui-refinement.md](./specs/phase-8f-ui-refinement.md)。按 **全局规则 → 训练总览 → 各页修正** 三层推进：
 

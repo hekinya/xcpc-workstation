@@ -9,8 +9,7 @@ use std::collections::BTreeMap;
 use xcpc_convert::publish::{self, Kind, Target};
 use xcpc_domain::{
     BatchItemStatus, BatchReport, ContestMetaPatch, DiffKind, Language, Limits, LimitsPatch,
-    OverridePatch, Patch, ProblemMetaPatch, RatingTier, Source, TemplateOptionValue,
-    TemplateOptionsPatch,
+    OverridePatch, Patch, ProblemMetaPatch, Source, TemplateOptionValue, TemplateOptionsPatch,
 };
 
 // ---- Preview & diagnostics -------------------------------------------------------------
@@ -531,9 +530,8 @@ pub struct ContestDetailJs {
 /// Difficulty bucket count for `ContestStatsJs`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RatingBucketJs {
-    /// One of `"newbie"`, `"pupil"`, `"specialist"`, `"expert"`, `"candidate_master"`,
-    /// `"master"`, `"grandmaster"`, `"unrated"`.
-    pub tier: String,
+    /// Unified band label (`"<1200"`, `"1200-1599"`, …, `"2800+"`) or `"unrated"`.
+    pub band: String,
     pub count: u32,
 }
 
@@ -634,8 +632,8 @@ pub struct AppPrefsJs {
     pub language: Option<String>,
     /// Optional explicit C++ compiler path override for local Polygon builds.
     pub cxx_override: Option<String>,
-    /// Whether the library left group sidebar is open (default `true`).
-    pub library_sidebar_open: bool,
+    /// Views whose left sidebar is collapsed (`"library"`, `"contests"`, …); empty = all open.
+    pub collapsed_sidebars: Vec<String>,
     /// Library dynamic grouping mode (`"none" | "group" | "rating" | "platform" | "contest" | "package_status"`).
     pub library_group_by: Option<String>,
     /// Optional GitHub raw mirror URL prefix for Library Checker snippet verification.
@@ -657,7 +655,7 @@ impl Default for AppPrefsJs {
             props_open: true,
             language: None,
             cxx_override: None,
-            library_sidebar_open: true,
+            collapsed_sidebars: Vec::new(),
             library_group_by: None,
             library_checker_mirror_url: None,
             library_checker_local_repo_path: None,
@@ -875,19 +873,6 @@ pub(crate) fn source_to_js(source: &Source) -> ProblemSourceJs {
         id: source.id.clone(),
         url: source.url.clone(),
         difficulty: source.difficulty.clone(),
-    }
-}
-
-pub(crate) fn rating_tier_str(tier: RatingTier) -> &'static str {
-    match tier {
-        RatingTier::Newbie => "newbie",
-        RatingTier::Pupil => "pupil",
-        RatingTier::Specialist => "specialist",
-        RatingTier::Expert => "expert",
-        RatingTier::CandidateMaster => "candidate_master",
-        RatingTier::Master => "master",
-        RatingTier::Grandmaster => "grandmaster",
-        RatingTier::Unrated => "unrated",
     }
 }
 

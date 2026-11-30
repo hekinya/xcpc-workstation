@@ -106,9 +106,10 @@ describe("Phase 4C/4D Pure Tools space & WebView Plugin Bridge", () => {
     expect(injected).toContain("window.chrome.webview.postMessage");
     expect(injected).toContain("margin:0;padding:0;");
     expect(injected).toContain('<html data-theme="dark">');
-    expect(injected).toContain(`--xcpc-bg:${darkVars["--xcpc-bg"]};color-scheme:dark;`);
+    expect(injected).toContain(`--xcpc-surface:${darkVars["--xcpc-card"]};color-scheme:dark;`);
+    expect(injected).toContain(`html{background:${darkVars["--xcpc-card"]};}`);
     expect(injected).toContain('frame.addEventListener("load"');
-    expect(injected).toContain(':where(html,body){background:var(--xcpc-bg);}');
+    expect(injected).toContain(':where(html,body){background:var(--xcpc-card);}');
     expect(injected).toContain(":where(select)");
     expect(HOST_WEBVIEW_BASE_CSS).toContain(':where(:root[data-theme="dark"] select){background-image:');
     expect(HOST_WEBVIEW_BASE_CSS).toContain("background-repeat:no-repeat;}");

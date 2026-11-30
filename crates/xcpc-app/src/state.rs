@@ -13,7 +13,7 @@ use std::time::{Instant, SystemTime};
 use xcpc_convert::publish::{self, Kind, MergedBookOptions, Target};
 use xcpc_domain::{
     BatchItemStatus, ContestMetaPatch, FuzzyMatchKind, GroupFilter, Language, Patch, Problem,
-    RatingTier, SearchQuery, check_id,
+    RatingBand, SearchQuery, check_id,
 };
 use xcpc_engine::{Compiled, Engine, FontOptions};
 use xcpc_storage::{
@@ -41,7 +41,7 @@ use crate::types::{
     TestCasePreviewJs, ToolchainStatusJs, UnfreezeDiffResultJs, UnfreezeProblemDiffJs,
     WatchEventJs, WorkspaceContest, WorkspaceFacets, WorkspaceFile, WorkspaceInfo, WorkspaceItem,
     WorkspaceProblem, diff_kind_str, extract_report, first_error, limits_to_js,
-    parse_namespaced_options_json, rating_tier_str, source_to_js,
+    parse_namespaced_options_json, source_to_js,
 };
 
 /// Compacts the process heap and, when `trim_ws` is true (genuine idle after leaving Studio),
@@ -2164,11 +2164,11 @@ impl State {
             }
         };
 
-        let rating_distribution = RatingTier::ALL
+        let rating_distribution = RatingBand::ALL
             .into_iter()
-            .map(|tier| RatingBucketJs {
-                tier: rating_tier_str(tier).to_owned(),
-                count: *stats.rating_distribution.get(&tier).unwrap_or(&0) as u32,
+            .map(|band| RatingBucketJs {
+                band: band.label().to_owned(),
+                count: *stats.rating_distribution.get(&band).unwrap_or(&0) as u32,
             })
             .collect();
         let tag_counts = stats

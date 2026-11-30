@@ -85,12 +85,30 @@ function makeSampleDashboard(): TrainingDashboardData {
       },
     ],
     difficulty_trend: [
-      { period: "2026-10", p75: 2400, p90: 2800, median: 2100, ac_count: 20, rated_ac_count: 18 },
-      { period: "2026-11", p75: 2500, p90: 3000, median: 2200, ac_count: 25, rated_ac_count: 22 },
+      { period: "2026-10", p25: 1800, p75: 2400, median: 2100, ac_count: 20, rated_ac_count: 18 },
+      { period: "2026-11", p25: 1900, p75: 2500, median: 2200, ac_count: 25, rated_ac_count: 22 },
     ],
     difficulty_buckets: [
-      { label: "1600–1899", min_rating: 1600, max_rating: 1899, ac_count: 40 },
-      { label: "2400+", min_rating: 2400, max_rating: null, ac_count: 85 },
+      { label: "1600-1999", min_rating: 1600, max_rating: 1999, ac_count: 40 },
+      { label: "2400-2799", min_rating: 2400, max_rating: 2799, ac_count: 85 },
+    ],
+    platform_difficulty: [
+      {
+        platform: "codeforces",
+        kind: "rating",
+        trend: [
+          { period: "2026-10", p25: 1800, p75: 2400, median: 2100, ac_count: 20, rated_ac_count: 18 },
+          { period: "2026-11", p25: 1900, p75: 2500, median: 2200, ac_count: 25, rated_ac_count: 22 },
+        ],
+        buckets: [
+          { label: "<1200", max_rating: 1199, ac_count: 0 },
+          { label: "1200-1599", min_rating: 1200, max_rating: 1599, ac_count: 0 },
+          { label: "1600-1999", min_rating: 1600, max_rating: 1999, ac_count: 40 },
+          { label: "2000-2399", min_rating: 2000, max_rating: 2399, ac_count: 0 },
+          { label: "2400-2799", min_rating: 2400, max_rating: 2799, ac_count: 85 },
+          { label: "2800+", min_rating: 2800, ac_count: 0 },
+        ],
+      },
     ],
     tag_distribution: [
       { tag: "dp", ac_count: 120, avg_rating: 2200 },
@@ -679,8 +697,6 @@ function TrainingTestHarness() {
         <OverviewTab
           data={makeSampleDashboard()}
           window={win()}
-          tagMinRating={null}
-          onTagMinRatingChange={() => {}}
           onDrilldownBucket={() => {}}
           onDrilldownTag={() => {}}
         />
@@ -704,8 +720,6 @@ function TrainingTestHarness() {
           }}
           hasConfiguredAccounts={false}
           window={win()}
-          tagMinRating={null}
-          onTagMinRatingChange={() => {}}
           onDrilldownBucket={() => {}}
           onDrilldownTag={() => {}}
         />
@@ -733,8 +747,6 @@ function TrainingTestHarness() {
           ]}
           hasConfiguredAccounts={false}
           window={win()}
-          tagMinRating={null}
-          onTagMinRatingChange={() => {}}
           onDrilldownBucket={() => {}}
           onDrilldownTag={() => {}}
           onOpenManualLog={() => openedRecord.set("manual-log-opened")}
@@ -812,7 +824,6 @@ function TrainingTestHarness() {
           return (
             <View style={{ flex: 1, height: "100%", minHeight: 0, overflow: "hidden", flexDirection: "column", gap: SPACE[8] }}>
               <DifficultyTrendCard
-                points={[]}
                 platformDifficulty={[
                   {
                     platform: "luogu",

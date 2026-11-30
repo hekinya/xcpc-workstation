@@ -16,7 +16,7 @@ import {
   SPACE,
   TYPE,
 } from "../tokens";
-import { HexBadge, resolvedHexTierPalette } from "./HexBadge";
+import { HexBadge } from "./HexBadge";
 import { isEn } from "./locale";
 import {
   filterAchievements,
@@ -45,8 +45,6 @@ function AchievementCard(props: {
       : resolveLocalized(a().description);
 
   const unitText = () => resolveLocalized(a().unit);
-
-  const tierColors = () => resolvedHexTierPalette(badgeTier(), a().unlocked, colorScheme() === "dark");
 
   // Compute per-segment fill fraction (0..1) for multi-tier 4-slot progress bar
   const segments = () => {
@@ -171,8 +169,8 @@ function AchievementCard(props: {
                         width: `${Math.round(seg().frac * 100)}%`,
                         height: "100%",
                         borderRadius: RADIUS.full,
-                        backgroundColor: a().unlocked ? tierColors().stroke : token("primary"),
-                        opacity: a().unlocked ? 1 : 0.7,
+                        // P-2: brand color while climbing, foreground once every tier is earned.
+                        backgroundColor: a().current_tier >= a().max_tier ? token("foreground") : token("primary"),
                       }}
                     />
                   </If>

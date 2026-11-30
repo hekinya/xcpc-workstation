@@ -606,8 +606,8 @@ fn contest_compose_override_pages_lint_freeze_and_frozen_guard() {
     assert!(items[0]["count"].as_u64().unwrap() >= 1);
     assert!(items[1]["first"].as_u64().unwrap() > items[0]["first"].as_u64().unwrap());
     assert_eq!(detail["stats"]["problem_count"], 2);
-    assert_eq!(detail["stats"]["rating_distribution"]["pupil"], 1);
-    assert_eq!(detail["stats"]["rating_distribution"]["master"], 1);
+    assert_eq!(detail["stats"]["rating_distribution"]["1200-1599"], 1);
+    assert_eq!(detail["stats"]["rating_distribution"]["2000-2399"], 1);
 
     // 6. get_contest without id lists the contest.
     let listed = client.call_tool("get_contest", json!({}));

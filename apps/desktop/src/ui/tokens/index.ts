@@ -20,6 +20,7 @@ export {
   inner,
   RADIUS,
   ROW,
+  SIDEBAR,
   SPACE,
   TOOLBAR,
   type ControlSize,

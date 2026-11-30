@@ -17,7 +17,7 @@ import { Btn, Chevron, Chip, FOCUS_RING, IconBtn, RatingBadge, Segmented, tip, T
 import { locale, t } from "./i18n";
 import { Icon } from "./Icon";
 import { AppMenu, MoreTrigger, type MenuEntry } from "./Menu";
-import { DetailHeader, EmptyState, FilterEmpty, Toolbar } from "./layout";
+import { DetailHeader, EmptyState, FilterEmpty, SidebarToggle, Toolbar } from "./layout";
 import {
   applyRowSelection,
   EMPTY_SELECTION,
@@ -39,7 +39,7 @@ import {
   info,
   jumpToContest,
   libraryGroupBy,
-  librarySidebarOpen,
+  sidebarOpen,
   openNewSnippetModal,
   openStudio,
   pluginsRevision,
@@ -47,7 +47,7 @@ import {
   refresh,
   selectedProblem,
   setLibraryGroupBy,
-  setLibrarySidebarOpen,
+  setSidebarOpen,
   startBatchBuildTask,
   workspaceVersion,
 } from "./store";
@@ -179,14 +179,14 @@ export function LibraryView(props: { active: boolean }) {
   const isNarrowWindow = () => outerWidth() > 0 && outerWidth() < AUTO_COLLAPSE_WIDTH;
   const effectiveSidebarOpen = () => {
     if (isNarrowWindow()) return narrowSidebarOverride() ?? false;
-    return librarySidebarOpen();
+    return sidebarOpen("library");
   };
 
   const toggleSidebar = () => {
     if (isNarrowWindow()) {
       narrowSidebarOverride.set(!effectiveSidebarOpen());
     } else {
-      setLibrarySidebarOpen(!librarySidebarOpen());
+      setSidebarOpen("library", !sidebarOpen("library"));
     }
   };
 
@@ -826,8 +826,8 @@ export function LibraryView(props: { active: boolean }) {
       }}
     >
       <If when={!workspaceEmpty()} else={emptyElement()}>
-      <If when={effectiveSidebarOpen()}>
-        <GroupSidebar
+      <GroupSidebar
+          open={effectiveSidebarOpen()}
           selection={sidebarGroup()}
           onSelect={(sel) => sidebarGroup.set(sel)}
           totalCount={facets().totalCount}
@@ -838,7 +838,6 @@ export function LibraryView(props: { active: boolean }) {
           onRenameGroup={(name) => dialog.set({ kind: "renameGroup", name })}
           onDeleteGroup={(name) => dialog.set({ kind: "deleteGroup", name })}
         />
-      </If>
 
       <View style={{ flex: 1, minWidth: 0 }}>
         <ResizablePanelGroup handleClass="bg-border w-px group-hover:bg-primary/50 group-active:bg-primary transition-colors">
@@ -862,14 +861,7 @@ export function LibraryView(props: { active: boolean }) {
             >
               {/* 52pt Toolbar with ONLY 4 elements (§8.1): sidebar toggle, flex search, unified Filter, `+` split menu */}
               <Toolbar>
-                <IconBtn
-                  testID="library-sidebar-toggle"
-                  icon="panelLeft"
-                  tone={effectiveSidebarOpen() ? "foreground" : "muted-foreground"}
-                  tooltip={tip(t("library.sidebar.toggle"))}
-                  onPress={toggleSidebar}
-                  style={{ flexShrink: 0 }}
-                />
+                <SidebarToggle testID="library-sidebar-toggle" open={effectiveSidebarOpen()} onToggle={toggleSidebar} />
 
                 <View
                   style={{

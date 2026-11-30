@@ -80,7 +80,7 @@ Press `Ctrl+/` (`⌘+/` on macOS) anywhere in the desktop app to open the search
 
 ## Vim Mode (Practical Subset)
 
-Vim Mode is off by default and can be toggled under **Settings → Appearance → Editor → Vim Mode**. When enabled, the active mode badge (`NORMAL` / `INSERT` / `VISUAL` / `V-LINE`) appears on the right side of the editor toolbar.
+Vim Mode is off by default and can be toggled under **Settings → Editor → Vim Mode**. When enabled, the active mode badge (`NORMAL` / `INSERT` / `VISUAL` / `V-LINE`) appears on the right side of the editor toolbar.
 
 | Action | Keys | Modes |
 | :--- | :--- | :--- |

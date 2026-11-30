@@ -26,7 +26,7 @@ use serde_json::json;
 use xcpc_convert::publish::{self, Kind, Report, Target};
 use xcpc_domain::{
     BatchItemStatus, BatchReport, ContestMetaPatch, DiffKind, GroupFilter, Language, LimitsPatch,
-    OverridePatch, Patch, ProblemSource, RatingTier, SearchQuery, SyncedProblemStatus,
+    OverridePatch, Patch, ProblemSource, RatingBand, SearchQuery, SyncedProblemStatus,
     TrainingLogEntry, TrainingLogStatus,
 };
 use xcpc_engine::{Engine, FontOptions};
@@ -6188,17 +6188,15 @@ fn print_training_dashboard(d: &xcpc_sync::TrainingDashboard) {
         println!("\nRecent Difficulty Trend:");
         let start = d.difficulty_trend.len().saturating_sub(6);
         for pt in &d.difficulty_trend[start..] {
-            let p75 = pt
-                .p75
-                .map(|v| v.to_string())
-                .unwrap_or_else(|| "-".to_owned());
-            let p90 = pt
-                .p90
-                .map(|v| v.to_string())
-                .unwrap_or_else(|| "-".to_owned());
+            let fmt = |v: Option<i64>| v.map(|v| v.to_string()).unwrap_or_else(|| "-".to_owned());
             println!(
-                "  {:<10} ac={:<4} rated={:<4} P75={:<5} P90={}",
-                pt.period, pt.ac_count, pt.rated_ac_count, p75, p90
+                "  {:<10} ac={:<4} rated={:<4} P25={:<5} median={:<5} P75={}",
+                pt.period,
+                pt.ac_count,
+                pt.rated_ac_count,
+                fmt(pt.p25),
+                fmt(pt.median),
+                fmt(pt.p75)
             );
         }
     }
@@ -6999,16 +6997,16 @@ fn print_contest_detail(detail: &views::ContestDetail) {
             );
         }
     }
-    let tiers: Vec<String> = RatingTier::ALL
+    let tiers: Vec<String> = RatingBand::ALL
         .into_iter()
-        .filter_map(|tier| {
+        .filter_map(|band| {
             let count = detail
                 .stats
                 .rating_distribution
-                .get(&tier)
+                .get(&band)
                 .copied()
                 .unwrap_or(0);
-            (count > 0).then(|| format!("{}={count}", format_rating_tier(tier)))
+            (count > 0).then(|| format!("{}={count}", band.label()))
         })
         .collect();
     if !tiers.is_empty() {
@@ -7022,19 +7020,6 @@ fn print_contest_detail(detail: &views::ContestDetail) {
             .map(|(t, c)| format!("{t}({c})"))
             .collect();
         println!("  tags: {}", tags.join(", "));
-    }
-}
-
-fn format_rating_tier(tier: RatingTier) -> &'static str {
-    match tier {
-        RatingTier::Newbie => "newbie",
-        RatingTier::Pupil => "pupil",
-        RatingTier::Specialist => "specialist",
-        RatingTier::Expert => "expert",
-        RatingTier::CandidateMaster => "candidate_master",
-        RatingTier::Master => "master",
-        RatingTier::Grandmaster => "grandmaster",
-        RatingTier::Unrated => "unrated",
     }
 }
 

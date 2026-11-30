@@ -34,11 +34,13 @@ interface DifficultyPreset {
 
 const DIFFICULTY_PRESETS: readonly DifficultyPreset[] = [
   { id: "all", labelZh: "全部难度", labelEn: "All Diff", minRating: null, maxRating: null },
+  // Unified rating bands (G-2), the same as Core's `RatingBand`.
   { id: "lt1200", labelZh: "<1200", labelEn: "<1200", minRating: null, maxRating: 1199 },
   { id: "1200", labelZh: "1200–1599", labelEn: "1200–1599", minRating: 1200, maxRating: 1599 },
   { id: "1600", labelZh: "1600–1999", labelEn: "1600–1999", minRating: 1600, maxRating: 1999 },
   { id: "2000", labelZh: "2000–2399", labelEn: "2000–2399", minRating: 2000, maxRating: 2399 },
-  { id: "2400", labelZh: "2400+", labelEn: "2400+", minRating: 2400, maxRating: null },
+  { id: "2400", labelZh: "2400–2799", labelEn: "2400–2799", minRating: 2400, maxRating: 2799 },
+  { id: "2800", labelZh: "2800+", labelEn: "2800+", minRating: 2800, maxRating: null },
 ];
 
 export interface EditorialsTabProps {

@@ -95,6 +95,7 @@ const NAV_ITEMS: readonly { id: SettingsSection; labelKey: MessageKey; icon: Ico
   { id: "toolchain", labelKey: "settings.nav.toolchain", icon: "terminal" },
   { id: "accounts", labelKey: "settings.nav.accounts", icon: "circleUser" },
   { id: "appearance", labelKey: "settings.nav.appearance", icon: "palette" },
+  { id: "editor", labelKey: "settings.nav.editor", icon: "squareCode" },
   { id: "shortcuts", labelKey: "settings.nav.shortcuts", icon: "keyboard" },
   { id: "about", labelKey: "settings.nav.about", icon: "info" },
 ];
@@ -102,10 +103,11 @@ const NAV_ITEMS: readonly { id: SettingsSection; labelKey: MessageKey; icon: Ico
 const NAV_ITEM_HEIGHT = 34;
 const NAV_ITEM_GAP = 4;
 
+// 「跟随系统」 always comes first (P-5).
 const APPEARANCE_OPTIONS: readonly { value: AppearanceMode; labelKey: MessageKey }[] = [
+  { value: "system", labelKey: "settings.appearance.system" },
   { value: "light", labelKey: "settings.appearance.light" },
   { value: "dark", labelKey: "settings.appearance.dark" },
-  { value: "system", labelKey: "settings.appearance.system" },
 ];
 
 const LANGUAGE_OPTIONS: readonly { value: LanguagePref; label: () => string }[] = [
@@ -1399,6 +1401,79 @@ function AccountsPane() {
 }
 
 function AppearancePane() {
+  const appearanceItems = computed(() =>
+    APPEARANCE_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) })),
+  );
+  const languageItems = computed(() =>
+    LANGUAGE_OPTIONS.map((o) => ({ value: o.value, label: o.label() })),
+  );
+
+  return (
+    <View style={{ gap: SPACE[16] }}>
+      <SectionRow
+        first
+        trailing={
+          <Segmented
+            items={appearanceItems()}
+            value={appearanceMode()}
+            onChange={(mode) => updateAppearanceMode(mode)}
+            itemWidth={76}
+          />
+        }
+      >
+        <View style={{ gap: SPACE[2] }}>
+          <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
+            {t("settings.appearance.themeMode")}
+          </Text>
+          <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-muted-foreground">
+            {t("settings.appearance.themeModeDesc")}
+          </Text>
+        </View>
+      </SectionRow>
+      <SectionRow
+        trailing={
+          <Segmented
+            items={languageItems()}
+            value={languagePref()}
+            onChange={(pref) => updateLanguagePref(pref)}
+            itemWidth={76}
+          />
+        }
+      >
+        <View style={{ gap: SPACE[2] }}>
+          <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
+            {t("settings.appearance.language")}
+          </Text>
+          <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-muted-foreground">
+            {t("settings.appearance.languageDesc")}
+          </Text>
+        </View>
+      </SectionRow>
+      <SectionRow
+        trailing={
+          <Btn
+            label={t("settings.appearance.openThemeFile")}
+            icon="palette"
+            onPress={() => void preview.openThemeFile()}
+            testID="open-theme-file"
+          />
+        }
+      >
+        <View style={{ gap: SPACE[2] }}>
+          <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
+            {t("settings.appearance.themeCustom")}
+          </Text>
+          <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-muted-foreground">
+            {t("settings.appearance.themeCustomDesc")}
+          </Text>
+        </View>
+      </SectionRow>
+    </View>
+  );
+}
+
+/** Settings → 编辑器 (P-5): font size, line height ratio, ligatures, Vim mode. */
+function EditorPane() {
   const isDefaultTypography = () =>
     editorFontSize() === DEFAULT_EDITOR_FONT_SIZE &&
     editorLineHeight() === DEFAULT_EDITOR_LINE_HEIGHT &&
@@ -1409,85 +1484,9 @@ function AppearancePane() {
   const decLineHeight = () => updateEditorLineHeight(Math.max(MIN_LINE_HEIGHT, Number((editorLineHeight() - LINE_HEIGHT_STEP).toFixed(2))));
   const incLineHeight = () => updateEditorLineHeight(Math.min(MAX_LINE_HEIGHT, Number((editorLineHeight() + LINE_HEIGHT_STEP).toFixed(2))));
 
-  const appearanceItems = computed(() =>
-    APPEARANCE_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) })),
-  );
-  const languageItems = computed(() =>
-    LANGUAGE_OPTIONS.map((o) => ({ value: o.value, label: o.label() })),
-  );
-
   return (
-    <View style={{ gap: SPACE[32] }}>
+    <View style={{ gap: SPACE[16] }}>
       <View style={{ gap: SPACE[16] }}>
-        <SectionRow
-          first
-          trailing={
-            <Segmented
-              items={appearanceItems()}
-              value={appearanceMode()}
-              onChange={(mode) => updateAppearanceMode(mode)}
-              itemWidth={76}
-            />
-          }
-        >
-          <View style={{ gap: SPACE[2] }}>
-            <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
-              {t("settings.appearance.themeMode")}
-            </Text>
-            <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-muted-foreground">
-              {t("settings.appearance.themeModeDesc")}
-            </Text>
-          </View>
-        </SectionRow>
-        <SectionRow
-          trailing={
-            <Segmented
-              items={languageItems()}
-              value={languagePref()}
-              onChange={(pref) => updateLanguagePref(pref)}
-              itemWidth={76}
-            />
-          }
-        >
-          <View style={{ gap: SPACE[2] }}>
-            <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
-              {t("settings.appearance.language")}
-            </Text>
-            <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-muted-foreground">
-              {t("settings.appearance.languageDesc")}
-            </Text>
-          </View>
-        </SectionRow>
-        <SectionRow
-          trailing={
-            <Btn
-              label={t("settings.appearance.openThemeFile")}
-              icon="palette"
-              onPress={() => void preview.openThemeFile()}
-              testID="open-theme-file"
-            />
-          }
-        >
-          <View style={{ gap: SPACE[2] }}>
-            <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
-              {t("settings.appearance.themeCustom")}
-            </Text>
-            <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-muted-foreground">
-              {t("settings.appearance.themeCustomDesc")}
-            </Text>
-          </View>
-        </SectionRow>
-      </View>
-
-      <Section
-        title={t("settings.editor.title")}
-        description={t("settings.editor.desc")}
-        trailing={
-          <If when={!isDefaultTypography()}>
-            <Btn label={t("common.restoreDefault")} icon="rotateCcw" variant="ghost" onPress={resetEditorTypography} />
-          </If>
-        }
-      >
         <SectionRow
           first
           trailing={
@@ -1574,7 +1573,12 @@ function AppearancePane() {
             </Text>
           </View>
         </SectionRow>
-      </Section>
+      </View>
+      <If when={!isDefaultTypography()}>
+        <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+          <Btn label={t("common.restoreDefault")} icon="rotateCcw" variant="ghost" onPress={resetEditorTypography} />
+        </View>
+      </If>
     </View>
   );
 }
@@ -1852,6 +1856,9 @@ export function SettingsView(props: { active?: boolean } = {}) {
             </If>
             <If when={active() === "appearance"}>
               <AppearancePane />
+            </If>
+            <If when={active() === "editor"}>
+              <EditorPane />
             </If>
             <If when={active() === "shortcuts"}>
               <ShortcutsList />
