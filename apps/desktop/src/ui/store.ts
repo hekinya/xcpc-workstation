@@ -539,9 +539,11 @@ export function jumpToProblem(problemId: string) {
 
 export interface TrainingRouteRequest {
   tab: "overview" | "progression" | "contests" | "submissions" | "editorials";
-  subTab?: "skills" | "achievements";
+  subTab?: "skills" | "sheets" | "achievements";
   domainId?: string;
   nodeId?: string;
+  sheetId?: string;
+  sectionId?: string;
   seq: number;
 }
 

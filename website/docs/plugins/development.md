@@ -10,7 +10,7 @@ title: 插件开发指南
 | :--- | :--- |
 | [工具插件开发](./tool-plugins.md) | 无头表单工具（Headless `tool`）、纯 Web `<WebView>` 工具、`[[tools.inputs]]`、`ToolOutputBlock`、`window.xcpc` 桥接与 `--xcpc-*` 主题变量。 |
 | [排版模板插件开发](./template-plugins.md) | `template` 能力、`[[templates]]`（题面 / 题解 / 团队参考手册（TRD））、`font_dirs` 字体捆绑与 `#let render(doc)` / `#let schema` 契约。 |
-| [训练成长包开发](./training-packs.md) | 零 JS 声明式 `training_pack` 能力、`[[skill_trees]]`（`preset` / `overlay`）与 `[[achievement_packs]]` 里程碑成就包。 |
+| [训练成长包开发](./training-packs.md) | 零 JS 声明式 `training_pack` 能力、`[[skill_trees]]`（`preset` / `overlay`）、`[[problem_sheets]]` 题单与 `[[achievement_packs]]` 里程碑成就包。 |
 | [OJ 数据源与扩展点](./oj-and-extensions.md) | `oj_source` 钩子与凭据注入、`commands` / `importer` / `exporter` 扩展点、`host.workspace.*` 工作区读写、`host.render`、`host.archive` 与 `host.crypto`。 |
 | [安全边界与信任门控](./security.md) | `pending_trust` 权限模型、QuickJS 沙箱配额、三层 WebView 隔离与路径防逃逸校验。 |
 

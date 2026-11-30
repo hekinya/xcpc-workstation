@@ -3,15 +3,16 @@
 // rolling 12-month dual-mode heatmap, Rating trajectory, difficulty trend, and distributions with drilldown.
 
 import { Scroll, Text, View } from "nsh";
+import { Preview } from "xcpc-workstation/native";
 import { resolveLocalized, t } from "../i18n";
 import { FOCUS_RING, TruncText } from "../kit";
 import { ratingTier } from "../logic";
 import { cardShadow, tierColor } from "../theme";
+import { showToast } from "../Toast";
 import { colorTransition, CONTROL, FONT_WEIGHT, inner, RADIUS, SPACE, TYPE } from "../tokens";
 import { DifficultyTrendCard } from "./DifficultyTrendCard";
 import { DistributionsRow } from "./DistributionsRow";
 import { HeatmapCard } from "./HeatmapCard";
-import { HexBadge } from "./HexBadge";
 import { zhEn } from "./locale";
 import { OnboardingEmptyState, type OnboardingOjSource } from "./OnboardingEmptyState";
 import type { TrainingProgression } from "./progressionLogic";
@@ -204,6 +205,8 @@ export function OverviewTab(props: {
               treeSum().total_nodes > 0
                 ? Math.min(100, Math.round((treeSum().lit_nodes / treeSum().total_nodes) * 100))
                 : 0;
+            // Global "next problem" = Core's first recommendation (8D §2, §8).
+            const nextProblem = () => prog().recommended_problems[0];
             const nextNode = () => {
               const firstId = prog().recommended_next_ids[0];
               return firstId ? prog().nodes.find((n) => n.id === firstId) : undefined;
@@ -212,11 +215,6 @@ export function OverviewTab(props: {
             const latestAch = () => {
               const id = achSum().latest_unlocked_id;
               return id ? prog().achievements.find((a) => a.id === id) : undefined;
-            };
-            const latestTier = () => {
-              const a = latestAch();
-              if (!a || !a.unlocked) return 0;
-              return a.kind === "tiered" ? a.current_tier : a.display_tier;
             };
             return (
               <View
@@ -231,9 +229,8 @@ export function OverviewTab(props: {
                   paddingBottom: SPACE[8],
                   flexDirection: "row",
                   alignItems: "center",
-                  justifyContent: "space-between",
                   flexWrap: "wrap",
-                  gap: SPACE[16],
+                  gap: SPACE[24],
                   boxShadow: cardShadow(),
                 }}
               >
@@ -282,57 +279,63 @@ export function OverviewTab(props: {
                   </View>
                 </View>
 
-                {/* Center: Recommended Next + 1 clickable skill pill */}
-                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], minWidth: 0 }}>
-                  <Text style={TYPE.caption} class="text-muted-foreground">
+                {/* Middle: the single global next problem (title opens it, skill name jumps to the tree) */}
+                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], minWidth: 0, flexShrink: 1 }}>
+                  <Text style={[TYPE.caption, { flexShrink: 0 }]} class="text-muted-foreground">
                     {t("training.progression.stripNext")}
                   </Text>
                   <If
-                    when={nextNode()}
+                    when={nextProblem()}
                     else={
-                      <Text style={TYPE.caption} class="text-secondary-foreground">
-                        {t("training.progression.stripAllLit")}
-                      </Text>
+                      <If
+                        when={nextNode()}
+                        else={
+                          <Text style={TYPE.caption} class="text-secondary-foreground">
+                            {t("training.progression.stripAllLit")}
+                          </Text>
+                        }
+                      >
+                        {(rec) => (
+                          <StripLink
+                            testID="progression-strip-next-node"
+                            label={resolveLocalized(rec().name) || rec().id}
+                            onPress={() => props.onOpenSkillTree?.({ domainId: rec().domain, nodeId: rec().id })}
+                          />
+                        )}
+                      </If>
                     }
                   >
                     {(rec) => (
-                      <View
-                        testID="progression-strip-next-pill"
-                        onPress={() =>
-                          props.onOpenSkillTree?.({
-                            domainId: rec().domain,
-                            nodeId: rec().id,
-                          })
-                        }
-                        class={`bg-muted hover:bg-accent active:bg-accent ${FOCUS_RING}`}
-                        style={{
-                          height: CONTROL.sm,
-                          paddingLeft: SPACE[8],
-                          paddingRight: SPACE[8],
-                          borderRadius: RADIUS.full,
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: SPACE[4],
-                          maxWidth: 200,
-                          ...colorTransition(),
-                        }}
-                      >
-                        <View
-                          style={{ width: 5, height: 5, borderRadius: RADIUS.full, flexShrink: 0 }}
-                          class="bg-primary"
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4], minWidth: 0, flexShrink: 1 }}>
+                        <If when={rec().problem_key ?? rec().problem_id}>
+                          <Text style={[TYPE.caption, { fontVariant: ["tabular-nums"], flexShrink: 0 }]} class="text-muted-foreground">
+                            {rec().problem_key ?? rec().problem_id}
+                          </Text>
+                        </If>
+                        <StripLink
+                          testID="progression-strip-next-problem"
+                          label={rec().title}
+                          strong
+                          onPress={() => {
+                            if (rec().url) {
+                              const res = Preview.openExternalUrl(rec().url!);
+                              if (!res.ok && res.error) showToast({ tone: "issues", text: res.error });
+                            } else {
+                              props.onOpenSkillTree?.({ domainId: rec().domain_id, nodeId: rec().node_id });
+                            }
+                          }}
                         />
-                        <TruncText
-                          style={[TYPE.caption, { fontWeight: FONT_WEIGHT.semibold, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }]}
-                          class="text-foreground"
-                        >
-                          {resolveLocalized(rec().name) || rec().id}
-                        </TruncText>
+                        <StripLink
+                          testID="progression-strip-next-node"
+                          label={resolveLocalized(rec().node_name) || rec().node_id}
+                          onPress={() => props.onOpenSkillTree?.({ domainId: rec().domain_id, nodeId: rec().node_id })}
+                        />
                       </View>
                     )}
                   </If>
                 </View>
 
-                {/* Right: Achievements X / Y + latest unlocked mini hexagon & title */}
+                {/* Right: Achievements X / Y + latest unlocked title (no mini hexagon: unreadable at this size) */}
                 <View
                   testID="progression-strip-achievements"
                   onPress={() => props.onOpenAchievements?.()}
@@ -361,7 +364,6 @@ export function OverviewTab(props: {
                   <If when={latestAch()}>
                     {(ach) => (
                       <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4], minWidth: 0 }}>
-                        <HexBadge tier={latestTier()} unlocked={ach().unlocked} size={20} />
                         <TruncText
                           style={[TYPE.caption, { flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }]}
                           class="text-secondary-foreground"
@@ -410,5 +412,34 @@ export function OverviewTab(props: {
         </If>
       </If>
     </Scroll>
+  );
+}
+
+/** A compact text link inside the progression strip. */
+function StripLink(props: { label: string; onPress: () => void; testID: string; strong?: boolean }) {
+  return (
+    <View
+      testID={props.testID}
+      onPress={props.onPress}
+      class={`hover:bg-muted active:bg-accent ${FOCUS_RING}`}
+      style={{
+        height: CONTROL.sm,
+        paddingLeft: SPACE[4],
+        paddingRight: SPACE[4],
+        borderRadius: RADIUS.xs,
+        justifyContent: "center",
+        minWidth: 0,
+        flexShrink: 1,
+        maxWidth: 240,
+        ...colorTransition(),
+      }}
+    >
+      <TruncText
+        style={[TYPE.caption, { fontWeight: props.strong ? FONT_WEIGHT.semibold : undefined, numberOfLines: 1, textOverflow: "ellipsis" }]}
+        class={props.strong ? "text-foreground" : "text-secondary-foreground"}
+      >
+        {props.label}
+      </TruncText>
+    </View>
   );
 }

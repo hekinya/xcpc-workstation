@@ -184,6 +184,47 @@
       },
       "description": "Declarative milestone achievement packs provided by a training_pack plugin."
     },
+    "problem_sheets": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "anyOf": [{ "required": ["entry"] }, { "required": ["file"] }],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9:_-]{0,63}$",
+            "description": "Unique problem sheet identifier (must match the `id` inside the sheet TOML file)."
+          },
+          "name": {
+            "oneOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": { "type": "string", "minLength": 1 }
+              }
+            ],
+            "description": "Optional display name override (plain string or locale map such as { zh = \"...\", en = \"...\" })."
+          },
+          "entry": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\.toml$",
+            "description": "Relative path to the UTF-8 TOML problem sheet definition inside the plugin directory."
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\.toml$",
+            "description": "Alias for `entry`: relative path to the UTF-8 TOML problem sheet definition inside the plugin directory."
+          }
+        }
+      },
+      "description": "Declarative curated problem sheets provided by a training_pack plugin."
+    },
     "permissions": {
       "type": "object",
       "additionalProperties": false,

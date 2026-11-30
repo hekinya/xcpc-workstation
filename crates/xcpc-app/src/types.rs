@@ -1609,6 +1609,19 @@ impl JsonReportResultJs {
             code: Some(code.into()),
         }
     }
+
+    /// Maps a training/sync error. A broken user-editable config file yields code
+    /// `invalid_config` with the [`xcpc_sync::ConfigFileIssue`] JSON in `report_json`, so the
+    /// GUI can name the file and line and offer to open it.
+    pub fn from_sync_error(err: &xcpc_sync::SyncError) -> Self {
+        match err {
+            xcpc_sync::SyncError::ConfigFile(issue) => Self {
+                report_json: serde_json::to_string(issue).ok(),
+                ..Self::err("invalid_config", err.to_string())
+            },
+            _ => Self::err("sync_error", err.to_string()),
+        }
+    }
 }
 
 /// Result of adopting an external `.cpp` solution into `problems/<slug>/solutions/`.

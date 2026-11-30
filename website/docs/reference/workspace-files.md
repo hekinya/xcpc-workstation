@@ -234,19 +234,20 @@ items = ["dsu", "segtree"]
 
 ---
 
-## 6. `training/progression.toml`（技能树与成就定制）
+## 6. `training/progression.toml`（技能树、题单与成就定制）
 
-位于 `training/progression.toml`（可选）。用于切换激活的算法技能树预设（内置预设或 `training_pack` 插件提供的图谱），并在其上叠加自定义标签别名、领域、技能节点或声明式成就。完整字段规则与 24 种声明式成就指标详见 [训练内容包插件](../plugins/training-packs.md)。
+位于 `training/progression.toml`（可选）。用于切换激活的算法技能树预设（内置预设或 `training_pack` 插件提供的图谱）、禁用指定内置或插件题单，并在其上叠加自定义标签别名、领域、技能节点或声明式成就。完整字段规则与 27 种声明式成就指标详见 [训练内容包插件](../plugins/training-packs.md)。
 
 ### 字段说明
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- | :--- |
 | `preset` | `string` | 否 | `"builtin:xcpc-default"` | 基底技能树预设 ID（如 `"builtin:xcpc-default"` 或插件预设 `"plugin:<plugin-id>/<tree-id>"`）。 |
+| `disabled_sheets` | `string[]` | 否 | `[]` | 需隐藏并排除出熟练度/推荐/成就计算的题单 ID 列表（如 `["builtin:sfoi-luogu"]`）。 |
 | `[tag_aliases]` | `table` | 否 | `{}` | 按节点 ID 追加的标签别名映射（`<node_id> = ["tag1", "tag2"]`），与预设原有标签合并生效。 |
 | `[[domains]]` | `table[]` | 否 | `[]` | 新增或覆写算法领域：`id`（必填）、`name`（字符串或 `{ zh, en }`，必填）、`order`（排序权重，可选）。 |
-| `[[nodes]]` | `table[]` | 否 | `[]` | 新增或覆写技能节点：`id`、`domain`、`name`（均为必填）、`col`（横向层级列 `0..=3`，默认 `0`）、`prereqs`（前置节点 ID 列表）、`tags`（匹配标签列表）、`thresholds`（可选单节点熟练度阈值覆写）。 |
-| `[[achievements]]` | `table[]` | 否 | `[]` | 新增或覆写声明式成就：`id`、`title`、`icon`（宿主白名单图标名）、`rule`（含 `metric` 及可选过滤条件）为必填；可选 `description`、`kind`（`"tiered"` / `"highlight"` / `"hidden"`）、`tiers`、`display_tier`、`unit`、`hidden_hint`。 |
+| `[[nodes]]` | `table[]` | 否 | `[]` | 新增或覆写技能节点：`id`、`domain`、`name`（均为必填）、`prereqs`（前置节点 ID 列表；画布层次按前置关系自动分层）、`tags`（匹配标签列表）、`sheet_sections`（双向绑定的题单章节列表 `"<sheet_id>/<section_id>"`）、`thresholds`（可选 `{ familiar_proficiency, proficient_proficiency }` 熟练度阈值覆写，默认 `50` / `85`）。 |
+| `[[achievements]]` | `table[]` | 否 | `[]` | 新增或覆写声明式成就：`id`、`title`、`icon`（宿主白名单图标名）、`rule`（含 `metric` 及可选过滤条件，含题单类 `sheet_id`/`include_optional`）为必填；可选 `description`、`kind`（`"tiered"` / `"highlight"` / `"hidden"`）、`tiers`、`display_tier`、`unit`、`hidden_hint`。 |
 
 ### 最小示例
 
@@ -266,7 +267,6 @@ order = 10
 id = "slope-trick"
 domain = "icpc-special"
 name = { zh = "斜率维护（Slope Trick）", en = "Slope Trick" }
-col = 2
 prereqs = ["dp-opt"]
 tags = ["slope-trick"]
 
@@ -295,15 +295,15 @@ tags = ["dp"]
 
 | 字段 | 类型 | 必填 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `[states]` | `table` | 否 | `<node_id> = "learning" \| "mastered"` 映射表。`"learning"` 将未触及节点标记为「攻克中」；`"mastered"` 表示手动自评「已掌握」。`auto` 状态不写入本文件。 |
+| `[states]` | `table` | 否 | `<node_id> = "learning" \| "proficient"` 映射表。`"learning"` 将未接触节点标记为「学习中」；`"proficient"` 表示手动自评「熟练」（实绩达标后自动转为实绩熟练）。`auto` 状态不写入本文件。 |
 
 ### 最小示例
 
 ```toml
-# Manual skill node overrides (learning | mastered). Auto nodes are omitted.
+# Manual skill node overrides (learning | proficient). Auto nodes are omitted.
 [states]
 bbst = "learning"
-dsu-rb = "mastered"
+dsu = "proficient"
 ```
 
 ---
@@ -334,4 +334,42 @@ dsu-rb = "mastered"
 ```json
 {"at":"2026-11-20T14:30:00Z","problem_id":"cf-1999a","status":"upsolved","note":"赛后补题完成"}
 {"at":"2026-11-21T09:15:00Z","status":"ac","title":"P3805 manacher","platform":"luogu","rating":1800,"tags":["string","manacher"],"url":"https://www.luogu.com.cn/problem/P3805","note":"注意哨兵边界"}
+```
+
+---
+
+## 9. `training/sheets/<sheet-id>.toml`（工作区训练题单）
+
+位于 `training/sheets/<sheet-id>.toml`（可选，进 Git）。用于定义工作区可编辑题单，与内置题单（`builtin:sfoi-luogu`）和 `training_pack` 插件题单共享同一 TOML Schema；ID 与内置或插件题单相同时覆写低优先级来源。由桌面端「新建题单 / 添加章节与题目」、`xcpc training sheets` 或 MCP `upsert_problem_sheet` 原子写入，绝不写入题目 AC 状态（AC 状态在运行时由 `oj_sync.db`、题库与 `training/logs.jsonl` 派生）。
+
+### 字段说明
+
+| 字段 | 类型 | 必填 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `id` | `string` | 是 | 题单 ID，须匹配 `^[a-z0-9][a-z0-9:_-]{0,63}$` 并与文件名一致。 |
+| `name` | `string \| { zh, en }` | 是 | 题单展示名称。 |
+| `description` | `string \| { zh, en }` | 否 | 题单简介。 |
+| `[attribution]` | `table` | 否 | 可选署名与许可信息：`author`（必填）、`license`、`source_url`、`homepage_url`、`notice`。 |
+| `[[sections]]` | `table[]` | 否 | 章节列表（最多 256 节）：`id`、`name`、`description`、`skill_nodes`（关联技能节点 ID 列表）、`items`（条目列表，整份题单总计最多 2000 题）。 |
+| `[[sections.items]]` | `table[]` | 否 | 题目条目：须至少提供 `(platform + problem_key)` 或 `problem_id` 之一；可选 `title`（只写题名，不要重复题号；以题号开头时会给出警告）、`url`（仅允许 `http://` / `https://`）、`rating`、`required`（默认 `true`）、`note`。 |
+
+### 最小示例
+
+```toml
+id = "xcpc-dp-sprint"
+name = { zh = "动态规划专项", en = "DP Sprint" }
+description = { zh = "线性与区间 DP 核心题单。", en = "Core linear and interval DP problems." }
+
+[[sections]]
+id = "linear-dp"
+name = { zh = "线性动态规划", en = "Linear DP" }
+skill_nodes = ["dp-linear"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1020"
+  title = "导弹拦截"
+  url = "https://www.luogu.com.cn/problem/P1020"
+  required = true
+  note = { zh = "Dilworth 定理 + 二分优化 LIS", en = "Dilworth theorem + binary-searched LIS" }
 ```

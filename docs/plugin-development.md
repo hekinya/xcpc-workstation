@@ -18,7 +18,7 @@
 - `index.js`（默认入口；纯声明式 `template` / `training_pack` 插件无需提供）：运行在 Core **QuickJS 沙箱** 中的无头逻辑，桌面端、CLI 与 MCP 共用。
 - `ui.html`（可选，由 `ui_entry = "ui.html"` 声明）：运行在桌面端 **纯 Web `<WebView>` 沙箱** 中的自定义界面，必须是单文件自包含 HTML（JS/CSS/资源全部内联）。
 - `templates/*.typ`、`assets/*` 与可选 `font_dirs`（排版模板插件声明）：纯声明式 Typst 模板与配套字体资源。
-- `trees/*.toml` 与 `achievements/*.toml`（训练成长包插件声明）：纯声明式算法技能树（预设或叠加）与里程碑成就包。
+- `trees/*.toml`、`sheets/*.toml` 与 `achievements/*.toml`（训练成长包插件声明）：纯声明式算法技能树（预设或叠加）、精选训练题单与里程碑成就包。
 
 基于上述产物，插件主要有五种形态：
 
@@ -50,9 +50,9 @@
 
 ### 模式 E：训练成长包插件（`training_pack`）
 
-- 在 `manifest.toml` 中声明 `capabilities = ["training_pack"]`、可选 `[[skill_trees]]`（`id` / `name` / `mode = "preset" | "overlay"` / `entry`）与可选 `[[achievement_packs]]`（`id` / `name` / `entry`），**无需提供 `index.js`**，未声明敏感权限时**不触发** `pending_trust` 信任弹窗。
-- `mode = "preset"` 提供可独立切换的技能树预设（引用名 `plugin:<plugin-id>/<tree-id>`，可在工作区 `training/progression.toml` 中通过 `preset = "plugin:<plugin-id>/<tree-id>"` 或桌面端预设选择器启用）；`mode = "overlay"` 与 `[[achievement_packs]]` 按插件 ID 字典序确定性叠加到当前激活的基础图谱与成就集合上。
-- Core 在加载与 `xcpc plugin check` 阶段强制执行安全护栏：仅读取插件目录内的 UTF-8 `.toml` 文件（拒绝 `..` 路径穿越与任何符号链接），单包总文件大小 `≤ 2 MiB`，单棵技能树 `≤ 16` 领域与 `≤ 256` 节点并执行 DAG 拓扑排序环检测，单包成就 `≤ 128` 项并校验图标白名单与 24 种声明式 `metric` 原语合法性；校验失败的成长包会被记录结构化错误并安全跳过，不影响其他插件与内置图谱。
+- 在 `manifest.toml` 中声明 `capabilities = ["training_pack"]`，可任意组合声明 `[[skill_trees]]`（`id` / `name` / `mode = "preset" | "overlay"` / `entry`）、`[[problem_sheets]]`（`id` / 可选 `name` / `entry`，兼容别名 `file`）与 `[[achievement_packs]]`（`id` / `name` / `entry`），**无需提供 `index.js`**，未声明敏感权限时**不触发** `pending_trust` 信任弹窗。
+- `mode = "preset"` 提供可独立切换的技能树预设（引用名 `plugin:<plugin-id>/<tree-id>`，可在工作区 `training/progression.toml` 中通过 `preset = "plugin:<plugin-id>/<tree-id>"` 或桌面端预设选择器启用）；`mode = "overlay"`、`[[problem_sheets]]` 与 `[[achievement_packs]]` 按插件 ID 字典序确定性加载叠加。题单章节可通过 `skill_nodes = ["..."]` 绑定技能节点，技能节点亦可通过 `sheet_sections = ["<sheet_id>/<section_id>"]` 反向绑定，由引擎合并为双向索引驱动 0–100 统一熟练度。
+- Core 在加载与 `xcpc plugin check` 阶段强制执行安全护栏：仅读取插件目录内的 UTF-8 `.toml` 文件（拒绝 `..` 路径穿越与任何符号链接），单包总文件大小 `≤ 2 MiB`，单棵技能树 `≤ 16` 领域与 `≤ 256` 节点并执行 DAG 拓扑排序环检测，单份题单 `≤ 256` 章节与 `≤ 2000` 条目且链接仅允许 `http://`/`https://`（未知 `skill_nodes` 仅输出 warning 不阻断加载），单包成就 `≤ 128` 项并校验图标白名单与 27 种声明式 `metric` 原语合法性；校验失败的成长包会被记录结构化错误并安全跳过，不影响其他插件与内置图谱。
 
 > 除上述五种主形态外，`manifest.toml` 还支持 `commands`、`importer`、`exporter`、`credentials` 扩展点。宿主侧同时为 QuickJS 与 WebView 统一提供完整的工作区只读投影（题目、比赛、算法模板、TRD）、受控工作区写接口（`workspace_write`）、纯内存无磁盘 `renderTypst` / `renderMath` 渲染，以及 QuickJS 内存 ZIP（`host.archive.*`）、`host.crypto.sha256` 与 WebView `files.{saveBinary, pickFiles}`，详见 [`manifest.schema.json`](../packages/plugin-sdk/manifest.schema.json)、[`host.d.ts`](../packages/plugin-sdk/host.d.ts) 与 [`ui.d.ts`](../packages/plugin-sdk/ui.d.ts)。
 
@@ -434,7 +434,6 @@ order = 0
 id = "prefix-sum"
 domain = "core"
 name = { zh = "前缀和与差分", en = "Prefix Sums & Difference" }
-col = 0
 prereqs = []
 tags = ["prefix-sum", "前缀和"]
 
@@ -442,7 +441,6 @@ tags = ["prefix-sum", "前缀和"]
 id = "bsearch"
 domain = "core"
 name = { zh = "二分答案", en = "Binary Search" }
-col = 1
 prereqs = ["prefix-sum"]
 tags = ["binary-search", "二分"]
 ```
@@ -463,7 +461,7 @@ unit = { zh = "题", en = "solved" }
 metric = "ac_count"
 ```
 
-> 完整 Schema（`overlay`、`[tag_aliases]`、`[nodes.thresholds]`、全部 **24 个 `metric` 原语**及支持的过滤字段、全部 **34 个白名单图标**）见 [`website/docs/plugins/training-packs.md`](../website/docs/plugins/training-packs.md)。
+> 完整 Schema（`overlay`、`[tag_aliases]`、`[[problem_sheets]]` 与双向绑定、`[nodes.thresholds]`、全部 **27 个 `metric` 原语**及支持的过滤字段、全部 **34 个白名单图标**）见 [`website/docs/plugins/training-packs.md`](../website/docs/plugins/training-packs.md)。
 
 ### 4.5 OJ 数据源插件（`oj_source`）
 

@@ -10,8 +10,8 @@ use std::str::FromStr;
 
 use base64::Engine as _;
 use xcpc_domain::{
-    ProblemSource, SkillManualStatus, SyncedProblemStatus, TrainingLogEntry, TrainingLogStatus,
-    TrainingStatus,
+    LocalizedText, ProblemSheetDef, ProblemSheetItemDef, ProblemSheetSectionDef, ProblemSource,
+    SkillManualStatus, SyncedProblemStatus, TrainingLogEntry, TrainingLogStatus, TrainingStatus,
 };
 use xcpc_plugin::{
     CommandContext, CreateProblemInput, DraftSample, ExportContext, HostContext, ImportFileInput,
@@ -24,11 +24,14 @@ use xcpc_plugin::{
 use xcpc_storage::{CreateProblemOptions, Workspace};
 use xcpc_sync::{
     ContestsQuery, DB_FILENAME, EditorialQuery, IngestProblemRequest, ManualLogRequest,
-    PluginProgressionOverlay, PluginSkillTreePreset, ProgressionOptions, SubmissionsQuery,
-    SyncConfig, SyncDb, SyncEngine, SyncOptions, TimeWindow, TrainingDashboardQuery,
-    compute_progression, compute_training_dashboard, ingest_problem, log_training_record,
-    now_rfc3339_utc, query_contests, query_submissions, query_training_editorials,
-    read_progression_config, resolve_progression_definitions, set_skill_node_manual_status,
+    PluginProblemSheet, PluginProgressionOverlay, PluginSkillTreePreset, ProgressionOptions,
+    SubmissionsQuery, SyncConfig, SyncDb, SyncEngine, SyncOptions, TimeWindow,
+    ToggleSheetItemAcRequest, TrainingDashboardQuery, add_workspace_sheet_item,
+    compute_progression, compute_training_dashboard, create_workspace_sheet, ingest_problem,
+    log_training_record, now_rfc3339_utc, query_contests, query_submissions,
+    query_training_editorials, read_progression_config, resolve_progression_definitions,
+    save_workspace_sheet, set_skill_node_manual_status, toggle_sheet_item_ac,
+    upsert_workspace_sheet_section,
 };
 
 use crate::state::State;
@@ -132,7 +135,11 @@ fn progression_workspace_key(ws: Option<&Workspace>) -> String {
 
 fn load_plugin_progression_packs(
     data_dir: &Path,
-) -> (Vec<PluginSkillTreePreset>, Vec<PluginProgressionOverlay>) {
+) -> (
+    Vec<PluginSkillTreePreset>,
+    Vec<PluginProgressionOverlay>,
+    Vec<PluginProblemSheet>,
+) {
     let loaded = PluginManager::new(data_dir).load_training_packs();
     let presets = loaded
         .presets
@@ -152,7 +159,23 @@ fn load_plugin_progression_packs(
             achievements: o.achievements,
         })
         .collect();
-    (presets, overlays)
+    let sheets = loaded
+        .sheets
+        .into_iter()
+        .map(|s| PluginProblemSheet {
+            plugin_id: s.plugin_id,
+            sheet: s.sheet,
+        })
+        .collect();
+    (presets, overlays, sheets)
+}
+
+#[derive(serde::Deserialize)]
+struct CreateWorkspaceSheetRequest {
+    id: String,
+    name: LocalizedText,
+    #[serde(default)]
+    description: Option<LocalizedText>,
 }
 
 /// Batch-derives effective training status strings for indexed problems when
@@ -1078,7 +1101,7 @@ impl State {
         };
         let db = match SyncDb::open(&dir) {
             Ok(db) => db,
-            Err(err) => return JsonReportResultJs::err("sync_error", err.to_string()),
+            Err(err) => return JsonReportResultJs::from_sync_error(&err),
         };
         let config = SyncConfig::load(&dir).unwrap_or_default();
         let ws = {
@@ -1102,26 +1125,25 @@ impl State {
                 },
                 Err(err) => JsonReportResultJs::err("serialize", err.to_string()),
             },
-            Err(err) => JsonReportResultJs::err("sync_error", err.to_string()),
+            Err(err) => JsonReportResultJs::from_sync_error(&err),
         }
     }
 
-    // ---- Phase 8: Training Progression (Skill Tree & Achievements) ---------------------
+    // ---- Phase 8: Training Progression (Skill Tree, Problem Sheets & Achievements) -----
 
-    pub fn training_progression(&self, preset: Option<String>) -> JsonReportResultJs {
-        let dir = match self.effective_data_dir() {
-            Ok(d) => d,
-            Err(err) => return JsonReportResultJs::err("data_dir", err),
-        };
-        let db = match SyncDb::open(&dir) {
-            Ok(db) => db,
-            Err(err) => return JsonReportResultJs::err("sync_error", err.to_string()),
-        };
+    fn compute_current_progression(
+        &self,
+        preset: Option<String>,
+    ) -> Result<xcpc_sync::TrainingProgression, JsonReportResultJs> {
+        let dir = self
+            .effective_data_dir()
+            .map_err(|err| JsonReportResultJs::err("data_dir", err))?;
+        let db = SyncDb::open(&dir).map_err(|err| JsonReportResultJs::from_sync_error(&err))?;
         let ws = {
             let core = self.core.lock().unwrap();
             core.workspace.clone()
         };
-        let (plugin_presets, plugin_overlays) = load_plugin_progression_packs(&dir);
+        let (plugin_presets, plugin_overlays, plugin_sheets) = load_plugin_progression_packs(&dir);
         let preset_override = preset
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty());
@@ -1130,11 +1152,17 @@ impl State {
             workspace_key: Some(progression_workspace_key(ws.as_ref())),
             plugin_presets,
             plugin_overlays,
+            plugin_sheets,
             tz_offset_secs: Some(local_tz_offset_secs()),
             now_unix: Some(current_unix_secs()),
             verified_snippets_override: None,
         };
-        match compute_progression(&db, ws.as_ref(), &opts) {
+        compute_progression(&db, ws.as_ref(), &opts)
+            .map_err(|err| JsonReportResultJs::from_sync_error(&err))
+    }
+
+    pub fn training_progression(&self, preset: Option<String>) -> JsonReportResultJs {
+        match self.compute_current_progression(preset) {
             Ok(progression) => match serde_json::to_string(&progression) {
                 Ok(json) => JsonReportResultJs {
                     ok: true,
@@ -1145,7 +1173,7 @@ impl State {
                 },
                 Err(err) => JsonReportResultJs::err("serialize", err.to_string()),
             },
-            Err(err) => JsonReportResultJs::err("sync_error", err.to_string()),
+            Err(err_res) => err_res,
         }
     }
 
@@ -1172,10 +1200,10 @@ impl State {
             Ok(d) => d,
             Err(err) => return JsonReportResultJs::err("data_dir", err),
         };
-        let (plugin_presets, plugin_overlays) = load_plugin_progression_packs(&dir);
+        let (plugin_presets, plugin_overlays, plugin_sheets) = load_plugin_progression_packs(&dir);
         let ws_config = match read_progression_config(&ws) {
             Ok(c) => c,
-            Err(err) => return JsonReportResultJs::err("sync_error", err.to_string()),
+            Err(err) => return JsonReportResultJs::from_sync_error(&err),
         };
         let resolved = match resolve_progression_definitions(
             None,
@@ -1184,7 +1212,7 @@ impl State {
             &ws_config,
         ) {
             Ok(r) => r,
-            Err(err) => return JsonReportResultJs::err("sync_error", err.to_string()),
+            Err(err) => return JsonReportResultJs::from_sync_error(&err),
         };
         let known_node = resolved.tree.nodes.iter().any(|n| n.id == node_id)
             || plugin_presets
@@ -1197,19 +1225,20 @@ impl State {
             );
         }
         if let Err(err) = set_skill_node_manual_status(&ws, node_id, parsed_status) {
-            return JsonReportResultJs::err("sync_error", err.to_string());
+            return JsonReportResultJs::from_sync_error(&err);
         }
         self.revision.fetch_add(1, Ordering::AcqRel);
 
         let db = match SyncDb::open(&dir) {
             Ok(db) => db,
-            Err(err) => return JsonReportResultJs::err("sync_error", err.to_string()),
+            Err(err) => return JsonReportResultJs::from_sync_error(&err),
         };
         let opts = ProgressionOptions {
             preset_override: None,
             workspace_key: Some(progression_workspace_key(Some(&ws))),
             plugin_presets,
             plugin_overlays,
+            plugin_sheets,
             tz_offset_secs: Some(local_tz_offset_secs()),
             now_unix: Some(current_unix_secs()),
             verified_snippets_override: None,
@@ -1225,7 +1254,7 @@ impl State {
                 },
                 Err(err) => JsonReportResultJs::err("serialize", err.to_string()),
             },
-            Err(err) => JsonReportResultJs::err("sync_error", err.to_string()),
+            Err(err) => JsonReportResultJs::from_sync_error(&err),
         }
     }
 
@@ -1244,12 +1273,13 @@ impl State {
         };
         let workspace_key = progression_workspace_key(ws.as_ref());
         let now_unix = current_unix_secs();
-        let (plugin_presets, plugin_overlays) = load_plugin_progression_packs(&dir);
+        let (plugin_presets, plugin_overlays, plugin_sheets) = load_plugin_progression_packs(&dir);
         let opts = ProgressionOptions {
             preset_override: None,
             workspace_key: Some(workspace_key.clone()),
             plugin_presets,
             plugin_overlays,
+            plugin_sheets,
             tz_offset_secs: Some(local_tz_offset_secs()),
             now_unix: Some(now_unix),
             verified_snippets_override: None,
@@ -1269,6 +1299,169 @@ impl State {
         }
     }
 
+    // ---- Phase 8C: Problem Sheets (3-tier read, workspace CRUD, quick AC toggle) -------
+
+    pub fn list_problem_sheets(&self) -> JsonReportResultJs {
+        match self.compute_current_progression(None) {
+            Ok(progression) => match serde_json::to_string(&progression.sheets) {
+                Ok(json) => JsonReportResultJs {
+                    ok: true,
+                    report_json: Some(json),
+                    markdown: None,
+                    error: None,
+                    code: None,
+                },
+                Err(err) => JsonReportResultJs::err("serialize", err.to_string()),
+            },
+            Err(err_res) => err_res,
+        }
+    }
+
+    pub fn get_problem_sheet(&self, sheet_id: &str) -> JsonReportResultJs {
+        let sheet_id = sheet_id.trim();
+        if sheet_id.is_empty() {
+            return JsonReportResultJs::err("invalid", "sheet ID cannot be empty");
+        }
+        match self.compute_current_progression(None) {
+            Ok(progression) => match progression.sheets.into_iter().find(|s| s.id == sheet_id) {
+                Some(sheet) => match serde_json::to_string(&sheet) {
+                    Ok(json) => JsonReportResultJs {
+                        ok: true,
+                        report_json: Some(json),
+                        markdown: None,
+                        error: None,
+                        code: None,
+                    },
+                    Err(err) => JsonReportResultJs::err("serialize", err.to_string()),
+                },
+                None => JsonReportResultJs::err(
+                    "not_found",
+                    format!("problem sheet '{sheet_id}' not found"),
+                ),
+            },
+            Err(err_res) => err_res,
+        }
+    }
+
+    pub fn create_workspace_problem_sheet(&self, req_json: &str) -> JsonReportResultJs {
+        let req: CreateWorkspaceSheetRequest = match serde_json::from_str(req_json) {
+            Ok(r) => r,
+            Err(err) => return JsonReportResultJs::err("invalid", format!("invalid JSON: {err}")),
+        };
+        let ws = {
+            let core = self.core.lock().unwrap();
+            core.workspace.clone()
+        };
+        let Some(ws) = ws else {
+            return JsonReportResultJs::err("no_workspace", "no workspace is open");
+        };
+        if ws.is_read_only() {
+            return JsonReportResultJs::err("read_only", "the workspace is open read-only");
+        }
+        if let Err(err) = create_workspace_sheet(&ws, &req.id, req.name, req.description) {
+            return JsonReportResultJs::from_sync_error(&err);
+        }
+        self.revision.fetch_add(1, Ordering::AcqRel);
+        self.training_progression(None)
+    }
+
+    pub fn upsert_workspace_problem_sheet(&self, sheet_json: &str) -> JsonReportResultJs {
+        let sheet: ProblemSheetDef = match serde_json::from_str(sheet_json) {
+            Ok(s) => s,
+            Err(err) => return JsonReportResultJs::err("invalid", format!("invalid JSON: {err}")),
+        };
+        let ws = {
+            let core = self.core.lock().unwrap();
+            core.workspace.clone()
+        };
+        let Some(ws) = ws else {
+            return JsonReportResultJs::err("no_workspace", "no workspace is open");
+        };
+        if ws.is_read_only() {
+            return JsonReportResultJs::err("read_only", "the workspace is open read-only");
+        }
+        if let Err(err) = save_workspace_sheet(&ws, &sheet) {
+            return JsonReportResultJs::from_sync_error(&err);
+        }
+        self.revision.fetch_add(1, Ordering::AcqRel);
+        self.training_progression(None)
+    }
+
+    pub fn upsert_workspace_sheet_section(
+        &self,
+        sheet_id: &str,
+        section_json: &str,
+    ) -> JsonReportResultJs {
+        let section: ProblemSheetSectionDef = match serde_json::from_str(section_json) {
+            Ok(s) => s,
+            Err(err) => return JsonReportResultJs::err("invalid", format!("invalid JSON: {err}")),
+        };
+        let ws = {
+            let core = self.core.lock().unwrap();
+            core.workspace.clone()
+        };
+        let Some(ws) = ws else {
+            return JsonReportResultJs::err("no_workspace", "no workspace is open");
+        };
+        if ws.is_read_only() {
+            return JsonReportResultJs::err("read_only", "the workspace is open read-only");
+        }
+        if let Err(err) = upsert_workspace_sheet_section(&ws, sheet_id.trim(), section) {
+            return JsonReportResultJs::from_sync_error(&err);
+        }
+        self.revision.fetch_add(1, Ordering::AcqRel);
+        self.training_progression(None)
+    }
+
+    pub fn add_workspace_sheet_item(
+        &self,
+        sheet_id: &str,
+        section_id: &str,
+        item_json: &str,
+    ) -> JsonReportResultJs {
+        let item: ProblemSheetItemDef = match serde_json::from_str(item_json) {
+            Ok(i) => i,
+            Err(err) => return JsonReportResultJs::err("invalid", format!("invalid JSON: {err}")),
+        };
+        let ws = {
+            let core = self.core.lock().unwrap();
+            core.workspace.clone()
+        };
+        let Some(ws) = ws else {
+            return JsonReportResultJs::err("no_workspace", "no workspace is open");
+        };
+        if ws.is_read_only() {
+            return JsonReportResultJs::err("read_only", "the workspace is open read-only");
+        }
+        if let Err(err) = add_workspace_sheet_item(&ws, sheet_id.trim(), section_id.trim(), item) {
+            return JsonReportResultJs::from_sync_error(&err);
+        }
+        self.revision.fetch_add(1, Ordering::AcqRel);
+        self.training_progression(None)
+    }
+
+    pub fn toggle_sheet_item_ac(&self, req_json: &str) -> JsonReportResultJs {
+        let req: ToggleSheetItemAcRequest = match serde_json::from_str(req_json) {
+            Ok(r) => r,
+            Err(err) => return JsonReportResultJs::err("invalid", format!("invalid JSON: {err}")),
+        };
+        let ws = {
+            let core = self.core.lock().unwrap();
+            core.workspace.clone()
+        };
+        let Some(ws) = ws else {
+            return JsonReportResultJs::err("no_workspace", "no workspace is open");
+        };
+        if ws.is_read_only() {
+            return JsonReportResultJs::err("read_only", "the workspace is open read-only");
+        }
+        if let Err(err) = toggle_sheet_item_ac(&ws, &req) {
+            return JsonReportResultJs::from_sync_error(&err);
+        }
+        self.revision.fetch_add(1, Ordering::AcqRel);
+        self.training_progression(None)
+    }
+
     pub fn training_contests(
         &self,
         platform: Option<String>,
@@ -1280,7 +1473,7 @@ impl State {
         };
         let db = match SyncDb::open(&dir) {
             Ok(db) => db,
-            Err(err) => return JsonReportResultJs::err("sync_error", err.to_string()),
+            Err(err) => return JsonReportResultJs::from_sync_error(&err),
         };
         let query = ContestsQuery {
             platform: platform
@@ -1300,7 +1493,7 @@ impl State {
                 },
                 Err(err) => JsonReportResultJs::err("serialize", err.to_string()),
             },
-            Err(err) => JsonReportResultJs::err("sync_error", err.to_string()),
+            Err(err) => JsonReportResultJs::from_sync_error(&err),
         }
     }
 
@@ -1311,7 +1504,7 @@ impl State {
         };
         let db = match SyncDb::open(&dir) {
             Ok(db) => db,
-            Err(err) => return JsonReportResultJs::err("sync_error", err.to_string()),
+            Err(err) => return JsonReportResultJs::from_sync_error(&err),
         };
         let ws = {
             let core = self.core.lock().unwrap();
@@ -1340,7 +1533,7 @@ impl State {
                 },
                 Err(err) => JsonReportResultJs::err("serialize", err.to_string()),
             },
-            Err(err) => JsonReportResultJs::err("sync_error", err.to_string()),
+            Err(err) => JsonReportResultJs::from_sync_error(&err),
         }
     }
 

@@ -234,19 +234,20 @@ items = ["dsu", "segtree"]
 
 ---
 
-## 6. `training/progression.toml` (Skill Tree & Achievement Customization)
+## 6. `training/progression.toml` (Skill Tree, Sheets & Achievement Customization)
 
-Located at `training/progression.toml` (optional). Selects the active algorithm skill tree preset (built-in or supplied by a `training_pack` plugin) and overlays custom tag aliases, domains, skill nodes, or declarative achievements. For the full schema and all 24 declarative achievement metrics, see [Training Pack Plugins](../plugins/training-packs.md).
+Located at `training/progression.toml` (optional). Selects the active algorithm skill tree preset (built-in or supplied by a `training_pack` plugin), optionally disables built-in or plugin sheets, and overlays custom tag aliases, domains, skill nodes, or declarative achievements. For the full schema and all 27 declarative achievement metrics, see [Training Pack Plugins](../plugins/training-packs.md).
 
 ### Fields
 
 | Field | Type | Required | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `preset` | `string` | No | `"builtin:xcpc-default"` | Base skill tree preset ID (e.g. `"builtin:xcpc-default"` or a plugin preset `"plugin:<plugin-id>/<tree-id>"`). |
+| `disabled_sheets` | `string[]` | No | `[]` | Sheet IDs to hide and exclude from proficiency, recommendations, and achievements (e.g. `["builtin:sfoi-luogu"]`). |
 | `[tag_aliases]` | `table` | No | `{}` | Additive tag aliases keyed by node ID (`<node_id> = ["tag1", "tag2"]`), merged with the preset's existing tags. |
 | `[[domains]]` | `table[]` | No | `[]` | Additional or overridden algorithm domains: `id` (required), `name` (plain string or `{ zh, en }`, required), and `order` (optional sort order). |
-| `[[nodes]]` | `table[]` | No | `[]` | Additional or overridden skill nodes: `id`, `domain`, and `name` (all required), `col` (horizontal depth column `0..=3`, default `0`), `prereqs` (prerequisite node IDs), `tags` (matching tag list), and optional `thresholds` (per-node mastery threshold overrides). |
-| `[[achievements]]` | `table[]` | No | `[]` | Additional or overridden declarative achievements: `id`, `title`, `icon` (host whitelist icon name), and `rule` (`metric` plus optional filters) are required; optional `description`, `kind` (`"tiered"` / `"highlight"` / `"hidden"`), `tiers`, `display_tier`, `unit`, and `hidden_hint`. |
+| `[[nodes]]` | `table[]` | No | `[]` | Additional or overridden skill nodes: `id`, `domain`, and `name` (all required), `prereqs` (prerequisite node IDs; canvas layers are derived automatically from prerequisites), `tags` (matching tag list), `sheet_sections` (bidirectional bindings `"<sheet_id>/<section_id>"`), and optional `thresholds` (`{ familiar_proficiency, proficient_proficiency }`, defaults `50` / `85`). |
+| `[[achievements]]` | `table[]` | No | `[]` | Additional or overridden declarative achievements: `id`, `title`, `icon` (host whitelist icon name), and `rule` (`metric` plus optional filters, including `sheet_id`/`include_optional`) are required; optional `description`, `kind` (`"tiered"` / `"highlight"` / `"hidden"`), `tiers`, `display_tier`, `unit`, and `hidden_hint`. |
 
 ### Minimal Example
 
@@ -266,7 +267,6 @@ order = 10
 id = "slope-trick"
 domain = "icpc-special"
 name = { zh = "斜率维护（Slope Trick）", en = "Slope Trick" }
-col = 2
 prereqs = ["dp-opt"]
 tags = ["slope-trick"]
 
@@ -295,15 +295,15 @@ Located at `training/skill-states.toml` (optional). Stores manual status overrid
 
 | Field | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `[states]` | `table` | No | Map of `<node_id> = "learning" \| "mastered"`. `"learning"` marks an untouched node as actively in progress; `"mastered"` marks a self-assessed mastered node. `auto` entries are omitted. |
+| `[states]` | `table` | No | Map of `<node_id> = "learning" \| "proficient"`. `"learning"` marks an untouched node as actively in progress; `"proficient"` marks a self-assessed proficient node (automatically upgraded to proven proficient once solves/sheets qualify). `auto` entries are omitted. |
 
 ### Minimal Example
 
 ```toml
-# Manual skill node overrides (learning | mastered). Auto nodes are omitted.
+# Manual skill node overrides (learning | proficient). Auto nodes are omitted.
 [states]
 bbst = "learning"
-dsu-rb = "mastered"
+dsu = "proficient"
 ```
 
 ---
@@ -334,4 +334,42 @@ Each line must specify at least one of `problem_id`, a valid `source` (non-empty
 ```json
 {"at":"2026-11-20T14:30:00Z","problem_id":"cf-1999a","status":"upsolved","note":"Upsolved after contest"}
 {"at":"2026-11-21T09:15:00Z","status":"ac","title":"P3805 manacher","platform":"luogu","rating":1800,"tags":["string","manacher"],"url":"https://www.luogu.com.cn/problem/P3805","note":"Watch sentinel boundary characters"}
+```
+
+---
+
+## 9. `training/sheets/<sheet-id>.toml` (Workspace Problem Sheets)
+
+Located at `training/sheets/<sheet-id>.toml` (optional, Git-tracked). Defines editable workspace problem sheets sharing the exact same TOML schema as the built-in sheet (`builtin:sfoi-luogu`) and declarative `training_pack` plugin sheets. A workspace sheet with the same ID overrides lower-priority sources. Written atomically by the desktop Problem Sheets view, `xcpc training sheets`, or MCP `upsert_problem_sheet`. AC states are never stored in sheet files; they are derived at runtime from `oj_sync.db`, the workspace library, and `training/logs.jsonl`.
+
+### Fields
+
+| Field | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `id` | `string` | Yes | Sheet ID matching `^[a-z0-9][a-z0-9:_-]{0,63}$` and matching the filename. |
+| `name` | `string \| { zh, en }` | Yes | Display name of the problem sheet. |
+| `description` | `string \| { zh, en }` | No | Short description. |
+| `[attribution]` | `table` | No | Optional attribution and license metadata: `author` (required), `license`, `source_url`, `homepage_url`, `notice`. |
+| `[[sections]]` | `table[]` | No | Ordered list of sections (up to 256): `id`, `name`, `description`, `skill_nodes` (bound skill node IDs), and `items` (up to 2000 total items per sheet). |
+| `[[sections.items]]` | `table[]` | No | Problem entries: must provide `(platform + problem_key)` and/or `problem_id`; optional `title` (the problem name only; a title starting with the problem key triggers a warning), `url` (`http://` or `https://` only), `rating`, `required` (default `true`), and `note`. |
+
+### Minimal Example
+
+```toml
+id = "xcpc-dp-sprint"
+name = { zh = "动态规划专项", en = "DP Sprint" }
+description = { zh = "线性与区间 DP 核心题单。", en = "Core linear and interval DP problems." }
+
+[[sections]]
+id = "linear-dp"
+name = { zh = "线性动态规划", en = "Linear DP" }
+skill_nodes = ["dp-linear"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1020"
+  title = "导弹拦截"
+  url = "https://www.luogu.com.cn/problem/P1020"
+  required = true
+  note = { zh = "Dilworth 定理 + 二分优化 LIS", en = "Dilworth theorem + binary-searched LIS" }
 ```

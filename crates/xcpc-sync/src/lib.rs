@@ -5,6 +5,7 @@ pub mod error;
 pub mod ingest;
 pub mod progression;
 pub mod scheduler;
+pub mod sheets;
 
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -21,7 +22,7 @@ pub use db::{
     CachedAccount, CachedContest, CachedProblemMeta, CachedRatingChange, CachedSubmission,
     CachedSummary, DB_FILENAME, SeenAchievementRow, SyncDb,
 };
-pub use error::{Result, SyncError};
+pub use error::{ConfigFileIssue, Result, SyncError};
 pub use ingest::{
     IngestProblemRequest, IngestProblemResult, ManualLogRequest, ManualLogResult, ingest_problem,
     log_training_record,
@@ -38,6 +39,13 @@ pub use progression::{
 pub use scheduler::{
     PlatformSyncReport, ResolvedProblemUrl, SyncEngine, SyncOptions, SyncReport,
     suggest_problem_slug,
+};
+pub use sheets::{
+    BoundSheetSectionRef, LoadedProblemSheet, PluginProblemSheet, ProblemSheetItemState,
+    ProblemSheetSectionState, ProblemSheetState, RecommendationReason, RecommendedProblem,
+    ToggleSheetItemAcRequest, add_workspace_sheet_item, create_workspace_sheet,
+    load_active_problem_sheets, read_workspace_sheet, read_workspace_sheets, save_workspace_sheet,
+    toggle_sheet_item_ac, upsert_workspace_sheet_section,
 };
 pub use xcpc_domain::EditorialSummary;
 

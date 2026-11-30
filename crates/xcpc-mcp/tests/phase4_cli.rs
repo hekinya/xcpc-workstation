@@ -2311,10 +2311,10 @@ fn phase8_cli_training_progression_skill_set_and_training_pack_plugin() {
     let prog_json = parse_json_stdout(&prog);
     assert_eq!(prog_json["ok"], true);
     assert_eq!(prog_json["active_preset_id"], "builtin:xcpc-default");
-    assert_eq!(prog_json["domains"].as_array().unwrap().len(), 9);
-    assert_eq!(prog_json["tree_summary"]["total_nodes"], 109);
-    // 40 built-in achievements + 1 overlaid by the installed `noip-pack` training pack.
-    assert_eq!(prog_json["achievements"].as_array().unwrap().len(), 41);
+    assert_eq!(prog_json["domains"].as_array().unwrap().len(), 10);
+    assert_eq!(prog_json["tree_summary"]["total_nodes"], 110);
+    // 43 built-in achievements + 1 overlaid by the installed `noip-pack` training pack.
+    assert_eq!(prog_json["achievements"].as_array().unwrap().len(), 44);
 
     let preset_prog = run_xcpc(
         Some(ws.path()),
@@ -2345,12 +2345,13 @@ fn phase8_cli_training_progression_skill_set_and_training_pack_plugin() {
     let human_out = String::from_utf8_lossy(&human.stdout);
     assert!(human_out.contains("Training Progression"));
     assert!(human_out.contains("Skill Tree:"));
+    assert!(human_out.contains("Problem Sheets:"));
 
     // 3. `xcpc training skill-set` (set, read-only reject, clear).
     let set = run_xcpc(
         Some(ws.path()),
         data_dir.path(),
-        &["training", "skill-set", "dsu-rb", "mastered", "--json"],
+        &["training", "skill-set", "dsu", "proficient", "--json"],
     );
     assert!(
         set.status.success(),
@@ -2359,8 +2360,8 @@ fn phase8_cli_training_progression_skill_set_and_training_pack_plugin() {
     );
     let set_json = parse_json_stdout(&set);
     assert_eq!(set_json["ok"], true);
-    assert_eq!(set_json["node_id"], "dsu-rb");
-    assert_eq!(set_json["node"]["level"], "mastered");
+    assert_eq!(set_json["node_id"], "dsu");
+    assert_eq!(set_json["node"]["level"], "proficient");
     assert_eq!(set_json["node"]["self_assessed"], true);
     assert!(ws.path().join("training/skill-states.toml").is_file());
 
@@ -2371,7 +2372,7 @@ fn phase8_cli_training_progression_skill_set_and_training_pack_plugin() {
             "--read-only",
             "training",
             "skill-set",
-            "dsu-rb",
+            "dsu",
             "learning",
             "--json",
         ],
@@ -2384,11 +2385,108 @@ fn phase8_cli_training_progression_skill_set_and_training_pack_plugin() {
     let clear = run_xcpc(
         Some(ws.path()),
         data_dir.path(),
-        &["training", "skill-set", "dsu-rb", "auto", "--json"],
+        &["training", "skill-set", "dsu", "auto", "--json"],
     );
     assert!(clear.status.success());
     let clear_json = parse_json_stdout(&clear);
     assert_eq!(clear_json["node"]["level"], "untouched");
+
+    // 4. `xcpc training sheets list | show | create | add-item` + `--read-only`.
+    let sheets_list = run_xcpc(
+        Some(ws.path()),
+        data_dir.path(),
+        &["training", "sheets", "list", "--json"],
+    );
+    assert!(
+        sheets_list.status.success(),
+        "sheets list stderr: {}",
+        String::from_utf8_lossy(&sheets_list.stderr)
+    );
+    let sheets_json = parse_json_stdout(&sheets_list);
+    assert_eq!(sheets_json["ok"], true);
+    assert!(
+        sheets_json["sheets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["id"] == "builtin:sfoi-luogu")
+    );
+
+    let show_sfoi = run_xcpc(
+        Some(ws.path()),
+        data_dir.path(),
+        &["training", "sheets", "show", "builtin:sfoi-luogu"],
+    );
+    assert!(show_sfoi.status.success());
+    let show_out = String::from_utf8_lossy(&show_sfoi.stdout);
+    assert!(show_out.contains("StudyingFather"));
+    assert!(show_out.contains("CC BY-SA 4.0"));
+
+    let ro_create = run_xcpc(
+        Some(ws.path()),
+        data_dir.path(),
+        &[
+            "--read-only",
+            "training",
+            "sheets",
+            "create",
+            "ws-sprint",
+            "--name",
+            "集训题单",
+        ],
+    );
+    assert!(!ro_create.status.success());
+
+    let create_sheet = run_xcpc(
+        Some(ws.path()),
+        data_dir.path(),
+        &[
+            "training",
+            "sheets",
+            "create",
+            "ws-sprint",
+            "--name",
+            "集训题单",
+            "--name-en",
+            "Camp Sprint",
+            "--json",
+        ],
+    );
+    assert!(
+        create_sheet.status.success(),
+        "sheets create stderr: {}",
+        String::from_utf8_lossy(&create_sheet.stderr)
+    );
+    assert!(ws.path().join("training/sheets/ws-sprint.toml").is_file());
+
+    let add_item = run_xcpc(
+        Some(ws.path()),
+        data_dir.path(),
+        &[
+            "training",
+            "sheets",
+            "add-item",
+            "ws-sprint",
+            "warmup",
+            "--platform",
+            "luogu",
+            "--problem-key",
+            "P1020",
+            "--title",
+            "P1020 导弹拦截",
+            "--url",
+            "https://www.luogu.com.cn/problem/P1020",
+            "--json",
+        ],
+    );
+    assert!(
+        add_item.status.success(),
+        "sheets add-item stderr: {}",
+        String::from_utf8_lossy(&add_item.stderr)
+    );
+    let add_json = parse_json_stdout(&add_item);
+    assert_eq!(add_json["ok"], true);
+    assert_eq!(add_json["sheet"]["id"], "ws-sprint");
 }
 
 #[test]
@@ -2404,10 +2502,12 @@ fn phase8_mcp_training_progression_and_set_skill_status() {
     let sc = &prog["structuredContent"];
     assert_eq!(sc["ok"], true);
     assert_eq!(sc["active_preset_id"], "builtin:xcpc-default");
-    assert_eq!(sc["domains"].as_array().unwrap().len(), 9);
-    assert_eq!(sc["tree_summary"]["total_nodes"], 109);
-    assert_eq!(sc["achievements"].as_array().unwrap().len(), 40);
+    assert_eq!(sc["domains"].as_array().unwrap().len(), 10);
+    assert_eq!(sc["tree_summary"]["total_nodes"], 110);
+    assert_eq!(sc["achievements"].as_array().unwrap().len(), 43);
     assert!(sc["recommended_next"].is_array());
+    assert!(sc["recommended_problems"].is_array());
+    assert!(sc["sheets"].is_array());
     assert!(sc["learning_nodes"].is_array());
 
     let set = client.call_tool(
@@ -2426,21 +2526,82 @@ fn phase8_mcp_training_progression_and_set_skill_status() {
 
     let bad = client.call_tool(
         "set_skill_status",
-        serde_json::json!({ "node_id": "does-not-exist", "status": "mastered" }),
+        serde_json::json!({ "node_id": "does-not-exist", "status": "proficient" }),
     );
     assert_eq!(mcp_err_code(&bad), "not_found");
 
+    // Phase 8C MCP problem sheet tools: list, get, upsert.
+    let list_sh = client.call_tool("list_problem_sheets", serde_json::json!({}));
+    assert_ne!(list_sh["isError"], true, "{list_sh}");
+    assert!(
+        list_sh["structuredContent"]["sheets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["id"] == "builtin:sfoi-luogu")
+    );
+
+    let get_sfoi = client.call_tool(
+        "get_problem_sheet",
+        serde_json::json!({ "sheet_id": "builtin:sfoi-luogu" }),
+    );
+    assert_ne!(get_sfoi["isError"], true, "{get_sfoi}");
+    assert_eq!(
+        get_sfoi["structuredContent"]["sheet"]["attribution"]["author"],
+        "StudyingFather"
+    );
+
+    let upsert = client.call_tool(
+        "upsert_problem_sheet",
+        serde_json::json!({
+            "id": "mcp-sheet",
+            "name": { "zh": "MCP 题单", "en": "MCP Sheet" },
+            "sections": [{
+                "id": "sec1",
+                "name": "Intro",
+                "skill_nodes": ["dp-linear"],
+                "items": [{
+                    "platform": "luogu",
+                    "problem_key": "P1020",
+                    "title": "P1020",
+                    "required": true
+                }]
+            }]
+        }),
+    );
+    assert_ne!(upsert["isError"], true, "{upsert}");
+    assert_eq!(upsert["structuredContent"]["sheet_id"], "mcp-sheet");
+    assert!(ws.path().join("training/sheets/mcp-sheet.toml").is_file());
+
     drop(client);
 
-    // Read-only MCP client allows `get_training_progression` and blocks `set_skill_status`.
+    // Read-only MCP client allows reads and blocks writes.
     let mut ro = Phase4McpClient::spawn(ws.path(), data_dir.path(), true);
     let ro_prog = ro.call_tool("get_training_progression", serde_json::json!({}));
     assert_ne!(ro_prog["isError"], true, "{ro_prog}");
     assert_eq!(ro_prog["structuredContent"]["ok"], true);
+
+    let ro_list = ro.call_tool("list_problem_sheets", serde_json::json!({}));
+    assert_ne!(ro_list["isError"], true, "{ro_list}");
+
+    let ro_get = ro.call_tool(
+        "get_problem_sheet",
+        serde_json::json!({ "sheet_id": "mcp-sheet" }),
+    );
+    assert_ne!(ro_get["isError"], true, "{ro_get}");
 
     let ro_set = ro.call_tool(
         "set_skill_status",
         serde_json::json!({ "node_id": "bbst", "status": "auto" }),
     );
     assert_eq!(mcp_err_code(&ro_set), "read_only");
+
+    let ro_upsert = ro.call_tool(
+        "upsert_problem_sheet",
+        serde_json::json!({
+            "id": "blocked-sheet",
+            "name": "Blocked"
+        }),
+    );
+    assert_eq!(mcp_err_code(&ro_upsert), "read_only");
 }

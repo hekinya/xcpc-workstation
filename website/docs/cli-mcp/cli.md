@@ -129,7 +129,7 @@ title: 命令行手册（CLI）
 | :--- | :--- |
 | `xcpc sync` | 增量同步已配置 Handle 的 OJ 平台及赛程日历。支持 `--platform <ID>`、`--full` |
 | `xcpc sync handle <platform> [handle]` | 查看、设置或清除（`--clear`）指定 OJ 平台的账号 Handle |
-| `xcpc training <status\|dashboard\|contests\|submissions\|log\|editorials\|progression\|skill-set>` | 训练看板统计、算法技能树/里程碑成就与手动记录，详细参数参见[数据视图与手动记录](../training/dashboard.md) |
+| `xcpc training <status\|dashboard\|contests\|submissions\|log\|editorials\|progression\|skill-set\|sheets>` | 训练看板统计、算法技能树、题单、里程碑成就与手动记录，详细参数参见[数据视图与手动记录](../training/dashboard.md) |
 | `xcpc plugin <list\|install\|uninstall\|enable\|disable\|trust\|export>` | 插件全生命周期管理，参见[插件生态与开发](../plugins/index.md) |
 | `xcpc plugin <init\|link\|unlink\|check\|pack\|test>` | 插件开发、热重载联调、静态/沙箱检查与打包，参见[插件开发指南](../plugins/development.md) |
 | `xcpc plugin repo <list\|catalog\|add\|remove>` | 管理去中心化插件仓库（`index.json`）订阅与目录检索 |

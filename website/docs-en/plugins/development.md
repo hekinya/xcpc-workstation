@@ -10,7 +10,7 @@ This page is the **workflow and CLI hub** for developing XCPC Workstation plugin
 | :--- | :--- |
 | [Tool Plugins](./tool-plugins.md) | Headless form tools, pure-Web `<WebView>` tools, `[[tools.inputs]]`, `ToolOutputBlock`, the `window.xcpc` bridge, and `--xcpc-*` theme variables. |
 | [Typesetting Template Plugins](./template-plugins.md) | `template` capability, `[[templates]]` (statement / editorial / Team Reference Document (TRD)), bundled `font_dirs`, and `#let render(doc)` / `#let schema`. |
-| [Training Packs](./training-packs.md) | Zero-JS declarative `training_pack` capability, `[[skill_trees]]` (`preset` / `overlay`), and `[[achievement_packs]]`. |
+| [Training Packs](./training-packs.md) | Zero-JS declarative `training_pack` capability, `[[skill_trees]]` (`preset` / `overlay`), `[[problem_sheets]]`, and `[[achievement_packs]]`. |
 | [OJ Sources & Extensions](./oj-and-extensions.md) | `oj_source` hooks and credential injection, `commands` / `importer` / `exporter` extension points, `host.workspace.*`, `host.render`, `host.archive`, and `host.crypto`. |
 | [Security Boundaries & Trust Gate](./security.md) | `pending_trust` permission model, QuickJS sandbox limits, three-layer WebView isolation, and path-escape checks. |
 

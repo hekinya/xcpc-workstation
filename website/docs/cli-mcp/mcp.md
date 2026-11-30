@@ -85,7 +85,7 @@ title: MCP 服务接入
 
 ## 完整 MCP 工具清单（共 43 个）
 
-下表列出 `xcpc mcp` 当前暴露的全部 43 个工具，按功能模块分组；「只读」列对应工具的 `readOnlyHint` 声明与 `--read-only` 放行策略。
+下表列出 `xcpc mcp` 当前暴露的全部 46 个工具，按功能模块分组；「只读」列对应工具的 `readOnlyHint` 声明与 `--read-only` 放行策略。
 
 ### 1. 排版、预览与模板（6 个）
 
@@ -135,7 +135,7 @@ title: MCP 服务接入
 | `import_polygon` | 否 | 导入 Polygon 题目或比赛 `.zip` 归档（`zip_path`, 可选 `id`, `group`, `no_auto_group`） |
 | `export_oj_package` | 否 | 导出 DOMjudge / Hydro 最小集合 `.zip`（`format: "domjudge" \| "hydro"`, `target: "problem" \| "contest" \| "problems"`, `id`/`ids`, 可选 `output`, `force`） |
 
-### 5. 训练看板与个人记录（7 个）
+### 5. 训练看板与个人记录（10 个）
 
 | 工具名 | 只读 | 说明与核心参数 |
 | :--- | :---: | :--- |
@@ -144,8 +144,11 @@ title: MCP 服务接入
 | `ingest_problem` | 否 | 按 URL 或 `(platform, problem_key)` 将外部 OJ 题目收入工作区题库，自动去重并补全元数据（可选 `id`, `title`, `tags`, `rating`, `initial_status`） |
 | `log_training_record` | 否 | 追加手动训练记录（支持工作区题目或独立外站/离线条目，可选 `create_in_library: true` 同步入库） |
 | `list_training_editorials` | 是 | 检索工作区包含非空 `editorial.md` 的题目列表及摘要（可选 `search`, `tag`, `min_rating`, `max_rating`） |
-| `get_training_progression` | 是 | 读取全量历史派生的算法技能树掌握度、当前攻克中节点、推荐下一步列表与里程碑成就进度（可选 `preset`） |
-| `set_skill_status` | 否 | 原子更新 `training/skill-states.toml` 中指定技能树节点的手动状态（`node_id`, `status: "auto" \| "learning" \| "mastered"`） |
+| `get_training_progression` | 是 | 读取全量历史派生的算法技能树 0–100 熟练度、激活题单、具体推荐题目（`recommended_problems`）与里程碑成就进度（可选 `preset`） |
+| `set_skill_status` | 否 | 原子更新 `training/skill-states.toml` 中指定技能树节点的手动状态（`node_id`, `status: "auto" \| "learning" \| "proficient"`） |
+| `list_problem_sheets` | 是 | 列出全部激活题单（内置、插件与工作区）的完成进度及归属许可摘要 |
+| `get_problem_sheet` | 是 | 按 `sheet_id` 读取单份题单的完整章节、题目 AC 状态与归属/许可详情 |
+| `upsert_problem_sheet` | 否 | 校验并原子写入工作区题单 `training/sheets/<id>.toml`（`id`, `name`, 可选 `description`, `attribution`, `sections`），受 `--read-only` 拦截 |
 
 ### 6. 算法模板与团队参考手册（TRD）（8 个）
 

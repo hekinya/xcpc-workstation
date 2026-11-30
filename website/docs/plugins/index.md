@@ -20,7 +20,7 @@ XCPC Workstation 采用**混合沙箱插件架构**：核心逻辑运行于 Rust
 | **无头表单工具** (Headless `tool`) | `capabilities = ["tool"]` + `[[tools]]`（无 `ui_entry`） | Core QuickJS 沙箱 | 输入表单由桌面端 `HeadlessToolRunner` 自动渲染，同时支持 CLI（`xcpc tool`）调用。官方示例：`complexity-mem`、`string-lab`。详见 [工具插件开发](./tool-plugins.md)。 |
 | **纯 Web 自定义界面工具** (`<WebView>` `tool`) | `capabilities = ["tool"]` + `ui_entry = "ui.html"` | 桌面端隔离 `<WebView>`（可搭配 `index.js` 后端） | 需要 Canvas2D、SVG 或高频交互的工具界面，通过 `window.xcpc` 桥接宿主能力与主题变量。官方示例：`graph-editor`、`math-bitwise`。详见 [工具插件开发](./tool-plugins.md)。 |
 | **排版模板插件** (`template`) | `capabilities = ["template"]` + `[[templates]]`（可选 `font_dirs`） | 引擎只读虚拟挂载 `/plugins/<id>/...` | 分发题面、题解（`kind = "editorial"`）或团队参考手册（TRD）Typst 排版模板与配套字体，支持 `plugin:<id>/<tpl>` 活引用、一键复制到工作区与冻结快照归档。详见 [排版模板插件开发](./template-plugins.md)。 |
-| **训练成长包插件** (`training_pack`) | `capabilities = ["training_pack"]` + `[[skill_trees]]` / `[[achievement_packs]]` | Core 声明式校验与求值（零 JS、免信任弹窗） | 分发自定义算法技能树预设（`preset`）、叠加节点（`overlay`）与声明式里程碑成就包。详见 [训练成长包开发](./training-packs.md)。 |
+| **训练成长包插件** (`training_pack`) | `capabilities = ["training_pack"]` + `[[skill_trees]]` / `[[problem_sheets]]` / `[[achievement_packs]]` | Core 声明式校验与求值（零 JS、免信任弹窗） | 分发自定义算法技能树预设（`preset`）、叠加节点（`overlay`）、精选训练题单与声明式里程碑成就包。详见 [训练成长包开发](./training-packs.md)。 |
 
 除上述五种主形态外，`manifest.toml` 还支持 `commands`（命令面板入口）、`importer`（自定义导入器）、`exporter`（自定义导出器）与 `credentials`（系统凭据托管）扩展点。完整字段定义见仓库内的 [`manifest.schema.json`](https://github.com/lihaoze123/xcpc-workstation/blob/main/packages/plugin-sdk/manifest.schema.json) 与 [`host.d.ts`](https://github.com/lihaoze123/xcpc-workstation/blob/main/packages/plugin-sdk/host.d.ts)。
 

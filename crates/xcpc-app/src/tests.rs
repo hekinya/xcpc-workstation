@@ -4290,7 +4290,7 @@ fn phase8_training_progression_skill_set_mark_seen_and_training_pack() {
     let problem_toml_before =
         std::fs::read_to_string(dir.0.join("problems/p1/problem.toml")).unwrap();
 
-    // 1. Initial progression: default 9-domain / 109-node tree, 40 achievements, first-init zero-bombardment.
+    // 1. Initial progression: default 10-domain / 110-node tree, 43 achievements, first-init zero-bombardment.
     let res = preview.training_progression(None);
     assert!(res.ok, "training_progression failed: {:?}", res.error);
     let prog: xcpc_sync::TrainingProgression =
@@ -4299,44 +4299,50 @@ fn phase8_training_progression_skill_set_mark_seen_and_training_pack() {
         prog.active_preset_id,
         xcpc_domain::BUILTIN_DEFAULT_PRESET_ID
     );
-    assert_eq!(prog.domains.len(), 9);
-    assert_eq!(prog.tree_summary.total_nodes, 109);
-    assert_eq!(prog.achievements.len(), 40);
+    assert_eq!(prog.domains.len(), 10);
+    assert_eq!(prog.tree_summary.total_nodes, 110);
+    assert_eq!(prog.achievements.len(), 43);
     assert!(prog.newly_unlocked.is_empty());
+    assert!(
+        prog.sheets
+            .iter()
+            .any(|s| s.id == xcpc_domain::BUILTIN_SFOI_SHEET_ID),
+        "expected built-in SFOI sheet"
+    );
 
     // 2. Manual skill status set & validation (never modifies problem.toml).
-    let bad_status = preview.training_skill_set("dsu-rb".into(), "invalid".into());
+    let bad_status = preview.training_skill_set("dsu".into(), "mastered".into());
     assert!(!bad_status.ok);
-    let bad_node = preview.training_skill_set("nonexistent-node".into(), "mastered".into());
+    let bad_node = preview.training_skill_set("nonexistent-node".into(), "proficient".into());
     assert!(!bad_node.ok);
 
-    let set_res = preview.training_skill_set("dsu-rb".into(), "mastered".into());
+    let set_res = preview.training_skill_set("dsu".into(), "proficient".into());
     assert!(set_res.ok, "training_skill_set failed: {:?}", set_res.error);
     let after_set: xcpc_sync::TrainingProgression =
         serde_json::from_str(set_res.report_json.as_deref().unwrap()).unwrap();
-    let dsu_rb = after_set
+    let dsu = after_set
         .nodes
         .iter()
-        .find(|n| n.id == "dsu-rb")
-        .expect("dsu-rb node");
-    assert_eq!(dsu_rb.level, xcpc_domain::MasteryLevel::Mastered);
-    assert!(dsu_rb.self_assessed);
+        .find(|n| n.id == "dsu")
+        .expect("dsu node");
+    assert_eq!(dsu.level, xcpc_domain::MasteryLevel::Proficient);
+    assert!(dsu.self_assessed);
     assert!(dir.0.join("training/skill-states.toml").is_file());
     let problem_toml_after =
         std::fs::read_to_string(dir.0.join("problems/p1/problem.toml")).unwrap();
     assert_eq!(problem_toml_before, problem_toml_after);
 
-    let clear_res = preview.training_skill_set("dsu-rb".into(), "auto".into());
+    let clear_res = preview.training_skill_set("dsu".into(), "auto".into());
     assert!(clear_res.ok);
     let after_clear: xcpc_sync::TrainingProgression =
         serde_json::from_str(clear_res.report_json.as_deref().unwrap()).unwrap();
-    let dsu_rb = after_clear
+    let dsu = after_clear
         .nodes
         .iter()
-        .find(|n| n.id == "dsu-rb")
-        .expect("dsu-rb node");
-    assert_eq!(dsu_rb.level, xcpc_domain::MasteryLevel::Untouched);
-    assert!(!dsu_rb.self_assessed);
+        .find(|n| n.id == "dsu")
+        .expect("dsu node");
+    assert_eq!(dsu.level, xcpc_domain::MasteryLevel::Untouched);
+    assert!(!dsu.self_assessed);
 
     // 3. New achievement unlock after initial seed -> detected in newly_unlocked -> cleared by mark_seen.
     let mut db = xcpc_sync::SyncDb::open(&data_dir).unwrap();
@@ -4422,4 +4428,148 @@ fn phase8_training_progression_skill_set_mark_seen_and_training_pack() {
         xcpc_domain::BUILTIN_DEFAULT_PRESET_ID
     );
     assert!(fallback_prog.fallback_notice.is_some());
+}
+
+#[test]
+fn phase8c_problem_sheets_app_crud_ac_toggle_and_plugin_sheets() {
+    let (dir, _init_preview) = init_temp_preview("phase8c-sheets");
+    let data_dir = dir.0.join("_app_data");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let preview = Preview::new(Some(data_dir.display().to_string()));
+    assert!(
+        preview
+            .open_workspace(dir.0.display().to_string(), false)
+            .error
+            .is_none()
+    );
+
+    // 1. Built-in SFOI sheet is listed and inspectable with StudyingFather attribution.
+    let listed = preview.list_problem_sheets();
+    assert!(listed.ok, "list_problem_sheets failed: {:?}", listed.error);
+    let sheets: Vec<xcpc_sync::ProblemSheetState> =
+        serde_json::from_str(listed.report_json.as_deref().unwrap()).unwrap();
+    assert!(
+        sheets
+            .iter()
+            .any(|s| s.id == xcpc_domain::BUILTIN_SFOI_SHEET_ID)
+    );
+
+    let sfoi_res = preview.get_problem_sheet(xcpc_domain::BUILTIN_SFOI_SHEET_ID.to_owned());
+    assert!(sfoi_res.ok);
+    let sfoi: xcpc_sync::ProblemSheetState =
+        serde_json::from_str(sfoi_res.report_json.as_deref().unwrap()).unwrap();
+    assert_eq!(sfoi.attribution.as_ref().unwrap().author, "StudyingFather");
+    assert!(!sfoi.editable);
+
+    // 2. Create workspace sheet, add section & item, toggle AC, and verify proficiency updates.
+    let create = preview.create_workspace_problem_sheet(
+        serde_json::json!({
+            "id": "my-dp-sheet",
+            "name": { "zh": "我的 DP 题单", "en": "My DP Sheet" },
+            "description": "Custom sprint"
+        })
+        .to_string(),
+    );
+    assert!(create.ok, "create sheet failed: {:?}", create.error);
+    assert!(dir.0.join("training/sheets/my-dp-sheet.toml").is_file());
+
+    let sec = preview.upsert_workspace_sheet_section(
+        "my-dp-sheet".into(),
+        serde_json::json!({
+            "id": "sec-1",
+            "name": { "zh": "基础线性", "en": "Basic Linear" },
+            "skill_nodes": ["dp-linear"],
+            "items": []
+        })
+        .to_string(),
+    );
+    assert!(sec.ok, "upsert section failed: {:?}", sec.error);
+
+    let add = preview.add_workspace_sheet_item(
+        "my-dp-sheet".into(),
+        "sec-1".into(),
+        serde_json::json!({
+            "platform": "luogu",
+            "problem_key": "P1020",
+            "title": "P1020 导弹拦截",
+            "url": "https://www.luogu.com.cn/problem/P1020",
+            "required": true
+        })
+        .to_string(),
+    );
+    assert!(add.ok, "add item failed: {:?}", add.error);
+
+    let toggled = preview.toggle_sheet_item_ac(
+        serde_json::json!({
+            "platform": "luogu",
+            "problem_key": "P1020",
+            "title": "P1020 导弹拦截",
+            "url": "https://www.luogu.com.cn/problem/P1020",
+            "solved": true
+        })
+        .to_string(),
+    );
+    assert!(toggled.ok, "toggle AC failed: {:?}", toggled.error);
+    let after_ac: xcpc_sync::TrainingProgression =
+        serde_json::from_str(toggled.report_json.as_deref().unwrap()).unwrap();
+    let custom = after_ac
+        .sheets
+        .iter()
+        .find(|s| s.id == "my-dp-sheet")
+        .expect("my-dp-sheet");
+    assert!(custom.editable);
+    assert_eq!(custom.solved_items, 1);
+    assert!(custom.completed);
+
+    // 3. Install a training_pack plugin with `[[problem_sheets]]` and verify it merges in.
+    let plug_dir = dir.0.join("_sheet_plug");
+    std::fs::create_dir_all(plug_dir.join("sheets")).unwrap();
+    std::fs::write(
+        plug_dir.join("manifest.toml"),
+        r#"
+id = "club-sheets"
+name = "Club Sheets"
+version = "0.1.0"
+capabilities = ["training_pack"]
+
+[[problem_sheets]]
+id = "club-warmup"
+name = "Club Warmup"
+entry = "sheets/warmup.toml"
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        plug_dir.join("sheets/warmup.toml"),
+        r#"
+id = "club-warmup"
+name = "Club Warmup"
+
+[[sections]]
+id = "s1"
+name = "Warmup"
+skill_nodes = ["intro-warmup"]
+
+  [[sections.items]]
+  platform = "codeforces"
+  problem_key = "4A"
+  title = "Watermelon"
+  required = true
+"#,
+    )
+    .unwrap();
+    let pm = xcpc_plugin::PluginManager::new(&data_dir);
+    let inst = pm.install_from_dir(&plug_dir).unwrap();
+    assert!(!inst.pending_trust);
+
+    let plug_sheet = preview.get_problem_sheet("club-warmup".into());
+    assert!(
+        plug_sheet.ok,
+        "plugin sheet missing: {:?}",
+        plug_sheet.error
+    );
+    let plug_state: xcpc_sync::ProblemSheetState =
+        serde_json::from_str(plug_sheet.report_json.as_deref().unwrap()).unwrap();
+    assert_eq!(plug_state.plugin_id.as_deref(), Some("club-sheets"));
+    assert!(!plug_state.editable);
 }

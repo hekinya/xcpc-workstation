@@ -174,9 +174,9 @@ prob-type = "交互型"          # 单题级模板参数覆写（按模板名隔
 
 左侧导航常驻 `工具 (Cmd+4)`（多人出题仓亦可用），宿主保持 100% 纯净插件容器，零硬编码业务工具。4 个官方离线工具（图论与几何画板、数论与位运算工作台、复杂度与内存估算、字符串算法调试器）托管于独立官方插件仓库 `xcpc-plugins`，桌面端默认预置订阅并支持一键安装；自定义界面采用纯 Web `ui.html` 在严格 CSP + `<iframe sandbox="allow-scripts">` 的 `<WebView>` 沙箱内运行，通过 `window.xcpc` 接入受控宿主能力。
 
-### 4.5 题单（远期）
+### 4.5 题单（Phase 8C）
 
-题单（`sheets/*.toml`）排入远期待定；当前由「比赛」与「题库分组」覆盖组织需求。
+题单已纳入 Phase 8C 个人训练成长体系（内置题单 + `training_pack` 插件 + 工作区 `training/sheets/*.toml`），与算法技能树、统一 0–100 熟练度模型、题目级下一步推荐及里程碑成就深度联动，详细规格见 [specs/phase-8c-problem-sheets-and-proficiency.md](./specs/phase-8c-problem-sheets-and-proficiency.md)。
 
 ## 5. 代码模板册（TRD）
 

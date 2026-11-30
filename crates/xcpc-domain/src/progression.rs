@@ -12,14 +12,20 @@ use thiserror::Error;
 
 use crate::LocalizedText;
 
-/// Built-in default XCPC 64-node skill tree preset identifier.
+/// Built-in default XCPC 110-node skill tree preset identifier.
 pub const BUILTIN_DEFAULT_PRESET_ID: &str = "builtin:xcpc-default";
+
+/// Built-in default SFOI Luogu problem sheet identifier (CC BY-SA 4.0 + SATA).
+pub const BUILTIN_SFOI_SHEET_ID: &str = "builtin:sfoi-luogu";
 
 /// Workspace-relative path of the optional progression customization file.
 pub const PROGRESSION_CONFIG_REL_PATH: &str = "training/progression.toml";
 
 /// Workspace-relative path of the optional manual skill node state override file.
 pub const SKILL_STATES_REL_PATH: &str = "training/skill-states.toml";
+
+/// Workspace-relative directory for custom workspace problem sheets (`training/sheets/*.toml`).
+pub const SHEETS_REL_DIR: &str = "training/sheets";
 
 /// Maximum number of skill domains allowed in a single skill tree (Spec §5.1).
 pub const MAX_SKILL_TREE_DOMAINS: usize = 16;
@@ -29,6 +35,18 @@ pub const MAX_SKILL_TREE_NODES: usize = 256;
 
 /// Maximum number of achievements allowed in a single pack or resolved set (Spec §5.1).
 pub const MAX_ACHIEVEMENTS: usize = 128;
+
+/// Maximum number of sections allowed in a single problem sheet (Phase 8C §2.3).
+pub const MAX_SHEET_SECTIONS: usize = 256;
+
+/// Maximum total number of items allowed in a single problem sheet (Phase 8C §2.3).
+pub const MAX_SHEET_ITEMS: usize = 2_000;
+
+/// Default proficiency threshold for [`MasteryLevel::Familiar`] (0–100 scale).
+pub const DEFAULT_FAMILIAR_PROFICIENCY: u8 = 50;
+
+/// Default proficiency threshold for [`MasteryLevel::Proficient`] (0–100 scale).
+pub const DEFAULT_PROFICIENT_PROFICIENCY: u8 = 85;
 
 /// Maximum total byte size for a declarative `training_pack` plugin (Spec §5.1: 2 MiB).
 pub const MAX_TRAINING_PACK_BYTES: usize = 2 * 1024 * 1024;
@@ -137,30 +155,298 @@ pub enum ProgressionValidationError {
         achievement_id: String,
         message: String,
     },
+    #[error("problem sheet id {id:?} is invalid (must match ^[a-z0-9][a-z0-9:_-]{{0,63}}$)")]
+    InvalidSheetId { id: String },
+    #[error("problem sheet {sheet_id:?} has {count} sections (maximum is {max})")]
+    TooManySheetSections {
+        sheet_id: String,
+        count: usize,
+        max: usize,
+    },
+    #[error("problem sheet {sheet_id:?} has {count} items (maximum is {max})")]
+    TooManySheetItems {
+        sheet_id: String,
+        count: usize,
+        max: usize,
+    },
+    #[error("problem sheet {sheet_id:?} section {section_id:?} item #{index}: {message}")]
+    InvalidSheetItem {
+        sheet_id: String,
+        section_id: String,
+        index: usize,
+        message: String,
+    },
+    #[error(
+        "problem sheet {sheet_id:?} has invalid URL {url:?} (only http:// and https:// are allowed)"
+    )]
+    InvalidSheetUrl { sheet_id: String, url: String },
+}
+
+// ---- Problem Sheet Schema (Phase 8C §2) ------------------------------------------------
+
+/// Where a problem sheet was loaded from (3-tier priority: Builtin < Plugin < Workspace).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SheetSourceKind {
+    #[default]
+    Builtin,
+    Plugin,
+    Workspace,
+}
+
+/// Optional attribution and license metadata for a problem sheet (Phase 8C §2.2, §4.1).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SheetAttribution {
+    pub author: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub homepage_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<LocalizedText>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// One problem entry inside a problem sheet section (Phase 8C §2.2).
+///
+/// Must specify at least `(platform + problem_key)` or `problem_id`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProblemSheetItemDef {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<i64>,
+    #[serde(default = "default_true")]
+    pub required: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<LocalizedText>,
+}
+
+/// One topical section inside a problem sheet (Phase 8C §2.2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProblemSheetSectionDef {
+    pub id: String,
+    pub name: LocalizedText,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<LocalizedText>,
+    /// Skill tree node IDs bound to this section (primary binding direction).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skill_nodes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<ProblemSheetItemDef>,
+}
+
+/// Complete declarative problem sheet definition (built-in, plugin, or workspace).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProblemSheetDef {
+    pub id: String,
+    pub name: LocalizedText,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attribution: Option<SheetAttribution>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<ProblemSheetSectionDef>,
+}
+
+/// Dominant source of a skill node's 0–100 proficiency score (Phase 8C §3.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProficiencySource {
+    #[default]
+    None,
+    Sheet,
+    Tags,
+    Snippet,
+}
+
+/// Returns `true` if `id` matches `^[a-z0-9][a-z0-9:_-]{0,63}$` (Phase 8C §2.3).
+pub fn is_valid_sheet_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    if bytes.is_empty() || bytes.len() > 64 {
+        return false;
+    }
+    let first = bytes[0];
+    if !(first.is_ascii_lowercase() || first.is_ascii_digit()) {
+        return false;
+    }
+    bytes
+        .iter()
+        .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b':' | b'_' | b'-'))
+}
+
+/// Returns `true` if `url` uses an allowed `http://` or `https://` scheme.
+pub fn is_valid_http_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    trimmed.starts_with("http://") || trimmed.starts_with("https://")
+}
+
+/// A non-fatal problem found while validating a problem sheet (shown by `xcpc plugin check`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProblemSheetWarning {
+    /// Stable machine code: `UNKNOWN_SKILL_NODE` or `TITLE_REPEATS_KEY`.
+    pub code: &'static str,
+    pub message: String,
+}
+
+/// Validates a [`ProblemSheetDef`] against Phase 8C §2.3 constraints.
+///
+/// When `tree` is `Some`, also checks `skill_nodes` references and returns warning strings
+/// for any unknown node IDs (tolerated so switching presets never breaks sheet loading).
+pub fn validate_problem_sheet(
+    sheet: &ProblemSheetDef,
+    tree: Option<&SkillTreeDef>,
+) -> Result<Vec<ProblemSheetWarning>, ProgressionValidationError> {
+    if !is_valid_sheet_id(&sheet.id) {
+        return Err(ProgressionValidationError::InvalidSheetId {
+            id: sheet.id.clone(),
+        });
+    }
+    if sheet.sections.len() > MAX_SHEET_SECTIONS {
+        return Err(ProgressionValidationError::TooManySheetSections {
+            sheet_id: sheet.id.clone(),
+            count: sheet.sections.len(),
+            max: MAX_SHEET_SECTIONS,
+        });
+    }
+    if let Some(ref attr) = sheet.attribution {
+        if let Some(ref u) = attr.source_url
+            && !u.trim().is_empty()
+            && !is_valid_http_url(u)
+        {
+            return Err(ProgressionValidationError::InvalidSheetUrl {
+                sheet_id: sheet.id.clone(),
+                url: u.clone(),
+            });
+        }
+        if let Some(ref u) = attr.homepage_url
+            && !u.trim().is_empty()
+            && !is_valid_http_url(u)
+        {
+            return Err(ProgressionValidationError::InvalidSheetUrl {
+                sheet_id: sheet.id.clone(),
+                url: u.clone(),
+            });
+        }
+    }
+
+    let valid_nodes: Option<HashSet<&str>> =
+        tree.map(|t| t.nodes.iter().map(|n| n.id.as_str()).collect());
+    let mut warnings = Vec::new();
+    let mut section_ids = HashSet::with_capacity(sheet.sections.len());
+    let mut total_items = 0usize;
+
+    for sec in &sheet.sections {
+        if sec.id.trim().is_empty() {
+            return Err(ProgressionValidationError::EmptyId {
+                kind: "sheet section",
+            });
+        }
+        if !section_ids.insert(sec.id.as_str()) {
+            return Err(ProgressionValidationError::DuplicateId {
+                kind: "sheet section",
+                id: sec.id.clone(),
+            });
+        }
+        if let Some(ref known) = valid_nodes {
+            for nid in &sec.skill_nodes {
+                if !known.contains(nid.as_str()) {
+                    warnings.push(ProblemSheetWarning {
+                        code: "UNKNOWN_SKILL_NODE",
+                        message: format!(
+                            "sheet {:?} section {:?} references unknown skill node {:?}",
+                            sheet.id, sec.id, nid
+                        ),
+                    });
+                }
+            }
+        }
+        total_items += sec.items.len();
+        if total_items > MAX_SHEET_ITEMS {
+            return Err(ProgressionValidationError::TooManySheetItems {
+                sheet_id: sheet.id.clone(),
+                count: total_items,
+                max: MAX_SHEET_ITEMS,
+            });
+        }
+        for (idx, item) in sec.items.iter().enumerate() {
+            let has_external = item
+                .platform
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+                && item
+                    .problem_key
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty());
+            let has_local = item
+                .problem_id
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty());
+            if !has_external && !has_local {
+                return Err(ProgressionValidationError::InvalidSheetItem {
+                    sheet_id: sheet.id.clone(),
+                    section_id: sec.id.clone(),
+                    index: idx,
+                    message: "item must specify either (platform + problem_key) or problem_id"
+                        .to_owned(),
+                });
+            }
+            if let Some(ref u) = item.url
+                && !u.trim().is_empty()
+                && !is_valid_http_url(u)
+            {
+                return Err(ProgressionValidationError::InvalidSheetUrl {
+                    sheet_id: sheet.id.clone(),
+                    url: u.clone(),
+                });
+            }
+            // The UI already shows `problem_key` next to the title; a duplicated prefix
+            // renders as `P1000  P1000 Title`.
+            if let (Some(key), Some(title)) = (item.problem_key.as_deref(), item.title.as_deref()) {
+                let key = key.trim();
+                if !key.is_empty() && title.trim_start().starts_with(key) {
+                    warnings.push(ProblemSheetWarning {
+                        code: "TITLE_REPEATS_KEY",
+                        message: format!(
+                            "sheet {:?} section {:?} item {idx}: title {:?} repeats problem_key {:?}; keep only the problem name",
+                            sheet.id, sec.id, title, key
+                        ),
+                    });
+                }
+            }
+        }
+    }
+
+    Ok(warnings)
 }
 
 // ---- Skill Tree Schema -----------------------------------------------------------------
 
-/// Optional per-node mastery threshold overrides (Spec §3.3).
+/// Optional per-node proficiency threshold overrides (Phase 8C §3.3, 0–100 scale).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NodeMasteryThresholds {
+    /// Minimum proficiency (1..=100) for [`MasteryLevel::Familiar`] (default: 50).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub proficient_solves: Option<u32>,
+    pub familiar_proficiency: Option<u8>,
+    /// Minimum proficiency (1..=100) for [`MasteryLevel::Proficient`] (default: 85).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub proficient_min_rating: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub proficient_fallback_solves: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mastered_solves: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mastered_min_rating: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mastered_fallback_solves: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mastered_fallback_min_rating: Option<i64>,
+    pub proficient_proficiency: Option<u8>,
 }
 
-/// One algorithm domain in a skill tree (e.g. `basic`, `ds`, `graph`).
+/// One algorithm domain in a skill tree (e.g. `intro`, `basic`, `ds`, `graph`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillDomainDef {
     pub id: String,
@@ -175,13 +461,13 @@ pub struct SkillNodeDef {
     pub id: String,
     pub domain: String,
     pub name: LocalizedText,
-    /// Horizontal depth column (`0..=3` for the 4-layer left-to-right DAG layout).
-    #[serde(default)]
-    pub col: u8,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub prereqs: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// Optional sheet section references (`"<sheet_id>/<section_id>"`) merged bidirectionally with `section.skill_nodes`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sheet_sections: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thresholds: Option<NodeMasteryThresholds>,
 }
@@ -226,7 +512,7 @@ pub enum AchievementMetric {
     EditorialCount,
     VerifiedSnippetCount,
     SkillLitCount,
-    SkillMasteredCount,
+    SkillProficientCount,
     DistinctLanguages,
     DistinctPlatforms,
     MaxDailyAc,
@@ -237,13 +523,16 @@ pub enum AchievementMetric {
     AllDomainsLit,
     LongestCleanAcStreak,
     MaxMonthlyActiveDays,
+    SheetItemsSolved,
+    SheetSectionsCompleted,
+    SheetsCompleted,
     // Event-matching metrics
     OneShotAc,
     ComebackAc,
     PostContestUpsolve,
     LocalHourAc,
     DomainFullyLit,
-    DomainFullyMastered,
+    DomainFullyProficient,
 }
 
 /// Declarative rule evaluated deterministically over full-history training data.
@@ -270,6 +559,10 @@ pub struct AchievementRule {
     pub hour_start: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hour_end: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sheet_id: Option<String>,
+    #[serde(default)]
+    pub include_optional: bool,
 }
 
 impl AchievementRule {
@@ -287,6 +580,8 @@ impl AchievementRule {
             within_days: None,
             hour_start: None,
             hour_end: None,
+            sheet_id: None,
+            include_optional: false,
         }
     }
 }
@@ -329,6 +624,9 @@ pub struct ProgressionConfig {
     /// Base skill tree preset ID (default: `"builtin:xcpc-default"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset: Option<String>,
+    /// Problem sheet IDs hidden and excluded from proficiency/recommendations/achievements.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_sheets: Vec<String>,
     /// Additive tag aliases per node ID.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tag_aliases: BTreeMap<String, Vec<String>>,
@@ -343,14 +641,14 @@ pub struct ProgressionConfig {
     pub achievements: Vec<AchievementDef>,
 }
 
-/// User-selected manual status override for a skill node (Spec §2.2, §3.3).
+/// User-selected manual status override for a skill node (Phase 8C §3.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SkillManualStatus {
     #[default]
     Auto,
     Learning,
-    Mastered,
+    Proficient,
 }
 
 impl SkillManualStatus {
@@ -358,7 +656,7 @@ impl SkillManualStatus {
         match self {
             Self::Auto => "auto",
             Self::Learning => "learning",
-            Self::Mastered => "mastered",
+            Self::Proficient => "proficient",
         }
     }
 }
@@ -376,9 +674,9 @@ impl FromStr for SkillManualStatus {
         match s.trim().to_ascii_lowercase().as_str() {
             "auto" => Ok(Self::Auto),
             "learning" => Ok(Self::Learning),
-            "mastered" => Ok(Self::Mastered),
+            "proficient" => Ok(Self::Proficient),
             other => Err(format!(
-                "invalid skill manual status {other:?}; expected one of: auto, learning, mastered"
+                "invalid skill manual status {other:?}; expected one of: auto, learning, proficient"
             )),
         }
     }
@@ -430,12 +728,12 @@ impl SkillStatesFile {
         let payload = Self { states: cleaned };
         let body = toml::to_string_pretty(&payload)?;
         Ok(format!(
-            "# Manual skill node overrides (learning | mastered). Auto nodes are omitted.\n{body}"
+            "# Manual skill node overrides (learning | proficient). Auto nodes are omitted.\n{body}"
         ))
     }
 }
 
-/// Derived 5-level mastery state of a skill node (Spec §3.3).
+/// Derived 5-level proficiency state of a skill node (Phase 8C §3.1).
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
 )]
@@ -445,8 +743,8 @@ pub enum MasteryLevel {
     Untouched,
     Learning,
     Novice,
+    Familiar,
     Proficient,
-    Mastered,
 }
 
 impl MasteryLevel {
@@ -455,14 +753,14 @@ impl MasteryLevel {
             Self::Untouched => "untouched",
             Self::Learning => "learning",
             Self::Novice => "novice",
+            Self::Familiar => "familiar",
             Self::Proficient => "proficient",
-            Self::Mastered => "mastered",
         }
     }
 
-    /// Returns `true` for `novice`, `proficient`, or `mastered` (counts as "lit").
+    /// Returns `true` for `novice`, `familiar`, or `proficient` (counts as "lit").
     pub fn is_lit(self) -> bool {
-        matches!(self, Self::Novice | Self::Proficient | Self::Mastered)
+        matches!(self, Self::Novice | Self::Familiar | Self::Proficient)
     }
 }
 
@@ -819,9 +1117,11 @@ pub fn validate_progression_config(
     Ok(())
 }
 
-// ---- Built-in Default Tree & Achievements ----------------------------------------------
+// ---- Built-in Default Sheet, Tree & Achievements ---------------------------------------
 
-pub use crate::progression_builtin::{builtin_default_achievements, builtin_default_skill_tree};
+pub use crate::progression_builtin::{
+    builtin_default_achievements, builtin_default_skill_tree, builtin_sfoi_luogu_sheet,
+};
 
 #[cfg(test)]
 mod tests {
@@ -835,53 +1135,94 @@ mod tests {
         }
     }
 
-    fn test_node(id: &str, domain: &str, col: u8, prereqs: &[&str]) -> SkillNodeDef {
+    fn test_node(id: &str, domain: &str, prereqs: &[&str]) -> SkillNodeDef {
         SkillNodeDef {
             id: id.to_owned(),
             domain: domain.to_owned(),
             name: LocalizedText::from(id),
-            col,
             prereqs: prereqs.iter().map(|s| (*s).to_owned()).collect(),
             tags: Vec::new(),
+            sheet_sections: Vec::new(),
             thresholds: None,
         }
     }
 
     #[test]
-    fn builtin_default_tree_has_9_domains_109_nodes_and_is_acyclic() {
+    fn builtin_default_tree_has_10_domains_110_nodes_and_is_acyclic() {
         let tree = builtin_default_skill_tree();
         assert_eq!(tree.id, BUILTIN_DEFAULT_PRESET_ID);
-        assert_eq!(tree.domains.len(), 9);
-        assert_eq!(tree.nodes.len(), 109);
+        assert_eq!(tree.domains.len(), 10);
+        assert_eq!(tree.nodes.len(), 110);
 
         let domain_counts: BTreeMap<&str, usize> =
             tree.nodes.iter().fold(BTreeMap::new(), |mut acc, n| {
                 *acc.entry(n.domain.as_str()).or_default() += 1;
                 acc
             });
-        assert_eq!(domain_counts["intro"], 6);
-        assert_eq!(domain_counts["basic"], 14);
+        assert_eq!(domain_counts["intro"], 5);
+        assert_eq!(domain_counts["basic"], 8);
+        assert_eq!(domain_counts["search"], 8);
+        assert_eq!(domain_counts["dp"], 12);
+        assert_eq!(domain_counts["string"], 8);
+        assert_eq!(domain_counts["math"], 22);
         assert_eq!(domain_counts["ds"], 18);
-        assert_eq!(domain_counts["graph"], 13);
-        assert_eq!(domain_counts["tree"], 9);
-        assert_eq!(domain_counts["dp"], 15);
-        assert_eq!(domain_counts["math"], 18);
-        assert_eq!(domain_counts["string"], 9);
-        assert_eq!(domain_counts["geo"], 7);
+        assert_eq!(domain_counts["graph"], 18);
+        assert_eq!(domain_counts["geo"], 3);
+        assert_eq!(domain_counts["misc"], 8);
 
         let topo = validate_skill_tree(&tree).expect("builtin tree must be valid DAG");
-        assert_eq!(topo.len(), 109);
+        assert_eq!(topo.len(), 110);
+    }
+
+    #[test]
+    fn builtin_sfoi_sheet_is_valid_and_binds_1_to_1_with_default_tree() {
+        let tree = builtin_default_skill_tree();
+        let sheet = builtin_sfoi_luogu_sheet();
+        assert_eq!(sheet.id, BUILTIN_SFOI_SHEET_ID);
+        assert_eq!(sheet.sections.len(), 110);
+        let total_items: usize = sheet.sections.iter().map(|s| s.items.len()).sum();
+        assert!(
+            total_items >= 725,
+            "expected >= 725 items, got {total_items}"
+        );
+
+        let attr = sheet
+            .attribution
+            .as_ref()
+            .expect("SFOI sheet must carry attribution");
+        assert_eq!(attr.author, "StudyingFather");
+        assert_eq!(attr.license.as_deref(), Some("CC BY-SA 4.0 + SATA"));
+
+        let warnings =
+            validate_problem_sheet(&sheet, Some(&tree)).expect("SFOI sheet must pass validation");
+        assert!(
+            warnings.is_empty(),
+            "SFOI sheet should have 0 unknown skill_nodes warnings, got: {warnings:?}"
+        );
+
+        let tree_node_ids: HashSet<&str> = tree.nodes.iter().map(|n| n.id.as_str()).collect();
+        let mut bound_node_ids = HashSet::new();
+        for sec in &sheet.sections {
+            assert!(
+                !sec.items.is_empty(),
+                "section {} must not be empty",
+                sec.id
+            );
+            assert_eq!(sec.skill_nodes.len(), 1);
+            assert!(bound_node_ids.insert(sec.skill_nodes[0].as_str()));
+        }
+        assert_eq!(bound_node_ids, tree_node_ids);
     }
 
     #[test]
     fn cf_coarse_tags_do_not_pollute_fine_child_nodes() {
         let tree = builtin_default_skill_tree();
         let expected_backbone: &[(&str, &str)] = &[
-            ("implementation", "syntax-sim"),
-            ("sortings", "sort-enum"),
-            ("brute force", "sort-enum"),
+            ("implementation", "simulation"),
+            ("sortings", "sorting"),
+            ("brute force", "dfs"),
             ("bitmasks", "bit-ops"),
-            ("two pointers", "twoptr"),
+            ("two pointers", "prefix-diff"),
             ("binary search", "bsearch"),
             ("greedy", "greedy"),
             ("constructive algorithms", "constructive"),
@@ -889,26 +1230,26 @@ mod tests {
             ("meet-in-the-middle", "mitm"),
             ("dsu", "dsu"),
             ("data structures", "segtree"),
-            ("graphs", "graph-topo"),
-            ("dfs and similar", "graph-topo"),
+            ("graphs", "graph-basic"),
+            ("dfs and similar", "dfs"),
             ("shortest paths", "sp"),
             ("graph matchings", "bipartite"),
             ("2-sat", "2sat"),
             ("flows", "flow"),
-            ("trees", "tree-basic"),
+            ("trees", "binary-tree"),
             ("dp", "dp-linear"),
             ("math", "gcd"),
-            ("number theory", "sieve"),
+            ("number theory", "primes"),
             ("combinatorics", "comb"),
             ("probabilities", "prob-ev"),
             ("games", "game"),
             ("matrices", "mat"),
-            ("chinese remainder theorem", "bsgs-crt"),
+            ("chinese remainder theorem", "crt"),
             ("fft", "ntt"),
             ("hashing", "hash"),
             ("strings", "kmp"),
             ("string suffix structures", "sa"),
-            ("geometry", "vec"),
+            ("geometry", "convex"),
         ];
 
         for &(coarse_tag, expected_node) in expected_backbone {
@@ -926,28 +1267,27 @@ mod tests {
             );
         }
 
-        // Verify split nodes do not share tags (e.g. manacher must not have pam).
         let manacher = tree.nodes.iter().find(|n| n.id == "manacher").unwrap();
         assert!(!manacher.tags.iter().any(|t| t == "pam"));
     }
 
     #[test]
-    fn builtin_40_achievements_are_valid() {
+    fn builtin_43_achievements_are_valid() {
         let achievements = builtin_default_achievements();
-        assert_eq!(achievements.len(), 40);
+        assert_eq!(achievements.len(), 43);
         assert_eq!(
             achievements
                 .iter()
                 .filter(|a| a.kind == AchievementKind::Tiered)
                 .count(),
-            18
+            20
         );
         assert_eq!(
             achievements
                 .iter()
                 .filter(|a| a.kind == AchievementKind::Highlight)
                 .count(),
-            14
+            15
         );
         assert_eq!(
             achievements
@@ -960,15 +1300,72 @@ mod tests {
     }
 
     #[test]
+    fn problem_sheet_validation_rejects_bad_ids_items_and_urls() {
+        let mut sheet = ProblemSheetDef {
+            id: "Bad/Id".to_owned(),
+            name: LocalizedText::from("Test"),
+            description: None,
+            attribution: None,
+            sections: vec![],
+        };
+        assert!(matches!(
+            validate_problem_sheet(&sheet, None),
+            Err(ProgressionValidationError::InvalidSheetId { .. })
+        ));
+
+        sheet.id = "my-sheet".to_owned();
+        sheet.sections.push(ProblemSheetSectionDef {
+            id: "s1".to_owned(),
+            name: LocalizedText::from("S1"),
+            description: None,
+            skill_nodes: vec!["nonexistent-node".to_owned()],
+            items: vec![ProblemSheetItemDef {
+                platform: None,
+                problem_key: None,
+                problem_id: None,
+                title: Some("No id".to_owned()),
+                url: None,
+                rating: None,
+                required: true,
+                note: None,
+            }],
+        });
+        assert!(matches!(
+            validate_problem_sheet(&sheet, None),
+            Err(ProgressionValidationError::InvalidSheetItem { .. })
+        ));
+
+        sheet.sections[0].items[0].problem_id = Some("two-sum".to_owned());
+        sheet.sections[0].items[0].url = Some("javascript:alert(1)".to_owned());
+        assert!(matches!(
+            validate_problem_sheet(&sheet, None),
+            Err(ProgressionValidationError::InvalidSheetUrl { .. })
+        ));
+
+        sheet.sections[0].items[0].url = Some("https://example.com/p/1".to_owned());
+        let tree = builtin_default_skill_tree();
+        let warnings = validate_problem_sheet(&sheet, Some(&tree)).unwrap();
+        assert_eq!(warnings.len(), 1);
+
+        let item = &mut sheet.sections[0].items[0];
+        item.problem_id = None;
+        item.platform = Some("luogu".to_owned());
+        item.problem_key = Some("P1000".to_owned());
+        item.title = Some("P1000 超级玛丽游戏".to_owned());
+        let warnings = validate_problem_sheet(&sheet, None).unwrap();
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].code, "TITLE_REPEATS_KEY");
+        sheet.sections[0].items[0].title = Some("超级玛丽游戏".to_owned());
+        assert!(validate_problem_sheet(&sheet, None).unwrap().is_empty());
+    }
+
+    #[test]
     fn dag_cycle_detection_rejects_cycles_and_self_loops() {
         let mut tree = SkillTreeDef {
             id: "cyclic".to_owned(),
             name: LocalizedText::from("Cyclic"),
             domains: vec![test_domain("d", "D", 0)],
-            nodes: vec![
-                test_node("a", "d", 0, &["b"]),
-                test_node("b", "d", 1, &["a"]),
-            ],
+            nodes: vec![test_node("a", "d", &["b"]), test_node("b", "d", &["a"])],
             tag_aliases: BTreeMap::new(),
         };
         let err = validate_skill_tree(&tree).unwrap_err();
@@ -977,7 +1374,7 @@ mod tests {
             ProgressionValidationError::CycleDetected { .. }
         ));
 
-        tree.nodes = vec![test_node("a", "d", 0, &["a"])];
+        tree.nodes = vec![test_node("a", "d", &["a"])];
         let err = validate_skill_tree(&tree).unwrap_err();
         assert!(matches!(err, ProgressionValidationError::SelfPrereq { .. }));
     }
@@ -999,17 +1396,17 @@ mod tests {
     #[test]
     fn skill_states_toml_roundtrip_omits_auto() {
         let mut states = SkillStatesFile::default();
-        states.set("dsu-rb", SkillManualStatus::Mastered);
+        states.set("dsu", SkillManualStatus::Proficient);
         states.set("bbst", SkillManualStatus::Learning);
         states.set("greedy", SkillManualStatus::Auto);
 
         let toml_str = states.to_toml_string().unwrap();
         assert!(!toml_str.contains("greedy"));
-        assert!(toml_str.contains("dsu-rb = \"mastered\""));
+        assert!(toml_str.contains("dsu = \"proficient\""));
         assert!(toml_str.contains("bbst = \"learning\""));
 
         let parsed = SkillStatesFile::from_toml_str(&toml_str).unwrap();
-        assert_eq!(parsed.get("dsu-rb"), SkillManualStatus::Mastered);
+        assert_eq!(parsed.get("dsu"), SkillManualStatus::Proficient);
         assert_eq!(parsed.get("bbst"), SkillManualStatus::Learning);
         assert_eq!(parsed.get("greedy"), SkillManualStatus::Auto);
     }

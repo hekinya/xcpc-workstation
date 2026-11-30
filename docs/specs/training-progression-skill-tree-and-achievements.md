@@ -1,6 +1,7 @@
 # Spec：个人训练成长体系——算法技能树与里程碑成就
 
 > 状态：已确认并正式排期（**Phase 8**，目标 `v0.8.0`，按 `8A → 8B → 8C` 推进，在 `v0.7.1` 闭环后启动；2026-11-29 `/grill-me` 确认）
+> 后续演进：Phase 8C 题单体系、统一 0–100 熟练度模型（移除「精通」改称「熟练」）、题目级下一步推荐及基于 StudyingFather 洛谷综合题单重构的默认技能树见 [phase-8c-problem-sheets-and-proficiency.md](./phase-8c-problem-sheets-and-proficiency.md)（2026-11-30 `/grill-me` 确认）。
 > 关联文档：[product.md](../product.md)、[architecture.md](../architecture.md)、[design-system.md](../design-system.md)、[phase-4-training-and-ecosystem.md](./phase-4-training-and-ecosystem.md)、[phase-5-living-trd.md](./phase-5-living-trd.md)、[plugin-api-v2-templates-and-capabilities.md](./plugin-api-v2-templates-and-capabilities.md)
 
 ---
@@ -92,6 +93,8 @@ CREATE TABLE IF NOT EXISTS training_achievement_seen (
 ### 3.1 内置默认图谱（`builtin:xcpc-default`，9 大领域共 109 节点）
 
 > 已于 `v0.8.0` 扩展并落地于 `crates/xcpc-domain/src/progression_builtin.rs`：共 9 大领域（`intro` 6、`basic` 14、`ds` 18、`graph` 13、`tree` 9、`dp` 15、`math` 18、`string` 9、`geo` 7 = **109 节点**），采用三档节点熟练度阈值（T1 入门：熟练 `2@1100 / 3`、精通 `4@1400 / 6@1200`；T2 默认：熟练 `3@1600 / 5`、精通 `6@1900 / 10@1600`；T3 进阶：熟练 `2@1900 / 3`、精通 `4@2200 / 5@2000`），并维持全部 32 个 Codeforces 粗标签严格隔离。下方保留原 64 节点初版基线清单供追溯。
+
+> 2026-11-30：`col` 字段已删除，画布按前置关系自动分层（[phase-8d](./phase-8d-progression-ui-polish.md) §3.1）；下表 `col` 列仅作初版追溯。
 
 默认图谱面向 XCPC 竞赛体系，按 **7 个大领域 × 自左向右 4 层深度（`col = 0..3`，基础 → 进阶 → 高阶）** 组织，每域 5–12 个节点，确保单域在一屏横向 DAG 画布内清晰可读：
 
@@ -268,7 +271,6 @@ dp-cht = ["李超线段树", "slope-trick"]
 id = "matroid-intersection"
 domain = "graph"
 name = "拟阵交"
-col = 3
 prereqs = ["flow"]
 tags = ["matroid", "matroid-intersection", "拟阵交"]
 
@@ -295,6 +297,8 @@ min_rating = 2100
 ---
 
 ## 6. 桌面端视觉与交互规格
+
+> 2026-11-30 修订：本节的总览摘要条、技能树三栏、节点卡、图例、检查器、铜阶配色与提醒圆点已由 [phase-8d-progression-ui-polish.md](./phase-8d-progression-ui-polish.md) 收敛修订，冲突处以 8D 为准。
 
 本节规格已通过交互原型验证定稿，严格遵守 `docs/design-system.md` 的 Token 体系（浅/深双主题一致、不写字面量色值、数字一律 `tabular-nums`、文案克制零技术名词）。
 

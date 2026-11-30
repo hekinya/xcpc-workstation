@@ -85,7 +85,7 @@ All security boundaries are enforced inside the Rust Core rather than relying on
 
 ## Complete MCP Tool Reference (43 Tools)
 
-The tables below list all 43 tools exposed by `xcpc mcp`, grouped by functional domain. The **Read-Only** column reflects each tool's `readOnlyHint` annotation and `--read-only` policy.
+The tables below list all 46 tools exposed by `xcpc mcp`, grouped by functional domain. The **Read-Only** column reflects each tool's `readOnlyHint` annotation and `--read-only` policy.
 
 ### 1. Typesetting, Preview & Templates (6 Tools)
 
@@ -135,7 +135,7 @@ The tables below list all 43 tools exposed by `xcpc mcp`, grouped by functional 
 | `import_polygon` | No | Import a Polygon problem or contest `.zip` archive (`zip_path`, optional `id`, `group`, `no_auto_group`) |
 | `export_oj_package` | No | Export a minimal DOMjudge / Hydro `.zip` package (`format: "domjudge" \| "hydro"`, `target: "problem" \| "contest" \| "problems"`, `id`/`ids`, optional `output`, `force`) |
 
-### 5. Training Dashboard & Personal Records (7 Tools)
+### 5. Training Dashboard & Personal Records (10 Tools)
 
 | Tool Name | Read-Only | Description & Core Parameters |
 | :--- | :---: | :--- |
@@ -144,8 +144,11 @@ The tables below list all 43 tools exposed by `xcpc mcp`, grouped by functional 
 | `ingest_problem` | No | Add an external OJ problem to the workspace library by URL or `(platform, problem_key)`, deduplicating automatically and filling metadata (optional `id`, `title`, `tags`, `rating`, `initial_status`) |
 | `log_training_record` | No | Append a manual training entry (linked to a workspace problem or standalone external/offline record; optional `create_in_library: true`) |
 | `list_training_editorials` | Yes | Search workspace problems that contain a non-empty `editorial.md` along with excerpts (optional `search`, `tag`, `min_rating`, `max_rating`) |
-| `get_training_progression` | Yes | Read full-history algorithm skill tree mastery, active learning nodes, recommended next steps, and milestone achievement progress (optional `preset`) |
-| `set_skill_status` | No | Atomically set or clear a skill tree node's manual status in `training/skill-states.toml` (`node_id`, `status: "auto" \| "learning" \| "mastered"`) |
+| `get_training_progression` | Yes | Read full-history algorithm skill tree 0–100 proficiency, active problem sheets, concrete recommended problems (`recommended_problems`), and milestone achievement progress (optional `preset`) |
+| `set_skill_status` | No | Atomically set or clear a skill tree node's manual status in `training/skill-states.toml` (`node_id`, `status: "auto" \| "learning" \| "proficient"`) |
+| `list_problem_sheets` | Yes | List all active problem sheets (built-in, plugin, and workspace) with completion progress and attribution summaries |
+| `get_problem_sheet` | Yes | Read full sections, per-problem AC statuses, and attribution/license metadata for one active problem sheet (`sheet_id`) |
+| `upsert_problem_sheet` | No | Validate and atomically write a workspace problem sheet to `training/sheets/<id>.toml` (`id`, `name`, optional `description`, `attribution`, `sections`); blocked under `--read-only` |
 
 ### 6. Algorithm Snippets & Team Reference Document (TRD) (8 Tools)
 

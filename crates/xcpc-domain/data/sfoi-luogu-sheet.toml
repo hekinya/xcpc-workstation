@@ -1,0 +1,5766 @@
+# =============================================================================
+# Built-in Problem Sheet: SFOI Luogu Comprehensive Problem List (v2.0)
+#
+# Adapted from StudyingFather's Luogu Comprehensive Problem List:
+#   Author:   StudyingFather (https://studyingfather.com/archives/841)
+#   Upstream: https://github.com/SFOI-Team/luogu-problem-list
+#   License:  CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+#             + The Star And Thank Author License (SATA)
+#               (https://github.com/zTrix/sata-license)
+#
+# This derivative data file is shared under the same CC BY-SA 4.0 + SATA
+# license, separate from the Apache-2.0 source code of XCPC Workstation.
+# =============================================================================
+
+id = "builtin:sfoi-luogu"
+name = { zh = "洛谷综合题单（SFOI）", en = "Luogu Comprehensive Problem List (SFOI)" }
+description = { zh = "改编自 StudyingFather 维护的洛谷综合题单，覆盖入门、基础算法、搜索、动态规划、字符串、数学、数据结构、图论、计算几何与杂项共 110 个专题。", en = "Adapted from StudyingFather's Luogu Comprehensive Problem List across 110 topics from fundamentals to advanced algorithms." }
+
+[attribution]
+author = "StudyingFather"
+license = "CC BY-SA 4.0 + SATA"
+source_url = "https://github.com/SFOI-Team/luogu-problem-list"
+homepage_url = "https://studyingfather.com/archives/841"
+notice = { zh = "本题单改编自 StudyingFather 维护的洛谷综合题单，遵循 CC BY-SA 4.0 及 SATA 协议共享。", en = "Adapted from StudyingFather's Luogu Problem List under CC BY-SA 4.0 & SATA." }
+
+[[sections]]
+id = "intro-warmup"
+name = { zh = "试机题", en = "Warm-up Problems" }
+description = "三道试机题目。"
+skill_nodes = ["intro-warmup"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1000"
+  title = "超级玛丽游戏"
+  url = "https://www.luogu.com.cn/problem/P1000"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1001"
+  title = "A+B Problem"
+  url = "https://www.luogu.com.cn/problem/P1001"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1008"
+  title = "三连击"
+  url = "https://www.luogu.com.cn/problem/P1008"
+  required = true
+
+[[sections]]
+id = "intro-basics"
+name = { zh = "从零开始", en = "Getting Started" }
+description = "语言基础题。"
+skill_nodes = ["intro-basics"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1421"
+  title = "小玉买文具"
+  url = "https://www.luogu.com.cn/problem/P1421"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1909"
+  title = "买铅笔"
+  url = "https://www.luogu.com.cn/problem/P1909"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1089"
+  title = "津津的储蓄计划"
+  url = "https://www.luogu.com.cn/problem/P1089"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1085"
+  title = "不高兴的津津"
+  url = "https://www.luogu.com.cn/problem/P1085"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1035"
+  title = "级数求和"
+  url = "https://www.luogu.com.cn/problem/P1035"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1980"
+  title = "计数问题"
+  url = "https://www.luogu.com.cn/problem/P1980"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1014"
+  title = "Cantor表"
+  url = "https://www.luogu.com.cn/problem/P1014"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1307"
+  title = "数字反转"
+  url = "https://www.luogu.com.cn/problem/P1307"
+  required = true
+
+[[sections]]
+id = "intro-arrays"
+name = { zh = "数组基础", en = "Array Basics" }
+description = "数组可以用于存储大量的信息。"
+skill_nodes = ["intro-arrays"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1046"
+  title = "陶陶摘苹果"
+  url = "https://www.luogu.com.cn/problem/P1046"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1047"
+  title = "校门外的树"
+  url = "https://www.luogu.com.cn/problem/P1047"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1427"
+  title = "小鱼的数字游戏"
+  url = "https://www.luogu.com.cn/problem/P1427"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2141"
+  title = "珠心算测验"
+  url = "https://www.luogu.com.cn/problem/P2141"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5594"
+  title = "【XR-4】模拟赛"
+  url = "https://www.luogu.com.cn/problem/P5594"
+  required = true
+
+[[sections]]
+id = "intro-strings"
+name = { zh = "字符串基础", en = "Basic Strings" }
+description = "字符串是特殊的数组，但它也有很多自身的特点。"
+skill_nodes = ["intro-strings"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5015"
+  title = "标题统计"
+  url = "https://www.luogu.com.cn/problem/P5015"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1055"
+  title = "ISBN号码"
+  url = "https://www.luogu.com.cn/problem/P1055"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1308"
+  title = "统计单词数"
+  url = "https://www.luogu.com.cn/problem/P1308"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2010"
+  title = "回文日期"
+  url = "https://www.luogu.com.cn/problem/P2010"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1012"
+  title = "拼数"
+  url = "https://www.luogu.com.cn/problem/P1012"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5587"
+  title = "打字练习"
+  url = "https://www.luogu.com.cn/problem/P5587"
+  required = true
+
+[[sections]]
+id = "intro-recursion"
+name = { zh = "函数、递归及递推", en = "Functions, Recursion & Recurrence" }
+description = "这是初学者最难理解的部分，建议画出递归图来理解递归的过程。"
+skill_nodes = ["intro-recursion"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1028"
+  title = "数的计算"
+  url = "https://www.luogu.com.cn/problem/P1028"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1036"
+  title = "选数"
+  url = "https://www.luogu.com.cn/problem/P1036"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1464"
+  title = "Function"
+  url = "https://www.luogu.com.cn/problem/P1464"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5534"
+  title = "【XR-3】等差数列"
+  url = "https://www.luogu.com.cn/problem/P5534"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1192"
+  title = "台阶问题"
+  url = "https://www.luogu.com.cn/problem/P1192"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1025"
+  title = "数的划分"
+  url = "https://www.luogu.com.cn/problem/P1025"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4994"
+  title = "终于结束的起点"
+  url = "https://www.luogu.com.cn/problem/P4994"
+  required = true
+
+[[sections]]
+id = "simulation"
+name = { zh = "模拟", en = "Simulation" }
+description = "模拟，顾名思义就是题目要求你做什么你就做什么，这样的题目很考验选手的代码组织能力。 这里不仅仅有非常基础的模拟，也有一些非常复杂的题目。"
+skill_nodes = ["simulation"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1003"
+  title = "铺地毯"
+  url = "https://www.luogu.com.cn/problem/P1003"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1067"
+  title = "多项式输出"
+  url = "https://www.luogu.com.cn/problem/P1067"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1328"
+  title = "生活大爆炸版石头剪刀布"
+  url = "https://www.luogu.com.cn/problem/P1328"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1563"
+  title = "玩具谜题"
+  url = "https://www.luogu.com.cn/problem/P1563"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1042"
+  title = "乒乓球"
+  url = "https://www.luogu.com.cn/problem/P1042"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1179"
+  title = "数字统计"
+  url = "https://www.luogu.com.cn/problem/P1179"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2615"
+  title = "神奇的幻方"
+  url = "https://www.luogu.com.cn/problem/P2615"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3952"
+  title = "时间复杂度"
+  url = "https://www.luogu.com.cn/problem/P3952"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2482"
+  title = "[SDOI2010]猪国杀"
+  url = "https://www.luogu.com.cn/problem/P2482"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5380"
+  title = "[THUPC2019]鸭棋"
+  url = "https://www.luogu.com.cn/problem/P5380"
+  required = true
+
+[[sections]]
+id = "sorting"
+name = { zh = "排序算法", en = "Sorting Algorithms" }
+description = "通过排序，我们可以将数据有序化，这让我们对数据的处理方便了很多。"
+skill_nodes = ["sorting"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1177"
+  title = "【模板】快速排序"
+  url = "https://www.luogu.com.cn/problem/P1177"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1059"
+  title = "明明的随机数"
+  url = "https://www.luogu.com.cn/problem/P1059"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1068"
+  title = "分数线划定"
+  url = "https://www.luogu.com.cn/problem/P1068"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1051"
+  title = "谁拿了最多奖学金"
+  url = "https://www.luogu.com.cn/problem/P1051"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1309"
+  title = "瑞士轮"
+  url = "https://www.luogu.com.cn/problem/P1309"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1908"
+  title = "逆序对"
+  url = "https://www.luogu.com.cn/problem/P1908"
+  required = true
+
+[[sections]]
+id = "bsearch"
+name = { zh = "二分答案", en = "Binary Search" }
+description = "对一个满足单调性质的问题，我们可以采用二分答案的方法来解决。"
+skill_nodes = ["bsearch"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1024"
+  title = "一元三次方程求解"
+  url = "https://www.luogu.com.cn/problem/P1024"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2678"
+  title = "跳石头"
+  url = "https://www.luogu.com.cn/problem/P2678"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1824"
+  title = "进击的奶牛"
+  url = "https://www.luogu.com.cn/problem/P1824"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1902"
+  title = "刺杀大使"
+  url = "https://www.luogu.com.cn/problem/P1902"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1314"
+  title = "聪明的质监员"
+  url = "https://www.luogu.com.cn/problem/P1314"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1083"
+  title = "借教室"
+  url = "https://www.luogu.com.cn/problem/P1083"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4343"
+  title = "[SHOI2015]自动刷题机"
+  url = "https://www.luogu.com.cn/problem/P4343"
+  required = true
+
+[[sections]]
+id = "dnc"
+name = { zh = "分治", en = "Divide & Conquer" }
+description = "分治，即分而治之，将大问题分解为小问题，分别求解，最后合并结果。"
+skill_nodes = ["dnc"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1226"
+  title = "【模板】快速幂||取余运算"
+  url = "https://www.luogu.com.cn/problem/P1226"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1010"
+  title = "幂次方"
+  url = "https://www.luogu.com.cn/problem/P1010"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1429"
+  title = "平面最近点对（加强版）"
+  url = "https://www.luogu.com.cn/problem/P1429"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3612"
+  title = "[USACO17JAN]Secret Cow Code"
+  url = "https://www.luogu.com.cn/problem/P3612"
+  required = true
+
+[[sections]]
+id = "greedy"
+name = { zh = "贪心", en = "Greedy Algorithms" }
+description = "贪心，指的是决策时都采取当前最优解的算法。有的时候，这样做确实可以获得最优解。"
+skill_nodes = ["greedy"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1208"
+  title = "[USACO1.3]Mixing Milk"
+  url = "https://www.luogu.com.cn/problem/P1208"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4995"
+  title = "跳跳！"
+  url = "https://www.luogu.com.cn/problem/P4995"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1094"
+  title = "纪念品分组"
+  url = "https://www.luogu.com.cn/problem/P1094"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1199"
+  title = "三国游戏"
+  url = "https://www.luogu.com.cn/problem/P1199"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2672"
+  title = "推销员"
+  url = "https://www.luogu.com.cn/problem/P2672"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1080"
+  title = "国王游戏"
+  url = "https://www.luogu.com.cn/problem/P1080"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2123"
+  title = "皇后游戏"
+  url = "https://www.luogu.com.cn/problem/P2123"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5521"
+  title = "[yLOI2019]梅深不见冬"
+  url = "https://www.luogu.com.cn/problem/P5521"
+  required = true
+
+[[sections]]
+id = "constructive"
+name = { zh = "构造", en = "Constructive Algorithms" }
+description = "构造题是一种形式灵活多样的题型。正是因为这个特点，使得构造题没有一种通用的方法。"
+skill_nodes = ["constructive"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3599"
+  title = "Koishi Loves Construction"
+  url = "https://www.luogu.com.cn/problem/P3599"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5441"
+  title = "【XR-2】伤痕"
+  url = "https://www.luogu.com.cn/problem/P5441"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5595"
+  title = "【XR-4】歌唱比赛"
+  url = "https://www.luogu.com.cn/problem/P5595"
+  required = true
+
+[[sections]]
+id = "bigint"
+name = { zh = "高精度", en = "Arbitrary-Precision Arithmetic" }
+description = "在 C++ 中，long long 都无法表示我们需要的整数时怎么办？那就用高精度吧！"
+skill_nodes = ["bigint"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1601"
+  title = "A+B Problem（高精）"
+  url = "https://www.luogu.com.cn/problem/P1601"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2142"
+  title = "高精度减法"
+  url = "https://www.luogu.com.cn/problem/P2142"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1303"
+  title = "A\\*B Problem"
+  url = "https://www.luogu.com.cn/problem/P1303"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1480"
+  title = "A/B Problem"
+  url = "https://www.luogu.com.cn/problem/P1480"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1009"
+  title = "阶乘之和"
+  url = "https://www.luogu.com.cn/problem/P1009"
+  required = true
+
+[[sections]]
+id = "prefix-diff"
+name = { zh = "前缀和与差分", en = "Prefix Sums & Difference" }
+description = "前缀和是一种重要的预处理，能大大降低查询的时间复杂度，而差分则是一种和前缀和相对的策略。"
+skill_nodes = ["prefix-diff"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3131"
+  title = "[USACO16JAN]Subsequences Summing to Sevens"
+  url = "https://www.luogu.com.cn/problem/P3131"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1387"
+  title = "最大正方形"
+  url = "https://www.luogu.com.cn/problem/P1387"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3397"
+  title = "地毯"
+  url = "https://www.luogu.com.cn/problem/P3397"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2280"
+  title = "[HNOI2003]激光炸弹"
+  url = "https://www.luogu.com.cn/problem/P2280"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4552"
+  title = "[Poetize6] IncDec Sequence"
+  url = "https://www.luogu.com.cn/problem/P4552"
+  required = true
+
+[[sections]]
+id = "dfs"
+name = { zh = "深度优先搜索", en = "Depth-First Search (DFS)" }
+description = "深度优先搜索（DFS），即按照深度优先的顺序搜索的算法。 深度优先搜索一般使用栈来实现。"
+skill_nodes = ["dfs"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1219"
+  title = "八皇后"
+  url = "https://www.luogu.com.cn/problem/P1219"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1019"
+  title = "单词接龙"
+  url = "https://www.luogu.com.cn/problem/P1019"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5194"
+  title = "[USACO05DEC]Scales"
+  url = "https://www.luogu.com.cn/problem/P5194"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5440"
+  title = "【XR-2】奇迹"
+  url = "https://www.luogu.com.cn/problem/P5440"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1378"
+  title = "油滴扩展"
+  url = "https://www.luogu.com.cn/problem/P1378"
+  required = true
+
+[[sections]]
+id = "bfs"
+name = { zh = "广度优先搜索", en = "Breadth-First Search (BFS)" }
+description = "广度优先搜索（BFS），即优先扩展浅层节点，逐渐深入的搜索算法。 广度优先搜索一般使用队列来实现。"
+skill_nodes = ["bfs"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1162"
+  title = "填涂颜色"
+  url = "https://www.luogu.com.cn/problem/P1162"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1443"
+  title = "马的遍历"
+  url = "https://www.luogu.com.cn/problem/P1443"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3956"
+  title = "棋盘"
+  url = "https://www.luogu.com.cn/problem/P3956"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1032"
+  title = "字串变换"
+  url = "https://www.luogu.com.cn/problem/P1032"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1126"
+  title = "机器人搬重物"
+  url = "https://www.luogu.com.cn/problem/P1126"
+  required = true
+
+[[sections]]
+id = "memo-search"
+name = { zh = "记忆化搜索", en = "Memoized Search" }
+description = "通过将已经遍历的状态记录下来，从而减少重复的搜索量，这就是记忆化搜索。 动态规划的时候，记忆化搜索也是一种高效简洁的实现方式。"
+skill_nodes = ["memo-search"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1514"
+  title = "引水入城"
+  url = "https://www.luogu.com.cn/problem/P1514"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1535"
+  title = "游荡的奶牛"
+  url = "https://www.luogu.com.cn/problem/P1535"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1434"
+  title = "[SHOI2002]滑雪"
+  url = "https://www.luogu.com.cn/problem/P1434"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3953"
+  title = "逛公园"
+  url = "https://www.luogu.com.cn/problem/P3953"
+  required = true
+
+[[sections]]
+id = "search-pruning"
+name = { zh = "搜索的剪枝", en = "Search Pruning" }
+description = "对于一些不必要搜索的部分，我们可以避免访问这些状态，从而提高搜索效率。"
+skill_nodes = ["search-pruning"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1120"
+  title = "小木棍 ［数据加强版］"
+  url = "https://www.luogu.com.cn/problem/P1120"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1312"
+  title = "Mayan游戏"
+  url = "https://www.luogu.com.cn/problem/P1312"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1074"
+  title = "靶形数独"
+  url = "https://www.luogu.com.cn/problem/P1074"
+  required = true
+
+[[sections]]
+id = "mitm"
+name = { zh = "双向搜索", en = "Meet-in-the-Middle & Bidirectional Search" }
+description = "在搜索时，如果能从初态和终态出发，同时进行搜索，就可以减小搜索树的规模，提高时间效率。"
+skill_nodes = ["mitm"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3067"
+  title = "[USACO12OPEN]Balanced Cow Subsets"
+  url = "https://www.luogu.com.cn/problem/P3067"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4799"
+  title = "[CEOI2015 Day2]世界冰球锦标赛"
+  url = "https://www.luogu.com.cn/problem/P4799"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5195"
+  title = "[USACO05DEC]Knights of Ni"
+  url = "https://www.luogu.com.cn/problem/P5195"
+  required = true
+
+[[sections]]
+id = "astar"
+name = { zh = "A*", en = "A* Search" }
+description = "在 BFS 中，如果能设计一个合理的估价函数，就可以更快扩展到最优解。这就是 A\\*算法。"
+skill_nodes = ["astar"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1379"
+  title = "八数码难题"
+  url = "https://www.luogu.com.cn/problem/P1379"
+  required = true
+
+[[sections]]
+id = "idastar"
+name = { zh = "IDA*", en = "IDA* Search" }
+description = "像 BFS 那样，每次只扩展一层节点，却采用 DFS 方式来遍历搜索树，这就是迭代加深搜索。 再加上一个估价函数来减小搜索量，就是 IDA\\*了。"
+skill_nodes = ["idastar"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2324"
+  title = "[SCOI2005]骑士精神"
+  url = "https://www.luogu.com.cn/problem/P2324"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2534"
+  title = "[AHOI2012]铁盘整理"
+  url = "https://www.luogu.com.cn/problem/P2534"
+  required = true
+
+[[sections]]
+id = "dlx"
+name = { zh = "DLX", en = "Dancing Links (DLX)" }
+description = "算法 X 是通过回溯法求解精确覆盖问题的算法，而删除列这一操作可以使用舞蹈链加速。"
+skill_nodes = ["dlx"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4929"
+  title = "【模板】舞蹈链（DLX）"
+  url = "https://www.luogu.com.cn/problem/P4929"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4205"
+  title = "[NOI2005]智慧珠游戏"
+  url = "https://www.luogu.com.cn/problem/P4205"
+  required = true
+
+[[sections]]
+id = "dp-linear"
+name = { zh = "线性动态规划", en = "Linear DP" }
+description = "线性动态规划，即具有线性阶段划分的动态规划。"
+skill_nodes = ["dp-linear"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1216"
+  title = "数字三角形"
+  url = "https://www.luogu.com.cn/problem/P1216"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1020"
+  title = "导弹拦截"
+  url = "https://www.luogu.com.cn/problem/P1020"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1091"
+  title = "合唱队形"
+  url = "https://www.luogu.com.cn/problem/P1091"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1095"
+  title = "守望者的逃离"
+  url = "https://www.luogu.com.cn/problem/P1095"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1541"
+  title = "乌龟棋"
+  url = "https://www.luogu.com.cn/problem/P1541"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1868"
+  title = "饥饿的奶牛"
+  url = "https://www.luogu.com.cn/problem/P1868"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2679"
+  title = "子串"
+  url = "https://www.luogu.com.cn/problem/P2679"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2501"
+  title = "[HAOI2006]数字序列"
+  url = "https://www.luogu.com.cn/problem/P2501"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3336"
+  title = "[ZJOI2013]话旧"
+  url = "https://www.luogu.com.cn/problem/P3336"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3558"
+  title = "[POI2013]BAJ-Bytecomputer"
+  url = "https://www.luogu.com.cn/problem/P3558"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4158"
+  title = "[SCOI2009]粉刷匠"
+  url = "https://www.luogu.com.cn/problem/P4158"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5301"
+  title = "[GXOI/GZOI2019]宝牌一大堆"
+  url = "https://www.luogu.com.cn/problem/P5301"
+  required = true
+
+[[sections]]
+id = "dp-knapsack"
+name = { zh = "背包动态规划", en = "Knapsack DP" }
+description = "背包动态规划是线性动态规划中特殊的一类，NOIP中考到的次数也不少。"
+skill_nodes = ["dp-knapsack"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1048"
+  title = "采药"
+  url = "https://www.luogu.com.cn/problem/P1048"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1060"
+  title = "开心的金明"
+  url = "https://www.luogu.com.cn/problem/P1060"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1855"
+  title = "榨取kkksc03"
+  url = "https://www.luogu.com.cn/problem/P1855"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5020"
+  title = "货币系统"
+  url = "https://www.luogu.com.cn/problem/P5020"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1757"
+  title = "通天之分组背包"
+  url = "https://www.luogu.com.cn/problem/P1757"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1064"
+  title = "金明的预算方案"
+  url = "https://www.luogu.com.cn/problem/P1064"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2946"
+  title = "[USACO09MAR]Cow Frisbee Team"
+  url = "https://www.luogu.com.cn/problem/P2946"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1156"
+  title = "垃圾陷阱"
+  url = "https://www.luogu.com.cn/problem/P1156"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5322"
+  title = "[BJOI2019]排兵布阵"
+  url = "https://www.luogu.com.cn/problem/P5322"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5289"
+  title = "[十二省联考2019]皮配"
+  url = "https://www.luogu.com.cn/problem/P5289"
+  required = true
+
+[[sections]]
+id = "dp-interval"
+name = { zh = "区间动态规划", en = "Interval DP" }
+description = "区间动态规划一般以区间作为动态规划的阶段。"
+skill_nodes = ["dp-interval"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1880"
+  title = "[NOI1995]石子合并"
+  url = "https://www.luogu.com.cn/problem/P1880"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3146"
+  title = "[USACO16OPEN]248"
+  url = "https://www.luogu.com.cn/problem/P3146"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1063"
+  title = "能量项链"
+  url = "https://www.luogu.com.cn/problem/P1063"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1005"
+  title = "矩阵取数游戏"
+  url = "https://www.luogu.com.cn/problem/P1005"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4170"
+  title = "[CQOI2007]涂色"
+  url = "https://www.luogu.com.cn/problem/P4170"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4302"
+  title = "[SCOI2003]字符串折叠"
+  url = "https://www.luogu.com.cn/problem/P4302"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2466"
+  title = "[SDOI2008]Sue的小球"
+  url = "https://www.luogu.com.cn/problem/P2466"
+  required = true
+
+[[sections]]
+id = "dp-tree"
+name = { zh = "树形动态规划", en = "Tree DP" }
+description = "树形动态规划，即在树上进行的动态规划。 因为树的递归性质，树形动态规划一般都是递归求解的。"
+skill_nodes = ["dp-tree"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1352"
+  title = "没有上司的舞会"
+  url = "https://www.luogu.com.cn/problem/P1352"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1040"
+  title = "加分二叉树"
+  url = "https://www.luogu.com.cn/problem/P1040"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1122"
+  title = "最大子树和"
+  url = "https://www.luogu.com.cn/problem/P1122"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1273"
+  title = "有线电视网"
+  url = "https://www.luogu.com.cn/problem/P1273"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2014"
+  title = "选课"
+  url = "https://www.luogu.com.cn/problem/P2014"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2585"
+  title = "[ZJOI2006]三色二叉树"
+  url = "https://www.luogu.com.cn/problem/P2585"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3047"
+  title = "[USACO12FEB]Nearby Cows"
+  url = "https://www.luogu.com.cn/problem/P3047"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3698"
+  title = "[CQOI2017]小Q的棋盘"
+  url = "https://www.luogu.com.cn/problem/P3698"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5658"
+  title = "括号树"
+  url = "https://www.luogu.com.cn/problem/P5658"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2607"
+  title = "[ZJOI2008]骑士"
+  url = "https://www.luogu.com.cn/problem/P2607"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3177"
+  title = "[HAOI2015]树上染色"
+  url = "https://www.luogu.com.cn/problem/P3177"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4395"
+  title = "[BOI2003]Gem"
+  url = "https://www.luogu.com.cn/problem/P4395"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4516"
+  title = "[JSOI2018]潜入行动"
+  url = "https://www.luogu.com.cn/problem/P4516"
+  required = true
+
+[[sections]]
+id = "dp-bitmask"
+name = { zh = "状态压缩动态规划", en = "Bitmask DP" }
+description = "将一个状态压缩为一个整数（通常为二进制数），就可以在更为方便地进行状态转移的同时，达到节约空间的目的。"
+skill_nodes = ["dp-bitmask"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2704"
+  title = "[NOI2001]炮兵阵地"
+  url = "https://www.luogu.com.cn/problem/P2704"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1879"
+  title = "[USACO06NOV]Corn Fields"
+  url = "https://www.luogu.com.cn/problem/P1879"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1896"
+  title = "[SCOI2005]互不侵犯"
+  url = "https://www.luogu.com.cn/problem/P1896"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3092"
+  title = "[USACO13NOV]No Change"
+  url = "https://www.luogu.com.cn/problem/P3092"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3694"
+  title = "邦邦的大合唱站队"
+  url = "https://www.luogu.com.cn/problem/P3694"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4925"
+  title = "[1007]Scarlet的字符串不可能这么可爱"
+  url = "https://www.luogu.com.cn/problem/P4925"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2157"
+  title = "[SDOI2009]学校食堂"
+  url = "https://www.luogu.com.cn/problem/P2157"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2167"
+  title = "[SDOI2009]Bill的挑战"
+  url = "https://www.luogu.com.cn/problem/P2167"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2396"
+  title = "yyy loves Maths VII"
+  url = "https://www.luogu.com.cn/problem/P2396"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4363"
+  title = "[九省联考2018]一双木棋"
+  url = "https://www.luogu.com.cn/problem/P4363"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5005"
+  title = "中国象棋 - 摆上马"
+  url = "https://www.luogu.com.cn/problem/P5005"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2150"
+  title = "[NOI2015]寿司晚宴"
+  url = "https://www.luogu.com.cn/problem/P2150"
+  required = true
+
+[[sections]]
+id = "dp-doubling"
+name = { zh = "倍增优化动态规划", en = "Binary-Lifting DP" }
+description = "利用倍增的方式，我们可以将状态转移的效率大大提高。"
+skill_nodes = ["dp-doubling"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1613"
+  title = "跑路"
+  url = "https://www.luogu.com.cn/problem/P1613"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1081"
+  title = "开车旅行"
+  url = "https://www.luogu.com.cn/problem/P1081"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5024"
+  title = "保卫王国"
+  url = "https://www.luogu.com.cn/problem/P5024"
+  required = true
+
+[[sections]]
+id = "dp-ds"
+name = { zh = "数据结构优化动态规划", en = "DS-Optimized DP" }
+description = "利用数据结构来维护已有信息，也可以达到优化状态转移的目的。"
+skill_nodes = ["dp-ds"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4719"
+  title = "【模板】动态dp"
+  url = "https://www.luogu.com.cn/problem/P4719"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4751"
+  title = "动态dp【加强版】"
+  url = "https://www.luogu.com.cn/problem/P4751"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3287"
+  title = "[SCOI2014]方伯伯的玉米田"
+  url = "https://www.luogu.com.cn/problem/P3287"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2605"
+  title = "[ZJOI2010]基站选址"
+  url = "https://www.luogu.com.cn/problem/P2605"
+  required = true
+
+[[sections]]
+id = "dp-mono"
+name = { zh = "单调队列优化动态规划", en = "Monotonic Queue DP" }
+description = "借助单调队列，排除不可能的决策，可以起到优化状态转移的效果。"
+skill_nodes = ["dp-mono"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1776"
+  title = "宝物筛选"
+  url = "https://www.luogu.com.cn/problem/P1776"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3089"
+  title = "[USACO13NOV]Pogo-Cow"
+  url = "https://www.luogu.com.cn/problem/P3089"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3572"
+  title = "[POI2014]PTA-Little Bird"
+  url = "https://www.luogu.com.cn/problem/P3572"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3522"
+  title = "[POI2011]TEM-Temperature"
+  url = "https://www.luogu.com.cn/problem/P3522"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4544"
+  title = "[USACO10NOV]Buying Feed"
+  url = "https://www.luogu.com.cn/problem/P4544"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5665"
+  title = "划分"
+  url = "https://www.luogu.com.cn/problem/P5665"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1973"
+  title = "[NOI2011]Noi嘉年华"
+  url = "https://www.luogu.com.cn/problem/P1973"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2569"
+  title = "[SCOI2010]股票交易"
+  url = "https://www.luogu.com.cn/problem/P2569"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4852"
+  title = "yyf hates choukapai"
+  url = "https://www.luogu.com.cn/problem/P4852"
+  required = true
+
+[[sections]]
+id = "dp-cht"
+name = { zh = "斜率优化动态规划", en = "Convex Hull Trick DP" }
+description = "通过用单调队列维护一个凸壳，来达到优化转移的目的。"
+skill_nodes = ["dp-cht"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2900"
+  title = "[USACO08MAR]Land Acquisition"
+  url = "https://www.luogu.com.cn/problem/P2900"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3195"
+  title = "[HNOI2008]玩具装箱"
+  url = "https://www.luogu.com.cn/problem/P3195"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3628"
+  title = "[APIO2010]特别行动队"
+  url = "https://www.luogu.com.cn/problem/P3628"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3648"
+  title = "[APIO2014]序列分割"
+  url = "https://www.luogu.com.cn/problem/P3648"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4027"
+  title = "[NOI2007]货币兑换"
+  url = "https://www.luogu.com.cn/problem/P4027"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4360"
+  title = "[CEOI2004]锯木厂选址"
+  url = "https://www.luogu.com.cn/problem/P4360"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5468"
+  title = "[NOI2019]回家路线"
+  url = "https://www.luogu.com.cn/problem/P5468"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2305"
+  title = "[NOI2014]购票"
+  url = "https://www.luogu.com.cn/problem/P2305"
+  required = true
+
+[[sections]]
+id = "dp-dnc"
+name = { zh = "决策单调性优化动态规划", en = "D&C & Knuth DP Opt" }
+description = "利用决策间的递变规律，也能实现优化状态转移的目的。"
+skill_nodes = ["dp-dnc"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3515"
+  title = "[POI2011]Lightning Conductor"
+  url = "https://www.luogu.com.cn/problem/P3515"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4767"
+  title = "[IOI2000]邮局"
+  url = "https://www.luogu.com.cn/problem/P4767"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1912"
+  title = "[NOI2009]诗人小G"
+  url = "https://www.luogu.com.cn/problem/P1912"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1973"
+  title = "[NOI2011]Noi嘉年华"
+  url = "https://www.luogu.com.cn/problem/P1973"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3724"
+  title = "[AH2017/HNOI2017]大佬"
+  url = "https://www.luogu.com.cn/problem/P3724"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5574"
+  title = "[CmdOI2019]任务分配问题"
+  url = "https://www.luogu.com.cn/problem/P5574"
+  required = true
+
+[[sections]]
+id = "dp-digit"
+name = { zh = "数位统计类动态规划", en = "Digit DP" }
+description = "统计一个区间中满足条件的数有多少，就是数位统计类动态规划。"
+skill_nodes = ["dp-digit"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2602"
+  title = "[ZJOI2010]数字计数"
+  url = "https://www.luogu.com.cn/problem/P2602"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3281"
+  title = "[SCOI2013]数数"
+  url = "https://www.luogu.com.cn/problem/P3281"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2518"
+  title = "[HAOI2010]计数"
+  url = "https://www.luogu.com.cn/problem/P2518"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2657"
+  title = "[SCOI2009]windy数"
+  url = "https://www.luogu.com.cn/problem/P2657"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3286"
+  title = "[SCOI2014]方伯伯的商场之旅"
+  url = "https://www.luogu.com.cn/problem/P3286"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4124"
+  title = "[CQOI2016]手机号码"
+  url = "https://www.luogu.com.cn/problem/P4124"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4999"
+  title = "烦人的数学作业"
+  url = "https://www.luogu.com.cn/problem/P4999"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2606"
+  title = "[ZJOI2010]排列计数"
+  url = "https://www.luogu.com.cn/problem/P2606"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4798"
+  title = "[CEOI2015 Day1]卡尔文球锦标赛"
+  url = "https://www.luogu.com.cn/problem/P4798"
+  required = true
+
+[[sections]]
+id = "dp-broken-profile"
+name = { zh = "轮廓线动态规划", en = "Broken Profile DP" }
+description = "轮廓线动态规划（即常说的插头 DP）是一种特殊的状压动态规划，通过以轮廓线为状态来实现状态转移。"
+skill_nodes = ["dp-broken-profile"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5056"
+  title = "【模板】插头dp"
+  url = "https://www.luogu.com.cn/problem/P5056"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2289"
+  title = "[HNOI2004]邮递员"
+  url = "https://www.luogu.com.cn/problem/P2289"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2337"
+  title = "[SCOI2012]喵星人的入侵"
+  url = "https://www.luogu.com.cn/problem/P2337"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5347"
+  title = "【XR-1】俄罗斯方块"
+  url = "https://www.luogu.com.cn/problem/P5347"
+  required = true
+
+[[sections]]
+id = "hash"
+name = { zh = "字符串哈希", en = "String Hashing" }
+description = "字符串哈希通过牺牲很小的准确率，达到快速进行字符串匹配的效果。"
+skill_nodes = ["hash"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3370"
+  title = "【模板】字符串哈希"
+  url = "https://www.luogu.com.cn/problem/P3370"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5270"
+  title = "无论怎样神树大人都会删库跑路"
+  url = "https://www.luogu.com.cn/problem/P5270"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5537"
+  title = "【XR-3】系统设计"
+  url = "https://www.luogu.com.cn/problem/P5537"
+  required = true
+
+[[sections]]
+id = "kmp"
+name = { zh = "KMP", en = "KMP & Prefix Function" }
+description = "KMP 算法可以用来解决模式串匹配问题。"
+skill_nodes = ["kmp"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3375"
+  title = "【模板】KMP字符串匹配"
+  url = "https://www.luogu.com.cn/problem/P3375"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4391"
+  title = "[BOI2009]Radio Transmission"
+  url = "https://www.luogu.com.cn/problem/P4391"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3435"
+  title = "[POI2006]OKR-Periods of Words"
+  url = "https://www.luogu.com.cn/problem/P3435"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4824"
+  title = "[USACO15FEB]Censoring (Silver)"
+  url = "https://www.luogu.com.cn/problem/P4824"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2375"
+  title = "[NOI2014]动物园"
+  url = "https://www.luogu.com.cn/problem/P2375"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3426"
+  title = "[POI2005]SZA-Template"
+  url = "https://www.luogu.com.cn/problem/P3426"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3193"
+  title = "[HNOI2008]GT考试"
+  url = "https://www.luogu.com.cn/problem/P3193"
+  required = true
+
+[[sections]]
+id = "manacher"
+name = { zh = "Manacher", en = "Manacher" }
+description = "Manacher 可以在线性时间内求出一个字符串的最长回文子串。"
+skill_nodes = ["manacher"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3805"
+  title = "【模板】manacher算法"
+  url = "https://www.luogu.com.cn/problem/P3805"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4555"
+  title = "[国家集训队]最长双回文串"
+  url = "https://www.luogu.com.cn/problem/P4555"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1659"
+  title = "[国家集训队]拉拉队排练"
+  url = "https://www.luogu.com.cn/problem/P1659"
+  required = true
+
+[[sections]]
+id = "trie"
+name = { zh = "Trie 树", en = "Trie" }
+description = "Trie树可以像查字典一样把多个字符串组织到一棵树上。"
+skill_nodes = ["trie"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3879"
+  title = "[TJOI2010]阅读理解"
+  url = "https://www.luogu.com.cn/problem/P3879"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2292"
+  title = "[HNOI2004]L语言"
+  url = "https://www.luogu.com.cn/problem/P2292"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2922"
+  title = "[USACO08DEC]Secret Message"
+  url = "https://www.luogu.com.cn/problem/P2922"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3065"
+  title = "[USACO12DEC]First!"
+  url = "https://www.luogu.com.cn/problem/P3065"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3294"
+  title = "[SCOI2016]背单词"
+  url = "https://www.luogu.com.cn/problem/P3294"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4407"
+  title = "[JSOI2009]电子字典"
+  url = "https://www.luogu.com.cn/problem/P4407"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4551"
+  title = "最长异或路径"
+  url = "https://www.luogu.com.cn/problem/P4551"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4683"
+  title = "[IOI2008]Type Printer"
+  url = "https://www.luogu.com.cn/problem/P4683"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3783"
+  title = "[SDOI2017]天才黑客"
+  url = "https://www.luogu.com.cn/problem/P3783"
+  required = true
+
+[[sections]]
+id = "acam"
+name = { zh = "AC 自动机", en = "Aho-Corasick Automaton" }
+description = "AC自动机可以看成是 KMP 和 Trie 的结合体，用于解决多字符串匹配问题。"
+skill_nodes = ["acam"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3808"
+  title = "【模板】AC自动机（简单版）"
+  url = "https://www.luogu.com.cn/problem/P3808"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3796"
+  title = "【模板】AC自动机（加强版）"
+  url = "https://www.luogu.com.cn/problem/P3796"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5357"
+  title = "【模板】AC自动机（二次加强版）"
+  url = "https://www.luogu.com.cn/problem/P5357"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3121"
+  title = "[USACO15FEB]Censoring (Gold)"
+  url = "https://www.luogu.com.cn/problem/P3121"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2414"
+  title = "[NOI2011]阿狸的打字机"
+  url = "https://www.luogu.com.cn/problem/P2414"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3966"
+  title = "[TJOI2013]单词"
+  url = "https://www.luogu.com.cn/problem/P3966"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2444"
+  title = "[POI2000]病毒"
+  url = "https://www.luogu.com.cn/problem/P2444"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3311"
+  title = "[SDOI2014]数数"
+  url = "https://www.luogu.com.cn/problem/P3311"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4052"
+  title = "[JSOI2007]文本生成器"
+  url = "https://www.luogu.com.cn/problem/P4052"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5599"
+  title = "【XR-4】文本编辑器"
+  url = "https://www.luogu.com.cn/problem/P5599"
+  required = true
+
+[[sections]]
+id = "pam"
+name = { zh = "回文自动机", en = "Palindromic Automaton (PAM)" }
+description = "回文自动机是解决回文串问题的有力工具。"
+skill_nodes = ["pam"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5496"
+  title = "【模板】回文自动机（PAM）"
+  url = "https://www.luogu.com.cn/problem/P5496"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3649"
+  title = "[APIO2014]回文串"
+  url = "https://www.luogu.com.cn/problem/P3649"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4287"
+  title = "[SHOI2011]双倍回文"
+  url = "https://www.luogu.com.cn/problem/P4287"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4762"
+  title = "[CERC2014]Virus synthesis"
+  url = "https://www.luogu.com.cn/problem/P4762"
+  required = true
+
+[[sections]]
+id = "sa"
+name = { zh = "后缀数组", en = "Suffix Array" }
+description = "后缀数组可以解决很多字符串匹配的问题。"
+skill_nodes = ["sa"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3809"
+  title = "【模板】后缀排序"
+  url = "https://www.luogu.com.cn/problem/P3809"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5353"
+  title = "【模板】树上后缀排序"
+  url = "https://www.luogu.com.cn/problem/P5353"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2336"
+  title = "[SCOI2012]喵星球上的点名"
+  url = "https://www.luogu.com.cn/problem/P2336"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2463"
+  title = "[SDOI2008]Sandy的卡片"
+  url = "https://www.luogu.com.cn/problem/P2463"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2852"
+  title = "[USACO06DEC]Milk Patterns"
+  url = "https://www.luogu.com.cn/problem/P2852"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4051"
+  title = "[JSOI2007]字符加密"
+  url = "https://www.luogu.com.cn/problem/P4051"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1117"
+  title = "[NOI2016]优秀的拆分"
+  url = "https://www.luogu.com.cn/problem/P1117"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2178"
+  title = "[NOI2015]品酒大会"
+  url = "https://www.luogu.com.cn/problem/P2178"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5346"
+  title = "【XR-1】柯南家族"
+  url = "https://www.luogu.com.cn/problem/P5346"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5576"
+  title = "[CmdOI2019]口头禅"
+  url = "https://www.luogu.com.cn/problem/P5576"
+  required = true
+
+[[sections]]
+id = "sam"
+name = { zh = "后缀自动机", en = "Suffix Automaton" }
+description = "后缀自动机是一种处理字符串问题的强大工具。"
+skill_nodes = ["sam"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3804"
+  title = "【模板】后缀自动机"
+  url = "https://www.luogu.com.cn/problem/P3804"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3649"
+  title = "[APIO2014]回文串"
+  url = "https://www.luogu.com.cn/problem/P3649"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3975"
+  title = "[TJOI2015]弦论"
+  url = "https://www.luogu.com.cn/problem/P3975"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4248"
+  title = "[AHOI2013]差异"
+  url = "https://www.luogu.com.cn/problem/P4248"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5341"
+  title = "[TJOI2019]甲苯先生和大中锋的字符串"
+  url = "https://www.luogu.com.cn/problem/P5341"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4770"
+  title = "[NOI2018]你的名字"
+  url = "https://www.luogu.com.cn/problem/P4770"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5284"
+  title = "[十二省联考2019]字符串问题"
+  url = "https://www.luogu.com.cn/problem/P5284"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5319"
+  title = "[BJOI2019]奥术神杖"
+  url = "https://www.luogu.com.cn/problem/P5319"
+  required = true
+
+[[sections]]
+id = "bit-ops"
+name = { zh = "位运算", en = "Bit Operations" }
+description = "将十进制整数转换为二进制后，有很多按位运算的运算符。 如果能善于利用位运算的一些性质，往往能达到事半功倍的效果。"
+skill_nodes = ["bit-ops"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5657"
+  title = "格雷码"
+  url = "https://www.luogu.com.cn/problem/P5657"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5514"
+  title = "[MtOI2019]永夜的报应"
+  url = "https://www.luogu.com.cn/problem/P5514"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5538"
+  title = "【XR-3】Namid[A]me"
+  url = "https://www.luogu.com.cn/problem/P5538"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5539"
+  title = "【XR-3】Unknown Mother-Goose"
+  url = "https://www.luogu.com.cn/problem/P5539"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5523"
+  title = "[yLOI2019]珍珠"
+  url = "https://www.luogu.com.cn/problem/P5523"
+  required = true
+
+[[sections]]
+id = "primes"
+name = { zh = "素数", en = "Primes & Sieves" }
+description = "素数，指的是除 1 和它本身之外没有其他约数的数。"
+skill_nodes = ["primes"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4718"
+  title = "【模板】Pollard-Rho算法"
+  url = "https://www.luogu.com.cn/problem/P4718"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1075"
+  title = "质因数分解"
+  url = "https://www.luogu.com.cn/problem/P1075"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2441"
+  title = "角色属性树"
+  url = "https://www.luogu.com.cn/problem/P2441"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5535"
+  title = "【XR-3】小道消息"
+  url = "https://www.luogu.com.cn/problem/P5535"
+  required = true
+
+[[sections]]
+id = "gcd"
+name = { zh = "最大公约数", en = "GCD & Extended Euclid" }
+description = "如果两个数有一个共同的约数，那么这个约数就被称为公约数。最大公约数就是指这两个数的所有公约数中，最大的一个。 求解两个数的最大公约数，可以采用欧几里得算法解决。"
+skill_nodes = ["gcd"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5435"
+  title = "【模板】快速 GCD"
+  url = "https://www.luogu.com.cn/problem/P5435"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5436"
+  title = "【XR-2】缘分"
+  url = "https://www.luogu.com.cn/problem/P5436"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1029"
+  title = "最大公约数和最小公倍数问题"
+  url = "https://www.luogu.com.cn/problem/P1029"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1414"
+  title = "又是毕业季II"
+  url = "https://www.luogu.com.cn/problem/P1414"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2152"
+  title = "[SDOI2009]SuperGCD"
+  url = "https://www.luogu.com.cn/problem/P2152"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1072"
+  title = "Hankson 的趣味题"
+  url = "https://www.luogu.com.cn/problem/P1072"
+  required = true
+
+[[sections]]
+id = "euler-phi"
+name = { zh = "欧拉函数", en = "Euler's Totient Function" }
+description = "欧拉函数 $ \\varphi (x) $ 表示了小于 $ x $ 的数字中，与 $ x $ 互质的数字个数。"
+skill_nodes = ["euler-phi"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2158"
+  title = "[SDOI2008]仪仗队"
+  url = "https://www.luogu.com.cn/problem/P2158"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2568"
+  title = "GCD"
+  url = "https://www.luogu.com.cn/problem/P2568"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2398"
+  title = "GCD SUM"
+  url = "https://www.luogu.com.cn/problem/P2398"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4139"
+  title = "上帝与集合的正确用法"
+  url = "https://www.luogu.com.cn/problem/P4139"
+  required = true
+
+[[sections]]
+id = "mod-inv"
+name = { zh = "线性同余方程与乘法逆元", en = "Linear Congruence & Modular Inverse" }
+description = "线性同余方程是同余方程中最基础的内容。"
+skill_nodes = ["mod-inv"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4549"
+  title = "【模板】裴蜀定理"
+  url = "https://www.luogu.com.cn/problem/P4549"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2613"
+  title = "【模板】有理数取余"
+  url = "https://www.luogu.com.cn/problem/P2613"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3811"
+  title = "【模板】乘法逆元"
+  url = "https://www.luogu.com.cn/problem/P3811"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5431"
+  title = "【模板】乘法逆元2"
+  url = "https://www.luogu.com.cn/problem/P5431"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1082"
+  title = "同余方程"
+  url = "https://www.luogu.com.cn/problem/P1082"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3951"
+  title = "小凯的疑惑"
+  url = "https://www.luogu.com.cn/problem/P3951"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1516"
+  title = "青蛙的约会"
+  url = "https://www.luogu.com.cn/problem/P1516"
+  required = true
+
+[[sections]]
+id = "crt"
+name = { zh = "中国剩余定理", en = "Chinese Remainder Theorem" }
+description = "中国剩余定理可以快速解一元线性同余方程组。"
+skill_nodes = ["crt"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4777"
+  title = "【模板】扩展中国剩余定理（EXCRT）"
+  url = "https://www.luogu.com.cn/problem/P4777"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3868"
+  title = "[TJOI2009]猜数字"
+  url = "https://www.luogu.com.cn/problem/P3868"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2480"
+  title = "[SDOI2010]古代猪文"
+  url = "https://www.luogu.com.cn/problem/P2480"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4774"
+  title = "[NOI2018]屠龙勇士"
+  url = "https://www.luogu.com.cn/problem/P4774"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5345"
+  title = "【XR-1】快乐肥宅"
+  url = "https://www.luogu.com.cn/problem/P5345"
+  required = true
+
+[[sections]]
+id = "bsgs"
+name = { zh = "高次同余方程", en = "Discrete Log & BSGS" }
+description = "BSGS 算法可以高效计算离散对数。 而高次剩余的求解更加复杂，其中二次剩余作为高次剩余中比较特殊的情况，可以使用 Cipolla 法求解。"
+skill_nodes = ["bsgs"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4195"
+  title = "【模板】exBSGS"
+  url = "https://www.luogu.com.cn/problem/P4195"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5491"
+  title = "【模板】二次剩余"
+  url = "https://www.luogu.com.cn/problem/P5491"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3306"
+  title = "[SDOI2013]随机数生成器"
+  url = "https://www.luogu.com.cn/problem/P3306"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2485"
+  title = "[SDOI2011]计算器"
+  url = "https://www.luogu.com.cn/problem/P2485"
+  required = true
+
+[[sections]]
+id = "game"
+name = { zh = "博弈论", en = "Game Theory & SG" }
+description = "博弈论考虑游戏中的个体的预测行为和实际行为，并研究它们的优化策略。"
+skill_nodes = ["game"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2197"
+  title = "【模板】nim游戏"
+  url = "https://www.luogu.com.cn/problem/P2197"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1288"
+  title = "取数游戏II"
+  url = "https://www.luogu.com.cn/problem/P1288"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1290"
+  title = "欧几里德的游戏"
+  url = "https://www.luogu.com.cn/problem/P1290"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1247"
+  title = "取火柴游戏"
+  url = "https://www.luogu.com.cn/problem/P1247"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2252"
+  title = "取石子游戏"
+  url = "https://www.luogu.com.cn/problem/P2252"
+  required = true
+
+[[sections]]
+id = "prob-ev"
+name = { zh = "概率与期望", en = "Probability & Expectation" }
+description = "概率和期望是紧密相连的，OI 中往往会出现和概率期望相关的动态规划问题。"
+skill_nodes = ["prob-ev"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5104"
+  title = "红包发红包"
+  url = "https://www.luogu.com.cn/problem/P5104"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1850"
+  title = "换教室"
+  url = "https://www.luogu.com.cn/problem/P1850"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3830"
+  title = "[SHOI2012]随机树"
+  url = "https://www.luogu.com.cn/problem/P3830"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4564"
+  title = "[CTSC2018]假面"
+  url = "https://www.luogu.com.cn/problem/P4564"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2473"
+  title = "[SCOI2008]奖励关"
+  url = "https://www.luogu.com.cn/problem/P2473"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2221"
+  title = "[HAOI2012]高速公路"
+  url = "https://www.luogu.com.cn/problem/P2221"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3239"
+  title = "[HNOI2015]亚瑟王"
+  url = "https://www.luogu.com.cn/problem/P3239"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3750"
+  title = "[六省联考2017]分手是祝愿"
+  url = "https://www.luogu.com.cn/problem/P3750"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4284"
+  title = "[SHOI2014]概率充电器"
+  url = "https://www.luogu.com.cn/problem/P4284"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5249"
+  title = "[LnOI2019]加特林轮盘赌"
+  url = "https://www.luogu.com.cn/problem/P5249"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2081"
+  title = "[NOI2012]迷失游乐园"
+  url = "https://www.luogu.com.cn/problem/P2081"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3343"
+  title = "[ZJOI2015]地震后的幻想乡"
+  url = "https://www.luogu.com.cn/problem/P3343"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3600"
+  title = "随机数生成器"
+  url = "https://www.luogu.com.cn/problem/P3600"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5326"
+  title = "[ZJOI2019]开关"
+  url = "https://www.luogu.com.cn/problem/P5326"
+  required = true
+
+[[sections]]
+id = "comb"
+name = { zh = "排列组合", en = "Combinatorics" }
+description = "排列组合是组合数学的基础。"
+skill_nodes = ["comb"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3807"
+  title = "【模板】卢卡斯定理"
+  url = "https://www.luogu.com.cn/problem/P3807"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2822"
+  title = "组合数问题"
+  url = "https://www.luogu.com.cn/problem/P2822"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5520"
+  title = "[yLOI2019]青原樱"
+  url = "https://www.luogu.com.cn/problem/P5520"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3197"
+  title = "[HNOI2008]越狱"
+  url = "https://www.luogu.com.cn/problem/P3197"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2290"
+  title = "[HNOI2004]树的计数"
+  url = "https://www.luogu.com.cn/problem/P2290"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4981"
+  title = "父子"
+  url = "https://www.luogu.com.cn/problem/P4981"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4769"
+  title = "[NOI2018]冒泡排序"
+  url = "https://www.luogu.com.cn/problem/P4769"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4931"
+  title = "情侣？给我烧了！（加强版）"
+  url = "https://www.luogu.com.cn/problem/P4931"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5596"
+  title = "【XR-4】题"
+  url = "https://www.luogu.com.cn/problem/P5596"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5598"
+  title = "【XR-4】混乱度"
+  url = "https://www.luogu.com.cn/problem/P5598"
+  required = true
+
+[[sections]]
+id = "catalan-stirling"
+name = { zh = "卡特兰数与斯特林数", en = "Catalan & Stirling Numbers" }
+description = "卡特兰数和斯特林数是两类常见的组合递推数列。"
+skill_nodes = ["catalan-stirling"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5395"
+  title = "第二类斯特林数·行"
+  url = "https://www.luogu.com.cn/problem/P5395"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5396"
+  title = "第二类斯特林数·列"
+  url = "https://www.luogu.com.cn/problem/P5396"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5408"
+  title = "第一类斯特林数·行"
+  url = "https://www.luogu.com.cn/problem/P5408"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5409"
+  title = "第一类斯特林数·列"
+  url = "https://www.luogu.com.cn/problem/P5409"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1655"
+  title = "小朋友的球"
+  url = "https://www.luogu.com.cn/problem/P1655"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2532"
+  title = "[AHOI2012]树屋阶梯"
+  url = "https://www.luogu.com.cn/problem/P2532"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3200"
+  title = "[HNOI2009]有趣的数列"
+  url = "https://www.luogu.com.cn/problem/P3200"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3978"
+  title = "[TJOI2015]概率论"
+  url = "https://www.luogu.com.cn/problem/P3978"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4091"
+  title = "[HEOI2016/TJOI2016]求和"
+  url = "https://www.luogu.com.cn/problem/P4091"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4827"
+  title = "[国家集训队]Crash 的文明世界"
+  url = "https://www.luogu.com.cn/problem/P4827"
+  required = true
+
+[[sections]]
+id = "ie"
+name = { zh = "容斥原理", en = "Inclusion-Exclusion" }
+description = "容斥原理常常用于解决集合的计数问题。"
+skill_nodes = ["ie"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5664"
+  title = "Emiya 家今天的饭"
+  url = "https://www.luogu.com.cn/problem/P5664"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1450"
+  title = "[HAOI2008]硬币购物"
+  url = "https://www.luogu.com.cn/problem/P1450"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3214"
+  title = "[HNOI2011]卡农"
+  url = "https://www.luogu.com.cn/problem/P3214"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3270"
+  title = "[JLOI2016]成绩比较"
+  url = "https://www.luogu.com.cn/problem/P3270"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4336"
+  title = "[SHOI2016]黑暗前的幻想乡"
+  url = "https://www.luogu.com.cn/problem/P4336"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4448"
+  title = "[AHOI2018初中组]球球的排列"
+  url = "https://www.luogu.com.cn/problem/P4448"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4491"
+  title = "[HAOI2018]染色"
+  url = "https://www.luogu.com.cn/problem/P4491"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5339"
+  title = "[TJOI2019]唱、跳、rap和篮球"
+  url = "https://www.luogu.com.cn/problem/P5339"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5400"
+  title = "[CTS2019]随机立方体"
+  url = "https://www.luogu.com.cn/problem/P5400"
+  required = true
+
+[[sections]]
+id = "mat"
+name = { zh = "矩阵", en = "Matrices & Exponentiation" }
+description = "利用矩阵优化数列递推，可以实现复杂度从线性到对数级的转变。"
+skill_nodes = ["mat"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3390"
+  title = "【模板】矩阵快速幂"
+  url = "https://www.luogu.com.cn/problem/P3390"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1939"
+  title = "【模板】矩阵加速（数列）"
+  url = "https://www.luogu.com.cn/problem/P1939"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4783"
+  title = "【模板】矩阵求逆"
+  url = "https://www.luogu.com.cn/problem/P4783"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1962"
+  title = "斐波那契数列"
+  url = "https://www.luogu.com.cn/problem/P1962"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1349"
+  title = "广义斐波那契数列"
+  url = "https://www.luogu.com.cn/problem/P1349"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4000"
+  title = "斐波那契数列"
+  url = "https://www.luogu.com.cn/problem/P4000"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3758"
+  title = "[TJOI2017]可乐"
+  url = "https://www.luogu.com.cn/problem/P3758"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4967"
+  title = "黑暗打击"
+  url = "https://www.luogu.com.cn/problem/P4967"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5343"
+  title = "【XR-1】分块"
+  url = "https://www.luogu.com.cn/problem/P5343"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5337"
+  title = "[TJOI2019]甲苯先生的字符串"
+  url = "https://www.luogu.com.cn/problem/P5337"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5303"
+  title = "[GXOI/GZOI2019]逼死强迫症"
+  url = "https://www.luogu.com.cn/problem/P5303"
+  required = true
+
+[[sections]]
+id = "gauss"
+name = { zh = "高斯消元", en = "Gaussian Elimination" }
+description = "高斯消元可以用来求解方程组。"
+skill_nodes = ["gauss"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3389"
+  title = "【模板】高斯消元法"
+  url = "https://www.luogu.com.cn/problem/P3389"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2447"
+  title = "[SDOI2010]外星千足虫"
+  url = "https://www.luogu.com.cn/problem/P2447"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4035"
+  title = "[JSOI2008]球形空间产生器"
+  url = "https://www.luogu.com.cn/problem/P4035"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5516"
+  title = "[MtOI2019]小铃的烦恼"
+  url = "https://www.luogu.com.cn/problem/P5516"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4111"
+  title = "[HEOI2015]小Z的房间"
+  url = "https://www.luogu.com.cn/problem/P4111"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4457"
+  title = "[BJOI2018]治疗之雨"
+  url = "https://www.luogu.com.cn/problem/P4457"
+  required = true
+
+[[sections]]
+id = "linear-basis"
+name = { zh = "线性基", en = "XOR Linear Basis" }
+description = "线性基可以求解最大异或和的一类问题。"
+skill_nodes = ["linear-basis"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3812"
+  title = "【模板】线性基"
+  url = "https://www.luogu.com.cn/problem/P3812"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3857"
+  title = "[TJOI2008]彩灯"
+  url = "https://www.luogu.com.cn/problem/P3857"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4570"
+  title = "[BJWC2011]元素"
+  url = "https://www.luogu.com.cn/problem/P4570"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4301"
+  title = "[CQOI2013]新Nim游戏"
+  url = "https://www.luogu.com.cn/problem/P4301"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3292"
+  title = "[SCOI2016]幸运数字"
+  url = "https://www.luogu.com.cn/problem/P3292"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4151"
+  title = "[WC2011]最大XOR和路径"
+  url = "https://www.luogu.com.cn/problem/P4151"
+  required = true
+
+[[sections]]
+id = "ntt"
+name = { zh = "多项式", en = "FFT / NTT & Polynomials" }
+description = "对多项式的运算进行优化，从而能够解决规模更大的问题。"
+skill_nodes = ["ntt"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3803"
+  title = "【模板】多项式乘法（FFT）"
+  url = "https://www.luogu.com.cn/problem/P3803"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4238"
+  title = "【模板】多项式求逆"
+  url = "https://www.luogu.com.cn/problem/P4238"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4245"
+  title = "【模板】任意模数NTT"
+  url = "https://www.luogu.com.cn/problem/P4245"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4512"
+  title = "【模板】多项式除法"
+  url = "https://www.luogu.com.cn/problem/P4512"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4717"
+  title = "【模板】快速沃尔什变换"
+  url = "https://www.luogu.com.cn/problem/P4717"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4721"
+  title = "【模板】分治 FFT"
+  url = "https://www.luogu.com.cn/problem/P4721"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4725"
+  title = "【模板】多项式对数函数"
+  url = "https://www.luogu.com.cn/problem/P4725"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4726"
+  title = "【模板】多项式指数函数"
+  url = "https://www.luogu.com.cn/problem/P4726"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4781"
+  title = "【模板】拉格朗日插值"
+  url = "https://www.luogu.com.cn/problem/P4781"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5050"
+  title = "【模板】多项式多点求值"
+  url = "https://www.luogu.com.cn/problem/P5050"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5158"
+  title = "【模板】多项式快速插值"
+  url = "https://www.luogu.com.cn/problem/P5158"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5205"
+  title = "【模板】多项式开根"
+  url = "https://www.luogu.com.cn/problem/P5205"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5245"
+  title = "【模板】多项式快速幂"
+  url = "https://www.luogu.com.cn/problem/P5245"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5273"
+  title = "【模板】多项式幂函数 (加强版)"
+  url = "https://www.luogu.com.cn/problem/P5273"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5282"
+  title = "【模板】快速阶乘算法"
+  url = "https://www.luogu.com.cn/problem/P5282"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5373"
+  title = "【模板】多项式复合函数"
+  url = "https://www.luogu.com.cn/problem/P5373"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5394"
+  title = "【模板】下降幂多项式乘法"
+  url = "https://www.luogu.com.cn/problem/P5394"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3338"
+  title = "[ZJOI2014]力"
+  url = "https://www.luogu.com.cn/problem/P3338"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3723"
+  title = "[AH2017/HNOI2017]礼物"
+  url = "https://www.luogu.com.cn/problem/P3723"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5437"
+  title = "【XR-2】约定"
+  url = "https://www.luogu.com.cn/problem/P5437"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5293"
+  title = "[HNOI2019]白兔之舞"
+  url = "https://www.luogu.com.cn/problem/P5293"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5432"
+  title = "A/B Problem (加强版)"
+  url = "https://www.luogu.com.cn/problem/P5432"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5472"
+  title = "[NOI2019]斗主地"
+  url = "https://www.luogu.com.cn/problem/P5472"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5577"
+  title = "[CmdOI2019]算力训练"
+  url = "https://www.luogu.com.cn/problem/P5577"
+  required = true
+
+[[sections]]
+id = "mobius"
+name = { zh = "莫比乌斯反演", en = "Möbius Inversion" }
+description = "运用莫比乌斯反演，我们可以将一些函数转化，从而降低计算难度。"
+skill_nodes = ["mobius"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3172"
+  title = "[CQOI2015]选数"
+  url = "https://www.luogu.com.cn/problem/P3172"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2522"
+  title = "[HAOI2011]Problem b"
+  url = "https://www.luogu.com.cn/problem/P2522"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3455"
+  title = "[POI2007]ZAP-Queries"
+  url = "https://www.luogu.com.cn/problem/P3455"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3327"
+  title = "[SDOI2015]约数个数和"
+  url = "https://www.luogu.com.cn/problem/P3327"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1829"
+  title = "[国家集训队]Crash的数字表格 / JZPTAB"
+  url = "https://www.luogu.com.cn/problem/P1829"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4619"
+  title = "[SDOI2018]旧试题"
+  url = "https://www.luogu.com.cn/problem/P4619"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3704"
+  title = "[SDOI2017]数字表格"
+  url = "https://www.luogu.com.cn/problem/P3704"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5518"
+  title = "[MtOI2019]幽灵乐团"
+  url = "https://www.luogu.com.cn/problem/P5518"
+  required = true
+
+[[sections]]
+id = "sieve-adv"
+name = { zh = "筛法", en = "Multiplicative Sieves" }
+description = "利用数列的性质，有多种筛法可以求出我们想要的信息。"
+skill_nodes = ["sieve-adv"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3383"
+  title = "【模板】线性筛素数"
+  url = "https://www.luogu.com.cn/problem/P3383"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4213"
+  title = "【模板】杜教筛（Sum）"
+  url = "https://www.luogu.com.cn/problem/P4213"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5325"
+  title = "【模板】Min_25筛"
+  url = "https://www.luogu.com.cn/problem/P5325"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1865"
+  title = "A % B Problem"
+  url = "https://www.luogu.com.cn/problem/P1865"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1621"
+  title = "集合"
+  url = "https://www.luogu.com.cn/problem/P1621"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3768"
+  title = "简单的数学题"
+  url = "https://www.luogu.com.cn/problem/P3768"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5438"
+  title = "【XR-2】记忆"
+  url = "https://www.luogu.com.cn/problem/P5438"
+  required = true
+
+[[sections]]
+id = "linear-prog"
+name = { zh = "线性规划", en = "Linear Programming" }
+description = "线性规划是研究线性约束条件下线性目标函数极值问题的方法。"
+skill_nodes = ["linear-prog"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3980"
+  title = "[NOI2008]志愿者招募"
+  url = "https://www.luogu.com.cn/problem/P3980"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4232"
+  title = "无意识之外的捉迷藏"
+  url = "https://www.luogu.com.cn/problem/P4232"
+  required = true
+
+[[sections]]
+id = "ternary-search"
+name = { zh = "三分法", en = "Ternary Search" }
+description = "三分法可以求出一个单峰 / 单谷函数的极值。"
+skill_nodes = ["ternary-search"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3382"
+  title = "【模板】三分法"
+  url = "https://www.luogu.com.cn/problem/P3382"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1883"
+  title = "函数"
+  url = "https://www.luogu.com.cn/problem/P1883"
+  required = true
+
+[[sections]]
+id = "simpson"
+name = { zh = "自适应辛普森法", en = "Adaptive Simpson's Method" }
+description = "自适应辛普森法可以高效求出给定函数的数值积分。"
+skill_nodes = ["simpson"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4525"
+  title = "【模板】自适应辛普森法1"
+  url = "https://www.luogu.com.cn/problem/P4525"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4526"
+  title = "【模板】自适应辛普森法2"
+  url = "https://www.luogu.com.cn/problem/P4526"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3779"
+  title = "[SDOI2017]龙与地下城"
+  url = "https://www.luogu.com.cn/problem/P3779"
+  required = true
+
+[[sections]]
+id = "polya"
+name = { zh = "置换群", en = "Permutation Groups & Polya" }
+description = "置换群通常用来解决一些涉及“本质不同”的计数问题。"
+skill_nodes = ["polya"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4980"
+  title = "【模板】Polya定理"
+  url = "https://www.luogu.com.cn/problem/P4980"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1446"
+  title = "[HNOI2008]Cards"
+  url = "https://www.luogu.com.cn/problem/P1446"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2561"
+  title = "[AHOI2002]黑白瓷砖"
+  url = "https://www.luogu.com.cn/problem/P2561"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4128"
+  title = "[SHOI2006]有色图"
+  url = "https://www.luogu.com.cn/problem/P4128"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4727"
+  title = "[HNOI2009]图的同构记数"
+  url = "https://www.luogu.com.cn/problem/P4727"
+  required = true
+
+[[sections]]
+id = "linked-list"
+name = { zh = "链表", en = "Linked List" }
+description = "在一个数列中高效插入一个元素，链表毫无疑问是最好的选择。"
+skill_nodes = ["linked-list"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1996"
+  title = "约瑟夫问题"
+  url = "https://www.luogu.com.cn/problem/P1996"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1160"
+  title = "队列安排"
+  url = "https://www.luogu.com.cn/problem/P1160"
+  required = true
+
+[[sections]]
+id = "stack"
+name = { zh = "栈", en = "Stack & Monotonic Stack" }
+description = "栈，是一种后进先出（FILO）的数据结构。"
+skill_nodes = ["stack"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1449"
+  title = "后缀表达式"
+  url = "https://www.luogu.com.cn/problem/P1449"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1739"
+  title = "表达式括号匹配"
+  url = "https://www.luogu.com.cn/problem/P1739"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1981"
+  title = "表达式求值"
+  url = "https://www.luogu.com.cn/problem/P1981"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1175"
+  title = "表达式的转换"
+  url = "https://www.luogu.com.cn/problem/P1175"
+  required = true
+
+[[sections]]
+id = "queue"
+name = { zh = "队列", en = "Queue & Monotonic Queue" }
+description = "队列，是一种先进先出（FIFO）的数据结构。"
+skill_nodes = ["queue"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1540"
+  title = "机器翻译"
+  url = "https://www.luogu.com.cn/problem/P1540"
+  required = true
+
+[[sections]]
+id = "dsu"
+name = { zh = "并查集", en = "Disjoint Set Union" }
+description = "并查集常用于处理一些不相交集合的合并和查询问题。"
+skill_nodes = ["dsu"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1111"
+  title = "修复公路"
+  url = "https://www.luogu.com.cn/problem/P1111"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3958"
+  title = "奶酪"
+  url = "https://www.luogu.com.cn/problem/P3958"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1525"
+  title = "关押罪犯"
+  url = "https://www.luogu.com.cn/problem/P1525"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4185"
+  title = "[USACO18JAN]MooTube G"
+  url = "https://www.luogu.com.cn/problem/P4185"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2024"
+  title = "[NOI2001]食物链"
+  url = "https://www.luogu.com.cn/problem/P2024"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1197"
+  title = "[JSOI2008]星球大战"
+  url = "https://www.luogu.com.cn/problem/P1197"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1196"
+  title = "[NOI2002]银河英雄传说"
+  url = "https://www.luogu.com.cn/problem/P1196"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1955"
+  title = "[NOI2015]程序自动分析"
+  url = "https://www.luogu.com.cn/problem/P1955"
+  required = true
+
+[[sections]]
+id = "heap"
+name = { zh = "二叉堆", en = "Binary Heap" }
+description = "二叉堆是一棵完全二叉树，堆中某个节点的值总是不大于或不小于其父节点的值。"
+skill_nodes = ["heap"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3378"
+  title = "【模板】堆"
+  url = "https://www.luogu.com.cn/problem/P3378"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1090"
+  title = "合并果子"
+  url = "https://www.luogu.com.cn/problem/P1090"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1168"
+  title = "中位数"
+  url = "https://www.luogu.com.cn/problem/P1168"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2085"
+  title = "最小函数值"
+  url = "https://www.luogu.com.cn/problem/P2085"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2827"
+  title = "蚯蚓"
+  url = "https://www.luogu.com.cn/problem/P2827"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3045"
+  title = "[USACO12FEB]Cow Coupons"
+  url = "https://www.luogu.com.cn/problem/P3045"
+  required = true
+
+[[sections]]
+id = "st"
+name = { zh = "ST 表", en = "Sparse Table" }
+description = "ST表可以离线查询区间最值。"
+skill_nodes = ["st"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3865"
+  title = "【模板】ST表"
+  url = "https://www.luogu.com.cn/problem/P3865"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2251"
+  title = "质量检测"
+  url = "https://www.luogu.com.cn/problem/P2251"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1816"
+  title = "忠诚"
+  url = "https://www.luogu.com.cn/problem/P1816"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1198"
+  title = "[JSOI2008]最大数"
+  url = "https://www.luogu.com.cn/problem/P1198"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2880"
+  title = "[USACO07JAN]Balanced Lineup"
+  url = "https://www.luogu.com.cn/problem/P2880"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5012"
+  title = "水の数列"
+  url = "https://www.luogu.com.cn/problem/P5012"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5344"
+  title = "【XR-1】逛森林"
+  url = "https://www.luogu.com.cn/problem/P5344"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2048"
+  title = "[NOI2010]超级钢琴"
+  url = "https://www.luogu.com.cn/problem/P2048"
+  required = true
+
+[[sections]]
+id = "bit"
+name = { zh = "树状数组", en = "Fenwick Tree (BIT)" }
+description = "树状数组是一种简洁高效的树形数据结构。"
+skill_nodes = ["bit"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3374"
+  title = "【模板】树状数组 1"
+  url = "https://www.luogu.com.cn/problem/P3374"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3368"
+  title = "【模板】树状数组 2"
+  url = "https://www.luogu.com.cn/problem/P3368"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1908"
+  title = "逆序对"
+  url = "https://www.luogu.com.cn/problem/P1908"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1966"
+  title = "火柴排队"
+  url = "https://www.luogu.com.cn/problem/P1966"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3605"
+  title = "[USACO17JAN]Promotion Counting"
+  url = "https://www.luogu.com.cn/problem/P3605"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1972"
+  title = "[SDOI2009]HH的项链"
+  url = "https://www.luogu.com.cn/problem/P1972"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3586"
+  title = "[POI2015]LOG"
+  url = "https://www.luogu.com.cn/problem/P3586"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4054"
+  title = "[JSOI2009]计数问题"
+  url = "https://www.luogu.com.cn/problem/P4054"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4113"
+  title = "[HEOI2012]采花"
+  url = "https://www.luogu.com.cn/problem/P4113"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3960"
+  title = "列队"
+  url = "https://www.luogu.com.cn/problem/P3960"
+  required = true
+
+[[sections]]
+id = "segtree"
+name = { zh = "线段树", en = "Segment Tree" }
+description = "线段树的通用性比树状数组更强，可以处理更多涉及区间操作的题目。"
+skill_nodes = ["segtree"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3372"
+  title = "【模板】线段树 1"
+  url = "https://www.luogu.com.cn/problem/P3372"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3373"
+  title = "【模板】线段树 2"
+  url = "https://www.luogu.com.cn/problem/P3373"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5490"
+  title = "【模板】扫描线"
+  url = "https://www.luogu.com.cn/problem/P5490"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4588"
+  title = "[TJOI2018]数学计算"
+  url = "https://www.luogu.com.cn/problem/P4588"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1502"
+  title = "窗口的星星"
+  url = "https://www.luogu.com.cn/problem/P1502"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2471"
+  title = "[SCOI2007]降雨量"
+  url = "https://www.luogu.com.cn/problem/P2471"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2824"
+  title = "[HEOI2016/TJOI2016]排序"
+  url = "https://www.luogu.com.cn/problem/P2824"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3722"
+  title = "[AH2017/HNOI2017]影魔"
+  url = "https://www.luogu.com.cn/problem/P3722"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4097"
+  title = "[HEOI2013]Segment"
+  url = "https://www.luogu.com.cn/problem/P4097"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4198"
+  title = "楼房重建"
+  url = "https://www.luogu.com.cn/problem/P4198"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4513"
+  title = "小白逛公园"
+  url = "https://www.luogu.com.cn/problem/P4513"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4556"
+  title = "[Vani有约会]雨天的尾巴"
+  url = "https://www.luogu.com.cn/problem/P4556"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5324"
+  title = "[BJOI2019]删数"
+  url = "https://www.luogu.com.cn/problem/P5324"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5327"
+  title = "[ZJOI2019]语言"
+  url = "https://www.luogu.com.cn/problem/P5327"
+  required = true
+
+[[sections]]
+id = "sqrt-decomp"
+name = { zh = "分块", en = "Sqrt Decomposition" }
+description = "分块是一种非常通用的暴力方法，虽然效率不如线段树和树状数组，但可以解决很多线段树和树状数组处理不了的问题。"
+skill_nodes = ["sqrt-decomp"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3870"
+  title = "[TJOI2009]开关"
+  url = "https://www.luogu.com.cn/problem/P3870"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3396"
+  title = "哈希冲突"
+  url = "https://www.luogu.com.cn/problem/P3396"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3863"
+  title = "序列"
+  url = "https://www.luogu.com.cn/problem/P3863"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1975"
+  title = "[国家集训队]排队"
+  url = "https://www.luogu.com.cn/problem/P1975"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3710"
+  title = "方方方的数据结构"
+  url = "https://www.luogu.com.cn/problem/P3710"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3992"
+  title = "[BJOI2017]开车"
+  url = "https://www.luogu.com.cn/problem/P3992"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4168"
+  title = "[Violet]蒲公英"
+  url = "https://www.luogu.com.cn/problem/P4168"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4119"
+  title = "[Ynoi2018]未来日记"
+  url = "https://www.luogu.com.cn/problem/P4119"
+  required = true
+
+[[sections]]
+id = "mergeable-heap"
+name = { zh = "可并堆", en = "Mergeable Heap" }
+description = "可并堆分为左偏树和配对堆两种，它们都具有堆的性质，且可以高效合并。"
+skill_nodes = ["mergeable-heap"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3377"
+  title = "【模板】左偏树（可并堆）"
+  url = "https://www.luogu.com.cn/problem/P3377"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2713"
+  title = "罗马游戏"
+  url = "https://www.luogu.com.cn/problem/P2713"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1456"
+  title = "Monkey King"
+  url = "https://www.luogu.com.cn/problem/P1456"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1552"
+  title = "[APIO2012]派遣"
+  url = "https://www.luogu.com.cn/problem/P1552"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3261"
+  title = "[JLOI2015]城池攻占"
+  url = "https://www.luogu.com.cn/problem/P3261"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3273"
+  title = "[SCOI2011]棘手的操作"
+  url = "https://www.luogu.com.cn/problem/P3273"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4331"
+  title = "[BOI2004]Sequence"
+  url = "https://www.luogu.com.cn/problem/P4331"
+  required = true
+
+[[sections]]
+id = "hjt"
+name = { zh = "主席树", en = "Persistent Segment Tree" }
+description = "主席树，即可持久化权值线段树。"
+skill_nodes = ["hjt"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2468"
+  title = "[SDOI2010]粟粟的书架"
+  url = "https://www.luogu.com.cn/problem/P2468"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3302"
+  title = "[SDOI2013]森林"
+  url = "https://www.luogu.com.cn/problem/P3302"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3168"
+  title = "[CQOI2015]任务查询系统"
+  url = "https://www.luogu.com.cn/problem/P3168"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4559"
+  title = "[JSOI2018]列队"
+  url = "https://www.luogu.com.cn/problem/P4559"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2633"
+  title = "Count on a tree"
+  url = "https://www.luogu.com.cn/problem/P2633"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3293"
+  title = "[SCOI2016]美味"
+  url = "https://www.luogu.com.cn/problem/P3293"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4618"
+  title = "[SDOI2018]原题识别"
+  url = "https://www.luogu.com.cn/problem/P4618"
+  required = true
+
+[[sections]]
+id = "bbst"
+name = { zh = "平衡树", en = "Balanced BST" }
+description = "二叉搜索树可以用来维护有序序列。 为了保证查询效率，有多种使二叉搜索树保持平衡的实现方法。"
+skill_nodes = ["bbst"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3369"
+  title = "【模板】普通平衡树"
+  url = "https://www.luogu.com.cn/problem/P3369"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3391"
+  title = "【模板】文艺平衡树（Splay）"
+  url = "https://www.luogu.com.cn/problem/P3391"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3850"
+  title = "[TJOI2007]书架"
+  url = "https://www.luogu.com.cn/problem/P3850"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4008"
+  title = "[NOI2003]文本编辑器"
+  url = "https://www.luogu.com.cn/problem/P4008"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5338"
+  title = "[TJOI2019]甲苯先生的滚榜"
+  url = "https://www.luogu.com.cn/problem/P5338"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2042"
+  title = "[NOI2005]维护数列"
+  url = "https://www.luogu.com.cn/problem/P2042"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1110"
+  title = "[ZJOI2007]报表统计"
+  url = "https://www.luogu.com.cn/problem/P1110"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3644"
+  title = "[APIO2015]八邻旁之桥"
+  url = "https://www.luogu.com.cn/problem/P3644"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1486"
+  title = "[NOI2004]郁闷的出纳员"
+  url = "https://www.luogu.com.cn/problem/P1486"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2710"
+  title = "数列"
+  url = "https://www.luogu.com.cn/problem/P2710"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3224"
+  title = "[HNOI2012]永无乡"
+  url = "https://www.luogu.com.cn/problem/P3224"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3285"
+  title = "[SCOI2014]方伯伯的OJ"
+  url = "https://www.luogu.com.cn/problem/P3285"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5321"
+  title = "[BJOI2019]送别"
+  url = "https://www.luogu.com.cn/problem/P5321"
+  required = true
+
+[[sections]]
+id = "hld"
+name = { zh = "树链剖分", en = "Heavy-Light Decomposition" }
+description = "树链剖分可以将任意一条树上路径划分成若干条连续的链，并用线段树等数据结构高效维护链上信息。"
+skill_nodes = ["hld"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3384"
+  title = "【模板】树链剖分"
+  url = "https://www.luogu.com.cn/problem/P3384"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3313"
+  title = "[SDOI2014]旅行"
+  url = "https://www.luogu.com.cn/problem/P3313"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2590"
+  title = "[ZJOI2008]树的统计"
+  url = "https://www.luogu.com.cn/problem/P2590"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1505"
+  title = "[国家集训队]旅游"
+  url = "https://www.luogu.com.cn/problem/P1505"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2486"
+  title = "[SDOI2011]染色"
+  url = "https://www.luogu.com.cn/problem/P2486"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3258"
+  title = "[JLOI2014]松鼠的新家"
+  url = "https://www.luogu.com.cn/problem/P3258"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4069"
+  title = "[SDOI2016]游戏"
+  url = "https://www.luogu.com.cn/problem/P4069"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4211"
+  title = "[LNOI2014]LCA"
+  url = "https://www.luogu.com.cn/problem/P4211"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4592"
+  title = "[TJOI2018]异或"
+  url = "https://www.luogu.com.cn/problem/P4592"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5305"
+  title = "[GXOI/GZOI2019]旧词"
+  url = "https://www.luogu.com.cn/problem/P5305"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5354"
+  title = "[Ynoi2017]由乃的OJ"
+  url = "https://www.luogu.com.cn/problem/P5354"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5499"
+  title = "[LnOI2019]Abbi并不想研学"
+  url = "https://www.luogu.com.cn/problem/P5499"
+  required = true
+
+[[sections]]
+id = "seg-in-seg"
+name = { zh = "树套树", en = "Nested Data Structures" }
+description = "树套树可以用来维护多维度信息。"
+skill_nodes = ["seg-in-seg"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3380"
+  title = "【模板】二逼平衡树（树套树）"
+  url = "https://www.luogu.com.cn/problem/P3380"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1975"
+  title = "[国家集训队]排队"
+  url = "https://www.luogu.com.cn/problem/P1975"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3332"
+  title = "[ZJOI2013]K大数查询"
+  url = "https://www.luogu.com.cn/problem/P3332"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4278"
+  title = "带插入区间K小值"
+  url = "https://www.luogu.com.cn/problem/P4278"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1903"
+  title = "[国家集训队]数颜色 / 维护队列"
+  url = "https://www.luogu.com.cn/problem/P1903"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3759"
+  title = "[TJOI2017]不勤劳的图书管理员"
+  url = "https://www.luogu.com.cn/problem/P3759"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3242"
+  title = "[HNOI2015]接水果"
+  url = "https://www.luogu.com.cn/problem/P3242"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3248"
+  title = "[HNOI2016]树"
+  url = "https://www.luogu.com.cn/problem/P3248"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5445"
+  title = "[APIO2019]路灯"
+  url = "https://www.luogu.com.cn/problem/P5445"
+  required = true
+
+[[sections]]
+id = "lct"
+name = { zh = "动态树 LCT", en = "Link-Cut Tree" }
+description = "Link-Cut Tree 可以用来解决动态树一类问题。"
+skill_nodes = ["lct"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3690"
+  title = "【模板】Link Cut Tree （动态树）"
+  url = "https://www.luogu.com.cn/problem/P3690"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3203"
+  title = "[HNOI2010]弹飞绵羊"
+  url = "https://www.luogu.com.cn/problem/P3203"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4338"
+  title = "[ZJOI2018]历史"
+  url = "https://www.luogu.com.cn/problem/P4338"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4312"
+  title = "[COCI2009]OTOCI"
+  url = "https://www.luogu.com.cn/problem/P4312"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1501"
+  title = "[国家集训队]Tree II"
+  url = "https://www.luogu.com.cn/problem/P1501"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2387"
+  title = "[NOI2014]魔法森林"
+  url = "https://www.luogu.com.cn/problem/P2387"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3348"
+  title = "[ZJOI2016]大森林"
+  url = "https://www.luogu.com.cn/problem/P3348"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3703"
+  title = "[SDOI2017]树点涂色"
+  url = "https://www.luogu.com.cn/problem/P3703"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4172"
+  title = "[WC2006]水管局长"
+  url = "https://www.luogu.com.cn/problem/P4172"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4219"
+  title = "[BJOI2014]大融合"
+  url = "https://www.luogu.com.cn/problem/P4219"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5489"
+  title = "EntropyIncreaser 与 动态图"
+  url = "https://www.luogu.com.cn/problem/P5489"
+  required = true
+
+[[sections]]
+id = "persistent-ds"
+name = { zh = "可持久化数据结构", en = "Persistent Data Structures" }
+description = "可持久化数据结构实现了在更新信息的时候保留历史版本。"
+skill_nodes = ["persistent-ds"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3919"
+  title = "【模板】可持久化线段树 1（可持久化数组）"
+  url = "https://www.luogu.com.cn/problem/P3919"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3834"
+  title = "【模板】可持久化线段树 2"
+  url = "https://www.luogu.com.cn/problem/P3834"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3402"
+  title = "【模板】可持久化并查集"
+  url = "https://www.luogu.com.cn/problem/P3402"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3835"
+  title = "【模板】可持久化平衡树"
+  url = "https://www.luogu.com.cn/problem/P3835"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5055"
+  title = "【模板】可持久化文艺平衡树"
+  url = "https://www.luogu.com.cn/problem/P5055"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5283"
+  title = "[十二省联考2019]异或粽子"
+  url = "https://www.luogu.com.cn/problem/P5283"
+  required = true
+
+[[sections]]
+id = "kdtree"
+name = { zh = "K-D Tree", en = "K-D Tree" }
+description = "K-D Tree 是一种高效处理 $ k $ 维信息的数据结构。"
+skill_nodes = ["kdtree"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4357"
+  title = "[CQOI2016]K远点对"
+  url = "https://www.luogu.com.cn/problem/P4357"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4148"
+  title = "简单题"
+  url = "https://www.luogu.com.cn/problem/P4148"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2479"
+  title = "[SDOI2010]捉迷藏"
+  url = "https://www.luogu.com.cn/problem/P2479"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3769"
+  title = "[CH弱省胡策R2]TATT"
+  url = "https://www.luogu.com.cn/problem/P3769"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4169"
+  title = "[Violet]天使玩偶/SJY摆棋子"
+  url = "https://www.luogu.com.cn/problem/P4169"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4390"
+  title = "[BOI2007]Mokia"
+  url = "https://www.luogu.com.cn/problem/P4390"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4475"
+  title = "巧克力王国"
+  url = "https://www.luogu.com.cn/problem/P4475"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2093"
+  title = "[国家集训队]JZPFAR"
+  url = "https://www.luogu.com.cn/problem/P2093"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5471"
+  title = "[NOI2019]弹跳"
+  url = "https://www.luogu.com.cn/problem/P5471"
+  required = true
+
+[[sections]]
+id = "odt"
+name = { zh = "珂朵莉树", en = "Old Driver Tree (ODT)" }
+description = "珂朵莉树，是一种基于 `std::set` 的暴力数据结构，在数据随机的情况下表现优秀。"
+skill_nodes = ["odt"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5251"
+  title = "[LnOI2019]第二代图灵机"
+  url = "https://www.luogu.com.cn/problem/P5251"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5350"
+  title = "序列"
+  url = "https://www.luogu.com.cn/problem/P5350"
+  required = true
+
+[[sections]]
+id = "graph-basic"
+name = { zh = "图的存储与遍历", en = "Graph Representation & Traversal" }
+description = "这里的图论内容都比较简单，涉及图的存储以及遍历图的方式。"
+skill_nodes = ["graph-basic"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2661"
+  title = "信息传递"
+  url = "https://www.luogu.com.cn/problem/P2661"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2921"
+  title = "[USACO08DEC]Trick or Treat on the Farm"
+  url = "https://www.luogu.com.cn/problem/P2921"
+  required = true
+
+[[sections]]
+id = "sp"
+name = { zh = "最短路", en = "Shortest Paths" }
+description = "很多题目都可以转化为最短路的模型。因此，掌握最短路算法非常重要。"
+skill_nodes = ["sp"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3371"
+  title = "【模板】单源最短路径（弱化版）"
+  url = "https://www.luogu.com.cn/problem/P3371"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4779"
+  title = "【模板】单源最短路径（标准版）"
+  url = "https://www.luogu.com.cn/problem/P4779"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5905"
+  title = "【模板】Johnson 全源最短路"
+  url = "https://www.luogu.com.cn/problem/P5905"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1144"
+  title = "最短路计数"
+  url = "https://www.luogu.com.cn/problem/P1144"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1462"
+  title = "通往奥格瑞玛的道路"
+  url = "https://www.luogu.com.cn/problem/P1462"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1522"
+  title = "Cow Tours"
+  url = "https://www.luogu.com.cn/problem/P1522"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1266"
+  title = "速度限制"
+  url = "https://www.luogu.com.cn/problem/P1266"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4001"
+  title = "[ICPC-Beijing 2006]狼抓兔子"
+  url = "https://www.luogu.com.cn/problem/P4001"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4568"
+  title = "[JLOI2011]飞行路线"
+  url = "https://www.luogu.com.cn/problem/P4568"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3238"
+  title = "[HNOI2014]道路堵塞"
+  url = "https://www.luogu.com.cn/problem/P3238"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5304"
+  title = "[GXOI/GZOI2019]旅行者"
+  url = "https://www.luogu.com.cn/problem/P5304"
+  required = true
+
+[[sections]]
+id = "binary-tree"
+name = { zh = "二叉树", en = "Binary Trees" }
+description = "二叉树是一种特殊的树，它有很多特殊的性质。"
+skill_nodes = ["binary-tree"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1087"
+  title = "FBI树"
+  url = "https://www.luogu.com.cn/problem/P1087"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1030"
+  title = "求先序排列"
+  url = "https://www.luogu.com.cn/problem/P1030"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1305"
+  title = "新二叉树"
+  url = "https://www.luogu.com.cn/problem/P1305"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1229"
+  title = "遍历问题"
+  url = "https://www.luogu.com.cn/problem/P1229"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5018"
+  title = "对称二叉树"
+  url = "https://www.luogu.com.cn/problem/P5018"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5597"
+  title = "【XR-4】复读"
+  url = "https://www.luogu.com.cn/problem/P5597"
+  required = true
+
+[[sections]]
+id = "tree-dia"
+name = { zh = "树的直径", en = "Tree Diameter" }
+description = "树的直径被定义为树上最远的两点间的距离。 计算树的直径，可以通过两遍 DFS 解决。"
+skill_nodes = ["tree-dia"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2195"
+  title = "HXY造公园"
+  url = "https://www.luogu.com.cn/problem/P2195"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3629"
+  title = "[APIO2010]巡逻"
+  url = "https://www.luogu.com.cn/problem/P3629"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5536"
+  title = "【XR-3】核心城市"
+  url = "https://www.luogu.com.cn/problem/P5536"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1099"
+  title = "树网的核"
+  url = "https://www.luogu.com.cn/problem/P1099"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4408"
+  title = "[NOI2003]逃学的小孩"
+  url = "https://www.luogu.com.cn/problem/P4408"
+  required = true
+
+[[sections]]
+id = "lca"
+name = { zh = "最近公共祖先", en = "Lowest Common Ancestor" }
+description = "两个点的最近公共祖先，即两个点的所有公共祖先中，离根节点最远的一个节点。 求解最近公共祖先，常用的方法是树上倍增或者树链剖分。"
+skill_nodes = ["lca"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3379"
+  title = "【模板】最近公共祖先（LCA）"
+  url = "https://www.luogu.com.cn/problem/P3379"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3938"
+  title = "斐波那契"
+  url = "https://www.luogu.com.cn/problem/P3938"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4281"
+  title = "[AHOI2008]紧急集合 / 聚会"
+  url = "https://www.luogu.com.cn/problem/P4281"
+  required = true
+
+[[sections]]
+id = "mst"
+name = { zh = "生成树", en = "Spanning Trees (MST)" }
+description = "用 $ n-1 $ 条边将图上的 $ n $ 个点连接起来，形成的树就被称为生成树。"
+skill_nodes = ["mst"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3366"
+  title = "【模板】最小生成树"
+  url = "https://www.luogu.com.cn/problem/P3366"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4180"
+  title = "【模板】严格次小生成树[BJWC2010]"
+  url = "https://www.luogu.com.cn/problem/P4180"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2872"
+  title = "[USACO07DEC]Building Roads"
+  url = "https://www.luogu.com.cn/problem/P2872"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1991"
+  title = "无线通讯网"
+  url = "https://www.luogu.com.cn/problem/P1991"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1967"
+  title = "货车运输"
+  url = "https://www.luogu.com.cn/problem/P1967"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4047"
+  title = "[JSOI2010]部落划分"
+  url = "https://www.luogu.com.cn/problem/P4047"
+  required = true
+
+[[sections]]
+id = "toposort"
+name = { zh = "拓扑排序", en = "Topological Sort" }
+description = "将一个有向无环图排序，使得所有排在前面的节点不能依赖于排在后面的节点，这就是拓扑排序。"
+skill_nodes = ["toposort"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1113"
+  title = "杂务"
+  url = "https://www.luogu.com.cn/problem/P1113"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1983"
+  title = "车站分级"
+  url = "https://www.luogu.com.cn/problem/P1983"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1038"
+  title = "神经网络"
+  url = "https://www.luogu.com.cn/problem/P1038"
+  required = true
+
+[[sections]]
+id = "diff-constraints"
+name = { zh = "差分约束", en = "Difference Constraints" }
+description = "差分约束要解决的问题是：求出一组 $ n $ 元不等式的一组解，使得所有约束关系都能得到满足。"
+skill_nodes = ["diff-constraints"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5960"
+  title = "【模板】差分约束算法"
+  url = "https://www.luogu.com.cn/problem/P5960"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3275"
+  title = "[SCOI2011]糖果"
+  url = "https://www.luogu.com.cn/problem/P3275"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2294"
+  title = "[HNOI2005]狡猾的商人"
+  url = "https://www.luogu.com.cn/problem/P2294"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4926"
+  title = "[1007]倍杀测量者"
+  url = "https://www.luogu.com.cn/problem/P4926"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5590"
+  title = "赛车游戏"
+  url = "https://www.luogu.com.cn/problem/P5590"
+  required = true
+
+[[sections]]
+id = "scc"
+name = { zh = "图的连通性", en = "Graph Connectivity (SCC & BCC)" }
+description = "利用 Tarjan 算法，我们可以解决很多与图的连通性相关的问题。"
+skill_nodes = ["scc"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3387"
+  title = "【模板】缩点"
+  url = "https://www.luogu.com.cn/problem/P3387"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3388"
+  title = "【模板】割点（割顶）"
+  url = "https://www.luogu.com.cn/problem/P3388"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2341"
+  title = "[HAOI2006]受欢迎的牛"
+  url = "https://www.luogu.com.cn/problem/P2341"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2863"
+  title = "[USACO06JAN]The Cow Prom"
+  url = "https://www.luogu.com.cn/problem/P2863"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2746"
+  title = "[USACO5.3]Network of Schools"
+  url = "https://www.luogu.com.cn/problem/P2746"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1407"
+  title = "[国家集训队]稳定婚姻"
+  url = "https://www.luogu.com.cn/problem/P1407"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2272"
+  title = "[ZJOI2007]最大半连通子图"
+  url = "https://www.luogu.com.cn/problem/P2272"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3225"
+  title = "[HNOI2012]矿场搭建"
+  url = "https://www.luogu.com.cn/problem/P3225"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5058"
+  title = "[ZJOI2004]嗅探器"
+  url = "https://www.luogu.com.cn/problem/P5058"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2515"
+  title = "[HAOI2010]软件安装"
+  url = "https://www.luogu.com.cn/problem/P2515"
+  required = true
+
+[[sections]]
+id = "bipartite"
+name = { zh = "二分图", en = "Bipartite Graphs & Matching" }
+description = "二分图上的不少问题都可以转化成网络流解决，当然也有独特的其他方法。"
+skill_nodes = ["bipartite"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3386"
+  title = "【模板】二分图匹配"
+  url = "https://www.luogu.com.cn/problem/P3386"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2756"
+  title = "飞行员配对方案问题"
+  url = "https://www.luogu.com.cn/problem/P2756"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1129"
+  title = "[ZJOI2007]矩阵游戏"
+  url = "https://www.luogu.com.cn/problem/P1129"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1559"
+  title = "运动员最佳匹配问题"
+  url = "https://www.luogu.com.cn/problem/P1559"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2423"
+  title = "[HEOI2012]朋友圈"
+  url = "https://www.luogu.com.cn/problem/P2423"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2764"
+  title = "最小路径覆盖问题"
+  url = "https://www.luogu.com.cn/problem/P2764"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2825"
+  title = "[HEOI2016/TJOI2016]游戏"
+  url = "https://www.luogu.com.cn/problem/P2825"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3033"
+  title = "[USACO11NOV]Cow Steeplechase"
+  url = "https://www.luogu.com.cn/problem/P3033"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3731"
+  title = "[HAOI2017]新型城市化"
+  url = "https://www.luogu.com.cn/problem/P3731"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4014"
+  title = "分配问题"
+  url = "https://www.luogu.com.cn/problem/P4014"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4617"
+  title = "[COCI2017-2018#5] Planinarenje"
+  url = "https://www.luogu.com.cn/problem/P4617"
+  required = true
+
+[[sections]]
+id = "flow"
+name = { zh = "最大流", en = "Maximum Flow" }
+description = "最大流，即求网络中最大的流量。"
+skill_nodes = ["flow"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3376"
+  title = "【模板】网络最大流"
+  url = "https://www.luogu.com.cn/problem/P3376"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4722"
+  title = "【模板】最大流 加强版 / 预流推进"
+  url = "https://www.luogu.com.cn/problem/P4722"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2065"
+  title = "[TJOI2011]卡片"
+  url = "https://www.luogu.com.cn/problem/P2065"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2763"
+  title = "试题库问题"
+  url = "https://www.luogu.com.cn/problem/P2763"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2472"
+  title = "[SCOI2007]蜥蜴"
+  url = "https://www.luogu.com.cn/problem/P2472"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2754"
+  title = "[CTSC1999]家园"
+  url = "https://www.luogu.com.cn/problem/P2754"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2765"
+  title = "魔术球问题"
+  url = "https://www.luogu.com.cn/problem/P2765"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2766"
+  title = "最长不下降子序列问题"
+  url = "https://www.luogu.com.cn/problem/P2766"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2805"
+  title = "[NOI2009]植物大战僵尸"
+  url = "https://www.luogu.com.cn/problem/P2805"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3749"
+  title = "[六省联考2017]寿司餐厅"
+  url = "https://www.luogu.com.cn/problem/P3749"
+  required = true
+
+[[sections]]
+id = "min-cut"
+name = { zh = "最小割", en = "Minimum Cut" }
+description = "最小割，即求一个边权最小的边集，使得源点和汇点不再连通。 可以证明，**最大流=最小割**。"
+skill_nodes = ["min-cut"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1344"
+  title = "[USACO4.4]Pollutant Control"
+  url = "https://www.luogu.com.cn/problem/P1344"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1345"
+  title = "[USACO5.4]Telecowmunication"
+  url = "https://www.luogu.com.cn/problem/P1345"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2057"
+  title = "[SHOI2007]善意的投票"
+  url = "https://www.luogu.com.cn/problem/P2057"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2598"
+  title = "[ZJOI2009]狼和羊的故事"
+  url = "https://www.luogu.com.cn/problem/P2598"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2774"
+  title = "方格取数问题"
+  url = "https://www.luogu.com.cn/problem/P2774"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4126"
+  title = "[AHOI2009]最小割"
+  url = "https://www.luogu.com.cn/problem/P4126"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5039"
+  title = "[SHOI2010]最小生成树"
+  url = "https://www.luogu.com.cn/problem/P5039"
+  required = true
+
+[[sections]]
+id = "mcmf"
+name = { zh = "费用流", en = "Min-Cost Max-Flow" }
+description = "在网络流中给边加上一个参数——费用，就出现了费用流。"
+skill_nodes = ["mcmf"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3381"
+  title = "【模板】最小费用最大流"
+  url = "https://www.luogu.com.cn/problem/P3381"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4016"
+  title = "负载平衡问题"
+  url = "https://www.luogu.com.cn/problem/P4016"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4452"
+  title = "[国家集训队]航班安排"
+  url = "https://www.luogu.com.cn/problem/P4452"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2045"
+  title = "方格取数加强版"
+  url = "https://www.luogu.com.cn/problem/P2045"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2050"
+  title = "[NOI2012]美食节"
+  url = "https://www.luogu.com.cn/problem/P2050"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2053"
+  title = "[SCOI2007]修车"
+  url = "https://www.luogu.com.cn/problem/P2053"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2604"
+  title = "[ZJOI2010]网络扩容"
+  url = "https://www.luogu.com.cn/problem/P2604"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2770"
+  title = "航空路线问题"
+  url = "https://www.luogu.com.cn/problem/P2770"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3159"
+  title = "[CQOI2012]交换棋子"
+  url = "https://www.luogu.com.cn/problem/P3159"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3356"
+  title = "火星探险问题"
+  url = "https://www.luogu.com.cn/problem/P3356"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3358"
+  title = "最长k可重区间集问题"
+  url = "https://www.luogu.com.cn/problem/P3358"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4013"
+  title = "数字梯形问题"
+  url = "https://www.luogu.com.cn/problem/P4013"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4015"
+  title = "运输问题"
+  url = "https://www.luogu.com.cn/problem/P4015"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5331"
+  title = "[SNOI2019]通信"
+  url = "https://www.luogu.com.cn/problem/P5331"
+  required = true
+
+[[sections]]
+id = "bounded-flow"
+name = { zh = "上下界网络流", en = "Bounded Network Flow" }
+description = "在网络流问题中给每条边的流量增加一个下界，就有了上下界网络流。"
+skill_nodes = ["bounded-flow"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3980"
+  title = "[NOI2008]志愿者招募"
+  url = "https://www.luogu.com.cn/problem/P3980"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4043"
+  title = "[AHOI2014/JSOI2014]支线剧情"
+  url = "https://www.luogu.com.cn/problem/P4043"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4553"
+  title = "80人环游世界"
+  url = "https://www.luogu.com.cn/problem/P4553"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4843"
+  title = "清理雪道"
+  url = "https://www.luogu.com.cn/problem/P4843"
+  required = true
+
+[[sections]]
+id = "2sat"
+name = { zh = "2-SAT", en = "2-SAT" }
+description = "k-SAT 问题的目标是对一些布尔变量赋值，满足限定的条件。 在 k-SAT 问题中，2-SAT 问题属于较为容易解决的一类。"
+skill_nodes = ["2sat"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4782"
+  title = "【模板】2-SAT 问题"
+  url = "https://www.luogu.com.cn/problem/P4782"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4171"
+  title = "[JSOI2010]满汉全席"
+  url = "https://www.luogu.com.cn/problem/P4171"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3825"
+  title = "[NOI2017]游戏"
+  url = "https://www.luogu.com.cn/problem/P3825"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5332"
+  title = "[JSOI2019]精准预测"
+  url = "https://www.luogu.com.cn/problem/P5332"
+  required = true
+
+[[sections]]
+id = "centroid"
+name = { zh = "点分治", en = "Centroid Decomposition" }
+description = "点分治是一种可以高效统计树上路径信息的算法。"
+skill_nodes = ["centroid"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3806"
+  title = "【模板】点分治1"
+  url = "https://www.luogu.com.cn/problem/P3806"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2634"
+  title = "[国家集训队]聪聪可可"
+  url = "https://www.luogu.com.cn/problem/P2634"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2664"
+  title = "树上游戏"
+  url = "https://www.luogu.com.cn/problem/P2664"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3714"
+  title = "[BJOI2017]树的难题"
+  url = "https://www.luogu.com.cn/problem/P3714"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4149"
+  title = "[IOI2011]Race"
+  url = "https://www.luogu.com.cn/problem/P4149"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3241"
+  title = "[HNOI2015]开店"
+  url = "https://www.luogu.com.cn/problem/P3241"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4075"
+  title = "[SDOI2016]模式字符串"
+  url = "https://www.luogu.com.cn/problem/P4075"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4183"
+  title = "[USACO18JAN]Cow at Large P"
+  url = "https://www.luogu.com.cn/problem/P4183"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4292"
+  title = "[WC2010]重建计划"
+  url = "https://www.luogu.com.cn/problem/P4292"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5306"
+  title = "[COCI2019]Transport"
+  url = "https://www.luogu.com.cn/problem/P5306"
+  required = true
+
+[[sections]]
+id = "vtree"
+name = { zh = "虚树", en = "Virtual Tree" }
+description = "将一些无用的点从树上删去，从而达到降低树的规模的效果。"
+skill_nodes = ["vtree"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2495"
+  title = "[SDOI2011]消耗战"
+  url = "https://www.luogu.com.cn/problem/P2495"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3233"
+  title = "[HNOI2014]世界树"
+  url = "https://www.luogu.com.cn/problem/P3233"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5360"
+  title = "[SDOI2019]世界地图"
+  url = "https://www.luogu.com.cn/problem/P5360"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5439"
+  title = "【XR-2】永恒"
+  url = "https://www.luogu.com.cn/problem/P5439"
+  required = true
+
+[[sections]]
+id = "matrix-tree"
+name = { zh = "矩阵树定理", en = "Matrix-Tree Theorem" }
+description = "矩阵树定理可以解决图的生成树计数问题。"
+skill_nodes = ["matrix-tree"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4111"
+  title = "[HEOI2015]小Z的房间"
+  url = "https://www.luogu.com.cn/problem/P4111"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2144"
+  title = "[FJOI2007]轮状病毒"
+  url = "https://www.luogu.com.cn/problem/P2144"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3317"
+  title = "[SDOI2014]重建"
+  url = "https://www.luogu.com.cn/problem/P3317"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4208"
+  title = "[JSOI2008]最小生成树计数"
+  url = "https://www.luogu.com.cn/problem/P4208"
+  required = true
+
+[[sections]]
+id = "convex"
+name = { zh = "凸包", en = "Convex Hull" }
+description = "凸包指在平面上能包含所有给定点的最小凸多边形。"
+skill_nodes = ["convex"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2742"
+  title = "【模板】二维凸包"
+  url = "https://www.luogu.com.cn/problem/P2742"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2287"
+  title = "[HNOI2004]最佳包裹"
+  url = "https://www.luogu.com.cn/problem/P2287"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3829"
+  title = "[SHOI2012]信用卡凸包"
+  url = "https://www.luogu.com.cn/problem/P3829"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4680"
+  title = "[Ynoi2018]末日时在做什么?有没有空?可以来拯救吗?"
+  url = "https://www.luogu.com.cn/problem/P4680"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4557"
+  title = "[JSOI2018]战争"
+  url = "https://www.luogu.com.cn/problem/P4557"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5403"
+  title = "[CTS2019]田野"
+  url = "https://www.luogu.com.cn/problem/P5403"
+  required = true
+
+[[sections]]
+id = "calipers"
+name = { zh = "旋转卡壳", en = "Rotating Calipers" }
+description = "旋转卡壳是一种求出凸包所有对踵点对的算法。"
+skill_nodes = ["calipers"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1452"
+  title = "Beauty Contest"
+  url = "https://www.luogu.com.cn/problem/P1452"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3187"
+  title = "[HNOI2007]最小矩形覆盖"
+  url = "https://www.luogu.com.cn/problem/P3187"
+  required = true
+
+[[sections]]
+id = "halfplane"
+name = { zh = "半平面交", en = "Half-Plane Intersection" }
+description = "多个半平面的交集称之为半平面交。"
+skill_nodes = ["halfplane"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3256"
+  title = "[JLOI2013]赛车"
+  url = "https://www.luogu.com.cn/problem/P3256"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2600"
+  title = "[ZJOI2008]瞭望塔"
+  url = "https://www.luogu.com.cn/problem/P2600"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4196"
+  title = "[CQOI2006]凸多边形"
+  url = "https://www.luogu.com.cn/problem/P4196"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3297"
+  title = "[SDOI2013]逃考"
+  url = "https://www.luogu.com.cn/problem/P3297"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4250"
+  title = "[SCOI2015]小凸想跑步"
+  url = "https://www.luogu.com.cn/problem/P4250"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5328"
+  title = "[ZJOI2019]浙江省选"
+  url = "https://www.luogu.com.cn/problem/P5328"
+  required = true
+
+[[sections]]
+id = "simulated-annealing"
+name = { zh = "模拟退火", en = "Simulated Annealing" }
+description = "模拟退火是一种随机化算法。当一个问题的方案数量极大（甚至是无穷的）而且不是一个单峰函数时，我们常使用模拟退火求解。"
+skill_nodes = ["simulated-annealing"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1337"
+  title = "[JSOI2004]平衡点 / 吊打XXX"
+  url = "https://www.luogu.com.cn/problem/P1337"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2503"
+  title = "[HAOI2006]均分数据"
+  url = "https://www.luogu.com.cn/problem/P2503"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3878"
+  title = "[TJOI2010]分金币"
+  url = "https://www.luogu.com.cn/problem/P3878"
+  required = true
+
+[[sections]]
+id = "fractional-prog"
+name = { zh = "0/1 分数规划", en = "0/1 Fractional Programming" }
+description = "0/1 分数规划用来求一个分式的极值。"
+skill_nodes = ["fractional-prog"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4377"
+  title = "[USACO18OPEN]Talent Show"
+  url = "https://www.luogu.com.cn/problem/P4377"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3199"
+  title = "[HNOI2009]最小圈"
+  url = "https://www.luogu.com.cn/problem/P3199"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3288"
+  title = "[SCOI2014]方伯伯运椰子"
+  url = "https://www.luogu.com.cn/problem/P3288"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3705"
+  title = "[SDOI2017]新生舞会"
+  url = "https://www.luogu.com.cn/problem/P3705"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4322"
+  title = "[JSOI2016]最佳团体"
+  url = "https://www.luogu.com.cn/problem/P4322"
+  required = true
+
+[[sections]]
+id = "cdq"
+name = { zh = "CDQ 分治", en = "CDQ Divide & Conquer" }
+description = "CDQ 分治是一个基于分治思想的离线算法。"
+skill_nodes = ["cdq"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3810"
+  title = "【模板】三维偏序（陌上花开）"
+  url = "https://www.luogu.com.cn/problem/P3810"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3157"
+  title = "[CQOI2011]动态逆序对"
+  url = "https://www.luogu.com.cn/problem/P3157"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2487"
+  title = "[SDOI2011]拦截导弹"
+  url = "https://www.luogu.com.cn/problem/P2487"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4690"
+  title = "[Ynoi2016]镜中的昆虫"
+  url = "https://www.luogu.com.cn/problem/P4690"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3206"
+  title = "[HNOI2010]城市建设"
+  url = "https://www.luogu.com.cn/problem/P3206"
+  required = true
+
+[[sections]]
+id = "parallel-bsearch"
+name = { zh = "整体二分", en = "Parallel Binary Search" }
+description = "整体二分，顾名思义就是把多个查询一起二分解决。"
+skill_nodes = ["parallel-bsearch"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1527"
+  title = "[国家集训队]矩阵乘法"
+  url = "https://www.luogu.com.cn/problem/P1527"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2617"
+  title = "Dynamic Rankings"
+  url = "https://www.luogu.com.cn/problem/P2617"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3527"
+  title = "[POI2011]MET-Meteors"
+  url = "https://www.luogu.com.cn/problem/P3527"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4602"
+  title = "[CTSC2018]混合果汁"
+  url = "https://www.luogu.com.cn/problem/P4602"
+  required = true
+
+[[sections]]
+id = "mo"
+name = { zh = "莫队", en = "Mo's Algorithm" }
+description = "莫队算法可以解决不少离线区间询问问题。"
+skill_nodes = ["mo"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1494"
+  title = "[国家集训队]小Z的袜子 /【模板】莫队"
+  url = "https://www.luogu.com.cn/problem/P1494"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1903"
+  title = "[国家集训队]数颜色 / 维护队列 /【模板】带修莫队"
+  url = "https://www.luogu.com.cn/problem/P1903"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5906"
+  title = "【模板】回滚莫队"
+  url = "https://www.luogu.com.cn/problem/P5906"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4887"
+  title = "【模板】莫队二次离线（第十四分块(前体)）"
+  url = "https://www.luogu.com.cn/problem/P4887"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P2709"
+  title = "小B的询问"
+  url = "https://www.luogu.com.cn/problem/P2709"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3674"
+  title = "小清新人渣的本愿"
+  url = "https://www.luogu.com.cn/problem/P3674"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3709"
+  title = "大爷的字符串题"
+  url = "https://www.luogu.com.cn/problem/P3709"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4074"
+  title = "[WC2013]糖果公园"
+  url = "https://www.luogu.com.cn/problem/P4074"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5501"
+  title = "[LnOI2019]来者不拒，去者不追"
+  url = "https://www.luogu.com.cn/problem/P5501"
+  required = true
+
+[[sections]]
+id = "weird-problems"
+name = { zh = "奇怪的题目", en = "Unconventional Problems" }
+description = "OI 界中有一些非常规套路的题目，这里放出来分享。"
+skill_nodes = ["weird-problems"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4920"
+  title = "[WC2015]未来程序"
+  url = "https://www.luogu.com.cn/problem/P4920"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5042"
+  title = "[国家集训队]丢失的题面（ydc的题面）"
+  url = "https://www.luogu.com.cn/problem/P5042"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5285"
+  title = "[十二省联考2019]骗分过样例"
+  url = "https://www.luogu.com.cn/problem/P5285"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5246"
+  title = "[集训队互测2016]消失的源代码"
+  url = "https://www.luogu.com.cn/problem/P5246"
+  required = true
+
+[[sections]]
+id = "output-only"
+name = { zh = "提交答案题", en = "Output-Only Problems" }
+description = "给你一些输入，你只需要提交这些输入对应的答案，即为提交答案题。"
+skill_nodes = ["output-only"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1335"
+  title = "[NOI2013]小Q的修炼"
+  url = "https://www.luogu.com.cn/problem/P1335"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1737"
+  title = "[NOI2016]旷野大计算"
+  url = "https://www.luogu.com.cn/problem/P1737"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3614"
+  title = "yyy棋 II"
+  url = "https://www.luogu.com.cn/problem/P3614"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3640"
+  title = "[APIO2013]出题人"
+  url = "https://www.luogu.com.cn/problem/P3640"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3782"
+  title = "[WC2017]排序"
+  url = "https://www.luogu.com.cn/problem/P3782"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P3836"
+  title = "Nowruz"
+  url = "https://www.luogu.com.cn/problem/P3836"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P4920"
+  title = "[WC2015]未来程序"
+  url = "https://www.luogu.com.cn/problem/P4920"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5402"
+  title = "[CTS2019]无处安放"
+  url = "https://www.luogu.com.cn/problem/P5402"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5418"
+  title = "[CTSC2016]NOIP十合一"
+  url = "https://www.luogu.com.cn/problem/P5418"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5600"
+  title = "【XR-4】尺规作图"
+  url = "https://www.luogu.com.cn/problem/P5600"
+  required = true
+
+[[sections]]
+id = "interactive"
+name = { zh = "交互题", en = "Interactive Problems" }
+description = "在交互题中，选手程序需要通过与测评程序交互来完成任务。"
+skill_nodes = ["interactive"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1733"
+  title = "猜数（IO交互版）"
+  url = "https://www.luogu.com.cn/problem/P1733"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1947"
+  title = "猜数"
+  url = "https://www.luogu.com.cn/problem/P1947"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5208"
+  title = "[WC2019]I 君的商店"
+  url = "https://www.luogu.com.cn/problem/P5208"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P5473"
+  title = "[NOI2019]I 君的探险"
+  url = "https://www.luogu.com.cn/problem/P5473"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P6541"
+  title = "[WC2018]即时战略"
+  url = "https://www.luogu.com.cn/problem/P6541"
+  required = true
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P6558"
+  title = "[APIO2017]考拉的游戏"
+  url = "https://www.luogu.com.cn/problem/P6558"
+  required = true

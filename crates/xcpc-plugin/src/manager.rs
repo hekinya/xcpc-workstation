@@ -288,6 +288,22 @@ pub struct LoadedTrainingPackOverlay {
     pub achievements: Vec<xcpc_domain::AchievementDef>,
 }
 
+/// A validated problem sheet loaded from an enabled `training_pack` plugin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoadedTrainingPackSheet {
+    pub plugin_id: String,
+    pub sheet: xcpc_domain::ProblemSheetDef,
+}
+
+/// Non-fatal warning emitted while validating a `training_pack` plugin (for example, when a
+/// problem sheet section references a `skill_nodes` ID not present in the validation tree).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrainingPackWarning {
+    pub plugin_id: String,
+    pub code: String,
+    pub message: String,
+}
+
 /// Structured validation error emitted when a `training_pack` plugin fails validation
 /// and is skipped cleanly during loading.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -297,14 +313,31 @@ pub struct TrainingPackLoadError {
     pub message: String,
 }
 
+/// Validated resources loaded from a single `training_pack` plugin directory.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoadedSingleTrainingPack {
+    #[serde(default)]
+    pub presets: Vec<LoadedTrainingPackPreset>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overlay: Option<LoadedTrainingPackOverlay>,
+    #[serde(default)]
+    pub sheets: Vec<LoadedTrainingPackSheet>,
+    #[serde(default)]
+    pub warnings: Vec<TrainingPackWarning>,
+}
+
 /// Aggregated result of loading all enabled, trusted `training_pack` plugins.
-/// Presets and overlays are deterministically sorted by `plugin_id`.
+/// Presets, overlays, and problem sheets are deterministically sorted by `plugin_id`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoadedTrainingPacks {
     #[serde(default)]
     pub presets: Vec<LoadedTrainingPackPreset>,
     #[serde(default)]
     pub overlays: Vec<LoadedTrainingPackOverlay>,
+    #[serde(default)]
+    pub sheets: Vec<LoadedTrainingPackSheet>,
+    #[serde(default)]
+    pub warnings: Vec<TrainingPackWarning>,
     #[serde(default)]
     pub errors: Vec<TrainingPackLoadError>,
 }
@@ -1332,8 +1365,8 @@ impl PluginManager {
         mounts
     }
 
-    /// Loads and validates declarative `training_pack` skill trees and achievement packs
-    /// from all enabled, trusted plugins declaring the `training_pack` capability.
+    /// Loads and validates declarative `training_pack` skill trees, problem sheets, and
+    /// achievement packs from all enabled, trusted plugins declaring `training_pack`.
     ///
     /// Plugins are processed in deterministic lexicographical order by `plugin_id`.
     /// Any plugin whose pack fails validation emits a structured [`TrainingPackLoadError`]
@@ -1352,7 +1385,8 @@ impl PluginManager {
                     .manifest
                     .has_capability(PluginCapability::TrainingPack)
                 || (plugin.manifest.skill_trees.is_empty()
-                    && plugin.manifest.achievement_packs.is_empty())
+                    && plugin.manifest.achievement_packs.is_empty()
+                    && plugin.manifest.problem_sheets.is_empty())
             {
                 continue;
             }
@@ -1360,11 +1394,13 @@ impl PluginManager {
                 continue;
             };
             match load_training_pack_from_dir(&root, &plugin.manifest) {
-                Ok((presets, overlay)) => {
-                    loaded.presets.extend(presets);
-                    if let Some(ov) = overlay {
+                Ok(single) => {
+                    loaded.presets.extend(single.presets);
+                    if let Some(ov) = single.overlay {
                         loaded.overlays.push(ov);
                     }
+                    loaded.sheets.extend(single.sheets);
+                    loaded.warnings.extend(single.warnings);
                 }
                 Err(e) => {
                     loaded.errors.push(TrainingPackLoadError {
@@ -1377,21 +1413,30 @@ impl PluginManager {
         }
         loaded
     }
+
+    /// Loads all validated problem sheets declared by enabled, trusted `training_pack` plugins,
+    /// deterministically sorted by `plugin_id`.
+    pub fn list_plugin_problem_sheets(&self) -> Vec<(String, xcpc_domain::ProblemSheetDef)> {
+        self.load_training_packs()
+            .sheets
+            .into_iter()
+            .map(|s| (s.plugin_id, s.sheet))
+            .collect()
+    }
 }
 
-/// Loads and validates all declarative `skill_trees` and `achievement_packs` declared by
-/// `manifest` inside `dir`, enforcing all security guardrails:
+/// Loads and validates all declarative `skill_trees`, `problem_sheets`, and `achievement_packs`
+/// declared by `manifest` inside `dir`, enforcing all security guardrails:
 /// - UTF-8 TOML files strictly inside `dir` (no path traversal, no symlinks)
 /// - Total pack size `<= MAX_TRAINING_PACK_BYTES` (2 MiB)
 /// - Skill tree limits (`<= 256` nodes, `<= 16` domains) and DAG acyclicity
+/// - Problem sheet limits (`<= 256` sections, `<= 2000` items, valid HTTP(S) URLs); unknown
+///   `skill_nodes` references emit non-fatal warnings without blocking load
 /// - Achievement limits (`<= 128`), icon whitelist, and declarative metric validation
 pub fn load_training_pack_from_dir(
     dir: &Path,
     manifest: &PluginManifest,
-) -> Result<(
-    Vec<LoadedTrainingPackPreset>,
-    Option<LoadedTrainingPackOverlay>,
-)> {
+) -> Result<LoadedSingleTrainingPack> {
     let canonical_dir = std::fs::canonicalize(dir).map_err(|e| {
         PluginError::InvalidPackage(format!(
             "failed to resolve plugin directory '{}': {e}",
@@ -1416,6 +1461,8 @@ pub fn load_training_pack_from_dir(
     let mut presets: Vec<LoadedTrainingPackPreset> = Vec::new();
     let mut merged_overlay: Option<xcpc_domain::SkillTreeDef> = None;
     let mut combined_achievements: Vec<xcpc_domain::AchievementDef> = Vec::new();
+    let mut sheets: Vec<LoadedTrainingPackSheet> = Vec::new();
+    let mut warnings: Vec<TrainingPackWarning> = Vec::new();
 
     for st in &manifest.skill_trees {
         let raw = read_plugin_toml_safe(&canonical_dir, &st.entry, "skill_trees[].entry")?;
@@ -1509,6 +1556,66 @@ pub fn load_training_pack_from_dir(
         })?;
     }
 
+    if !manifest.problem_sheets.is_empty() {
+        // Validate `skill_nodes` references against the plugin's own preset (if single) or the
+        // built-in default skill tree (plus any plugin overlay nodes) to surface helpful warnings
+        // without blocking load when users switch presets.
+        let mut validation_tree = if presets.len() == 1 {
+            presets[0].tree.clone()
+        } else {
+            xcpc_domain::builtin_default_skill_tree()
+        };
+        if let Some(ref ov) = merged_overlay {
+            validation_tree.nodes.extend(ov.nodes.iter().cloned());
+        }
+
+        for ps in &manifest.problem_sheets {
+            let raw = read_plugin_toml_safe(&canonical_dir, &ps.entry, "problem_sheets[].entry")?;
+            pack_bytes = pack_bytes.saturating_add(raw.len());
+            if pack_bytes > xcpc_domain::MAX_TRAINING_PACK_BYTES {
+                return Err(PluginError::InvalidPackage(format!(
+                    "training_pack plugin '{}' resources ({pack_bytes} bytes) exceed 2 MiB limit ({} bytes)",
+                    manifest.id,
+                    xcpc_domain::MAX_TRAINING_PACK_BYTES
+                )));
+            }
+
+            let mut sheet: xcpc_domain::ProblemSheetDef = toml::from_str(&raw).map_err(|e| {
+                PluginError::InvalidPackage(format!(
+                    "problem sheet '{}' ('{}') invalid TOML: {e}",
+                    ps.id, ps.entry
+                ))
+            })?;
+            if sheet.id != ps.id {
+                return Err(PluginError::InvalidPackage(format!(
+                    "problem sheet '{}' ('{}') id mismatch: manifest declares '{}' but TOML defines '{}'",
+                    ps.id, ps.entry, ps.id, sheet.id
+                )));
+            }
+            if sheet.name.resolve("en").trim().is_empty()
+                && !ps.name.resolve("en").trim().is_empty()
+            {
+                sheet.name = ps.name.clone();
+            }
+
+            let sheet_warnings =
+                xcpc_domain::validate_problem_sheet(&sheet, Some(&validation_tree)).map_err(
+                    |e| PluginError::InvalidPackage(format!("problem sheet '{}': {e}", ps.id)),
+                )?;
+            for w in sheet_warnings {
+                warnings.push(TrainingPackWarning {
+                    plugin_id: manifest.id.clone(),
+                    code: w.code.to_string(),
+                    message: format!("problem sheet '{}': {}", ps.id, w.message),
+                });
+            }
+            sheets.push(LoadedTrainingPackSheet {
+                plugin_id: manifest.id.clone(),
+                sheet,
+            });
+        }
+    }
+
     let overlay = if merged_overlay.is_some() || !combined_achievements.is_empty() {
         Some(LoadedTrainingPackOverlay {
             plugin_id: manifest.id.clone(),
@@ -1519,7 +1626,12 @@ pub fn load_training_pack_from_dir(
         None
     };
 
-    Ok((presets, overlay))
+    Ok(LoadedSingleTrainingPack {
+        presets,
+        overlay,
+        sheets,
+        warnings,
+    })
 }
 
 fn is_pure_training_pack(manifest: &PluginManifest) -> bool {
@@ -1657,7 +1769,10 @@ pub fn validate_plugin_package_limits(dir: &Path, manifest: &PluginManifest) -> 
         let _ = read_plugin_file_safe(&canonical_dir, &tpl.entry, "templates[].entry")?;
     }
 
-    if !manifest.skill_trees.is_empty() || !manifest.achievement_packs.is_empty() {
+    if !manifest.skill_trees.is_empty()
+        || !manifest.achievement_packs.is_empty()
+        || !manifest.problem_sheets.is_empty()
+    {
         let mut pack_bytes: usize = 0;
         for st in &manifest.skill_trees {
             let raw = read_plugin_toml_safe(&canonical_dir, &st.entry, "skill_trees[].entry")?;
@@ -1666,6 +1781,10 @@ pub fn validate_plugin_package_limits(dir: &Path, manifest: &PluginManifest) -> 
         for ap in &manifest.achievement_packs {
             let raw =
                 read_plugin_toml_safe(&canonical_dir, &ap.entry, "achievement_packs[].entry")?;
+            pack_bytes = pack_bytes.saturating_add(raw.len());
+        }
+        for ps in &manifest.problem_sheets {
+            let raw = read_plugin_toml_safe(&canonical_dir, &ps.entry, "problem_sheets[].entry")?;
             pack_bytes = pack_bytes.saturating_add(raw.len());
         }
         if pack_bytes > xcpc_domain::MAX_TRAINING_PACK_BYTES {
@@ -2987,10 +3106,24 @@ pub fn check_plugin_dir(dir: &Path) -> PluginCheckReport {
                 }
             }
         }
-        if (!manifest.skill_trees.is_empty() || !manifest.achievement_packs.is_empty())
-            && let Err(e) = load_training_pack_from_dir(dir, &manifest)
+        if !manifest.skill_trees.is_empty()
+            || !manifest.achievement_packs.is_empty()
+            || !manifest.problem_sheets.is_empty()
         {
-            push_err(&mut issues, e.code(), e.detail());
+            match load_training_pack_from_dir(dir, &manifest) {
+                Ok(single) => {
+                    for w in single.warnings {
+                        issues.push(PluginCheckIssue {
+                            severity: "warning".to_string(),
+                            code: w.code,
+                            message: w.message,
+                        });
+                    }
+                }
+                Err(e) => {
+                    push_err(&mut issues, e.code(), e.detail());
+                }
+            }
         }
     }
 
@@ -3079,6 +3212,9 @@ pub fn pack_plugin_dir(dir: &Path, out_zip: Option<&Path>) -> Result<PluginPackR
     }
     for ap in &manifest.achievement_packs {
         push_if_safe(&ap.entry)?;
+    }
+    for ps in &manifest.problem_sheets {
+        push_if_safe(&ps.entry)?;
     }
     // For template plugins, recursively pack template files, companion assets, and font_dirs
     // while skipping hidden/temporary/build artifacts.

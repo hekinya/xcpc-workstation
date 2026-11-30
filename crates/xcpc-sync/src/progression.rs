@@ -10,20 +10,29 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use xcpc_domain::{
     AchievementDef, AchievementKind, AchievementMetric, AchievementRule, BUILTIN_DEFAULT_PRESET_ID,
-    LocalizedText, MasteryLevel, NodeMasteryThresholds, PROGRESSION_CONFIG_REL_PATH, ProblemMeta,
-    ProgressionConfig, SKILL_STATES_REL_PATH, SkillDomainDef, SkillManualStatus, SkillNodeDef,
-    SkillStatesFile, SkillTreeDef, SnippetVerifyReport, SnippetVerifyStatus, TrainingLogEntry,
-    TrainingLogStatus, builtin_default_achievements, builtin_default_skill_tree,
+    DEFAULT_FAMILIAR_PROFICIENCY, DEFAULT_PROFICIENT_PROFICIENCY, LocalizedText, MasteryLevel,
+    NodeMasteryThresholds, PROGRESSION_CONFIG_REL_PATH, ProblemMeta, ProficiencySource,
+    ProgressionConfig, SKILL_STATES_REL_PATH, SheetSourceKind, SkillDomainDef, SkillManualStatus,
+    SkillNodeDef, SkillStatesFile, SkillTreeDef, SnippetVerifyReport, SnippetVerifyStatus,
+    TrainingLogEntry, TrainingLogStatus, builtin_default_achievements, builtin_default_skill_tree,
     normalize_progression_tag, validate_achievements, validate_progression_config,
     validate_skill_tree,
 };
 use xcpc_storage::Workspace;
 
 use crate::db::{CachedContest, CachedRatingChange, CachedSubmission, SyncDb};
-use crate::error::{Result, SyncError};
+use crate::error::{ConfigFileIssue, Result, SyncError};
+use crate::sheets::{
+    BoundSheetSectionRef, LoadedProblemSheet, PluginProblemSheet, ProblemSheetItemState,
+    ProblemSheetSectionState, ProblemSheetState, RecommendationReason, RecommendedProblem,
+    load_active_problem_sheets,
+};
 
 const SECS_PER_DAY: i64 = 86_400;
 const MAX_RECENT_PROBLEMS_PER_NODE: usize = 20;
+const MAX_RECOMMENDED_PER_DOMAIN: usize = 3;
+const MAX_RECOMMENDED_PER_NODE: usize = 2;
+const VERIFIED_SNIPPET_BONUS: u8 = 15;
 
 // ---- Public Input / Config Types -------------------------------------------------------
 
@@ -67,6 +76,8 @@ pub struct ProgressionOptions {
     pub plugin_presets: Vec<PluginSkillTreePreset>,
     /// Enabled plugin overlays and achievement packs (sorted deterministically by `plugin_id`).
     pub plugin_overlays: Vec<PluginProgressionOverlay>,
+    /// Enabled `training_pack` plugin problem sheets.
+    pub plugin_sheets: Vec<PluginProblemSheet>,
     /// Optional local timezone offset in seconds east of UTC (used for `local_hour_ac` and daily bucketing; defaults to 0 / UTC).
     pub tz_offset_secs: Option<i32>,
     /// Optional wall-clock override in Unix seconds (for deterministic tests).
@@ -100,11 +111,14 @@ pub struct ProgressionPresetOption {
 pub struct SkillTreeSummary {
     pub total_nodes: usize,
     pub lit_nodes: usize,
-    pub mastered_nodes: usize,
-    pub proven_mastered_nodes: usize,
     pub proficient_nodes: usize,
+    pub proven_proficient_nodes: usize,
+    pub familiar_nodes: usize,
     pub novice_nodes: usize,
     pub learning_nodes: usize,
+    /// Untouched nodes shown as proficient because a downstream skill is already `familiar`+
+    /// (counted in `lit_nodes`, never in proven/achievement metrics).
+    pub inferred_nodes: usize,
     pub untouched_nodes: usize,
     pub verified_snippets_total: usize,
 }
@@ -117,7 +131,7 @@ pub struct SkillDomainState {
     pub order: u32,
     pub total_nodes: usize,
     pub lit_nodes: usize,
-    pub mastered_nodes: usize,
+    pub proficient_nodes: usize,
     pub verified_snippets: usize,
     pub has_recommended_next: bool,
     pub unique_solves: u64,
@@ -149,13 +163,12 @@ pub struct MatchedSnippetRef {
     pub verified_at: i64,
 }
 
-/// Gap hint toward the next proven mastery level.
+/// Gap hint toward the next proven proficiency level (Phase 8C §3.3, zero Rating dependency).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NextLevelGap {
     pub target_level: MasteryLevel,
-    pub solves_needed: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rating_needed: Option<i64>,
+    pub proficiency_needed: u8,
+    pub required_items_remaining: usize,
 }
 
 /// Full derived state for one skill tree node.
@@ -164,7 +177,8 @@ pub struct SkillNodeState {
     pub id: String,
     pub domain: String,
     pub name: LocalizedText,
-    pub col: u8,
+    /// Left-to-right canvas layer: longest in-domain prerequisite chain length.
+    pub layer: u32,
     #[serde(default)]
     pub prereqs: Vec<String>,
     #[serde(default)]
@@ -173,11 +187,18 @@ pub struct SkillNodeState {
     pub proven_level: MasteryLevel,
     pub manual_status: SkillManualStatus,
     pub self_assessed: bool,
+    /// Untouched, but a downstream skill is already `familiar`+ (display/recommendation only).
+    pub inferred: bool,
+    /// The single per-domain "next step" node (untouched, prerequisites lit).
     pub recommended_next: bool,
+    /// Unified 0–100 proficiency score (`max(sheet_proficiency, tag_proficiency)`).
+    pub proficiency: u8,
+    pub proficiency_source: ProficiencySource,
     pub solves: u64,
-    pub effective_solves: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_rating: Option<i64>,
+    #[serde(default)]
+    pub bound_sections: Vec<BoundSheetSectionRef>,
     #[serde(default)]
     pub verified_snippets: Vec<MatchedSnippetRef>,
     #[serde(default)]
@@ -262,9 +283,17 @@ pub struct TrainingProgression {
     pub domains: Vec<SkillDomainState>,
     pub nodes: Vec<SkillNodeState>,
     pub recommended_next_ids: Vec<String>,
+    #[serde(default)]
+    pub recommended_problems: Vec<RecommendedProblem>,
+    #[serde(default)]
+    pub sheets: Vec<ProblemSheetState>,
     pub achievement_summary: AchievementSummary,
     pub achievements: Vec<AchievementState>,
     pub newly_unlocked: Vec<NewlyUnlockedAchievement>,
+    /// Non-fatal problems with optional files (e.g. an unreadable `training/skill-states.toml`
+    /// that was ignored for this computation).
+    #[serde(default)]
+    pub warnings: Vec<ConfigFileIssue>,
 }
 
 // ---- Workspace TOML Read / Atomic Write Helpers ----------------------------------------
@@ -277,9 +306,18 @@ pub fn read_progression_config(workspace: &Workspace) -> Result<ProgressionConfi
         Err(e) => return Err(e.into()),
     };
     let config: ProgressionConfig = toml::from_str(&raw).map_err(|e| {
-        SyncError::InvalidInput(format!("invalid {PROGRESSION_CONFIG_REL_PATH}: {e}"))
+        SyncError::ConfigFile(ConfigFileIssue::from_toml(
+            PROGRESSION_CONFIG_REL_PATH,
+            &raw,
+            &e,
+        ))
     })?;
-    validate_progression_config(&config)?;
+    validate_progression_config(&config).map_err(|e| {
+        SyncError::ConfigFile(ConfigFileIssue::new(
+            PROGRESSION_CONFIG_REL_PATH,
+            e.to_string(),
+        ))
+    })?;
     Ok(config)
 }
 
@@ -290,8 +328,9 @@ pub fn read_skill_states(workspace: &Workspace) -> Result<SkillStatesFile> {
         Err(xcpc_storage::Error::NotFound(_)) => return Ok(SkillStatesFile::default()),
         Err(e) => return Err(e.into()),
     };
-    SkillStatesFile::from_toml_str(&raw)
-        .map_err(|e| SyncError::InvalidInput(format!("invalid {SKILL_STATES_REL_PATH}: {e}")))
+    SkillStatesFile::from_toml_str(&raw).map_err(|e| {
+        SyncError::ConfigFile(ConfigFileIssue::from_toml(SKILL_STATES_REL_PATH, &raw, &e))
+    })
 }
 
 /// Atomically writes `training/skill-states.toml` via `Workspace::write` (temp + rename,
@@ -436,17 +475,21 @@ fn merge_tree_overlay(base: &mut SkillTreeDef, overlay: &SkillTreeDef) {
         }
     }
 
-    // 2. Nodes: upsert by id (override name/domain/col/prereqs/thresholds; merge tags additively).
+    // 2. Nodes: upsert by id (override name/domain/prereqs/thresholds; merge tags additively).
     for n in &overlay.nodes {
         if let Some(existing) = base.nodes.iter_mut().find(|x| x.id == n.id) {
             existing.domain = n.domain.clone();
             existing.name = n.name.clone();
-            existing.col = n.col;
             if !n.prereqs.is_empty() {
                 existing.prereqs = n.prereqs.clone();
             }
             if n.thresholds.is_some() {
                 existing.thresholds = n.thresholds.clone();
+            }
+            for sref in &n.sheet_sections {
+                if !existing.sheet_sections.contains(sref) {
+                    existing.sheet_sections.push(sref.clone());
+                }
             }
             append_unique_tags(&mut existing.tags, &n.tags);
         } else {
@@ -508,10 +551,17 @@ pub fn compute_progression(
     } else {
         ProgressionConfig::default()
     };
-    let skill_states = if let Some(ws) = workspace {
-        read_skill_states(ws)?
-    } else {
-        SkillStatesFile::default()
+    // Manual overrides are optional: a broken file degrades to "all auto" plus a warning
+    // instead of blocking the whole progression view.
+    let mut warnings = Vec::new();
+    let skill_states = match workspace.map(read_skill_states) {
+        None => SkillStatesFile::default(),
+        Some(Ok(states)) => states,
+        Some(Err(SyncError::ConfigFile(issue))) => {
+            warnings.push(issue);
+            SkillStatesFile::default()
+        }
+        Some(Err(e)) => return Err(e),
     };
 
     let resolved = resolve_progression_definitions(
@@ -571,13 +621,30 @@ pub fn compute_progression(
         &contest_windows,
     );
 
-    // 4. Skill tree attribution & 5-level mastery derivation.
+    // 3b. Load 3-tier problem sheets and evaluate per-item AC status & bidirectional bindings.
+    let loaded_sheets =
+        load_active_problem_sheets(workspace, &opts.plugin_sheets, &ws_config.disabled_sheets)?;
+    let sheets_eval = evaluate_problem_sheets(
+        &loaded_sheets,
+        &resolved.tree,
+        &history.solved_problems,
+        &problems_by_id,
+        &source_map,
+        &editorial_problem_ids,
+    );
+
+    // 4. Skill tree attribution & unified 0–100 proficiency derivation.
     let tree_eval = evaluate_skill_tree(
         &resolved.tree,
         &skill_states,
         &history.solved_problems,
         &verified_snippets,
+        &sheets_eval,
     );
+
+    // 4b. Concrete problem-level next-step recommendations (Phase 8C §5.1).
+    let recommended_problems =
+        compute_recommended_problems(&tree_eval.nodes, &tree_eval.domains, &sheets_eval.sheets);
 
     // 5. Declarative achievement evaluation with ascending-timestamp backtracking.
     let mut achievement_states = Vec::with_capacity(resolved.achievements.len());
@@ -590,6 +657,7 @@ pub fn compute_progression(
             &verified_snippets,
             &tree_eval,
             &resolved.tree,
+            &sheets_eval.sheets,
             tz_offset,
             now_unix,
         );
@@ -660,9 +728,12 @@ pub fn compute_progression(
         domains: tree_eval.domains,
         nodes: tree_eval.nodes,
         recommended_next_ids: tree_eval.recommended_next_ids,
+        recommended_problems,
+        sheets: sheets_eval.sheets,
         achievement_summary,
         achievements: achievement_states,
         newly_unlocked,
+        warnings,
     })
 }
 
@@ -1269,19 +1340,376 @@ fn merge_manual_logs_into_history(
     }
 }
 
-// ---- Skill Tree Evaluation -------------------------------------------------------------
+// ---- Problem Sheet Evaluation & Bidirectional Binding (Phase 8C §2.4, §3.2) ------------
+
+struct SheetsEval {
+    sheets: Vec<ProblemSheetState>,
+    /// Map from `node_id` -> `(sheet_idx, section_idx)` pairs merged from both
+    /// `section.skill_nodes` and `node.sheet_sections`.
+    node_bound_sections: HashMap<String, Vec<(usize, usize)>>,
+}
+
+fn sheet_item_canonical_key(item: &ProblemSheetItemState) -> String {
+    if let (Some(p), Some(k)) = (&item.platform, &item.problem_key) {
+        format!(
+            "ext:{}:{}",
+            p.trim().to_ascii_lowercase(),
+            k.trim().to_ascii_lowercase()
+        )
+    } else if let Some(pid) = &item.problem_id {
+        format!("local:{}", pid.trim().to_ascii_lowercase())
+    } else {
+        format!("title:{}", item.title.trim().to_ascii_lowercase())
+    }
+}
+
+fn compute_sheet_section_proficiency(r_ac: usize, r_tot: usize, o_ac: usize, o_tot: usize) -> u8 {
+    let raw = if r_tot > 0 && o_tot > 0 {
+        75.0 * (r_ac as f64 / r_tot as f64) + 25.0 * (o_ac as f64 / o_tot as f64)
+    } else if r_tot > 0 {
+        100.0 * (r_ac as f64 / r_tot as f64)
+    } else if o_tot > 0 {
+        100.0 * (o_ac as f64 / o_tot as f64)
+    } else {
+        0.0
+    };
+    (raw.round() as u8).min(100)
+}
+
+fn section_is_completed(sec: &ProblemSheetSectionState, include_optional: bool) -> bool {
+    if sec.total_items == 0 {
+        return false;
+    }
+    if include_optional {
+        sec.solved_items == sec.total_items
+    } else if sec.required_items > 0 {
+        sec.solved_required_items == sec.required_items
+    } else {
+        sec.solved_optional_items >= 1
+    }
+}
+
+fn section_completed_at(sec: &ProblemSheetSectionState, include_optional: bool) -> Option<i64> {
+    if !section_is_completed(sec, include_optional) {
+        return None;
+    }
+    if include_optional {
+        sec.items.iter().filter_map(|i| i.solved_at).max()
+    } else if sec.required_items > 0 {
+        sec.items
+            .iter()
+            .filter(|i| i.required)
+            .filter_map(|i| i.solved_at)
+            .max()
+    } else {
+        sec.items
+            .iter()
+            .filter(|i| !i.required)
+            .filter_map(|i| i.solved_at)
+            .min()
+    }
+}
+
+fn evaluate_problem_sheets(
+    loaded: &[LoadedProblemSheet],
+    tree: &SkillTreeDef,
+    solved_problems: &[SolvedProblem],
+    problems_by_id: &HashMap<String, ProblemMeta>,
+    source_map: &HashMap<(String, String), String>,
+    editorial_problem_ids: &HashSet<String>,
+) -> SheetsEval {
+    // Fast AC lookup tables from full-history solved problems.
+    let mut solved_by_ext: HashMap<(String, String), &SolvedProblem> =
+        HashMap::with_capacity(solved_problems.len());
+    let mut solved_by_pid: HashMap<String, &SolvedProblem> = HashMap::new();
+    for sp in solved_problems {
+        solved_by_ext.insert(sp.canonical_key.clone(), sp);
+        if let Some(ref pid) = sp.library_problem_id {
+            solved_by_pid
+                .entry(pid.trim().to_ascii_lowercase())
+                .or_insert(sp);
+        }
+    }
+
+    // Reverse lookup from `"<sheet_id>/<section_id>"` -> extra node IDs declared on `node.sheet_sections`.
+    let valid_node_ids: HashSet<&str> = tree.nodes.iter().map(|n| n.id.as_str()).collect();
+    let mut extra_section_nodes: HashMap<(String, String), Vec<String>> = HashMap::new();
+    for n in &tree.nodes {
+        for sref in &n.sheet_sections {
+            if let Some((sid, sec_id)) = sref.split_once('/') {
+                extra_section_nodes
+                    .entry((sid.trim().to_owned(), sec_id.trim().to_owned()))
+                    .or_default()
+                    .push(n.id.clone());
+            }
+        }
+    }
+
+    let mut sheets = Vec::with_capacity(loaded.len());
+    let mut node_bound_sections: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
+
+    for (sheet_idx, entry) in loaded.iter().enumerate() {
+        let def = &entry.def;
+        let mut sections = Vec::with_capacity(def.sections.len());
+        let mut total_items_sheet = 0usize;
+        let mut solved_items_sheet = 0usize;
+        let mut required_items_sheet = 0usize;
+        let mut solved_required_sheet = 0usize;
+        let mut completed_sections = 0usize;
+
+        for (sec_idx, sec_def) in def.sections.iter().enumerate() {
+            // Merge bidirectional skill node bindings (deduped, ignoring unknown node IDs).
+            let mut merged_nodes: Vec<String> = Vec::new();
+            let mut seen_nodes: HashSet<String> = HashSet::new();
+            for nid in &sec_def.skill_nodes {
+                if valid_node_ids.contains(nid.as_str()) && seen_nodes.insert(nid.clone()) {
+                    merged_nodes.push(nid.clone());
+                }
+            }
+            if let Some(extras) = extra_section_nodes.get(&(def.id.clone(), sec_def.id.clone())) {
+                for nid in extras {
+                    if seen_nodes.insert(nid.clone()) {
+                        merged_nodes.push(nid.clone());
+                    }
+                }
+            }
+            for nid in &merged_nodes {
+                node_bound_sections
+                    .entry(nid.clone())
+                    .or_default()
+                    .push((sheet_idx, sec_idx));
+            }
+
+            let mut items = Vec::with_capacity(sec_def.items.len());
+            let mut solved_items = 0usize;
+            let mut required_items = 0usize;
+            let mut solved_required_items = 0usize;
+            let mut optional_items = 0usize;
+            let mut solved_optional_items = 0usize;
+
+            for item_def in &sec_def.items {
+                let norm_platform = item_def
+                    .platform
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_ascii_lowercase);
+                let clean_key = item_def
+                    .problem_key
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
+                let clean_pid = item_def
+                    .problem_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
+
+                // Match AC via external (platform, problem_key), or via local problem_id (and its [[source]]).
+                let matched_ext = match (&norm_platform, &clean_key) {
+                    (Some(p), Some(k)) => solved_by_ext
+                        .get(&(p.clone(), k.to_ascii_lowercase()))
+                        .copied(),
+                    _ => None,
+                };
+                let matched_local = clean_pid.as_deref().and_then(|pid| {
+                    let pid_lower = pid.to_ascii_lowercase();
+                    solved_by_pid.get(&pid_lower).copied().or_else(|| {
+                        problems_by_id.get(pid).and_then(|meta| {
+                            meta.sources.iter().find_map(|src| {
+                                let key = (
+                                    src.platform.trim().to_ascii_lowercase(),
+                                    src.id.trim().to_ascii_lowercase(),
+                                );
+                                solved_by_ext.get(&key).copied()
+                            })
+                        })
+                    })
+                });
+
+                let matched = match (matched_ext, matched_local) {
+                    (Some(a), Some(b)) => {
+                        if a.first_ac_at <= b.first_ac_at {
+                            Some(a)
+                        } else {
+                            Some(b)
+                        }
+                    }
+                    (Some(a), None) => Some(a),
+                    (None, Some(b)) => Some(b),
+                    (None, None) => None,
+                };
+
+                let library_problem_id = clean_pid
+                    .as_ref()
+                    .filter(|pid| problems_by_id.contains_key(pid.as_str()))
+                    .cloned()
+                    .or_else(|| match (&norm_platform, &clean_key) {
+                        (Some(p), Some(k)) => source_map
+                            .get(&(p.clone(), k.to_ascii_lowercase()))
+                            .cloned(),
+                        _ => None,
+                    })
+                    .or_else(|| matched.and_then(|m| m.library_problem_id.clone()));
+
+                let has_editorial = library_problem_id
+                    .as_deref()
+                    .is_some_and(|pid| editorial_problem_ids.contains(pid));
+
+                let title = item_def
+                    .title
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .or_else(|| {
+                        library_problem_id
+                            .as_deref()
+                            .and_then(|pid| problems_by_id.get(pid))
+                            .map(|m| m.title.clone())
+                            .filter(|t| !t.is_empty())
+                    })
+                    .or_else(|| matched.and_then(|m| m.title.clone()))
+                    .or_else(|| clean_key.clone())
+                    .or_else(|| clean_pid.clone())
+                    .unwrap_or_default();
+
+                let solved = matched.is_some();
+                let solved_by_oj = matched.is_some_and(|m| m.has_oj_submissions);
+                let solved_at = matched.map(|m| m.first_ac_at);
+                let solved_date = solved_at.map(unix_secs_to_ymd_str);
+
+                if item_def.required {
+                    required_items += 1;
+                    if solved {
+                        solved_required_items += 1;
+                    }
+                } else {
+                    optional_items += 1;
+                    if solved {
+                        solved_optional_items += 1;
+                    }
+                }
+                if solved {
+                    solved_items += 1;
+                }
+
+                items.push(ProblemSheetItemState {
+                    platform: norm_platform,
+                    problem_key: clean_key,
+                    problem_id: clean_pid,
+                    title,
+                    url: item_def.url.clone(),
+                    rating: item_def.rating.or_else(|| matched.and_then(|m| m.rating)),
+                    required: item_def.required,
+                    note: item_def.note.clone(),
+                    solved,
+                    solved_by_oj,
+                    solved_at,
+                    solved_date,
+                    library_problem_id,
+                    has_editorial,
+                });
+            }
+
+            let total_items = items.len();
+            let proficiency = compute_sheet_section_proficiency(
+                solved_required_items,
+                required_items,
+                solved_optional_items,
+                optional_items,
+            );
+            let mut sec_state = ProblemSheetSectionState {
+                id: sec_def.id.clone(),
+                name: sec_def.name.clone(),
+                description: sec_def.description.clone(),
+                skill_nodes: merged_nodes,
+                items,
+                total_items,
+                solved_items,
+                required_items,
+                solved_required_items,
+                optional_items,
+                solved_optional_items,
+                completed: false,
+                proficiency,
+            };
+            sec_state.completed = section_is_completed(&sec_state, false);
+            if sec_state.completed {
+                completed_sections += 1;
+            }
+            total_items_sheet += total_items;
+            solved_items_sheet += solved_items;
+            required_items_sheet += required_items;
+            solved_required_sheet += solved_required_items;
+            sections.push(sec_state);
+        }
+
+        let total_sections = sections.len();
+        let completed = total_sections > 0 && completed_sections == total_sections;
+        sheets.push(ProblemSheetState {
+            id: def.id.clone(),
+            name: def.name.clone(),
+            description: def.description.clone(),
+            source: entry.source,
+            plugin_id: entry.plugin_id.clone(),
+            editable: entry.source == SheetSourceKind::Workspace,
+            attribution: def.attribution.clone(),
+            sections,
+            total_sections,
+            completed_sections,
+            total_items: total_items_sheet,
+            solved_items: solved_items_sheet,
+            required_items: required_items_sheet,
+            solved_required_items: solved_required_sheet,
+            completed,
+        });
+    }
+
+    SheetsEval {
+        sheets,
+        node_bound_sections,
+    }
+}
+
+// ---- Skill Tree Evaluation & Unified 0–100 Proficiency Model (Phase 8C §3.3) -----------
 
 struct SkillTreeEval {
     summary: SkillTreeSummary,
     domains: Vec<SkillDomainState>,
     nodes: Vec<SkillNodeState>,
     recommended_next_ids: Vec<String>,
-    /// Earliest timestamp when each node became proven-lit (`Novice` or above via solves or verified snippet).
+    /// Earliest timestamp when each node became proven-lit (`Novice` or above).
     node_proven_lit_at: HashMap<String, i64>,
-    /// Earliest timestamp when each node became proven-mastered.
-    node_proven_mastered_at: HashMap<String, i64>,
+    /// Earliest timestamp when each node became proven-proficient.
+    node_proven_proficient_at: HashMap<String, i64>,
     /// Map from canonical problem key -> set of domain IDs matched by that problem.
     problem_domains: HashMap<(String, String), HashSet<String>>,
+}
+
+/// Tag-path per-problem proficiency weight (Phase 8C §3.3, zero Rating dependency).
+fn tag_problem_weight(rating: Option<i64>) -> u64 {
+    match rating {
+        None => 15,
+        Some(r) if r < 1200 => 10,
+        Some(r) if r < 1600 => 15,
+        Some(r) if r < 2000 => 20,
+        Some(_) => 28,
+    }
+}
+
+fn node_thresholds(thresholds: Option<&NodeMasteryThresholds>) -> (u8, u8) {
+    let familiar = thresholds
+        .and_then(|t| t.familiar_proficiency)
+        .unwrap_or(DEFAULT_FAMILIAR_PROFICIENCY)
+        .clamp(1, 100);
+    let proficient = thresholds
+        .and_then(|t| t.proficient_proficiency)
+        .unwrap_or(DEFAULT_PROFICIENT_PROFICIENCY)
+        .clamp(familiar, 100);
+    (familiar, proficient)
 }
 
 fn evaluate_skill_tree(
@@ -1289,6 +1717,7 @@ fn evaluate_skill_tree(
     manual_states: &SkillStatesFile,
     solved_problems: &[SolvedProblem],
     verified_snippets: &[VerifiedSnippetRecord],
+    sheets_eval: &SheetsEval,
 ) -> SkillTreeEval {
     // 1. Build tag -> node indices lookup.
     let mut tag_to_nodes: HashMap<String, Vec<usize>> = HashMap::new();
@@ -1342,12 +1771,13 @@ fn evaluate_skill_tree(
         list.sort_by(|a, b| a.slug.cmp(&b.slug));
     }
 
-    // 3. Attribute deduplicated AC problems (already sorted ascending by first_ac_at).
-    let mut node_solves: Vec<u64> = vec![0; tree.nodes.len()];
+    // 3. Attribute deduplicated AC problems via tags (Path B, sorted ascending by first_ac_at).
+    let mut node_tag_solves: Vec<u64> = vec![0; tree.nodes.len()];
+    let mut node_tag_weight_sum: Vec<u64> = vec![0; tree.nodes.len()];
     let mut node_max_rating: Vec<Option<i64>> = vec![None; tree.nodes.len()];
     let mut node_problems: Vec<Vec<MatchedProblemRef>> = vec![Vec::new(); tree.nodes.len()];
     let mut node_proven_lit_at: Vec<Option<i64>> = node_earliest_snippet_at.clone();
-    let mut node_proven_mastered_at: Vec<Option<i64>> = vec![None; tree.nodes.len()];
+    let mut node_proven_proficient_at: Vec<Option<i64>> = vec![None; tree.nodes.len()];
 
     // Unidirectional domain summary: unique solved problems per domain.
     let mut domain_unique_solves: HashMap<&str, HashSet<(String, String)>> = HashMap::new();
@@ -1362,27 +1792,27 @@ fn evaluate_skill_tree(
         }
         for idx in matched_indices {
             let def = &tree.nodes[idx];
-            node_solves[idx] += 1;
+            let (_, proficient_min) = node_thresholds(def.thresholds.as_ref());
+            node_tag_solves[idx] += 1;
+            node_tag_weight_sum[idx] =
+                node_tag_weight_sum[idx].saturating_add(tag_problem_weight(prob.rating));
             if let Some(r) = prob.rating {
                 node_max_rating[idx] = Some(node_max_rating[idx].map_or(r, |cur| cur.max(r)));
             }
             let snippet_bonus_active =
                 node_earliest_snippet_at[idx].is_some_and(|st| st <= prob.first_ac_at);
-            let effective_at_t = node_solves[idx] + if snippet_bonus_active { 2 } else { 0 };
+            let tag_prof_at_t = (node_tag_weight_sum[idx].saturating_add(if snippet_bonus_active {
+                u64::from(VERIFIED_SNIPPET_BONUS)
+            } else {
+                0
+            }))
+            .min(100) as u8;
 
-            // Track earliest proven-lit timestamp.
             let lit_slot = &mut node_proven_lit_at[idx];
             *lit_slot = Some(lit_slot.map_or(prob.first_ac_at, |cur| cur.min(prob.first_ac_at)));
 
-            // Track earliest proven-mastered timestamp.
-            if node_proven_mastered_at[idx].is_none()
-                && meets_mastered(
-                    effective_at_t,
-                    node_max_rating[idx],
-                    def.thresholds.as_ref(),
-                )
-            {
-                node_proven_mastered_at[idx] = Some(prob.first_ac_at);
+            if node_proven_proficient_at[idx].is_none() && tag_prof_at_t >= proficient_min {
+                node_proven_proficient_at[idx] = Some(prob.first_ac_at);
             }
 
             node_problems[idx].push(MatchedProblemRef {
@@ -1408,55 +1838,211 @@ fn evaluate_skill_tree(
         }
     }
 
-    // Also check if a verified snippet arriving AFTER solves pushed a node over the mastered threshold.
+    // Check if a verified snippet arriving AFTER tag solves pushed Path B over proficient_min.
     for (idx, def) in tree.nodes.iter().enumerate() {
+        let (_, proficient_min) = node_thresholds(def.thresholds.as_ref());
         let has_snip = !node_snippets[idx].is_empty();
-        let effective = node_solves[idx] + if has_snip { 2 } else { 0 };
-        if node_proven_mastered_at[idx].is_none()
-            && meets_mastered(effective, node_max_rating[idx], def.thresholds.as_ref())
-        {
-            node_proven_mastered_at[idx] = node_earliest_snippet_at[idx];
+        let tag_prof = (node_tag_weight_sum[idx].saturating_add(if has_snip {
+            u64::from(VERIFIED_SNIPPET_BONUS)
+        } else {
+            0
+        }))
+        .min(100) as u8;
+        if node_proven_proficient_at[idx].is_none() && tag_prof >= proficient_min {
+            node_proven_proficient_at[idx] = node_earliest_snippet_at[idx];
         }
     }
 
-    // 4. Derive 5-level mastery & self_assessed for each node.
-    let mut level_by_id: HashMap<&str, MasteryLevel> = HashMap::with_capacity(tree.nodes.len());
+    // 4. Combine Path A (bound sheet sections) + Path B (tags) + verified snippet (+15) -> 0–100 proficiency.
     let mut preliminary_nodes: Vec<SkillNodeState> = Vec::with_capacity(tree.nodes.len());
-
     let mut proven_lit_map = HashMap::new();
-    let mut proven_mastered_map = HashMap::new();
+    let mut proven_proficient_map = HashMap::new();
 
     for (idx, def) in tree.nodes.iter().enumerate() {
-        let solves = node_solves[idx];
+        let (familiar_min, proficient_min) = node_thresholds(def.thresholds.as_ref());
         let has_snippet = !node_snippets[idx].is_empty();
-        let effective_solves = solves + if has_snippet { 2 } else { 0 };
-        let max_rating = node_max_rating[idx];
-        let proven_level = derive_proven_mastery(
-            solves,
-            effective_solves,
-            max_rating,
-            has_snippet,
-            def.thresholds.as_ref(),
-        );
+        let snippet_bonus = if has_snippet {
+            VERIFIED_SNIPPET_BONUS
+        } else {
+            0
+        };
+        let snippet_ts = node_earliest_snippet_at[idx];
+
+        // Path B (tags)
+        let tag_solves = node_tag_solves[idx];
+        let tag_raw_score = node_tag_weight_sum[idx].min(100) as u8;
+        let tag_proficiency = tag_raw_score.saturating_add(snippet_bonus).min(100);
+        let tag_level = if tag_proficiency >= proficient_min {
+            MasteryLevel::Proficient
+        } else if tag_proficiency >= familiar_min {
+            MasteryLevel::Familiar
+        } else if tag_solves >= 1 || has_snippet {
+            MasteryLevel::Novice
+        } else {
+            MasteryLevel::Untouched
+        };
+
+        // Path A (bound sheet sections)
+        let mut bound_sections = Vec::new();
+        // Deduplicated items across all bound sections: key -> (required, solved_at)
+        let mut dedup_sheet_items: HashMap<String, (bool, Option<i64>)> = HashMap::new();
+        if let Some(pairs) = sheets_eval.node_bound_sections.get(&def.id) {
+            for &(s_idx, sec_idx) in pairs {
+                let sheet = &sheets_eval.sheets[s_idx];
+                let sec = &sheet.sections[sec_idx];
+                bound_sections.push(BoundSheetSectionRef {
+                    sheet_id: sheet.id.clone(),
+                    sheet_name: sheet.name.clone(),
+                    section_id: sec.id.clone(),
+                    section_name: sec.name.clone(),
+                    total_items: sec.total_items,
+                    solved_items: sec.solved_items,
+                    required_items: sec.required_items,
+                    solved_required_items: sec.solved_required_items,
+                });
+                for item in &sec.items {
+                    let key = sheet_item_canonical_key(item);
+                    let entry = dedup_sheet_items
+                        .entry(key)
+                        .or_insert((item.required, item.solved_at));
+                    entry.0 |= item.required;
+                    if let Some(ts) = item.solved_at {
+                        entry.1 = Some(entry.1.map_or(ts, |cur| cur.min(ts)));
+                    }
+                    // Also count solved sheet items into domain_unique_solves so domain rollup reflects sheet work!
+                    if item.solved
+                        && let (Some(p), Some(k)) = (&item.platform, &item.problem_key)
+                    {
+                        let ck = (p.clone(), k.to_ascii_lowercase());
+                        domain_unique_solves
+                            .entry(def.domain.as_str())
+                            .or_default()
+                            .insert(ck.clone());
+                        problem_domains
+                            .entry(ck)
+                            .or_default()
+                            .insert(def.domain.clone());
+                    }
+                }
+            }
+        }
+
+        let has_sheet_items = !dedup_sheet_items.is_empty();
+        let mut r_tot = 0usize;
+        let mut r_ac = 0usize;
+        let mut o_tot = 0usize;
+        let mut o_ac = 0usize;
+        let mut sheet_solved_events: Vec<(i64, bool)> = Vec::new();
+        for &(req, solved_at) in dedup_sheet_items.values() {
+            if req {
+                r_tot += 1;
+                if let Some(ts) = solved_at {
+                    r_ac += 1;
+                    sheet_solved_events.push((ts, true));
+                }
+            } else {
+                o_tot += 1;
+                if let Some(ts) = solved_at {
+                    o_ac += 1;
+                    sheet_solved_events.push((ts, false));
+                }
+            }
+        }
+        sheet_solved_events.sort_by_key(|&(ts, _)| ts);
+
+        let p_sheet = compute_sheet_section_proficiency(r_ac, r_tot, o_ac, o_tot);
+        let sheet_proficiency = if has_sheet_items {
+            p_sheet.saturating_add(snippet_bonus).min(100)
+        } else {
+            0
+        };
+        let sheet_required_gate_ok = r_tot == 0 || o_tot == 0 || r_ac == r_tot;
+        let sheet_level = if !has_sheet_items {
+            MasteryLevel::Untouched
+        } else if sheet_proficiency >= proficient_min && sheet_required_gate_ok {
+            MasteryLevel::Proficient
+        } else if sheet_proficiency >= familiar_min {
+            MasteryLevel::Familiar
+        } else if r_ac + o_ac >= 1 || has_snippet {
+            MasteryLevel::Novice
+        } else {
+            MasteryLevel::Untouched
+        };
+
+        // Replay Path A chronologically for exact earliest lit_at & proficient_at.
+        if has_sheet_items {
+            if let Some(&(first_ts, _)) = sheet_solved_events.first() {
+                let slot = &mut node_proven_lit_at[idx];
+                *slot = Some(slot.map_or(first_ts, |cur| cur.min(first_ts)));
+            }
+            if sheet_level == MasteryLevel::Proficient {
+                let mut cur_r = 0usize;
+                let mut cur_o = 0usize;
+                let mut path_a_prof_ts: Option<i64> = None;
+                for &(ts, is_req) in &sheet_solved_events {
+                    if is_req {
+                        cur_r += 1;
+                    } else {
+                        cur_o += 1;
+                    }
+                    let snip_active = snippet_ts.is_some_and(|st| st <= ts);
+                    let ps = compute_sheet_section_proficiency(cur_r, r_tot, cur_o, o_tot);
+                    let prof_t = ps
+                        .saturating_add(if snip_active {
+                            VERIFIED_SNIPPET_BONUS
+                        } else {
+                            0
+                        })
+                        .min(100);
+                    let req_ok = r_tot == 0 || o_tot == 0 || cur_r == r_tot;
+                    if prof_t >= proficient_min && req_ok {
+                        path_a_prof_ts = Some(ts);
+                        break;
+                    }
+                }
+                if path_a_prof_ts.is_none() {
+                    path_a_prof_ts = snippet_ts;
+                }
+                if let Some(ts) = path_a_prof_ts {
+                    let slot = &mut node_proven_proficient_at[idx];
+                    *slot = Some(slot.map_or(ts, |cur| cur.min(ts)));
+                }
+            }
+        }
+
+        // Unified proficiency = max(sheet_proficiency, tag_proficiency).
+        let proficiency = sheet_proficiency.max(tag_proficiency);
+        let proven_level = sheet_level.max(tag_level);
+        let proficiency_source = if proficiency == 0 && !has_snippet {
+            ProficiencySource::None
+        } else if p_sheet == 0 && tag_raw_score == 0 && has_snippet {
+            ProficiencySource::Snippet
+        } else if has_sheet_items && sheet_proficiency >= tag_proficiency && p_sheet > 0 {
+            ProficiencySource::Sheet
+        } else if tag_raw_score > 0 {
+            ProficiencySource::Tags
+        } else {
+            ProficiencySource::Snippet
+        };
+
         let manual_status = manual_states.get(&def.id);
         let (level, self_assessed) = match manual_status {
             SkillManualStatus::Auto => (proven_level, false),
             SkillManualStatus::Learning => (MasteryLevel::Learning, false),
-            SkillManualStatus::Mastered => {
-                if proven_level == MasteryLevel::Mastered {
-                    (MasteryLevel::Mastered, false)
+            SkillManualStatus::Proficient => {
+                if proven_level == MasteryLevel::Proficient {
+                    (MasteryLevel::Proficient, false)
                 } else {
-                    (MasteryLevel::Mastered, true)
+                    (MasteryLevel::Proficient, true)
                 }
             }
         };
 
-        level_by_id.insert(def.id.as_str(), level);
         if let Some(ts) = node_proven_lit_at[idx] {
             proven_lit_map.insert(def.id.clone(), ts);
         }
-        if let Some(ts) = node_proven_mastered_at[idx] {
-            proven_mastered_map.insert(def.id.clone(), ts);
+        if let Some(ts) = node_proven_proficient_at[idx] {
+            proven_proficient_map.insert(def.id.clone(), ts);
         }
 
         let mut recent = std::mem::take(&mut node_problems[idx]);
@@ -1468,44 +2054,99 @@ fn evaluate_skill_tree(
         });
         recent.truncate(MAX_RECENT_PROBLEMS_PER_NODE);
 
+        let required_remaining = if has_sheet_items && r_tot > 0 && o_tot > 0 {
+            r_tot.saturating_sub(r_ac)
+        } else {
+            0
+        };
         let next_level_gap = compute_next_level_gap(
             proven_level,
-            effective_solves,
-            max_rating,
-            def.thresholds.as_ref(),
+            proficiency,
+            familiar_min,
+            proficient_min,
+            required_remaining,
         );
+
+        let total_solves = tag_solves.max((r_ac + o_ac) as u64);
 
         preliminary_nodes.push(SkillNodeState {
             id: def.id.clone(),
             domain: def.domain.clone(),
             name: def.name.clone(),
-            col: def.col,
+            layer: 0,
             prereqs: def.prereqs.clone(),
             tags: def.tags.clone(),
             level,
             proven_level,
             manual_status,
             self_assessed,
+            inferred: false,
             recommended_next: false,
-            solves,
-            effective_solves,
-            max_rating,
+            proficiency,
+            proficiency_source,
+            solves: total_solves,
+            max_rating: node_max_rating[idx],
+            bound_sections,
             verified_snippets: std::mem::take(&mut node_snippets[idx]),
             recent_problems: recent,
             next_level_gap,
         });
     }
 
-    // 5. Compute `recommended_next` (Spec §3.3):
-    // `level == Untouched` AND all `prereqs` are `Novice | Proficient | Mastered`.
-    let mut recommended_next_ids = Vec::new();
+    // 5. Canvas layers (longest in-domain prerequisite chain) — also the in-domain order used
+    //    by recommendations, replacing hand-written columns.
+    let layers = compute_domain_layers(&tree.nodes);
+    for node in &mut preliminary_nodes {
+        node.layer = layers.get(node.id.as_str()).copied().unwrap_or(0);
+    }
+
+    // 5b. Inferred proficiency: an untouched (auto) node whose transitive successor is already
+    //     `familiar`+ is treated as known for display & recommendation (never for achievements).
+    let strong_descendant: HashSet<String> = compute_strong_descendants(&preliminary_nodes)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     for node in &mut preliminary_nodes {
         if node.level == MasteryLevel::Untouched
-            && node
-                .prereqs
-                .iter()
-                .all(|pre| level_by_id.get(pre.as_str()).is_some_and(|l| l.is_lit()))
+            && node.manual_status == SkillManualStatus::Auto
+            && strong_descendant.contains(&node.id)
         {
+            node.inferred = true;
+        }
+    }
+    let known: HashSet<String> = preliminary_nodes
+        .iter()
+        .filter(|n| n.level.is_lit() || n.inferred)
+        .map(|n| n.id.clone())
+        .collect();
+
+    // 5c. `recommended_next`: at most one per domain — the lowest-layer untouched node whose
+    //     prerequisites are all known (declaration order breaks ties).
+    let mut recommended_next_ids = Vec::new();
+    let mut domains_with_next: HashSet<String> = HashSet::new();
+    let mut ready: Vec<usize> = preliminary_nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| {
+            n.level == MasteryLevel::Untouched
+                && !n.inferred
+                && n.prereqs.iter().all(|pre| known.contains(pre))
+        })
+        .map(|(i, _)| i)
+        .collect();
+    let domain_rank: HashMap<&str, (u32, usize)> = tree
+        .domains
+        .iter()
+        .enumerate()
+        .map(|(i, d)| (d.id.as_str(), (d.order.unwrap_or(i as u32), i)))
+        .collect();
+    ready.sort_by_key(|&i| {
+        let n = &preliminary_nodes[i];
+        (domain_rank.get(n.domain.as_str()).copied(), n.layer, i)
+    });
+    for i in ready {
+        let node = &mut preliminary_nodes[i];
+        if domains_with_next.insert(node.domain.clone()) {
             node.recommended_next = true;
             recommended_next_ids.push(node.id.clone());
         }
@@ -1518,19 +2159,20 @@ fn evaluate_skill_tree(
         ..SkillTreeSummary::default()
     };
     for node in &preliminary_nodes {
-        if node.level.is_lit() {
+        if node.level.is_lit() || node.inferred {
             summary.lit_nodes += 1;
         }
         match node.level {
-            MasteryLevel::Mastered => {
-                summary.mastered_nodes += 1;
+            MasteryLevel::Proficient => {
+                summary.proficient_nodes += 1;
                 if !node.self_assessed {
-                    summary.proven_mastered_nodes += 1;
+                    summary.proven_proficient_nodes += 1;
                 }
             }
-            MasteryLevel::Proficient => summary.proficient_nodes += 1,
+            MasteryLevel::Familiar => summary.familiar_nodes += 1,
             MasteryLevel::Novice => summary.novice_nodes += 1,
             MasteryLevel::Learning => summary.learning_nodes += 1,
+            MasteryLevel::Untouched if node.inferred => summary.inferred_nodes += 1,
             MasteryLevel::Untouched => summary.untouched_nodes += 1,
         }
     }
@@ -1543,17 +2185,17 @@ fn evaluate_skill_tree(
     for (idx, d) in domains_sorted {
         let mut total_nodes = 0usize;
         let mut lit_nodes = 0usize;
-        let mut mastered_nodes = 0usize;
+        let mut proficient_nodes = 0usize;
         let mut has_recommended_next = false;
         let mut domain_snippet_slugs: HashSet<&str> = HashSet::new();
 
         for node in preliminary_nodes.iter().filter(|n| n.domain == d.id) {
             total_nodes += 1;
-            if node.level.is_lit() {
+            if node.level.is_lit() || node.inferred {
                 lit_nodes += 1;
             }
-            if node.level == MasteryLevel::Mastered {
-                mastered_nodes += 1;
+            if node.level == MasteryLevel::Proficient {
+                proficient_nodes += 1;
             }
             if node.recommended_next {
                 has_recommended_next = true;
@@ -1573,7 +2215,7 @@ fn evaluate_skill_tree(
             order: d.order.unwrap_or(idx as u32),
             total_nodes,
             lit_nodes,
-            mastered_nodes,
+            proficient_nodes,
             verified_snippets: domain_snippet_slugs.len(),
             has_recommended_next,
             unique_solves,
@@ -1586,116 +2228,249 @@ fn evaluate_skill_tree(
         nodes: preliminary_nodes,
         recommended_next_ids,
         node_proven_lit_at: proven_lit_map,
-        node_proven_mastered_at: proven_mastered_map,
+        node_proven_proficient_at: proven_proficient_map,
         problem_domains,
     }
 }
 
-fn meets_proficient(
-    effective_solves: u64,
-    max_rating: Option<i64>,
-    thresholds: Option<&NodeMasteryThresholds>,
-) -> bool {
-    let p_solves = u64::from(thresholds.and_then(|t| t.proficient_solves).unwrap_or(3));
-    let p_rating = thresholds
-        .and_then(|t| t.proficient_min_rating)
-        .unwrap_or(1600);
-    let p_fallback = u64::from(
-        thresholds
-            .and_then(|t| t.proficient_fallback_solves)
-            .unwrap_or(5),
-    );
-    (effective_solves >= p_solves && max_rating.is_some_and(|r| r >= p_rating))
-        || effective_solves >= p_fallback
-}
+/// Longest in-domain prerequisite chain per node (cross-domain prerequisites are ignored so
+/// each domain canvas starts at layer 0). The tree is validated acyclic beforehand; a
+/// defensive visiting set still prevents runaway recursion on malformed input.
+fn compute_domain_layers(nodes: &[SkillNodeDef]) -> HashMap<&str, u32> {
+    let by_id: HashMap<&str, &SkillNodeDef> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+    let mut memo: HashMap<&str, u32> = HashMap::with_capacity(nodes.len());
 
-fn meets_mastered(
-    effective_solves: u64,
-    max_rating: Option<i64>,
-    thresholds: Option<&NodeMasteryThresholds>,
-) -> bool {
-    let m_solves = u64::from(thresholds.and_then(|t| t.mastered_solves).unwrap_or(6));
-    let m_rating = thresholds
-        .and_then(|t| t.mastered_min_rating)
-        .unwrap_or(1900);
-    let m_fb_solves = u64::from(
-        thresholds
-            .and_then(|t| t.mastered_fallback_solves)
-            .unwrap_or(10),
-    );
-    let m_fb_rating = thresholds
-        .and_then(|t| t.mastered_fallback_min_rating)
-        .unwrap_or(1600);
-    (effective_solves >= m_solves && max_rating.is_some_and(|r| r >= m_rating))
-        || (effective_solves >= m_fb_solves && max_rating.is_some_and(|r| r >= m_fb_rating))
-}
-
-fn derive_proven_mastery(
-    solves: u64,
-    effective_solves: u64,
-    max_rating: Option<i64>,
-    has_snippet: bool,
-    thresholds: Option<&NodeMasteryThresholds>,
-) -> MasteryLevel {
-    if meets_mastered(effective_solves, max_rating, thresholds) {
-        MasteryLevel::Mastered
-    } else if meets_proficient(effective_solves, max_rating, thresholds) {
-        MasteryLevel::Proficient
-    } else if solves >= 1 || has_snippet {
-        MasteryLevel::Novice
-    } else {
-        MasteryLevel::Untouched
+    fn visit<'a>(
+        id: &'a str,
+        by_id: &HashMap<&'a str, &'a SkillNodeDef>,
+        memo: &mut HashMap<&'a str, u32>,
+        visiting: &mut HashSet<&'a str>,
+    ) -> u32 {
+        if let Some(&l) = memo.get(id) {
+            return l;
+        }
+        let Some(node) = by_id.get(id) else {
+            return 0;
+        };
+        if !visiting.insert(id) {
+            return 0;
+        }
+        let mut layer = 0;
+        for pre in &node.prereqs {
+            if let Some(p) = by_id.get(pre.as_str())
+                && p.domain == node.domain
+            {
+                layer = layer.max(visit(p.id.as_str(), by_id, memo, visiting) + 1);
+            }
+        }
+        visiting.remove(id);
+        memo.insert(id, layer);
+        layer
     }
+
+    let mut visiting = HashSet::new();
+    for n in nodes {
+        visit(n.id.as_str(), &by_id, &mut memo, &mut visiting);
+    }
+    memo
+}
+
+/// IDs of nodes that have at least one transitive successor (any domain) whose proven level
+/// is `familiar` or above.
+fn compute_strong_descendants(nodes: &[SkillNodeState]) -> HashSet<&str> {
+    let mut successors: HashMap<&str, Vec<&SkillNodeState>> = HashMap::new();
+    for n in nodes {
+        for pre in &n.prereqs {
+            successors.entry(pre.as_str()).or_default().push(n);
+        }
+    }
+    let mut memo: HashMap<&str, bool> = HashMap::with_capacity(nodes.len());
+
+    fn visit<'a>(
+        id: &'a str,
+        successors: &HashMap<&'a str, Vec<&'a SkillNodeState>>,
+        memo: &mut HashMap<&'a str, bool>,
+        visiting: &mut HashSet<&'a str>,
+    ) -> bool {
+        if let Some(&v) = memo.get(id) {
+            return v;
+        }
+        if !visiting.insert(id) {
+            return false;
+        }
+        let mut strong = false;
+        for s in successors.get(id).map(Vec::as_slice).unwrap_or_default() {
+            if s.proven_level >= MasteryLevel::Familiar
+                || visit(s.id.as_str(), successors, memo, visiting)
+            {
+                strong = true;
+                break;
+            }
+        }
+        visiting.remove(id);
+        memo.insert(id, strong);
+        strong
+    }
+
+    let mut visiting = HashSet::new();
+    nodes
+        .iter()
+        .filter(|n| visit(n.id.as_str(), &successors, &mut memo, &mut visiting))
+        .map(|n| n.id.as_str())
+        .collect()
 }
 
 fn compute_next_level_gap(
     proven_level: MasteryLevel,
-    effective_solves: u64,
-    max_rating: Option<i64>,
-    thresholds: Option<&NodeMasteryThresholds>,
+    proficiency: u8,
+    familiar_min: u8,
+    proficient_min: u8,
+    required_items_remaining: usize,
 ) -> Option<NextLevelGap> {
     match proven_level {
-        MasteryLevel::Mastered => None,
+        MasteryLevel::Proficient => None,
         MasteryLevel::Untouched | MasteryLevel::Learning => Some(NextLevelGap {
             target_level: MasteryLevel::Novice,
-            solves_needed: 1,
-            rating_needed: None,
+            proficiency_needed: 1,
+            required_items_remaining: 0,
         }),
-        MasteryLevel::Novice => {
-            let p_solves = u64::from(thresholds.and_then(|t| t.proficient_solves).unwrap_or(3));
-            let p_rating = thresholds
-                .and_then(|t| t.proficient_min_rating)
-                .unwrap_or(1600);
-            let solves_needed = p_solves.saturating_sub(effective_solves);
-            let rating_needed = if max_rating.is_some_and(|r| r >= p_rating) {
-                None
-            } else {
-                Some(p_rating)
-            };
-            Some(NextLevelGap {
-                target_level: MasteryLevel::Proficient,
-                solves_needed,
-                rating_needed,
-            })
-        }
-        MasteryLevel::Proficient => {
-            let m_solves = u64::from(thresholds.and_then(|t| t.mastered_solves).unwrap_or(6));
-            let m_rating = thresholds
-                .and_then(|t| t.mastered_min_rating)
-                .unwrap_or(1900);
-            let solves_needed = m_solves.saturating_sub(effective_solves);
-            let rating_needed = if max_rating.is_some_and(|r| r >= m_rating) {
-                None
-            } else {
-                Some(m_rating)
-            };
-            Some(NextLevelGap {
-                target_level: MasteryLevel::Mastered,
-                solves_needed,
-                rating_needed,
-            })
+        MasteryLevel::Novice => Some(NextLevelGap {
+            target_level: MasteryLevel::Familiar,
+            proficiency_needed: familiar_min.saturating_sub(proficiency),
+            required_items_remaining: 0,
+        }),
+        MasteryLevel::Familiar => Some(NextLevelGap {
+            target_level: MasteryLevel::Proficient,
+            proficiency_needed: proficient_min.saturating_sub(proficiency),
+            required_items_remaining,
+        }),
+    }
+}
+
+/// Concrete problem-level recommender (Phase 8C §5.1, revised by 8D §2).
+///
+/// Output is in global priority order (the first item is the overall "next problem") and holds
+/// at most [`MAX_RECOMMENDED_PER_DOMAIN`] items per domain and [`MAX_RECOMMENDED_PER_NODE`] per
+/// node. Inferred nodes are never candidates.
+fn compute_recommended_problems(
+    nodes: &[SkillNodeState],
+    domains: &[SkillDomainState],
+    sheets: &[ProblemSheetState],
+) -> Vec<RecommendedProblem> {
+    let domain_order: HashMap<&str, u32> =
+        domains.iter().map(|d| (d.id.as_str(), d.order)).collect();
+    let in_domain_order = |a: &SkillNodeState, b: &SkillNodeState| {
+        domain_order
+            .get(a.domain.as_str())
+            .cmp(&domain_order.get(b.domain.as_str()))
+            .then_with(|| a.layer.cmp(&b.layer))
+            .then_with(|| a.id.cmp(&b.id))
+    };
+
+    // Build lookup (sheet_id, section_id) -> (&ProblemSheetState, &ProblemSheetSectionState).
+    let mut section_lookup: HashMap<(&str, &str), (&ProblemSheetState, &ProblemSheetSectionState)> =
+        HashMap::new();
+    for sheet in sheets {
+        for sec in &sheet.sections {
+            section_lookup.insert((sheet.id.as_str(), sec.id.as_str()), (sheet, sec));
         }
     }
+
+    // Priority 1: in-progress nodes (Learning | Novice | Familiar), sorted by proficiency DESC.
+    let mut in_progress: Vec<&SkillNodeState> = nodes
+        .iter()
+        .filter(|n| {
+            matches!(
+                n.level,
+                MasteryLevel::Learning | MasteryLevel::Novice | MasteryLevel::Familiar
+            ) && !n.bound_sections.is_empty()
+        })
+        .collect();
+    in_progress.sort_by(|a, b| {
+        b.proficiency
+            .cmp(&a.proficiency)
+            .then_with(|| in_domain_order(a, b))
+    });
+
+    // Priority 2: the per-domain next-step node (untouched, prerequisites known).
+    let mut next_nodes: Vec<&SkillNodeState> = nodes
+        .iter()
+        .filter(|n| n.recommended_next && !n.bound_sections.is_empty())
+        .collect();
+    next_nodes.sort_by(|a, b| in_domain_order(a, b));
+
+    let mut out = Vec::new();
+    let mut seen_items: HashSet<String> = HashSet::new();
+    let mut per_domain: HashMap<String, usize> = HashMap::new();
+
+    let mut push_from_node = |node: &SkillNodeState, reason: RecommendationReason| {
+        let domain_count = per_domain.entry(node.domain.clone()).or_insert(0);
+        if *domain_count >= MAX_RECOMMENDED_PER_DOMAIN {
+            return;
+        }
+
+        // Collect unsolved items across bound sections: required first, preserving original order.
+        let mut candidates: Vec<(
+            &ProblemSheetState,
+            &ProblemSheetSectionState,
+            &ProblemSheetItemState,
+        )> = Vec::new();
+        for bref in &node.bound_sections {
+            if let Some(&(sheet, sec)) =
+                section_lookup.get(&(bref.sheet_id.as_str(), bref.section_id.as_str()))
+            {
+                for item in &sec.items {
+                    if !item.solved {
+                        candidates.push((sheet, sec, item));
+                    }
+                }
+            }
+        }
+        // Stable partition: required items before optional items.
+        candidates.sort_by_key(|(_, _, item)| !item.required);
+
+        let mut taken_for_node = 0usize;
+        for (sheet, sec, item) in candidates {
+            if *domain_count >= MAX_RECOMMENDED_PER_DOMAIN
+                || taken_for_node >= MAX_RECOMMENDED_PER_NODE
+            {
+                break;
+            }
+            let key = sheet_item_canonical_key(item);
+            if !seen_items.insert(key) {
+                continue;
+            }
+            out.push(RecommendedProblem {
+                domain_id: node.domain.clone(),
+                sheet_id: sheet.id.clone(),
+                sheet_name: sheet.name.clone(),
+                section_id: sec.id.clone(),
+                section_name: sec.name.clone(),
+                node_id: node.id.clone(),
+                node_name: node.name.clone(),
+                platform: item.platform.clone(),
+                problem_key: item.problem_key.clone(),
+                problem_id: item.problem_id.clone(),
+                title: item.title.clone(),
+                url: item.url.clone(),
+                required: item.required,
+                note: item.note.clone(),
+                reason,
+                proficiency: node.proficiency,
+            });
+            taken_for_node += 1;
+            *domain_count += 1;
+        }
+    };
+
+    for node in in_progress {
+        push_from_node(node, RecommendationReason::InProgress);
+    }
+    for node in next_nodes {
+        push_from_node(node, RecommendationReason::Ready);
+    }
+
+    out
 }
 
 // ---- Declarative Achievement Evaluator (All 16 Metrics + Date Backtracking) ------------
@@ -1709,6 +2484,7 @@ fn evaluate_achievement(
     verified_snippets: &[VerifiedSnippetRecord],
     tree_eval: &SkillTreeEval,
     tree_def: &SkillTreeDef,
+    sheets: &[ProblemSheetState],
     tz_offset: i64,
     now_unix: i64,
 ) -> AchievementState {
@@ -1728,6 +2504,7 @@ fn evaluate_achievement(
         verified_snippets,
         tree_eval,
         tree_def,
+        sheets,
         tz_offset,
         now_unix,
     );
@@ -1753,7 +2530,10 @@ fn evaluate_achievement(
     AchievementState {
         id: def.id.clone(),
         title: def.title.clone(),
-        description: def.description.clone(),
+        description: fill_target(
+            &def.description,
+            next_threshold.or_else(|| thresholds.last().copied()),
+        ),
         icon: def.icon.clone(),
         kind: def.kind,
         hidden_hint: def.hidden_hint.clone(),
@@ -1774,6 +2554,21 @@ fn evaluate_achievement(
 }
 
 /// Helper to record all newly crossed tier thresholds at `(ts, label)`.
+/// Fills `{n}` in an achievement description with the tier target the user is working toward
+/// (the top tier once maxed), so the card reads "Solve 500 problems" rather than a metric name.
+fn fill_target(text: &LocalizedText, target: Option<u64>) -> LocalizedText {
+    let Some(n) = target else {
+        return text.clone();
+    };
+    let fill = |s: &str| s.replace("{n}", &n.to_string());
+    match text {
+        LocalizedText::Plain(s) => LocalizedText::Plain(fill(s)),
+        LocalizedText::Map(map) => {
+            LocalizedText::Map(map.iter().map(|(k, v)| (k.clone(), fill(v))).collect())
+        }
+    }
+}
+
 fn record_crossed_tiers(
     value: u64,
     thresholds: &[u64],
@@ -1804,6 +2599,7 @@ fn evaluate_metric(
     verified_snippets: &[VerifiedSnippetRecord],
     tree_eval: &SkillTreeEval,
     tree_def: &SkillTreeDef,
+    sheets: &[ProblemSheetState],
     tz_offset: i64,
     now_unix: i64,
 ) -> (u64, Vec<AchievementTierUnlock>) {
@@ -2003,13 +2799,13 @@ fn evaluate_metric(
             (count, unlocks)
         }
 
-        // 8. skill_mastered_count (proven mastery only, Spec §4.1)
-        AchievementMetric::SkillMasteredCount => {
+        // 8. skill_proficient_count (proven proficiency only, Phase 8C §6.1)
+        AchievementMetric::SkillProficientCount => {
             let mut events: Vec<(i64, String)> = Vec::new();
             for node in &tree_eval.nodes {
-                if node.proven_level == MasteryLevel::Mastered {
+                if node.proven_level == MasteryLevel::Proficient {
                     let ts = tree_eval
-                        .node_proven_mastered_at
+                        .node_proven_proficient_at
                         .get(&node.id)
                         .copied()
                         .unwrap_or(now_unix);
@@ -2367,8 +3163,8 @@ fn evaluate_metric(
             (best, unlocks)
         }
 
-        // 22. domain_fully_mastered (proven mastery on every node in a non-empty domain)
-        AchievementMetric::DomainFullyMastered => {
+        // 22. domain_fully_proficient (proven proficiency on every node in a non-empty domain)
+        AchievementMetric::DomainFullyProficient => {
             let mut completed: Vec<(i64, String)> = Vec::new();
             for d in &tree_def.domains {
                 if let Some(ref target) = rule.domain_id
@@ -2382,16 +3178,16 @@ fn evaluate_metric(
                     continue;
                 }
                 let mut max_ts = i64::MIN;
-                let mut all_mastered = true;
+                let mut all_proficient = true;
                 for n in domain_nodes {
-                    if let Some(&ts) = tree_eval.node_proven_mastered_at.get(&n.id) {
+                    if let Some(&ts) = tree_eval.node_proven_proficient_at.get(&n.id) {
                         max_ts = max_ts.max(ts);
                     } else {
-                        all_mastered = false;
+                        all_proficient = false;
                         break;
                     }
                 }
-                if all_mastered && max_ts != i64::MIN {
+                if all_proficient && max_ts != i64::MIN {
                     completed.push((max_ts, d.id.clone()));
                 }
             }
@@ -2454,6 +3250,125 @@ fn evaluate_metric(
                 }
             }
             (best, unlocks)
+        }
+
+        // 25. sheet_items_solved (deduplicated AC items across active problem sheets)
+        AchievementMetric::SheetItemsSolved => {
+            let mut dedup: HashMap<String, (i64, String)> = HashMap::new();
+            for sheet in sheets {
+                if let Some(ref sid) = rule.sheet_id
+                    && sheet.id != *sid
+                {
+                    continue;
+                }
+                for sec in &sheet.sections {
+                    for item in &sec.items {
+                        if let Some(ts) = item.solved_at {
+                            let key = sheet_item_canonical_key(item);
+                            let label = if !item.title.trim().is_empty() {
+                                item.title.clone()
+                            } else {
+                                item.problem_key
+                                    .clone()
+                                    .or_else(|| item.problem_id.clone())
+                                    .unwrap_or_else(|| key.clone())
+                            };
+                            dedup
+                                .entry(key)
+                                .and_modify(|(cur_ts, cur_label)| {
+                                    if ts < *cur_ts {
+                                        *cur_ts = ts;
+                                        *cur_label = label.clone();
+                                    }
+                                })
+                                .or_insert((ts, label));
+                        }
+                    }
+                }
+            }
+            let mut events: Vec<(i64, String)> = dedup.into_values().collect();
+            events.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            let mut count = 0u64;
+            for (ts, label) in events {
+                count += 1;
+                record_crossed_tiers(count, thresholds, ts, Some(label), &mut unlocks);
+            }
+            (count, unlocks)
+        }
+
+        // 26. sheet_sections_completed
+        AchievementMetric::SheetSectionsCompleted => {
+            let mut events: Vec<(i64, String)> = Vec::new();
+            for sheet in sheets {
+                if let Some(ref sid) = rule.sheet_id
+                    && sheet.id != *sid
+                {
+                    continue;
+                }
+                for sec in &sheet.sections {
+                    if let Some(ts) = section_completed_at(sec, rule.include_optional) {
+                        let label = {
+                            let zh = sec.name.resolve("zh");
+                            if zh.is_empty() {
+                                sec.id.clone()
+                            } else {
+                                zh.to_owned()
+                            }
+                        };
+                        events.push((ts, label));
+                    }
+                }
+            }
+            events.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            let mut count = 0u64;
+            for (ts, label) in events {
+                count += 1;
+                record_crossed_tiers(count, thresholds, ts, Some(label), &mut unlocks);
+            }
+            (count, unlocks)
+        }
+
+        // 27. sheets_completed
+        AchievementMetric::SheetsCompleted => {
+            let mut events: Vec<(i64, String)> = Vec::new();
+            for sheet in sheets {
+                if let Some(ref sid) = rule.sheet_id
+                    && sheet.id != *sid
+                {
+                    continue;
+                }
+                if sheet.sections.is_empty() {
+                    continue;
+                }
+                let mut max_ts = i64::MIN;
+                let mut all_done = true;
+                for sec in &sheet.sections {
+                    if let Some(ts) = section_completed_at(sec, rule.include_optional) {
+                        max_ts = max_ts.max(ts);
+                    } else {
+                        all_done = false;
+                        break;
+                    }
+                }
+                if all_done && max_ts != i64::MIN {
+                    let label = {
+                        let zh = sheet.name.resolve("zh");
+                        if zh.is_empty() {
+                            sheet.id.clone()
+                        } else {
+                            zh.to_owned()
+                        }
+                    };
+                    events.push((max_ts, label));
+                }
+            }
+            events.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            let mut count = 0u64;
+            for (ts, label) in events {
+                count += 1;
+                record_crossed_tiers(count, thresholds, ts, Some(label), &mut unlocks);
+            }
+            (count, unlocks)
         }
     }
 }

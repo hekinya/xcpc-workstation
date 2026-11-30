@@ -6,12 +6,17 @@ import {
   applyOptimisticSkillStatus,
   computeChainHighlight,
   computeFitTransform,
+  countDagCrossings,
   drilldownFromSkillNode,
   filterAchievements,
+  filterSheetSections,
   formatNewlyUnlockedToastText,
+  groupSheetSections,
+  isValidSheetSlug,
   layoutDomainDag,
   zoomAtPoint,
   type AchievementState,
+  type ProblemSheetSectionState,
   type SkillNodeState,
   type TrainingProgression,
 } from "./training/progressionLogic";
@@ -472,17 +477,20 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
         id: "bit",
         domain: "ds",
         name: { zh: "树状数组", en: "Fenwick" },
-        col: 0,
+        layer: 0,
         prereqs: [],
         tags: ["bit"],
-        level: "mastered",
-        proven_level: "mastered",
+        level: "proficient",
+        proven_level: "proficient",
         manual_status: "auto",
         self_assessed: false,
+        inferred: false,
         recommended_next: false,
+        proficiency: 100,
+        proficiency_source: "sheet",
         solves: 14,
-        effective_solves: 16,
         max_rating: 2200,
+        bound_sections: [],
         verified_snippets: [],
         recent_problems: [],
         next_level_gap: null,
@@ -490,18 +498,21 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
       {
         id: "segtree",
         domain: "ds",
-        name: { zh: "线段树", en: "Segtree" },
-        col: 1,
+        name: { zh: "线段树", en: "Segment Tree" },
+        layer: 1,
         prereqs: ["bit"],
         tags: ["data structures"],
-        level: "proficient",
-        proven_level: "proficient",
+        level: "familiar",
+        proven_level: "familiar",
         manual_status: "auto",
         self_assessed: false,
+        inferred: false,
         recommended_next: false,
+        proficiency: 60,
+        proficiency_source: "tags",
         solves: 6,
-        effective_solves: 6,
         max_rating: 2000,
+        bound_sections: [],
         verified_snippets: [],
         recent_problems: [],
         next_level_gap: null,
@@ -510,17 +521,20 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
         id: "hjt",
         domain: "ds",
         name: { zh: "主席树", en: "Persistent" },
-        col: 2,
+        layer: 2,
         prereqs: ["segtree"],
         tags: ["hjt"],
         level: "untouched",
         proven_level: "untouched",
         manual_status: "auto",
         self_assessed: false,
+        inferred: false,
         recommended_next: true,
+        proficiency: 0,
+        proficiency_source: "none",
         solves: 0,
-        effective_solves: 0,
         max_rating: null,
+        bound_sections: [],
         verified_snippets: [],
         recent_problems: [],
         next_level_gap: null,
@@ -529,17 +543,20 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
         id: "st",
         domain: "ds",
         name: { zh: "ST 表", en: "Sparse Table" },
-        col: 0,
+        layer: 0,
         prereqs: [],
         tags: ["st"],
         level: "untouched",
         proven_level: "untouched",
         manual_status: "auto",
         self_assessed: false,
+        inferred: false,
         recommended_next: false,
+        proficiency: 0,
+        proficiency_source: "none",
         solves: 0,
-        effective_solves: 0,
         max_rating: null,
+        bound_sections: [],
         verified_snippets: [],
         recent_problems: [],
         next_level_gap: null,
@@ -567,7 +584,7 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
       ...nodes[0],
       id: `ds-${i}`,
       domain: "ds",
-      col: Math.min(3, Math.floor(i / 5)),
+      layer: Math.min(3, Math.floor(i / 5)),
       prereqs: i === 0 ? ["external-prereq"] : i >= 5 ? [`ds-${i - 5}`] : [],
       level: i < 5 ? "novice" : "untouched",
       recommended_next: i === 5,
@@ -601,11 +618,12 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
       tree_summary: {
         total_nodes: 4,
         lit_nodes: 2,
-        mastered_nodes: 1,
-        proven_mastered_nodes: 1,
         proficient_nodes: 1,
+        proven_proficient_nodes: 1,
+        familiar_nodes: 1,
         novice_nodes: 0,
         learning_nodes: 0,
+        inferred_nodes: 0,
         untouched_nodes: 2,
         verified_snippets_total: 0,
       },
@@ -616,7 +634,7 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
           order: 1,
           total_nodes: 4,
           lit_nodes: 2,
-          mastered_nodes: 1,
+          proficient_nodes: 1,
           verified_snippets: 0,
           has_recommended_next: true,
           unique_solves: 20,
@@ -624,6 +642,8 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
       ],
       nodes,
       recommended_next_ids: ["hjt"],
+      recommended_problems: [],
+      sheets: [],
       achievement_summary: {
         total_count: 0,
         unlocked_count: 0,
@@ -634,15 +654,41 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
       achievements: [],
       newly_unlocked: [],
     };
-    const asMastered = applyOptimisticSkillStatus(baseProg, "hjt", "mastered");
-    const hjtM = asMastered.nodes.find((n) => n.id === "hjt")!;
-    expect(hjtM.level).toBe("mastered");
-    expect(hjtM.self_assessed).toBe(true);
-    expect(asMastered.tree_summary.lit_nodes).toBe(3);
+    const asProficient = applyOptimisticSkillStatus(baseProg, "hjt", "proficient");
+    const hjtP = asProficient.nodes.find((n) => n.id === "hjt")!;
+    expect(hjtP.level).toBe("proficient");
+    expect(hjtP.self_assessed).toBe(true);
+    expect(asProficient.tree_summary.lit_nodes).toBe(3);
 
-    const asLearning = applyOptimisticSkillStatus(asMastered, "hjt", "learning");
+    const asLearning = applyOptimisticSkillStatus(asProficient, "hjt", "learning");
     expect(asLearning.nodes.find((n) => n.id === "hjt")!.level).toBe("learning");
     expect(asLearning.tree_summary.learning_nodes).toBe(1);
+
+    // Sheet filtering & ID slug validation (Phase 8C)
+    expect(isValidSheetSlug("my-dp-sheet")).toBe(true);
+    expect(isValidSheetSlug("Bad Sheet!")).toBe(false);
+    const sampleSections: ProblemSheetSectionState[] = [
+      {
+        id: "ds-bit",
+        name: { zh: "树状数组", en: "Fenwick" },
+        skill_nodes: ["bit"],
+        items: [
+          { platform: "luogu", problem_key: "P3374", title: "树状数组 1", required: true, solved: false, solved_by_oj: false, has_editorial: false },
+          { platform: "luogu", problem_key: "P3368", title: "P3368 树状数组 2", required: false, solved: true, solved_by_oj: true, has_editorial: false },
+        ],
+        total_items: 2,
+        solved_items: 1,
+        required_items: 1,
+        solved_required_items: 0,
+        optional_items: 1,
+        solved_optional_items: 1,
+        completed: false,
+        proficiency: 25,
+      },
+    ];
+    expect(filterSheetSections(sampleSections, "unsolved", "", (lt) => resolveLocalized(lt, "zh-CN"))[0].items.map((i) => i.problem_key)).toEqual(["P3374"]);
+    expect(filterSheetSections(sampleSections, "required", "", (lt) => resolveLocalized(lt, "zh-CN"))[0].items.map((i) => i.problem_key)).toEqual(["P3374"]);
+    expect(filterSheetSections(sampleSections, "all", "P3368", (lt) => resolveLocalized(lt, "zh-CN"))[0].items.map((i) => i.problem_key)).toEqual(["P3368"]);
 
     // Achievement filtering & toast formatting
     const achs: AchievementState[] = [
@@ -728,6 +774,86 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     ).toBe("2 achievements unlocked");
   });
 
+  test("layoutDomainDag uses Core layers, routes long edges through lanes and removes avoidable crossings", () => {
+    const mk = (id: string, layer: number, prereqs: string[]): SkillNodeState => ({
+      id,
+      domain: "d",
+      name: id,
+      layer,
+      prereqs,
+      tags: [],
+      level: "untouched",
+      proven_level: "untouched",
+      manual_status: "auto",
+      self_assessed: false,
+      inferred: false,
+      recommended_next: false,
+      proficiency: 0,
+      proficiency_source: "none",
+      solves: 0,
+      max_rating: null,
+      bound_sections: [],
+      verified_snippets: [],
+      recent_problems: [],
+      next_level_gap: null,
+    });
+    // Declaration order deliberately crosses: a1->b2, a2->b1. Plus a long edge a1->c (layer 0 -> 2).
+    const nodes = [
+      mk("a1", 0, []),
+      mk("a2", 0, []),
+      mk("b1", 1, ["a2"]),
+      mk("b2", 1, ["a1"]),
+      mk("mid", 1, ["a2"]),
+      mk("c", 2, ["a1", "b1"]),
+    ];
+    const lay = layoutDomainDag(nodes);
+    expect(lay.columnCount).toBe(3);
+    expect(countDagCrossings(lay)).toBe(0);
+
+    // Every edge points strictly rightwards; no edge links two cards of the same column.
+    const colOf = new Map(lay.nodes.map((n) => [n.node.id, n.col]));
+    for (const e of lay.edges) expect(colOf.get(e.toId)!).toBeGreaterThan(colOf.get(e.fromId)!);
+
+    // The long edge a1->c passes column 1 through a reserved lane that overlaps no card.
+    const long = lay.edges.find((e) => e.key === "a1->c")!;
+    expect(long.points.length).toBe(4);
+    const laneY = long.points[1].y;
+    for (const n of lay.nodes.filter((n) => n.col === 1)) {
+      const inside = laneY >= n.y && laneY <= n.y + 44;
+      expect(inside).toBe(false);
+    }
+
+    // Deterministic: same input, same layout.
+    expect(JSON.stringify(layoutDomainDag(nodes))).toBe(JSON.stringify(lay));
+  });
+
+  test("groupSheetSections groups by domain order, trails unbound sections and stays flat without domains", () => {
+    const sec = (id: string, nodes: string[], completed = false) =>
+      ({ id, name: id, skill_nodes: nodes, completed }) as unknown as ProblemSheetSectionState;
+    const nodeById = new Map([
+      ["n-dp", { domain: "dp" }],
+      ["n-intro", { domain: "intro" }],
+    ]);
+    const domains = [
+      { id: "intro", name: "入门", order: 0 },
+      { id: "dp", name: "动态规划", order: 3 },
+    ];
+    const groups = groupSheetSections(
+      [sec("s1", ["n-dp"]), sec("s2", ["n-intro"], true), sec("s3", []), sec("s4", ["n-dp"])],
+      nodeById,
+      domains,
+      "其他",
+      (t) => (typeof t === "string" ? t : ""),
+    );
+    expect(groups.map((g) => g.id)).toEqual(["intro", "dp", "other"]);
+    expect(groups[1].sections.map((s) => s.id)).toEqual(["s1", "s4"]);
+    expect(groups[0].completed).toBe(1);
+
+    const flat = groupSheetSections([sec("x", []), sec("y", ["unknown"])], nodeById, domains, "其他", () => "");
+    expect(flat.length).toBe(1);
+    expect(flat[0].id).toBe("");
+  });
+
   test("TrainingView 5-tab topbar, Overview progression strip, Skill Tree inspector & Achievements markSeen flow", async () => {
     const app = await open("./training/testHarness.tsx", {
       width: 1120,
@@ -736,26 +862,44 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     });
     await new Promise((r) => setTimeout(r, 40));
 
-    // 5 tabs present + unread dot on Progression tab + 48px Overview progression strip
-    expect(app.shows("id:training-tab-progression")).toBe(true);
+    // Unread dot on the Growth tab; Overview strip shows one concrete next problem (8D §8)
     expect(app.shows("id:training-tab-progression-dot")).toBe(true);
     expect(app.shows("id:training-progression-strip")).toBe(true);
-    expect(app.shows("id:progression-strip-next-pill")).toBe(true);
+    expect(app.shows("id:progression-strip-next-problem")).toBe(true);
+    expect(app.texts()).toContain("树状数组 1");
 
-    // Click Recommended Next pill on Overview strip -> jumps directly to Skill Tree with node selected
-    await app.press("id:progression-strip-next-pill");
+    // Skill name in the strip jumps to the Skill Tree with the node selected
+    await app.press("id:progression-strip-next-node");
     await new Promise((r) => setTimeout(r, 30));
     expect(app.shows("id:training-skill-tree-pane")).toBe(true);
     expect(app.shows("id:progression-preset-menu")).toBe(true);
     expect(app.shows("id:skill-inspector-node-detail")).toBe(true);
-    expect(app.shows("id:skill-manual-mastered")).toBe(true);
+    // Only one dot at a time: inside Growth it moves from the tab to the Achievements segment
+    expect(app.shows("id:training-tab-progression-dot")).toBe(false);
+    expect(app.shows("id:progression-subtab-achievements-dot")).toBe(true);
+    // No top recommendation strip, no legend, no "required" tags (8D §2, §3.2, §5.1)
+    expect(app.shows("id:skill-recommendations-strip")).toBe(false);
+    expect(app.shows("id:skill-legend-capsule")).toBe(false);
+    expect(app.texts()).not.toContain("必做");
+    expect(app.shows("id:skill-node-bar-bit")).toBe(true);
 
-    // Toggle manual status to Mastered (optimistic + live callback)
-    await app.press("id:skill-manual-mastered");
+    // Manual status lives in the ⋯ menu; a manual mark shows an undo line
+    await app.press("id:skill-status-menu");
+    await new Promise((r) => setTimeout(r, 20));
+    await app.press("标记为学习中");
     await new Promise((r) => setTimeout(r, 30));
-    expect(app.texts()).toContain("已掌握（自评）");
+    expect(app.shows("id:skill-manual-note")).toBe(true);
+    await app.press("id:skill-manual-undo");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(app.shows("id:skill-manual-note")).toBe(false);
 
-    // Switch to Graph domain, select node with cross-domain prereq ("bit" in "ds"), and click prereq chip -> switches back to DS & selects "bit"
+    // Escape back to the domain overview: up to 3 recommended problems for this domain
+    await app.press("id:skill-inspector-close");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(app.shows("id:skill-domain-recommendations")).toBe(true);
+    expect(app.shows("id:skill-rec-problem-P3374")).toBe(true);
+
+    // Graph domain -> node with cross-domain prereq -> prereq chip switches back to DS & selects "bit"
     await app.press("id:skill-domain-item-graph");
     await new Promise((r) => setTimeout(r, 20));
     await app.press("id:skill-node-graph-traversal");
@@ -764,9 +908,24 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     await app.press("id:skill-prereq-pill-bit");
     await new Promise((r) => setTimeout(r, 20));
     expect(app.shows("id:skill-node-bit")).toBe(true);
+    expect(app.shows("id:skill-inspector-bound-sheets")).toBe(true);
     expect(app.shows("id:skill-snippet-card-fenwick-tree")).toBe(true);
 
-    // Switch to Achievements sub-tab -> hides preset menu, reveals grid, hides locked hidden title as ？？？, and marks seen
+    // "Open sheet section" -> Sheets sub-tab with attribution; one progress, no duplicate skill chip
+    await app.press("id:skill-open-sheet-section-ds-bit");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(app.shows("id:training-sheets-pane")).toBe(true);
+    expect(app.shows("id:sheets-switcher")).toBe(true);
+    expect(app.shows("id:sheet-attribution-footer")).toBe(true);
+    expect(app.texts()).toContain("致谢：StudyingFather");
+    expect(app.shows("id:sheet-section-node-ds-bit-bit")).toBe(false);
+
+    // Same-named section title jumps straight back to the skill tree
+    await app.press("id:sheet-section-title-ds-bit");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(app.shows("id:training-skill-tree-pane")).toBe(true);
+
+    // Achievements: hides preset menu, shows grid, hidden title ？？？, marks seen, dot cleared
     await app.press("id:progression-subtab-achievements");
     await new Promise((r) => setTimeout(r, 40));
     expect(app.shows("id:progression-preset-menu")).toBe(false);
@@ -775,7 +934,22 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(app.shows("id:achievement-card-midnight-ac")).toBe(true);
     expect(app.texts()).toContain("？？？");
     expect(app.texts()).toContain("seen:1");
-    // Unread dot clears after opening Achievements
-    expect(app.shows("id:training-tab-progression-dot")).toBe(false);
+    expect(app.shows("id:progression-subtab-achievements-dot")).toBe(false);
+  });
+
+  test("Growth shows a recoverable error state instead of spinning when Core reports a broken config", async () => {
+    const app = await open("./training/testHarness.tsx", {
+      width: 1120,
+      height: 820,
+      storage: { mode: "progression-error" },
+    });
+    await new Promise((r) => setTimeout(r, 40));
+    await app.press("id:training-tab-progression");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(app.shows("id:progression-error-state")).toBe(true);
+    expect(app.texts()).toContain("training/progression.toml 第 3 行");
+    expect(app.shows("id:progression-error-retry")).toBe(true);
+    expect(app.shows("id:progression-error-reveal")).toBe(true);
+    expect(app.shows("id:training-skill-tree-pane")).toBe(false);
   });
 });

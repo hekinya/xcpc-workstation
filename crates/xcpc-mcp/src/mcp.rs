@@ -166,6 +166,9 @@ impl Server {
             "get_training_dashboard" => self.tool_get_training_dashboard(obj),
             "get_training_progression" => self.tool_get_training_progression(obj),
             "set_skill_status" => self.tool_set_skill_status(obj),
+            "list_problem_sheets" => self.tool_list_problem_sheets(obj),
+            "get_problem_sheet" => self.tool_get_problem_sheet(obj),
+            "upsert_problem_sheet" => self.tool_upsert_problem_sheet(obj),
             "set_training_status" => self.tool_set_training_status(obj),
             "ingest_problem" => self.tool_ingest_problem(obj),
             "log_training_record" => self.tool_log_training_record(obj),
@@ -1456,12 +1459,14 @@ impl Server {
 
         let data_dir = mcp_data_dir()?;
         let db = xcpc_sync::SyncDb::open(&data_dir).map_err(sync_err)?;
-        let (plugin_presets, plugin_overlays) = crate::load_plugin_progression_packs(&data_dir);
+        let (plugin_presets, plugin_overlays, plugin_sheets) =
+            crate::load_plugin_progression_packs(&data_dir);
         let opts = xcpc_sync::ProgressionOptions {
             preset_override: preset,
             workspace_key: Some(crate::progression_workspace_key(Some(&self.ws))),
             plugin_presets,
             plugin_overlays,
+            plugin_sheets,
             tz_offset_secs: Some(crate::local_tz_offset_secs()),
             now_unix: Some(crate::current_unix_secs()),
             verified_snippets_override: None,
@@ -1507,7 +1512,8 @@ impl Server {
             .map_err(|m| fail("invalid_arguments", m))?;
 
         let data_dir = mcp_data_dir()?;
-        let (plugin_presets, plugin_overlays) = crate::load_plugin_progression_packs(&data_dir);
+        let (plugin_presets, plugin_overlays, plugin_sheets) =
+            crate::load_plugin_progression_packs(&data_dir);
         let ws_config = xcpc_sync::read_progression_config(&self.ws).map_err(sync_err)?;
         let resolved = xcpc_sync::resolve_progression_definitions(
             None,
@@ -1536,6 +1542,7 @@ impl Server {
             workspace_key: Some(crate::progression_workspace_key(Some(&self.ws))),
             plugin_presets,
             plugin_overlays,
+            plugin_sheets,
             tz_offset_secs: Some(crate::local_tz_offset_secs()),
             now_unix: Some(crate::current_unix_secs()),
             verified_snippets_override: None,
@@ -1550,6 +1557,109 @@ impl Server {
             "status": parsed_status.to_string(),
             "node": updated_node,
             "tree_summary": progression.tree_summary,
+        })))
+    }
+
+    fn tool_list_problem_sheets(&mut self, args: &Map<String, Value>) -> Result<Value, ToolErr> {
+        reject_unknown_keys(args, &[], "list_problem_sheets")
+            .map_err(|m| fail("invalid_arguments", m))?;
+        let data_dir = mcp_data_dir()?;
+        let db = xcpc_sync::SyncDb::open(&data_dir).map_err(sync_err)?;
+        let (plugin_presets, plugin_overlays, plugin_sheets) =
+            crate::load_plugin_progression_packs(&data_dir);
+        let opts = xcpc_sync::ProgressionOptions {
+            preset_override: None,
+            workspace_key: Some(crate::progression_workspace_key(Some(&self.ws))),
+            plugin_presets,
+            plugin_overlays,
+            plugin_sheets,
+            tz_offset_secs: Some(crate::local_tz_offset_secs()),
+            now_unix: Some(crate::current_unix_secs()),
+            verified_snippets_override: None,
+        };
+        let progression =
+            xcpc_sync::compute_progression(&db, Some(&self.ws), &opts).map_err(sync_err)?;
+        Ok(structured(json!({
+            "ok": true,
+            "count": progression.sheets.len(),
+            "sheets": progression.sheets,
+        })))
+    }
+
+    fn tool_get_problem_sheet(&mut self, args: &Map<String, Value>) -> Result<Value, ToolErr> {
+        reject_unknown_keys(args, &["sheet_id"], "get_problem_sheet")
+            .map_err(|m| fail("invalid_arguments", m))?;
+        let sheet_id = req_str(args, "sheet_id")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .trim()
+            .to_owned();
+        if sheet_id.is_empty() {
+            return Err(fail("invalid_arguments", "sheet_id cannot be empty"));
+        }
+        let data_dir = mcp_data_dir()?;
+        let db = xcpc_sync::SyncDb::open(&data_dir).map_err(sync_err)?;
+        let (plugin_presets, plugin_overlays, plugin_sheets) =
+            crate::load_plugin_progression_packs(&data_dir);
+        let opts = xcpc_sync::ProgressionOptions {
+            preset_override: None,
+            workspace_key: Some(crate::progression_workspace_key(Some(&self.ws))),
+            plugin_presets,
+            plugin_overlays,
+            plugin_sheets,
+            tz_offset_secs: Some(crate::local_tz_offset_secs()),
+            now_unix: Some(crate::current_unix_secs()),
+            verified_snippets_override: None,
+        };
+        let progression =
+            xcpc_sync::compute_progression(&db, Some(&self.ws), &opts).map_err(sync_err)?;
+        let Some(sheet) = progression.sheets.into_iter().find(|s| s.id == sheet_id) else {
+            return Err(fail(
+                "not_found",
+                format!("problem sheet '{sheet_id}' not found"),
+            ));
+        };
+        Ok(structured(json!({
+            "ok": true,
+            "sheet": sheet,
+        })))
+    }
+
+    fn tool_upsert_problem_sheet(&mut self, args: &Map<String, Value>) -> Result<Value, ToolErr> {
+        if self.ws.is_read_only() {
+            return Err(fail("read_only", "the workspace is open read-only"));
+        }
+        reject_unknown_keys(
+            args,
+            &["id", "name", "description", "attribution", "sections"],
+            "upsert_problem_sheet",
+        )
+        .map_err(|m| fail("invalid_arguments", m))?;
+        let sheet: xcpc_domain::ProblemSheetDef =
+            serde_json::from_value(Value::Object(args.clone()))
+                .map_err(|e| fail("invalid_arguments", format!("invalid problem sheet: {e}")))?;
+        xcpc_sync::save_workspace_sheet(&self.ws, &sheet).map_err(sync_err)?;
+
+        let data_dir = mcp_data_dir()?;
+        let db = xcpc_sync::SyncDb::open(&data_dir).map_err(sync_err)?;
+        let (plugin_presets, plugin_overlays, plugin_sheets) =
+            crate::load_plugin_progression_packs(&data_dir);
+        let opts = xcpc_sync::ProgressionOptions {
+            preset_override: None,
+            workspace_key: Some(crate::progression_workspace_key(Some(&self.ws))),
+            plugin_presets,
+            plugin_overlays,
+            plugin_sheets,
+            tz_offset_secs: Some(crate::local_tz_offset_secs()),
+            now_unix: Some(crate::current_unix_secs()),
+            verified_snippets_override: None,
+        };
+        let progression =
+            xcpc_sync::compute_progression(&db, Some(&self.ws), &opts).map_err(sync_err)?;
+        let derived = progression.sheets.into_iter().find(|s| s.id == sheet.id);
+        Ok(structured(json!({
+            "ok": true,
+            "sheet_id": sheet.id,
+            "sheet": derived,
         })))
     }
 
@@ -1812,6 +1922,7 @@ fn sync_err(e: xcpc_sync::SyncError) -> ToolErr {
         xcpc_sync::SyncError::ProgressionValidation(err) => {
             fail("invalid_progression", err.to_string())
         }
+        xcpc_sync::SyncError::ConfigFile(issue) => fail("invalid_config", issue.to_string()),
     }
 }
 
@@ -1849,6 +1960,9 @@ fn is_known_tool(name: &str) -> bool {
             | "get_training_dashboard"
             | "get_training_progression"
             | "set_skill_status"
+            | "list_problem_sheets"
+            | "get_problem_sheet"
+            | "upsert_problem_sheet"
             | "set_training_status"
             | "ingest_problem"
             | "log_training_record"
@@ -2542,9 +2656,9 @@ fn training_tools() -> Value {
         {
             "name": "get_training_progression",
             "title": "Get training progression",
-            "description": "Read-only full-history algorithm skill tree and milestone achievements derived from `oj_sync.db`, \
-                `training/logs.jsonl`, workspace editorials, and verified snippets. Returns skill tree mastery, learning nodes, \
-                recommended next nodes, and achievement progress with historical unlock dates.",
+            "description": "Read-only full-history algorithm skill tree (0-100 proficiency), active problem sheets, concrete \
+                recommended problems, and milestone achievements derived from `oj_sync.db`, `training/logs.jsonl`, \
+                workspace editorials, and verified snippets.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -2557,15 +2671,61 @@ fn training_tools() -> Value {
         {
             "name": "set_skill_status",
             "title": "Set skill node status",
-            "description": "Atomically set or clear a manual status override (`auto`, `learning`, or `mastered`) for a skill tree node \
+            "description": "Atomically set or clear a manual status override (`auto`, `learning`, or `proficient`) for a skill tree node \
                 in `training/skill-states.toml` (never modifies `problem.toml`) and return the updated node state. Refused under `--read-only`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "node_id": { "type": "string", "description": "Skill node ID in the active skill tree (e.g. \"dsu-rb\", \"bbst\", \"dp-mono\")." },
-                    "status": { "type": "string", "enum": ["auto", "learning", "mastered"], "description": "Manual status override (`auto` clears the override)." },
+                    "node_id": { "type": "string", "description": "Skill node ID in the active skill tree (e.g. \"dsu\", \"bbst\", \"dp-mono\")." },
+                    "status": { "type": "string", "enum": ["auto", "learning", "proficient"], "description": "Manual status override (`auto` clears the override)." },
                 },
                 "required": ["node_id", "status"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true },
+        },
+        {
+            "name": "list_problem_sheets",
+            "title": "List problem sheets",
+            "description": "Read-only list of all active problem sheets (built-in, enabled training-pack plugins, and workspace `training/sheets/*.toml`) \
+                with section/item completion progress and attribution metadata.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": true },
+        },
+        {
+            "name": "get_problem_sheet",
+            "title": "Get problem sheet",
+            "description": "Read-only full detail for one active problem sheet by `sheet_id`, including all sections, problem AC statuses \
+                (derived from `oj_sync.db`, workspace library, and `training/logs.jsonl`), and attribution/license metadata.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "sheet_id": { "type": "string", "description": "Active problem sheet ID (e.g. \"builtin:sfoi-luogu\")." },
+                },
+                "required": ["sheet_id"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": true },
+        },
+        {
+            "name": "upsert_problem_sheet",
+            "title": "Upsert workspace problem sheet",
+            "description": "Atomically create or replace a validated workspace problem sheet in `training/sheets/<id>.toml` \
+                (never modifies `problem.toml`) and return its derived state. Refused under `--read-only`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Sheet ID matching `^[a-z0-9][a-z0-9:_-]{0,63}$`." },
+                    "name": { "description": "Localized display name (plain string or `{ zh, en }` object)." },
+                    "description": { "description": "Optional localized description." },
+                    "attribution": { "type": "object", "description": "Optional attribution/license metadata." },
+                    "sections": { "type": "array", "description": "Ordered list of sheet sections (`id`, `name`, `skill_nodes`, `items`)." },
+                },
+                "required": ["id", "name"],
                 "additionalProperties": false,
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true },
@@ -2916,6 +3076,9 @@ mod tests {
                 "get_training_dashboard",
                 "get_training_progression",
                 "set_skill_status",
+                "list_problem_sheets",
+                "get_problem_sheet",
+                "upsert_problem_sheet",
                 "set_training_status",
                 "ingest_problem",
                 "log_training_record",

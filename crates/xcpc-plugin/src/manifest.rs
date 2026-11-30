@@ -50,6 +50,15 @@ pub struct AchievementPackSpec {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProblemSheetSpec {
+    pub id: String,
+    #[serde(default)]
+    pub name: xcpc_domain::LocalizedText,
+    #[serde(alias = "file")]
+    pub entry: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TemplateSpec {
     pub id: String,
     pub entry: String,
@@ -177,6 +186,8 @@ pub struct PluginManifest {
     pub skill_trees: Vec<SkillTreeSpec>,
     #[serde(default)]
     pub achievement_packs: Vec<AchievementPackSpec>,
+    #[serde(default)]
+    pub problem_sheets: Vec<ProblemSheetSpec>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -274,9 +285,10 @@ impl PluginManifest {
         if self.has_capability(PluginCapability::TrainingPack)
             && self.skill_trees.is_empty()
             && self.achievement_packs.is_empty()
+            && self.problem_sheets.is_empty()
         {
             return Err(PluginError::ManifestInvalid(
-                "training_pack capability requires at least one [[skill_trees]] or [[achievement_packs]] entry".into(),
+                "training_pack capability requires at least one [[skill_trees]], [[achievement_packs]], or [[problem_sheets]] entry".into(),
             ));
         }
         let mut seen_tree_ids = std::collections::HashSet::new();
@@ -322,6 +334,28 @@ impl PluginManifest {
                 return Err(PluginError::ManifestInvalid(format!(
                     "achievement pack '{}' entry '{}' must end with '.toml'",
                     ap.id, ap.entry
+                )));
+            }
+        }
+        let mut seen_sheet_ids = std::collections::HashSet::new();
+        for ps in &self.problem_sheets {
+            if !xcpc_domain::is_valid_sheet_id(&ps.id) {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "problem sheet id '{}' must match ^[a-z0-9][a-z0-9:_-]{{0,63}}$",
+                    ps.id
+                )));
+            }
+            if !seen_sheet_ids.insert(ps.id.as_str()) {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "duplicate problem sheet id '{}' in plugin '{}'",
+                    ps.id, self.id
+                )));
+            }
+            validate_relative_entry(&ps.entry, "problem_sheets[].entry")?;
+            if !ps.entry.to_ascii_lowercase().ends_with(".toml") {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "problem sheet '{}' entry '{}' must end with '.toml'",
+                    ps.id, ps.entry
                 )));
             }
         }

@@ -32,20 +32,24 @@ title: 数据视图与手动记录
   - 右侧按算法标签统计过题数与平均难度，支持设置最低难度阈值（全部 / `≥ 1600` / `≥ 1900` / `≥ 2200`）；
   - **点击任意难度柱或标签行**，都会直接携带对应筛选条件下钻跳转至「提交」视图。
 
-### 2. 成长（Progression：算法技能树与里程碑成就）
+### 2. 成长（Progression：算法技能树、题单与里程碑成就）
 
-成长视图基于全量历史训练数据（不受总览页时间窗影响）派生，在顶部工具栏提供**技能树**与**成就**两个分段视图：
+成长视图基于全量历史训练数据（不受总览页时间窗影响）派生，在顶部工具栏提供**技能树**、**题单**与**成就**三联分段视图：
 
-- **算法技能树**：内置面向 XCPC 竞赛体系的 `builtin:xcpc-default` 9 大领域 109 节点横向 DAG 图谱（含入门/核心/进阶三档熟练度阈值 T1/T2/T3），自动依据 `oj_sync.db` 过题、`training/logs.jsonl`、`problems/*/problem.toml` 细粒度标签与工作区已验证**算法模板**（`snippets/`，提供 `+2` 等效题数加分）计算 5 档熟练度（未触及 / 攻克中 / 入门 / 熟练 / 精通），并标注前置已就绪的**推荐下一步**节点。支持在检查器中手动覆盖节点状态（`auto` / `learning` / `mastered`，原子写入 `training/skill-states.toml`，绝不修改 `problem.toml`），也支持通过 `training/progression.toml` 与纯声明式 `training_pack` 插件切换预设图谱或叠加自定义节点。
-- **里程碑成就**：内置 40 项声明式成就（18 项 4 阶实绩勋章、14 项显式高光与 8 项隐藏彩蛋，基于 24 种声明式指标原语），按全量提交与工作区产物时间戳确定性回溯真实达成日期与触发题目；支持通过 `training/progression.toml` 或 `training_pack` 插件追加自定义声明式成就。
+- **算法技能树（统一 0–100 熟练度模型）**：内置基于 StudyingFather 洛谷综合题单目录重构的 `builtin:xcpc-default` **10 大领域 × 110 节点**横向 DAG 图谱。所有节点采用零 Rating 依赖的 **0–100 统一熟练度模型**：绑定题单章节时由必做/选做题完成度驱动（路径 A），跨平台刷题则按标签过题累积（路径 B），两者取较高值并叠加已验证**算法模板**（`snippets/`）的 `+15` 加分，派生 5 档熟练度（未接触 / 学习中 / 入门 / 掌握 / 熟练）。右侧检查器在未选中节点时列出当前领域最多 3 道具体推荐题目（`recommended_problems`，优先取推进中或前置已就绪的节点），画布上每个领域至多一个节点标为「下一步」；若某技能的后续技能已达到掌握，该技能会显示为「根据后续技能推断」的熟练，不再被推荐。支持在检查器的 `⋯` 菜单中手动覆盖节点状态（`auto` / `learning` / `proficient`，原子写入 `training/skill-states.toml`，绝不修改 `problem.toml`），也支持通过 `training/progression.toml` 与纯声明式 `training_pack` 插件切换预设图谱或叠加自定义节点。
+- **题单（Problem Sheets）**：支持三层统一题单来源——内置题单 `builtin:sfoi-luogu`（改编自 **StudyingFather** 整理维护的 [SFOI-Team/luogu-problem-list](https://github.com/SFOI-Team/luogu-problem-list) v2.0，共 110 节 725 题，遵循 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.zh) 与 [SATA](https://github.com/zTrix/sata-license) 协议共享，页面底部与 CLI 均清晰展示原作者署名、博客链接与许可信息）、`training_pack` 插件声明式题单与工作区可编辑题单（`training/sheets/*.toml`）。每道题目的 AC 状态自动与 `oj_sync.db`、工作区题库和 `training/logs.jsonl` 合并派生，支持在桌面端一键记为 AC / 撤销 AC、跳转原题链接、收入本地题库，以及在题单章节与技能树节点之间双向跳转。
+- **里程碑成就**：内置 **43 项**声明式成就（20 项 4 阶实绩勋章、15 项显式高光与 8 项隐藏彩蛋，含 3 项题单进度成就，基于 27 种声明式指标原语），按全量提交、题单记录与工作区产物时间戳确定性回溯真实达成日期与触发题目；支持通过 `training/progression.toml` 或 `training_pack` 插件追加自定义声明式成就。
 
-#### 自定义技能树与成就（`training/progression.toml`）
+#### 自定义技能树、题单与成就（`training/progression.toml`）
 
-无需编写插件，在工作区新建 `training/progression.toml` 即可切换至插件预设、补充个人常用标签别名，或在内置图谱上叠加自定义节点：
+无需编写插件，在工作区新建 `training/progression.toml` 即可切换至插件预设、禁用内置题单、补充个人常用标签别名，或在内置图谱上叠加自定义节点：
 
 ```toml
 # 切换至已安装 training_pack 插件提供的预设（省略时默认 "builtin:xcpc-default"）
 preset = "plugin:my-training-pack/icpc-sprint"
+
+# 可选：禁用内置或插件题单（隐藏且不参与熟练度/推荐/成就计算）
+disabled_sheets = ["builtin:sfoi-luogu"]
 
 # 为已有节点追加自定义标签别名，匹配题库或外部 OJ 的细粒度标签
 [tag_aliases]
@@ -56,12 +60,11 @@ segtree = ["segment-tree", "zkw-segtree"]
 id = "slope-trick"
 domain = "dp"
 name = { zh = "斜率维护（Slope Trick）", en = "Slope Trick" }
-col = 3
-prereqs = ["dp-opt"]
+prereqs = ["dp-cht"]
 tags = ["slope-trick"]
 ```
 
-完整配置字段与 24 种声明式成就指标说明，请参阅 [训练成长包插件](../plugins/training-packs.md) 与 [配置文件速查](../reference/workspace-files.md)。
+完整配置字段与 27 种声明式成就指标说明，请参阅 [训练成长包插件](../plugins/training-packs.md) 与 [配置文件速查](../reference/workspace-files.md)。
 
 ### 3. 比赛日历（Contests）
 
@@ -105,7 +108,7 @@ tags = ["slope-trick"]
 
 ## `xcpc training` 命令行用法
 
-`xcpc training` 提供 8 个子命令，均支持全局 `--json` 参数输出结构化 JSON，便于脚本统计或外部集成。
+`xcpc training` 提供 9 个子命令，均支持全局 `--json` 参数输出结构化 JSON，便于脚本统计或外部集成。
 
 ### `xcpc training status` — 修改工作区题目的训练状态
 
@@ -219,9 +222,9 @@ xcpc training editorials --tag dp --min-rating 1800
 xcpc training editorials --search "斜率优化" --max-rating 2400 --json
 ```
 
-### `xcpc training progression` — 查看技能树与里程碑成就进度
+### `xcpc training progression` — 查看技能树、题单与里程碑成就进度
 
-计算并输出全量历史技能树掌握度、推荐下一步节点、已关联算法模板与全部成就进度及回溯达成日期：
+计算并输出全量历史技能树 0–100 熟练度、具体推荐题目（`recommended_problems`）、激活题单进度、已关联算法模板与全部成就进度及回溯达成日期：
 
 ```bash
 # 查看当前工作区激活预设的成长进度
@@ -236,10 +239,31 @@ xcpc training progression --preset builtin:xcpc-default --json
 原子写入工作区 `training/skill-states.toml` 并输出更新后的节点派生状态（受 `--read-only` 拦截）：
 
 ```bash
-# 将指定节点标记为攻克中或已掌握（自评）
-xcpc training skill-set dsu-rb mastered
+# 将指定节点标记为学习中或熟练（自评）
+xcpc training skill-set dsu proficient
 xcpc training skill-set bbst learning
 
 # 恢复为完全按实绩自动推导
 xcpc training skill-set bbst auto
+```
+
+### `xcpc training sheets` — 浏览与管理训练题单
+
+查看内置、插件与工作区题单的完成进度及归属许可信息，或在工作区 `training/sheets/` 下创建与追加自定义题单（写操作受 `--read-only` 拦截）：
+
+```bash
+# 列出全部激活题单（含来源、完成度与署名摘要）
+xcpc training sheets list
+xcpc training sheets list --json
+
+# 查看指定题单的章节、题目 AC 状态与完整署名/许可信息
+xcpc training sheets show builtin:sfoi-luogu
+
+# 新建工作区题单并追加题目条目
+xcpc training sheets create my-dp-sprint --name "动态规划专项" --name-en "DP Sprint"
+xcpc training sheets add-item my-dp-sprint linear-dp \
+  --platform luogu \
+  --problem-key P1020 \
+  --title "导弹拦截" \
+  --url "https://www.luogu.com.cn/problem/P1020"
 ```

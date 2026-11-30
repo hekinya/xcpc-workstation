@@ -453,6 +453,10 @@
 - 扩展 `xcpc plugin init --kind training-pack`、`xcpc plugin check` 与 `xcpc plugin pack`；
 - `@xcpc-workstation/plugin-sdk` 增量升级至 `v0.3.1`（仅 `manifest.schema.json` 与文档增量，仓库内以脚手架与集成测试完成闭环验收，不在主仓额外维护示例包），同步更新 `docs/plugin-development.md` 与中英双语 `website/` 文档。
 
+### Phase 8D：成长视图 UI/UX 收敛（转正 `v0.8.0` 前）
+
+2026-11-30 linux-cua 实机走查 + `/grill-me` 对齐，规格见 [specs/phase-8d-progression-ui-polish.md](./specs/phase-8d-progression-ui-polish.md)：推荐单一归属（删除顶部推荐条）、删除 `col` 改为自动分层布局、节点卡只留名字与熟练度细条、检查器重排、题单统一题目行与去线、由后续技能推断熟练、加载失败结构化降级、成就文案与铜阶配色收敛。按 Core → 技能树 → 题单 → 其余四步落地。
+
 **不做**（Phase 8 整体）：全局 RPG 经验值/人物等级数值体系、桌面端可视化拖拽式技能树编辑器、技能树/成就插件 QuickJS 脚本钩子、社交排行榜/好友对比/年度海报、混入出题/验题/定稿等创作者指标、初次或后台静默同步弹窗轰炸及礼花粒子动画。
 
 ## 待定与远期（尚未排期）

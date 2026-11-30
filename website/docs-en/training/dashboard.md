@@ -32,20 +32,24 @@ The top of the Overview page provides a global time-window selector (**30 Days `
   - Right: solved count and average rating by algorithm tag, with a minimum rating threshold filter (**All** / `≥ 1600` / `≥ 1900` / `≥ 2200`);
   - **Clicking any difficulty bar or tag row** navigates directly to the **Submissions** view with the corresponding filters pre-applied.
 
-### 2. Progression (Algorithm Skill Tree & Milestone Achievements)
+### 2. Progression (Algorithm Skill Tree, Problem Sheets & Milestone Achievements)
 
-Derived from full-history training data (independent of the Overview time-window filter), the Progression view provides **Skill Tree** and **Achievements** sub-views in the top toolbar:
+Derived from full-history training data (independent of the Overview time-window filter), the Progression view provides a three-way **Skill Tree | Problem Sheets | Achievements** switcher in the top toolbar:
 
-- **Algorithm Skill Tree**: Ships with the built-in `builtin:xcpc-default` 9-domain, 109-node horizontal DAG covering competitive programming topics (with 3-tier mastery thresholds T1/T2/T3). Automatically computes 5 mastery levels (`untouched` / `learning` / `novice` / `proficient` / `mastered`) from `oj_sync.db` solves, `training/logs.jsonl`, fine-grained `problems/*/problem.toml` tags, and verified workspace **Algorithm Snippets** (`snippets/`, providing a `+2` effective solves bonus), while highlighting **Recommended Next** nodes whose prerequisites are satisfied. Manual status overrides (`auto` / `learning` / `mastered`) are written atomically to `training/skill-states.toml` without touching `problem.toml`. Workspaces can also switch presets or overlay custom nodes via `training/progression.toml` and declarative `training_pack` plugins.
-- **Milestone Achievements**: Ships with 40 built-in declarative achievements (18 four-tier badges, 14 highlight milestones, and 8 hidden achievements, powered by 24 declarative metric primitives) with deterministic ascending-timestamp backtracking for exact unlock dates and trigger problems. Custom declarative achievements can be added via `training/progression.toml` or `training_pack` plugins.
+- **Algorithm Skill Tree (Unified 0–100 Proficiency Model)**: Ships with the built-in `builtin:xcpc-default` **10-domain, 110-node** horizontal DAG reconstructed from StudyingFather's Luogu Problem List taxonomy. Every node uses a rating-independent **0–100 proficiency score**: when bound to problem sheet sections, required/optional completion drives proficiency (Path A); cross-platform tag solves accumulate via Path B; the higher value wins and receives a `+15` bonus from verified workspace **Algorithm Snippets** (`snippets/`), mapping to 5 levels (`untouched` / `learning` / `novice` / `familiar` / `proficient`). With no node selected, the right-hand inspector lists up to 3 concrete recommended problems (`recommended_problems`) for the current domain, drawn from in-progress or prerequisite-ready nodes, and at most one node per domain is marked as the next step on the canvas. A node whose downstream skills already reach `familiar` is shown as inferred proficient and is no longer recommended. Manual status overrides from the inspector's `⋯` menu (`auto` / `learning` / `proficient`) are written atomically to `training/skill-states.toml` without touching `problem.toml`. Workspaces can also switch presets or overlay custom nodes via `training/progression.toml` and declarative `training_pack` plugins.
+- **Problem Sheets**: Unifies three sheet sources — the built-in `builtin:sfoi-luogu` sheet (adapted from **StudyingFather**'s [SFOI-Team/luogu-problem-list](https://github.com/SFOI-Team/luogu-problem-list) v2.0, 110 sections and 725 problems, shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) and [SATA](https://github.com/zTrix/sata-license) with author attribution, source links, and license notice displayed in both the desktop UI and CLI), declarative `training_pack` plugin sheets, and editable workspace sheets (`training/sheets/*.toml`). Item AC states are derived at runtime from `oj_sync.db`, the workspace library, and `training/logs.jsonl`, supporting one-click local AC toggling, external problem links, library ingestion, and bidirectional navigation between sheet sections and skill tree nodes.
+- **Milestone Achievements**: Ships with **43** built-in declarative achievements (20 four-tier badges, 15 highlight milestones, and 8 hidden achievements — including 3 problem-sheet milestones — powered by 27 declarative metric primitives) with deterministic ascending-timestamp backtracking for exact unlock dates and trigger problems. Custom declarative achievements can be added via `training/progression.toml` or `training_pack` plugins.
 
-#### Customizing the Skill Tree & Achievements (`training/progression.toml`)
+#### Customizing the Skill Tree, Sheets & Achievements (`training/progression.toml`)
 
-Without writing a plugin, you can create `training/progression.toml` in your workspace to switch to a plugin-provided preset, add custom tag aliases, or overlay custom nodes onto the base graph:
+Without writing a plugin, you can create `training/progression.toml` in your workspace to switch to a plugin-provided preset, disable built-in or plugin sheets, add custom tag aliases, or overlay custom nodes onto the base graph:
 
 ```toml
 # Switch to a preset provided by an installed training_pack plugin (defaults to "builtin:xcpc-default")
 preset = "plugin:my-training-pack/icpc-sprint"
+
+# Optional: hide built-in or plugin sheets and exclude them from proficiency/recommendations/achievements
+disabled_sheets = ["builtin:sfoi-luogu"]
 
 # Add custom tag aliases to existing nodes to match fine-grained library or OJ tags
 [tag_aliases]
@@ -56,12 +60,11 @@ segtree = ["segment-tree", "zkw-segtree"]
 id = "slope-trick"
 domain = "dp"
 name = { zh = "斜率维护（Slope Trick）", en = "Slope Trick" }
-col = 3
-prereqs = ["dp-opt"]
+prereqs = ["dp-cht"]
 tags = ["slope-trick"]
 ```
 
-For the complete configuration schema and all 24 declarative achievement metrics, see [Training Pack Plugins](../plugins/training-packs.md) and [Configuration File Reference](../reference/workspace-files.md).
+For the complete configuration schema and all 27 declarative achievement metrics, see [Training Pack Plugins](../plugins/training-packs.md) and [Configuration File Reference](../reference/workspace-files.md).
 
 ### 3. Contests
 
@@ -105,7 +108,7 @@ The desktop **Log Problem** dialog supports three input workflows:
 
 ## `xcpc training` CLI Reference
 
-`xcpc training` provides 8 subcommands. All subcommands support the global `--json` flag for structured machine-readable output.
+`xcpc training` provides 9 subcommands. All subcommands support the global `--json` flag for structured machine-readable output.
 
 ### `xcpc training status` — Update a Workspace Problem's Training Status
 
@@ -219,9 +222,9 @@ xcpc training editorials --tag dp --min-rating 1800
 xcpc training editorials --search "convex hull trick" --max-rating 2400 --json
 ```
 
-### `xcpc training progression` — Inspect Skill Tree & Milestone Achievements
+### `xcpc training progression` — Inspect Skill Tree, Sheets & Milestone Achievements
 
-Computes and outputs full-history skill tree mastery, recommended next nodes, linked verified Algorithm Snippets, and achievement progress with backtracked unlock dates:
+Computes and outputs full-history skill tree 0–100 proficiency, concrete recommended problems (`recommended_problems`), active problem sheets, linked verified Algorithm Snippets, and achievement progress with backtracked unlock dates:
 
 ```bash
 # Inspect progression using the workspace's active preset
@@ -236,10 +239,31 @@ xcpc training progression --preset builtin:xcpc-default --json
 Atomically updates `<workspace>/training/skill-states.toml` and prints the updated derived node state (blocked under `--read-only`):
 
 ```bash
-# Mark nodes as learning or self-assessed mastered
-xcpc training skill-set dsu-rb mastered
+# Mark nodes as learning or self-assessed proficient
+xcpc training skill-set dsu proficient
 xcpc training skill-set bbst learning
 
-# Revert to automatic derivation from solves and verified snippets
+# Revert to automatic derivation from solves, sheets, and verified snippets
 xcpc training skill-set bbst auto
+```
+
+### `xcpc training sheets` — Inspect & Manage Problem Sheets
+
+List active built-in, plugin, and workspace problem sheets with completion progress and attribution metadata, or create and extend workspace sheets under `training/sheets/` (write operations are blocked under `--read-only`):
+
+```bash
+# List all active problem sheets (with source, progress, and attribution summary)
+xcpc training sheets list
+xcpc training sheets list --json
+
+# Show sections, per-problem AC status, and full attribution/license details
+xcpc training sheets show builtin:sfoi-luogu
+
+# Create a workspace sheet and append an item
+xcpc training sheets create my-dp-sprint --name "动态规划专项" --name-en "DP Sprint"
+xcpc training sheets add-item my-dp-sprint linear-dp \
+  --platform luogu \
+  --problem-key P1020 \
+  --title "导弹拦截" \
+  --url "https://www.luogu.com.cn/problem/P1020"
 ```

@@ -1,15 +1,18 @@
-// Pure TypeScript types & layout/filter/formatting helpers for Phase 8B Training Progression
-// (Skill Tree Blueprint DAG + Milestone Achievements).
+// Pure TypeScript types & layout/filter/formatting helpers for Phase 8B/8C Training Progression
+// (Skill Tree Blueprint DAG + Problem Sheets + 0-100 Proficiency + Milestone Achievements).
 // Free of `nsh` runtime imports so unit tests can exercise all logic headlessly.
 
 import type { LocalizedText } from "../i18n";
 import { DEFAULT_SUBMISSIONS_FILTER, type SubmissionsFilter } from "./types";
 
-export type MasteryLevel = "untouched" | "learning" | "novice" | "proficient" | "mastered";
-export type SkillManualStatus = "auto" | "learning" | "mastered";
+export type MasteryLevel = "untouched" | "learning" | "novice" | "familiar" | "proficient";
+export type SkillManualStatus = "auto" | "learning" | "proficient";
+export type ProficiencySource = "none" | "sheet" | "tags" | "snippet";
+export type SheetSourceKind = "builtin" | "plugin" | "workspace";
 export type AchievementKind = "tiered" | "highlight" | "hidden";
-export type ProgressionSubTab = "skills" | "achievements";
+export type ProgressionSubTab = "skills" | "sheets" | "achievements";
 export type AchievementFilter = "all" | "unlocked" | "in_progress" | "easter_egg";
+export type SheetItemFilter = "all" | "unsolved" | "required";
 
 export interface ProgressionPresetOption {
   id: string;
@@ -19,11 +22,12 @@ export interface ProgressionPresetOption {
 export interface SkillTreeSummary {
   total_nodes: number;
   lit_nodes: number;
-  mastered_nodes: number;
-  proven_mastered_nodes: number;
   proficient_nodes: number;
+  proven_proficient_nodes: number;
+  familiar_nodes: number;
   novice_nodes: number;
   learning_nodes: number;
+  inferred_nodes: number;
   untouched_nodes: number;
   verified_snippets_total: number;
 }
@@ -34,7 +38,7 @@ export interface SkillDomainState {
   order: number;
   total_nodes: number;
   lit_nodes: number;
-  mastered_nodes: number;
+  proficient_nodes: number;
   verified_snippets: number;
   has_recommended_next: boolean;
   unique_solves: number;
@@ -60,25 +64,131 @@ export interface MatchedSnippetRef {
 
 export interface NextLevelGap {
   target_level: MasteryLevel;
-  solves_needed: number;
-  rating_needed?: number | null;
+  proficiency_needed: number;
+  required_items_remaining: number;
+}
+
+export interface SheetAttribution {
+  author: string;
+  license?: string | null;
+  source_url?: string | null;
+  homepage_url?: string | null;
+  notice?: LocalizedText | null;
+}
+
+export interface ProblemSheetItemState {
+  platform?: string | null;
+  problem_key?: string | null;
+  problem_id?: string | null;
+  title: string;
+  url?: string | null;
+  rating?: number | null;
+  required: boolean;
+  note?: LocalizedText | null;
+  solved: boolean;
+  solved_by_oj: boolean;
+  solved_at?: number | null;
+  solved_date?: string | null;
+  library_problem_id?: string | null;
+  has_editorial: boolean;
+}
+
+export interface ProblemSheetSectionState {
+  id: string;
+  name: LocalizedText;
+  description?: LocalizedText | null;
+  skill_nodes: string[];
+  items: ProblemSheetItemState[];
+  total_items: number;
+  solved_items: number;
+  required_items: number;
+  solved_required_items: number;
+  optional_items: number;
+  solved_optional_items: number;
+  completed: boolean;
+  proficiency: number;
+}
+
+export interface ProblemSheetState {
+  id: string;
+  name: LocalizedText;
+  description?: LocalizedText | null;
+  source: SheetSourceKind;
+  plugin_id?: string | null;
+  editable: boolean;
+  attribution?: SheetAttribution | null;
+  sections: ProblemSheetSectionState[];
+  total_sections: number;
+  completed_sections: number;
+  total_items: number;
+  solved_items: number;
+  required_items: number;
+  solved_required_items: number;
+  completed: boolean;
+}
+
+export interface BoundSheetSectionRef {
+  sheet_id: string;
+  sheet_name: LocalizedText;
+  section_id: string;
+  section_name: LocalizedText;
+  total_items: number;
+  solved_items: number;
+  required_items: number;
+  solved_required_items: number;
+}
+
+export type RecommendationReason = "in_progress" | "ready";
+
+export interface RecommendedProblem {
+  domain_id: string;
+  sheet_id: string;
+  sheet_name: LocalizedText;
+  section_id: string;
+  section_name: LocalizedText;
+  node_id: string;
+  node_name: LocalizedText;
+  platform?: string | null;
+  problem_key?: string | null;
+  problem_id?: string | null;
+  title: string;
+  url?: string | null;
+  required: boolean;
+  note?: LocalizedText | null;
+  reason: RecommendationReason;
+  proficiency: number;
+}
+
+export interface ToggleSheetItemAcRequest {
+  platform?: string | null;
+  problem_key?: string | null;
+  problem_id?: string | null;
+  title?: string | null;
+  url?: string | null;
+  rating?: number | null;
+  solved: boolean;
 }
 
 export interface SkillNodeState {
   id: string;
   domain: string;
   name: LocalizedText;
-  col: number;
+  /** Left-to-right canvas layer (longest in-domain prerequisite chain), derived by Core. */
+  layer: number;
   prereqs: string[];
   tags: string[];
   level: MasteryLevel;
   proven_level: MasteryLevel;
   manual_status: SkillManualStatus;
   self_assessed: boolean;
+  /** Untouched, but a downstream skill is already familiar+ (display only). */
+  inferred: boolean;
   recommended_next: boolean;
+  proficiency: number;
+  proficiency_source: ProficiencySource;
   solves: number;
-  effective_solves: number;
   max_rating?: number | null;
+  bound_sections: BoundSheetSectionRef[];
   verified_snippets: MatchedSnippetRef[];
   recent_problems: MatchedProblemRef[];
   next_level_gap?: NextLevelGap | null;
@@ -141,19 +251,34 @@ export interface TrainingProgression {
   domains: SkillDomainState[];
   nodes: SkillNodeState[];
   recommended_next_ids: string[];
+  recommended_problems: RecommendedProblem[];
+  sheets: ProblemSheetState[];
   achievement_summary: AchievementSummary;
   achievements: AchievementState[];
   newly_unlocked: NewlyUnlockedAchievement[];
+  /** Optional config files that were ignored (e.g. a broken `training/skill-states.toml`). */
+  warnings?: ConfigFileIssue[];
 }
 
-// ── Blueprint DAG Layout Constants (Spec §6.2–6.3) ──────────────────────────
+/** A user-editable config file problem reported by Core (`invalid_config`). */
+export interface ConfigFileIssue {
+  file: string;
+  line?: number | null;
+  column?: number | null;
+  message: string;
+}
 
-export const DAG_NODE_W = 178;
-export const DAG_NODE_H = 64;
-export const DAG_COL_GAP = 72;
-export const DAG_ROW_GAP = 22;
+// ── Blueprint DAG Layout (8D §3.1: auto layering, barycenter ordering, routed long edges) ──
+
+export const DAG_NODE_W = 160;
+export const DAG_NODE_H = 44;
+export const DAG_COL_GAP = 64;
+export const DAG_ROW_GAP = 16;
+/** Vertical slot taken by a long edge passing through a layer. */
+export const DAG_LANE_H = 12;
 export const DAG_PAD_X = 48;
 export const DAG_PAD_Y = 48;
+const DAG_SWEEPS = 12;
 
 export interface DagNodeLayout {
   node: SkillNodeState;
@@ -165,14 +290,21 @@ export interface DagNodeLayout {
 
 export type DagEdgeKind = "lit" | "recommended" | "unlit";
 
+export interface DagPoint {
+  x: number;
+  y: number;
+}
+
 export interface DagEdgeLayout {
   key: string;
   fromId: string;
   toId: string;
-  fromX: number;
-  fromY: number;
-  toX: number;
-  toY: number;
+  /**
+   * Polyline anchors: source right-middle, then an (enter, exit) pair per layer the edge passes
+   * through (a reserved lane, never a card), then target left-middle. Even segments (gaps between
+   * layers) are drawn as horizontal-tangent Béziers, odd segments as straight lane runs.
+   */
+  points: DagPoint[];
   kind: DagEdgeKind;
 }
 
@@ -185,17 +317,43 @@ export interface DomainDagLayout {
 }
 
 export function isLitLevel(level: MasteryLevel): boolean {
-  return level === "novice" || level === "proficient" || level === "mastered";
+  return level === "novice" || level === "familiar" || level === "proficient";
+}
+
+/** Lit for layout/edge purposes: proven/manual lit, or inferred from a downstream skill. */
+export function isKnownNode(node: Pick<SkillNodeState, "level" | "inferred">): boolean {
+  return isLitLevel(node.level) || node.inferred === true;
 }
 
 export function edgeKey(fromId: string, toId: string): string {
   return `${fromId}->${toId}`;
 }
 
+type LayoutItem =
+  | { kind: "node"; id: string; node: SkillNodeState }
+  | { kind: "lane"; id: string; edge: string };
+
+/** Counts edge crossings between two adjacent ordered layers (`links` are index pairs). */
+function countLayerCrossings(links: Array<[number, number]>): number {
+  let crossings = 0;
+  for (let i = 0; i < links.length; i += 1) {
+    for (let j = i + 1; j < links.length; j += 1) {
+      const [a1, b1] = links[i];
+      const [a2, b2] = links[j];
+      if ((a1 - a2) * (b1 - b2) < 0) crossings += 1;
+    }
+  }
+  return crossings;
+}
+
 /**
- * Computes a deterministic left-to-right layered DAG layout (`col = 0..3+`) for a single domain.
- * Nodes in each column are vertically centered relative to the tallest column so edges stay smooth
- * and balanced inside the blueprint canvas.
+ * Lays out one domain as a left-to-right layered DAG (Sugiyama):
+ * 1. layers come from Core (`node.layer`, longest in-domain prerequisite chain), so every edge
+ *    points strictly rightwards and no two nodes of the same layer are linked;
+ * 2. edges spanning several layers get a thin reserved lane in each intermediate layer, so they
+ *    never run underneath a card;
+ * 3. the order inside each layer is refined with alternating barycenter sweeps, keeping the
+ *    ordering with the fewest crossings (ties keep declaration order — fully deterministic).
  */
 export function layoutDomainDag(domainNodes: readonly SkillNodeState[]): DomainDagLayout {
   if (domainNodes.length === 0) {
@@ -208,81 +366,177 @@ export function layoutDomainDag(domainNodes: readonly SkillNodeState[]): DomainD
     };
   }
 
-  // Group nodes by column index, preserving definition order inside each column.
-  const colMap = new Map<number, SkillNodeState[]>();
-  let maxCol = 0;
-  for (const n of domainNodes) {
-    const col = Math.max(0, Math.floor(n.col));
-    if (col > maxCol) maxCol = col;
-    const list = colMap.get(col) ?? [];
-    list.push(n);
-    colMap.set(col, list);
+  const byId = new Map<string, SkillNodeState>();
+  for (const n of domainNodes) byId.set(n.id, n);
+
+  // Compact layer indices (a domain may skip a Core layer after filtering).
+  const rawLayers = [...new Set(domainNodes.map((n) => Math.max(0, Math.floor(n.layer ?? 0))))].sort(
+    (a, b) => a - b,
+  );
+  const layerOf = new Map<string, number>();
+  for (const n of domainNodes) layerOf.set(n.id, rawLayers.indexOf(Math.max(0, Math.floor(n.layer ?? 0))));
+  const layerCount = rawLayers.length;
+
+  const layers: LayoutItem[][] = Array.from({ length: layerCount }, () => []);
+  for (const n of domainNodes) layers[layerOf.get(n.id)!].push({ kind: "node", id: n.id, node: n });
+
+  // Edge chains through lanes: from -> lane(s) -> to. Links connect items in adjacent layers.
+  interface Chain {
+    key: string;
+    from: SkillNodeState;
+    to: SkillNodeState;
+    ids: string[];
+  }
+  const chains: Chain[] = [];
+  const up = new Map<string, string[]>(); // item -> neighbours in the previous layer
+  const down = new Map<string, string[]>(); // item -> neighbours in the next layer
+  const link = (a: string, b: string) => {
+    (down.get(a) ?? down.set(a, []).get(a)!).push(b);
+    (up.get(b) ?? up.set(b, []).get(b)!).push(a);
+  };
+  for (const to of domainNodes) {
+    for (const pre of to.prereqs) {
+      const from = byId.get(pre);
+      if (!from) continue;
+      const lf = layerOf.get(from.id)!;
+      const lt = layerOf.get(to.id)!;
+      if (lf >= lt) continue; // cannot happen with Core layers; never draw backwards
+      const key = edgeKey(from.id, to.id);
+      const ids = [from.id];
+      for (let l = lf + 1; l < lt; l += 1) {
+        const laneId = `lane:${key}:${l}`;
+        layers[l].push({ kind: "lane", id: laneId, edge: key });
+        ids.push(laneId);
+      }
+      ids.push(to.id);
+      for (let i = 0; i + 1 < ids.length; i += 1) link(ids[i], ids[i + 1]);
+      chains.push({ key, from, to, ids });
+    }
   }
 
-  // Remap populated columns to dense 0..k-1 indices while preserving relative order.
-  const sortedCols = [...colMap.keys()].sort((a, b) => a - b);
-  let maxRows = 1;
-  for (const c of sortedCols) {
-    const count = colMap.get(c)?.length ?? 0;
-    if (count > maxRows) maxRows = count;
-  }
+  const position = (order: LayoutItem[][]) => {
+    const pos = new Map<string, number>();
+    for (const layer of order) layer.forEach((item, i) => pos.set(item.id, i));
+    return pos;
+  };
+  const totalCrossings = (order: LayoutItem[][]) => {
+    const pos = position(order);
+    let total = 0;
+    for (let l = 0; l + 1 < order.length; l += 1) {
+      const links: Array<[number, number]> = [];
+      for (const item of order[l]) {
+        for (const nb of down.get(item.id) ?? []) links.push([pos.get(item.id)!, pos.get(nb)!]);
+      }
+      total += countLayerCrossings(links);
+    }
+    return total;
+  };
+  const sortByBarycenter = (layer: LayoutItem[], neighbours: Map<string, string[]>, pos: Map<string, number>) => {
+    const keyed = layer.map((item, i) => {
+      const nbs = neighbours.get(item.id) ?? [];
+      const bary = nbs.length > 0 ? nbs.reduce((s, id) => s + pos.get(id)!, 0) / nbs.length : i;
+      return { item, bary, i };
+    });
+    keyed.sort((a, b) => a.bary - b.bary || a.i - b.i);
+    return keyed.map((k) => k.item);
+  };
 
-  const contentH = maxRows * DAG_NODE_H + Math.max(0, maxRows - 1) * DAG_ROW_GAP;
-  const contentW =
-    sortedCols.length * DAG_NODE_W + Math.max(0, sortedCols.length - 1) * DAG_COL_GAP;
+  let order = layers.map((l) => [...l]);
+  let best = order.map((l) => [...l]);
+  let bestCrossings = totalCrossings(best);
+  for (let sweep = 0; sweep < DAG_SWEEPS && bestCrossings > 0; sweep += 1) {
+    const downward = sweep % 2 === 0;
+    const pos = position(order);
+    if (downward) {
+      for (let l = 1; l < layerCount; l += 1) {
+        order[l] = sortByBarycenter(order[l], up, pos);
+        order[l].forEach((item, i) => pos.set(item.id, i));
+      }
+    } else {
+      for (let l = layerCount - 2; l >= 0; l -= 1) {
+        order[l] = sortByBarycenter(order[l], down, pos);
+        order[l].forEach((item, i) => pos.set(item.id, i));
+      }
+    }
+    const c = totalCrossings(order);
+    if (c < bestCrossings) {
+      bestCrossings = c;
+      best = order.map((l) => [...l]);
+    }
+  }
+  order = best;
+
+  // Coordinates: stack each layer (cards + thin lanes), then centre it vertically.
+  const slotH = (item: LayoutItem) => (item.kind === "node" ? DAG_NODE_H : DAG_LANE_H);
+  const layerHeight = (layer: LayoutItem[]) =>
+    layer.reduce((h, item) => h + slotH(item), 0) + Math.max(0, layer.length - 1) * DAG_ROW_GAP;
+  const contentH = Math.max(DAG_NODE_H, ...order.map(layerHeight));
+  const contentW = layerCount * DAG_NODE_W + Math.max(0, layerCount - 1) * DAG_COL_GAP;
 
   const nodes: DagNodeLayout[] = [];
-  const byId = new Map<string, DagNodeLayout>();
-
-  for (let colIdx = 0; colIdx < sortedCols.length; colIdx += 1) {
-    const rawCol = sortedCols[colIdx];
-    const colNodes = colMap.get(rawCol) ?? [];
-    const colH = colNodes.length * DAG_NODE_H + Math.max(0, colNodes.length - 1) * DAG_ROW_GAP;
-    const startY = DAG_PAD_Y + Math.round((contentH - colH) / 2);
-    const x = DAG_PAD_X + colIdx * (DAG_NODE_W + DAG_COL_GAP);
-
-    for (let row = 0; row < colNodes.length; row += 1) {
-      const node = colNodes[row];
-      const y = startY + row * (DAG_NODE_H + DAG_ROW_GAP);
-      const item: DagNodeLayout = { node, col: colIdx, row, x, y };
-      nodes.push(item);
-      byId.set(node.id, item);
-    }
-  }
-
-  const edges: DagEdgeLayout[] = [];
-  for (const toLayout of nodes) {
-    for (const prereqId of toLayout.node.prereqs) {
-      const fromLayout = byId.get(prereqId);
-      if (!fromLayout) continue;
-      const fromLit = isLitLevel(fromLayout.node.level);
-      const toLit = isLitLevel(toLayout.node.level);
-      let kind: DagEdgeKind = "unlit";
-      if (fromLit && toLit) {
-        kind = "lit";
-      } else if (fromLit && toLayout.node.recommended_next) {
-        kind = "recommended";
+  const nodeLayout = new Map<string, DagNodeLayout>();
+  const laneMidY = new Map<string, number>();
+  order.forEach((layer, col) => {
+    const x = DAG_PAD_X + col * (DAG_NODE_W + DAG_COL_GAP);
+    let y = DAG_PAD_Y + Math.round((contentH - layerHeight(layer)) / 2);
+    let row = 0;
+    for (const item of layer) {
+      if (item.kind === "node") {
+        const nl: DagNodeLayout = { node: item.node, col, row, x, y };
+        nodes.push(nl);
+        nodeLayout.set(item.id, nl);
+        row += 1;
+      } else {
+        laneMidY.set(item.id, y + DAG_LANE_H / 2);
       }
-      edges.push({
-        key: edgeKey(fromLayout.node.id, toLayout.node.id),
-        fromId: fromLayout.node.id,
-        toId: toLayout.node.id,
-        fromX: fromLayout.x + DAG_NODE_W,
-        fromY: fromLayout.y + DAG_NODE_H / 2,
-        toX: toLayout.x,
-        toY: toLayout.y + DAG_NODE_H / 2,
-        kind,
-      });
+      y += slotH(item) + DAG_ROW_GAP;
     }
-  }
+  });
+
+  const edges: DagEdgeLayout[] = chains.map((chain) => {
+    const fromL = nodeLayout.get(chain.from.id)!;
+    const toL = nodeLayout.get(chain.to.id)!;
+    const points: DagPoint[] = [{ x: fromL.x + DAG_NODE_W, y: fromL.y + DAG_NODE_H / 2 }];
+    const lanes = chain.ids.slice(1, -1);
+    lanes.forEach((id, i) => {
+      const col = fromL.col + 1 + i;
+      const x = DAG_PAD_X + col * (DAG_NODE_W + DAG_COL_GAP);
+      const y = laneMidY.get(id)!;
+      points.push({ x, y }, { x: x + DAG_NODE_W, y });
+    });
+    points.push({ x: toL.x, y: toL.y + DAG_NODE_H / 2 });
+
+    const fromKnown = isKnownNode(chain.from);
+    let kind: DagEdgeKind = "unlit";
+    if (fromKnown && isKnownNode(chain.to)) kind = "lit";
+    else if (fromKnown && chain.to.recommended_next) kind = "recommended";
+    return { key: chain.key, fromId: chain.from.id, toId: chain.to.id, points, kind };
+  });
 
   return {
     nodes,
     edges,
     width: contentW + DAG_PAD_X * 2,
     height: contentH + DAG_PAD_Y * 2,
-    columnCount: sortedCols.length,
+    columnCount: layerCount,
   };
+}
+
+/** Total crossings of a computed layout (for tests): pairs of edge segments between the same
+ * two adjacent layers whose endpoints are in opposite vertical order. */
+export function countDagCrossings(layout: DomainDagLayout): number {
+  const segs = new Map<number, Array<[number, number]>>();
+  for (const e of layout.edges) {
+    for (let i = 0; i + 1 < e.points.length; i += 2) {
+      const a = e.points[i];
+      const b = e.points[i + 1];
+      const gap = Math.round(a.x);
+      (segs.get(gap) ?? segs.set(gap, []).get(gap)!).push([a.y, b.y]);
+    }
+  }
+  let total = 0;
+  for (const list of segs.values()) total += countLayerCrossings(list);
+  return total;
 }
 
 export interface ChainHighlight {
@@ -320,7 +574,6 @@ export function computeChainHighlight(
 
   activeNodeIds.add(hoveredId);
 
-  // Upstream BFS (prerequisites)
   const upQueue: string[] = [hoveredId];
   const upVisited = new Set<string>([hoveredId]);
   while (upQueue.length > 0) {
@@ -338,7 +591,6 @@ export function computeChainHighlight(
     }
   }
 
-  // Downstream BFS (unlocked nodes)
   const downQueue: string[] = [hoveredId];
   const downVisited = new Set<string>([hoveredId]);
   while (downQueue.length > 0) {
@@ -381,7 +633,7 @@ export function computeFitTransform(
     return { scale: 1, tx: 0, ty: 0 };
   }
   const usableW = Math.max(120, viewportW - 32);
-  const usableH = Math.max(120, viewportH - 80); // leave breathing room for top legend & bottom HUD
+  const usableH = Math.max(120, viewportH - 80);
   const rawScale = Math.min(usableW / contentW, usableH / contentH, 1.05);
   const scale = clampDagScale(rawScale);
   const tx = Math.round((viewportW - contentW * scale) / 2);
@@ -402,6 +654,136 @@ export function zoomAtPoint(
   const tx = pivotX - (pivotX - cur.tx) * ratio;
   const ty = pivotY - (pivotY - cur.ty) * ratio;
   return { scale: nextScale, tx, ty };
+}
+
+// ── Problem Sheets Filtering & Lookup Helpers (Phase 8C) ────────────────────
+
+export interface FilteredSheetSection {
+  section: ProblemSheetSectionState;
+  items: ProblemSheetItemState[];
+}
+
+/** Filters a sheet's sections and items by completion/required status and search query. */
+export function filterSheetSections(
+  sections: readonly ProblemSheetSectionState[],
+  filter: SheetItemFilter,
+  search: string,
+  resolveText: (text: LocalizedText | null | undefined) => string,
+): FilteredSheetSection[] {
+  const q = search.trim().toLowerCase();
+  const hasFilter = filter !== "all" || q.length > 0;
+  const result: FilteredSheetSection[] = [];
+
+  for (const sec of sections) {
+    const secNameMatch = q.length > 0 && resolveText(sec.name).toLowerCase().includes(q);
+    const matchedItems = sec.items.filter((item) => {
+      if (filter === "unsolved" && item.solved) return false;
+      if (filter === "required" && !item.required) return false;
+      if (q.length > 0 && !secNameMatch) {
+        const hay = [
+          item.title,
+          item.problem_key ?? "",
+          item.problem_id ?? "",
+          item.platform ?? "",
+          resolveText(item.note),
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (matchedItems.length > 0 || !hasFilter) {
+      result.push({ section: sec, items: matchedItems });
+    }
+  }
+  return result;
+}
+
+export interface SheetSectionGroup {
+  /** Domain ID, `"other"` for unbound sections, or `""` when the sheet is not domain-related. */
+  id: string;
+  name: string;
+  sections: ProblemSheetSectionState[];
+  completed: number;
+}
+
+/**
+ * Groups a sheet's sections by the domain of their first bound skill node (8D §5.3), in domain
+ * order; unbound sections go to a trailing "other" group. A sheet with no domain-bound section at
+ * all yields a single flat group with an empty `id`.
+ */
+export function groupSheetSections(
+  sections: readonly ProblemSheetSectionState[],
+  nodeById: ReadonlyMap<string, Pick<SkillNodeState, "domain">>,
+  domains: readonly Pick<SkillDomainState, "id" | "name" | "order">[],
+  otherLabel: string,
+  resolveText: (text: LocalizedText | null | undefined) => string,
+): SheetSectionGroup[] {
+  const domainOf = (sec: ProblemSheetSectionState) => {
+    for (const nid of sec.skill_nodes) {
+      const d = nodeById.get(nid)?.domain;
+      if (d && domains.some((dom) => dom.id === d)) return d;
+    }
+    return undefined;
+  };
+  const make = (id: string, name: string, secs: ProblemSheetSectionState[]): SheetSectionGroup => ({
+    id,
+    name,
+    sections: secs,
+    completed: secs.filter((s) => s.completed).length,
+  });
+  if (!sections.some((sec) => domainOf(sec) !== undefined)) {
+    return sections.length > 0 ? [make("", "", [...sections])] : [];
+  }
+  const byDomain = new Map<string, ProblemSheetSectionState[]>();
+  const other: ProblemSheetSectionState[] = [];
+  for (const sec of sections) {
+    const d = domainOf(sec);
+    if (d) (byDomain.get(d) ?? byDomain.set(d, []).get(d)!).push(sec);
+    else other.push(sec);
+  }
+  const ordered = [...domains].sort((a, b) => a.order - b.order);
+  const groups = ordered
+    .filter((d) => byDomain.has(d.id))
+    .map((d) => make(d.id, resolveText(d.name) || d.id, byDomain.get(d.id)!));
+  if (other.length > 0) groups.push(make("other", otherLabel, other));
+  return groups;
+}
+
+export interface ResolvedBoundSection {
+  ref: BoundSheetSectionRef;
+  section?: ProblemSheetSectionState;
+}
+
+/** Resolves bound sheet section references on a skill node against the loaded sheets list. */
+export function resolveBoundSections(
+  sheets: readonly ProblemSheetState[],
+  boundRefs: readonly BoundSheetSectionRef[],
+): ResolvedBoundSection[] {
+  return boundRefs.map((ref) => {
+    const sheet = sheets.find((s) => s.id === ref.sheet_id);
+    const section = sheet?.sections.find((sec) => sec.id === ref.section_id);
+    return { ref, section };
+  });
+}
+
+/** Stable identity key for a sheet item row. */
+export function sheetItemKey(item: {
+  platform?: string | null;
+  problem_key?: string | null;
+  problem_id?: string | null;
+  title: string;
+}): string {
+  if (item.problem_id) return `lib:${item.problem_id}`;
+  if (item.platform && item.problem_key) return `${item.platform.toLowerCase()}:${item.problem_key}`;
+  return `title:${item.title}`;
+}
+
+/** Validates a workspace sheet or section ID (`^[a-z0-9][a-z0-9:_-]{0,63}$`). */
+export function isValidSheetSlug(id: string): boolean {
+  return /^[a-z0-9][a-z0-9:_-]{0,63}$/.test(id.trim());
 }
 
 // ── Achievement Filtering & Toast Formatting ────────────────────────────────
@@ -470,9 +852,9 @@ export function applyOptimisticSkillStatus(
     let selfAssessed = false;
     if (status === "learning") {
       level = "learning";
-    } else if (status === "mastered") {
-      level = "mastered";
-      selfAssessed = n.proven_level !== "mastered";
+    } else if (status === "proficient") {
+      level = "proficient";
+      selfAssessed = n.proven_level !== "proficient";
     }
     return {
       ...n,
@@ -483,19 +865,18 @@ export function applyOptimisticSkillStatus(
     };
   });
 
-  // Recompute summary counts deterministically.
   let lit = 0;
-  let mastered = 0;
-  let provenMastered = 0;
   let proficient = 0;
+  let provenProficient = 0;
+  let familiar = 0;
   let novice = 0;
   let learning = 0;
   let untouched = 0;
   for (const n of nextNodes) {
     if (isLitLevel(n.level)) lit += 1;
-    if (n.level === "mastered") mastered += 1;
-    if (n.proven_level === "mastered") provenMastered += 1;
     if (n.level === "proficient") proficient += 1;
+    if (n.proven_level === "proficient") provenProficient += 1;
+    if (n.level === "familiar") familiar += 1;
     if (n.level === "novice") novice += 1;
     if (n.level === "learning") learning += 1;
     if (n.level === "untouched") untouched += 1;
@@ -506,7 +887,7 @@ export function applyOptimisticSkillStatus(
     return {
       ...d,
       lit_nodes: dn.filter((n) => isLitLevel(n.level)).length,
-      mastered_nodes: dn.filter((n) => n.level === "mastered").length,
+      proficient_nodes: dn.filter((n) => n.level === "proficient").length,
       has_recommended_next: dn.some((n) => n.recommended_next),
     };
   });
@@ -518,9 +899,9 @@ export function applyOptimisticSkillStatus(
     tree_summary: {
       ...prog.tree_summary,
       lit_nodes: lit,
-      mastered_nodes: mastered,
-      proven_mastered_nodes: provenMastered,
       proficient_nodes: proficient,
+      proven_proficient_nodes: provenProficient,
+      familiar_nodes: familiar,
       novice_nodes: novice,
       learning_nodes: learning,
       untouched_nodes: untouched,

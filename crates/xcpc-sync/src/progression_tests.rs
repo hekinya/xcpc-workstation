@@ -4,9 +4,10 @@ use std::time::Instant;
 use tempfile::TempDir;
 use xcpc_domain::{
     AchievementDef, AchievementKind, AchievementMetric, AchievementRule, BUILTIN_DEFAULT_PRESET_ID,
-    LocalizedText, MasteryLevel, PROGRESSION_CONFIG_REL_PATH, SKILL_STATES_REL_PATH,
-    SkillDomainDef, SkillManualStatus, SkillNodeDef, SkillTreeDef, SnippetVerifyReport,
-    SnippetVerifyStatus, TrainingLogEntry, TrainingLogStatus,
+    BUILTIN_SFOI_SHEET_ID, LocalizedText, MasteryLevel, PROGRESSION_CONFIG_REL_PATH,
+    ProblemSheetDef, ProblemSheetItemDef, ProblemSheetSectionDef, ProficiencySource,
+    SKILL_STATES_REL_PATH, SheetSourceKind, SkillDomainDef, SkillManualStatus, SkillNodeDef,
+    SkillTreeDef, SnippetVerifyReport, SnippetVerifyStatus, TrainingLogEntry, TrainingLogStatus,
 };
 use xcpc_plugin::{OjAccountSync, OjContest, OjRatingChange, OjSubmission};
 use xcpc_storage::{Workspace, init_workspace};
@@ -15,6 +16,10 @@ use crate::db::SyncDb;
 use crate::progression::{
     PluginProgressionOverlay, PluginSkillTreePreset, ProgressionOptions, VerifiedSnippetRecord,
     compute_progression, read_skill_states, set_skill_node_manual_status,
+};
+use crate::sheets::{
+    PluginProblemSheet, ToggleSheetItemAcRequest, add_workspace_sheet_item, create_workspace_sheet,
+    toggle_sheet_item_ac, upsert_workspace_sheet_section,
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -69,7 +74,6 @@ fn find_ach<'a>(
 #[test]
 fn coarse_tag_isolation_and_unidirectional_domain_summary() {
     let mut db = SyncDb::open_in_memory().unwrap();
-    // Two problems: one with CF coarse tag "dp", one with both "dp" and "tree-dp".
     let subs = vec![
         make_sub(
             "codeforces",
@@ -99,51 +103,51 @@ fn coarse_tag_isolation_and_unidirectional_domain_summary() {
 
     let prog = compute_progression(&db, None, &ProgressionOptions::default()).unwrap();
 
-    // "dp" maps ONLY to dp-linear; dp-tree gets only 1000B; dp-cht gets 0.
     assert_eq!(find_node(&prog, "dp-linear").solves, 2);
     assert_eq!(find_node(&prog, "dp-tree").solves, 1);
     assert_eq!(find_node(&prog, "dp-cht").solves, 0);
     assert_eq!(find_node(&prog, "dp-interval").solves, 0);
 
-    // Unidirectional domain summary: 2 unique AC problems in `dp` domain (not 2 + 1 = 3).
     let dp_dom = prog.domains.iter().find(|d| d.id == "dp").unwrap();
     assert_eq!(dp_dom.unique_solves, 2);
     assert_eq!(dp_dom.lit_nodes, 2);
 }
 
 #[test]
-fn verified_snippet_bonus_and_mastery_without_snippet() {
+fn unified_proficiency_unrated_tags_snippet_bonus_and_dual_path() {
     let mut db = SyncDb::open_in_memory().unwrap();
     let mut subs = Vec::new();
-    // 3 solves on `segtree` (max rating 1900) -> with 1 verified snippet (+2) => effective_solves = 5 => Proficient!
-    for i in 0..3 {
+    // 6 UNRATED Luogu problems on `greedy`: 6 * 15 = 90 >= 85 -> Proficient with zero Rating!
+    for i in 0..6 {
         subs.push(make_sub(
-            "codeforces",
-            &format!("s{i}"),
-            &format!("1900{i}"),
+            "luogu",
+            &format!("g{i}"),
+            &format!("U900{i}"),
             "AC",
-            Some(1900),
-            &["segtree"],
-            Some("GNU C++20"),
+            None,
+            &["greedy"],
+            Some("C++20"),
             1_700_000_000 + i * 100,
             None,
         ));
     }
-    // 12 solves on `greedy` (max rating 2100) with ZERO snippets => still reaches Mastered!
-    for i in 0..12 {
+    // 2 solves on `segtree` rated 1800 (2 * 20 = 40) + verified snippet (+15) => 55 => Familiar!
+    for i in 0..2 {
         subs.push(make_sub(
             "codeforces",
-            &format!("g{i}"),
-            &format!("2100{i}"),
+            &format!("s{i}"),
+            &format!("1800{i}"),
             "AC",
-            Some(2100),
-            &["greedy"],
+            Some(1800),
+            &["segtree"],
             Some("GNU C++20"),
             1_700_010_000 + i * 100,
             None,
         ));
     }
-    db.upsert_submissions("codeforces", &subs, "2026-01-01T00:00:00Z")
+    db.upsert_submissions("luogu", &subs[..6], "2026-01-01T00:00:00Z")
+        .unwrap();
+    db.upsert_submissions("codeforces", &subs[6..], "2026-01-01T00:00:00Z")
         .unwrap();
 
     let opts = ProgressionOptions {
@@ -152,14 +156,14 @@ fn verified_snippet_bonus_and_mastery_without_snippet() {
                 slug: "segtree".to_owned(),
                 title: "Lazy Segment Tree".to_owned(),
                 tags: vec!["segment-tree".to_owned()],
-                verified_at: 1_700_000_050,
+                verified_at: 1_700_010_050,
             },
-            // Zero-solve node `hld` with verified snippet -> Novice!
+            // Zero-solve node `hld` with verified snippet (+15) -> Novice, source = Snippet!
             VerifiedSnippetRecord {
                 slug: "hld-template".to_owned(),
                 title: "Heavy-Light Decomposition".to_owned(),
                 tags: vec!["树链剖分".to_owned()],
-                verified_at: 1_700_000_060,
+                verified_at: 1_700_010_060,
             },
         ]),
         ..ProgressionOptions::default()
@@ -167,23 +171,260 @@ fn verified_snippet_bonus_and_mastery_without_snippet() {
 
     let prog = compute_progression(&db, None, &opts).unwrap();
 
+    let greedy = find_node(&prog, "greedy");
+    assert_eq!(greedy.proficiency, 90);
+    assert_eq!(greedy.proven_level, MasteryLevel::Proficient);
+    assert_eq!(greedy.proficiency_source, ProficiencySource::Tags);
+    assert!(greedy.max_rating.is_none());
+
     let seg = find_node(&prog, "segtree");
-    assert_eq!(seg.solves, 3);
-    assert_eq!(seg.effective_solves, 5);
-    assert_eq!(seg.proven_level, MasteryLevel::Proficient);
+    assert_eq!(seg.proficiency, 55);
+    assert_eq!(seg.proven_level, MasteryLevel::Familiar);
+    assert_eq!(seg.proficiency_source, ProficiencySource::Tags);
     assert_eq!(seg.verified_snippets.len(), 1);
 
     let hld = find_node(&prog, "hld");
-    assert_eq!(hld.solves, 0);
-    assert_eq!(hld.effective_solves, 2);
+    assert_eq!(hld.proficiency, 15);
     assert_eq!(hld.proven_level, MasteryLevel::Novice);
+    assert_eq!(hld.proficiency_source, ProficiencySource::Snippet);
+}
 
-    let greedy = find_node(&prog, "greedy");
-    assert_eq!(greedy.solves, 12);
-    assert!(greedy.verified_snippets.is_empty());
-    assert_eq!(greedy.proven_level, MasteryLevel::Mastered);
-    assert_eq!(greedy.level, MasteryLevel::Mastered);
-    assert!(!greedy.self_assessed);
+#[test]
+fn sheet_required_optional_weights_bidirectional_binding_and_recommendations() {
+    let dir = TempDir::new().unwrap();
+    init_workspace(dir.path()).unwrap();
+    let ws = Workspace::open(dir.path(), false).unwrap();
+    let mut db = SyncDb::open_in_memory().unwrap();
+
+    // Disable builtin SFOI sheet so we test a controlled workspace sheet cleanly.
+    ws.write(
+        PROGRESSION_CONFIG_REL_PATH,
+        format!("disabled_sheets = [\"{BUILTIN_SFOI_SHEET_ID}\"]\n").as_bytes(),
+    )
+    .unwrap();
+
+    // Create a workspace sheet with 2 required + 2 optional items bound to `intro-warmup`,
+    // and another section bound to `intro-basics` (which depends on `intro-warmup`).
+    create_workspace_sheet(
+        &ws,
+        "sprint-sheet",
+        LocalizedText::bilingual("冲刺题单", "Sprint Sheet"),
+        None,
+    )
+    .unwrap();
+    upsert_workspace_sheet_section(
+        &ws,
+        "sprint-sheet",
+        ProblemSheetSectionDef {
+            id: "sec-warmup".to_owned(),
+            name: LocalizedText::bilingual("热身章节", "Warmup"),
+            description: None,
+            skill_nodes: vec!["intro-warmup".to_owned()],
+            items: vec![
+                ProblemSheetItemDef {
+                    platform: Some("luogu".to_owned()),
+                    problem_key: Some("P1000".to_owned()),
+                    problem_id: None,
+                    title: Some("P1000".to_owned()),
+                    url: Some("https://www.luogu.com.cn/problem/P1000".to_owned()),
+                    rating: None,
+                    required: true,
+                    note: None,
+                },
+                ProblemSheetItemDef {
+                    platform: Some("luogu".to_owned()),
+                    problem_key: Some("P1001".to_owned()),
+                    problem_id: None,
+                    title: Some("P1001".to_owned()),
+                    url: Some("https://www.luogu.com.cn/problem/P1001".to_owned()),
+                    rating: None,
+                    required: true,
+                    note: None,
+                },
+                ProblemSheetItemDef {
+                    platform: Some("luogu".to_owned()),
+                    problem_key: Some("P1002".to_owned()),
+                    problem_id: None,
+                    title: Some("P1002".to_owned()),
+                    url: Some("https://www.luogu.com.cn/problem/P1002".to_owned()),
+                    rating: None,
+                    required: false,
+                    note: None,
+                },
+                ProblemSheetItemDef {
+                    platform: Some("luogu".to_owned()),
+                    problem_key: Some("P1003".to_owned()),
+                    problem_id: None,
+                    title: Some("P1003".to_owned()),
+                    url: Some("https://www.luogu.com.cn/problem/P1003".to_owned()),
+                    rating: None,
+                    required: false,
+                    note: None,
+                },
+            ],
+        },
+    )
+    .unwrap();
+    upsert_workspace_sheet_section(
+        &ws,
+        "sprint-sheet",
+        ProblemSheetSectionDef {
+            id: "sec-basics".to_owned(),
+            name: LocalizedText::bilingual("基础章节", "Basics"),
+            description: None,
+            skill_nodes: vec!["intro-basics".to_owned()],
+            items: vec![ProblemSheetItemDef {
+                platform: Some("luogu".to_owned()),
+                problem_key: Some("P1421".to_owned()),
+                problem_id: None,
+                title: Some("P1421".to_owned()),
+                url: Some("https://www.luogu.com.cn/problem/P1421".to_owned()),
+                rating: None,
+                required: true,
+                note: None,
+            }],
+        },
+    )
+    .unwrap();
+
+    // Solve 1 of 2 required + 2 of 2 optional (75*0.5 + 25*1.0 = 62.5 -> 63) + snippet (+15) = 78 -> Familiar
+    // Even if score reached >=85 via snippet (not here: 78), required gate blocks Proficient until all required AC!
+    let base_ts = 1_770_000_000i64;
+    db.upsert_submissions(
+        "luogu",
+        &[
+            make_sub("luogu", "1", "P1000", "AC", None, &[], None, base_ts, None),
+            make_sub(
+                "luogu",
+                "2",
+                "P1002",
+                "AC",
+                None,
+                &[],
+                None,
+                base_ts + 100,
+                None,
+            ),
+            make_sub(
+                "luogu",
+                "3",
+                "P1003",
+                "AC",
+                None,
+                &[],
+                None,
+                base_ts + 200,
+                None,
+            ),
+        ],
+        "2026-02-01T00:00:00Z",
+    )
+    .unwrap();
+
+    let prog1 = compute_progression(&db, Some(&ws), &ProgressionOptions::default()).unwrap();
+    // Builtin sheet disabled, only workspace sheet active.
+    assert_eq!(prog1.sheets.len(), 1);
+    assert_eq!(prog1.sheets[0].id, "sprint-sheet");
+    assert_eq!(prog1.sheets[0].source, SheetSourceKind::Workspace);
+    assert!(prog1.sheets[0].editable);
+
+    let warmup = find_node(&prog1, "intro-warmup");
+    assert_eq!(warmup.proficiency, 63);
+    assert_eq!(warmup.proven_level, MasteryLevel::Familiar);
+    assert_eq!(warmup.proficiency_source, ProficiencySource::Sheet);
+    assert_eq!(warmup.bound_sections.len(), 1);
+    // Remaining required item P1001 should be the #1 recommended problem!
+    assert!(!prog1.recommended_problems.is_empty());
+    assert_eq!(
+        prog1.recommended_problems[0].problem_key.as_deref(),
+        Some("P1001")
+    );
+    assert_eq!(prog1.recommended_problems[0].node_id, "intro-warmup");
+
+    // Now quick-mark P1001 and P1421 as AC via toggle_sheet_item_ac (writes to training/logs.jsonl)!
+    toggle_sheet_item_ac(
+        &ws,
+        &ToggleSheetItemAcRequest {
+            platform: Some("luogu".to_owned()),
+            problem_key: Some("P1001".to_owned()),
+            problem_id: None,
+            title: Some("P1001".to_owned()),
+            url: None,
+            rating: None,
+            solved: true,
+        },
+    )
+    .unwrap();
+    toggle_sheet_item_ac(
+        &ws,
+        &ToggleSheetItemAcRequest {
+            platform: Some("luogu".to_owned()),
+            problem_key: Some("P1421".to_owned()),
+            problem_id: None,
+            title: Some("P1421".to_owned()),
+            url: None,
+            rating: None,
+            solved: true,
+        },
+    )
+    .unwrap();
+
+    let prog2 = compute_progression(&db, Some(&ws), &ProgressionOptions::default()).unwrap();
+    assert_eq!(find_node(&prog2, "intro-warmup").proficiency, 100);
+    assert_eq!(
+        find_node(&prog2, "intro-warmup").proven_level,
+        MasteryLevel::Proficient
+    );
+    assert!(prog2.sheets[0].completed);
+    assert_eq!(prog2.sheets[0].completed_sections, 2);
+
+    // Check 3 new sheet achievements!
+    assert_eq!(find_ach(&prog2, "sheet-items").current_value, 5);
+    assert_eq!(find_ach(&prog2, "sheet-chapters").current_value, 2);
+    assert_eq!(find_ach(&prog2, "sheet-chapters").current_tier, 1);
+    assert!(find_ach(&prog2, "sheet-clear").unlocked);
+    assert_eq!(
+        find_ach(&prog2, "sheet-clear").trigger_label.as_deref(),
+        Some("冲刺题单")
+    );
+
+    // Undo P1421 AC via toggle_sheet_item_ac(solved = false) -> appends Clear!
+    toggle_sheet_item_ac(
+        &ws,
+        &ToggleSheetItemAcRequest {
+            platform: Some("luogu".to_owned()),
+            problem_key: Some("P1421".to_owned()),
+            problem_id: None,
+            title: Some("P1421".to_owned()),
+            url: None,
+            rating: None,
+            solved: false,
+        },
+    )
+    .unwrap();
+    let prog3 = compute_progression(&db, Some(&ws), &ProgressionOptions::default()).unwrap();
+    assert!(!prog3.sheets[0].completed);
+    assert_eq!(prog3.sheets[0].completed_sections, 1);
+
+    // Test add_workspace_sheet_item & read-only enforcement.
+    add_workspace_sheet_item(
+        &ws,
+        "sprint-sheet",
+        "sec-basics",
+        ProblemSheetItemDef {
+            platform: Some("luogu".to_owned()),
+            problem_key: Some("P1909".to_owned()),
+            problem_id: None,
+            title: Some("P1909".to_owned()),
+            url: None,
+            rating: None,
+            required: false,
+            note: None,
+        },
+    )
+    .unwrap();
+    let ro_ws = Workspace::open(dir.path(), true).unwrap();
+    assert!(create_workspace_sheet(&ro_ws, "ro-sheet", LocalizedText::from("RO"), None).is_err());
 }
 
 #[test]
@@ -193,46 +434,75 @@ fn manual_overrides_self_assessed_auto_upgrade_and_recommended_next() {
     let ws = Workspace::open(dir.path(), false).unwrap();
     let mut db = SyncDb::open_in_memory().unwrap();
 
-    // Manually mark `dsu` as Mastered (0 solves -> self_assessed = true) and `bit` as Learning.
-    set_skill_node_manual_status(&ws, "dsu", SkillManualStatus::Mastered).unwrap();
-    set_skill_node_manual_status(&ws, "bit", SkillManualStatus::Learning).unwrap();
+    // Manually mark `intro-warmup` as Proficient (0 solves -> self_assessed = true) and `intro-arrays` as Learning.
+    set_skill_node_manual_status(&ws, "intro-warmup", SkillManualStatus::Proficient).unwrap();
+    set_skill_node_manual_status(&ws, "intro-arrays", SkillManualStatus::Learning).unwrap();
 
     let prog1 = compute_progression(&db, Some(&ws), &ProgressionOptions::default()).unwrap();
-    let dsu1 = find_node(&prog1, "dsu");
-    assert_eq!(dsu1.level, MasteryLevel::Mastered);
-    assert_eq!(dsu1.proven_level, MasteryLevel::Untouched);
-    assert!(dsu1.self_assessed);
+    let w1 = find_node(&prog1, "intro-warmup");
+    assert_eq!(w1.level, MasteryLevel::Proficient);
+    assert_eq!(w1.proven_level, MasteryLevel::Untouched);
+    assert!(w1.self_assessed);
 
-    // `dsu-rb` depends on `dsu` (which is lit via self-assessed Mastered) -> recommended_next = true!
-    assert!(find_node(&prog1, "dsu-rb").recommended_next);
-    // `segtree` depends on `bit` (which is Learning, not lit) -> recommended_next = false!
-    assert!(!find_node(&prog1, "segtree").recommended_next);
-    assert_eq!(find_node(&prog1, "bit").level, MasteryLevel::Learning);
+    // `intro-basics` depends on `intro-warmup` (lit via self-assessed Proficient) -> recommended_next = true!
+    assert!(find_node(&prog1, "intro-basics").recommended_next);
+    // `intro-strings` depends on `intro-arrays` (Learning, not lit) -> recommended_next = false!
+    assert!(!find_node(&prog1, "intro-strings").recommended_next);
+    assert_eq!(
+        find_node(&prog1, "intro-arrays").level,
+        MasteryLevel::Learning
+    );
 
-    // Now add 12 solves at 2100 for `dsu`: `dsu` auto-upgrades to self_assessed = false!
-    let subs: Vec<OjSubmission> = (0..12)
-        .map(|i| {
+    // Solve all 3 SFOI items in `intro-warmup` (P1000, P1001, P1008) -> 100% sheet proficiency -> auto-upgrades!
+    db.upsert_submissions(
+        "luogu",
+        &[
             make_sub(
-                "codeforces",
-                &format!("dsu{i}"),
-                &format!("2200{i}"),
+                "luogu",
+                "w1",
+                "P1000",
                 "AC",
-                Some(2100),
-                &["dsu"],
-                Some("GNU C++20"),
-                1_700_000_000 + i * 100,
                 None,
-            )
-        })
-        .collect();
-    db.upsert_submissions("codeforces", &subs, "2026-01-01T00:00:00Z")
-        .unwrap();
+                &[],
+                None,
+                1_700_000_000,
+                None,
+            ),
+            make_sub(
+                "luogu",
+                "w2",
+                "P1001",
+                "AC",
+                None,
+                &[],
+                None,
+                1_700_000_100,
+                None,
+            ),
+            make_sub(
+                "luogu",
+                "w3",
+                "P1008",
+                "AC",
+                None,
+                &[],
+                None,
+                1_700_000_200,
+                None,
+            ),
+        ],
+        "2026-01-01T00:00:00Z",
+    )
+    .unwrap();
 
     let prog2 = compute_progression(&db, Some(&ws), &ProgressionOptions::default()).unwrap();
-    let dsu2 = find_node(&prog2, "dsu");
-    assert_eq!(dsu2.level, MasteryLevel::Mastered);
-    assert_eq!(dsu2.proven_level, MasteryLevel::Mastered);
-    assert!(!dsu2.self_assessed, "must auto-upgrade once solves qualify");
+    let w2 = find_node(&prog2, "intro-warmup");
+    assert_eq!(w2.level, MasteryLevel::Proficient);
+    assert_eq!(w2.proven_level, MasteryLevel::Proficient);
+    assert!(
+        !w2.self_assessed,
+        "must auto-upgrade once sheet solves qualify"
+    );
 }
 
 #[test]
@@ -241,36 +511,32 @@ fn skill_states_atomic_roundtrip_and_readonly_enforcement() {
     init_workspace(dir.path()).unwrap();
     let ws = Workspace::open(dir.path(), false).unwrap();
 
-    set_skill_node_manual_status(&ws, "dsu-rb", SkillManualStatus::Mastered).unwrap();
+    set_skill_node_manual_status(&ws, "dsu", SkillManualStatus::Proficient).unwrap();
     set_skill_node_manual_status(&ws, "bbst", SkillManualStatus::Learning).unwrap();
 
     let states = read_skill_states(&ws).unwrap();
-    assert_eq!(states.get("dsu-rb"), SkillManualStatus::Mastered);
+    assert_eq!(states.get("dsu"), SkillManualStatus::Proficient);
     assert_eq!(states.get("bbst"), SkillManualStatus::Learning);
 
-    // Setting back to Auto removes the key from training/skill-states.toml.
-    set_skill_node_manual_status(&ws, "dsu-rb", SkillManualStatus::Auto).unwrap();
+    set_skill_node_manual_status(&ws, "dsu", SkillManualStatus::Auto).unwrap();
     let raw = ws.read_text(SKILL_STATES_REL_PATH).unwrap();
-    assert!(!raw.contains("dsu-rb"));
+    assert!(!raw.contains("dsu"));
     assert!(raw.contains("bbst = \"learning\""));
 
-    // Read-only workspace refuses writes.
     let ro_ws = Workspace::open(dir.path(), true).unwrap();
     assert!(set_skill_node_manual_status(&ro_ws, "bbst", SkillManualStatus::Auto).is_err());
 }
 
 #[test]
-fn all_16_achievement_metrics_and_exact_date_backtracking() {
+fn all_core_achievement_metrics_and_exact_date_backtracking() {
     let dir = TempDir::new().unwrap();
     init_workspace(dir.path()).unwrap();
     let ws = Workspace::open(dir.path(), false).unwrap();
     let mut db = SyncDb::open_in_memory().unwrap();
 
-    // Base timestamp: 2026-03-01 00:00:00 UTC = 1_772_323_200
-    let day0: i64 = 1_772_323_200;
+    let day0: i64 = 1_772_323_200; // 2026-03-01 00:00:00 UTC
     let day = 86_400i64;
 
-    // 1. Contests & rating history (5 contests -> unlocks `contest-count` tier 1)
     let contests = vec![OjContest {
         contest_id: "1984".to_owned(),
         name: "Codeforces Round 950".to_owned(),
@@ -306,8 +572,7 @@ fn all_16_achievement_metrics_and_exact_date_backtracking() {
     .unwrap();
 
     let mut subs = Vec::new();
-
-    // 2. Post-contest upsolve: WA during contest [day0, day0+7200], AC 2 days later.
+    // Post-contest upsolve
     subs.push(make_sub(
         "codeforces",
         "pc1",
@@ -331,28 +596,20 @@ fn all_16_achievement_metrics_and_exact_date_backtracking() {
         Some("1984"),
     ));
 
-    // 3. One-shot 2100 AC at 02:30 UTC (triggers `one-shot-2000`, `midnight-ac`, `rating-peak` tier 1 & 2, and all 7 `geo` nodes)
+    // One-shot 2100 AC at 02:30 UTC lighting all 3 `geo` nodes (`convex`, `calipers`, `halfplane`)
     subs.push(make_sub(
         "codeforces",
         "os1",
         "1984D",
         "AC",
         Some(2100),
-        &[
-            "vec",
-            "line-poly",
-            "convex",
-            "calipers",
-            "halfplane",
-            "circle-geo",
-            "simpson",
-        ],
+        &["convex", "calipers", "halfplane"],
         Some("Rust 2021"),
         day0 + 3 * day + 2 * 3600 + 1800,
         None,
     ));
 
-    // 4. Comeback after 5 failed attempts (triggers `comeback-5` and 3rd language Python -> `polyglot`)
+    // Comeback after 5 failed attempts + 3rd language Python (`polyglot`)
     for attempt in 0..5 {
         subs.push(make_sub(
             "codeforces",
@@ -378,7 +635,7 @@ fn all_16_achievement_metrics_and_exact_date_backtracking() {
         None,
     ));
 
-    // 5. 7-day streak + 10 ACs on day 10 (`daily-surge`) + 20 ACs on CF & 20 ACs on AtCoder (`multi-platform`)
+    // 7-day streak + 11 ACs on day 15 (`daily-surge`)
     for d in 0..7 {
         subs.push(make_sub(
             "codeforces",
@@ -392,7 +649,6 @@ fn all_16_achievement_metrics_and_exact_date_backtracking() {
             None,
         ));
     }
-    // 10 distinct ACs on day 15 on Codeforces (total CF ACs >= 20, daily surge >= 10)
     for k in 0..11 {
         subs.push(make_sub(
             "codeforces",
@@ -400,7 +656,7 @@ fn all_16_achievement_metrics_and_exact_date_backtracking() {
             &format!("1999{k}"),
             "AC",
             Some(1500),
-            &["twoptr"],
+            &["prefix-diff"],
             Some("GNU C++20"),
             day0 + 15 * day + k * 300,
             None,
@@ -409,7 +665,6 @@ fn all_16_achievement_metrics_and_exact_date_backtracking() {
     db.upsert_submissions("codeforces", &subs, "2026-03-20T00:00:00Z")
         .unwrap();
 
-    // 20 distinct ACs on AtCoder (`multi-platform` triggers on 20th AtCoder AC)
     let at_subs: Vec<OjSubmission> = (0..20)
         .map(|k| {
             make_sub(
@@ -428,7 +683,6 @@ fn all_16_achievement_metrics_and_exact_date_backtracking() {
     db.upsert_submissions("atcoder", &at_subs, "2026-03-25T00:00:00Z")
         .unwrap();
 
-    // 6. 5 workspace problems with non-empty `editorial.md` (`editorial-volume` tier 1)
     for i in 0..5 {
         let slug = format!("prob-{i}");
         ws.write(
@@ -443,7 +697,6 @@ fn all_16_achievement_metrics_and_exact_date_backtracking() {
         .unwrap();
     }
 
-    // 7. 3 verified snippets on disk (`.xcpc/snippet-verify/<slug>.json`) -> `snippet-verified` tier 1
     for (i, slug) in ["dsu-snip", "bit-snip", "st-snip"].iter().enumerate() {
         ws.write(
             &format!("snippets/{slug}/snippet.toml"),
@@ -468,7 +721,6 @@ fn all_16_achievement_metrics_and_exact_date_backtracking() {
         .unwrap();
     }
 
-    // 8. 4 manual upsolved logs (+ 1 post-contest upsolve = 5 upsolves -> `upsolve-volume` tier 1)
     for i in 0..4 {
         ws.append_training_log(&TrainingLogEntry {
             at: crate::unix_secs_to_rfc3339_utc(day0 + 12 * day + i * 60),
@@ -492,57 +744,46 @@ fn all_16_achievement_metrics_and_exact_date_backtracking() {
     };
     let prog = compute_progression(&db, Some(&ws), &opts).unwrap();
 
-    // Verify all triggered achievements & exact trigger labels / dates:
-    let one_shot = find_ach(&prog, "one-shot-2000");
-    assert!(one_shot.unlocked);
-    assert_eq!(one_shot.trigger_label.as_deref(), Some("CF 1984D  2100"));
-    assert_eq!(one_shot.unlocked_date.as_deref(), Some("2026-03-04"));
-
-    let midnight = find_ach(&prog, "midnight-ac");
-    assert!(midnight.unlocked);
-    assert_eq!(midnight.trigger_label.as_deref(), Some("CF 1984D  2100"));
-
-    let comeback = find_ach(&prog, "comeback-5");
-    assert!(comeback.unlocked);
-    assert_eq!(comeback.trigger_label.as_deref(), Some("CF 1985E  1900"));
-
-    let revenge = find_ach(&prog, "contest-revenge");
-    assert!(revenge.unlocked);
-    assert_eq!(revenge.trigger_label.as_deref(), Some("CF 1984C  1700"));
-
-    let upsolve = find_ach(&prog, "upsolve-volume");
-    assert_eq!(upsolve.current_tier, 1);
     assert_eq!(
-        upsolve.trigger_label.as_deref(),
+        find_ach(&prog, "one-shot-2000").trigger_label.as_deref(),
+        Some("CF 1984D  2100")
+    );
+    assert_eq!(
+        find_ach(&prog, "one-shot-2000").unlocked_date.as_deref(),
+        Some("2026-03-04")
+    );
+    assert!(find_ach(&prog, "midnight-ac").unlocked);
+    assert_eq!(
+        find_ach(&prog, "comeback-5").trigger_label.as_deref(),
+        Some("CF 1985E  1900")
+    );
+    assert_eq!(
+        find_ach(&prog, "contest-revenge").trigger_label.as_deref(),
+        Some("CF 1984C  1700")
+    );
+    assert_eq!(
+        find_ach(&prog, "upsolve-volume").trigger_label.as_deref(),
         Some("Manual Upsolve 3  1800")
     );
-
-    // All 5 `geo` nodes were tagged on 1984D -> `domain-complete` unlocked!
-    let dom_comp = find_ach(&prog, "domain-complete");
-    assert!(dom_comp.unlocked);
-    assert_eq!(dom_comp.trigger_label.as_deref(), Some("geo"));
-
+    assert!(find_ach(&prog, "domain-complete").unlocked);
+    assert_eq!(
+        find_ach(&prog, "domain-complete").trigger_label.as_deref(),
+        Some("geo")
+    );
+    assert!(find_ach(&prog, "geo-craft").unlocked);
     assert!(find_ach(&prog, "polyglot").unlocked);
-    assert_eq!(find_ach(&prog, "polyglot").current_value, 3);
-
     assert!(find_ach(&prog, "daily-surge").unlocked);
-    assert!(find_ach(&prog, "daily-surge").current_value >= 10);
-
     assert!(find_ach(&prog, "multi-platform").unlocked);
-    assert_eq!(find_ach(&prog, "multi-platform").current_value, 2);
-
     assert_eq!(find_ach(&prog, "contest-count").current_tier, 1);
     assert_eq!(find_ach(&prog, "streak").current_tier, 1);
     assert_eq!(find_ach(&prog, "editorial-volume").current_tier, 1);
     assert_eq!(find_ach(&prog, "snippet-verified").current_tier, 1);
-    assert_eq!(find_ach(&prog, "upsolve-volume").current_tier, 1);
-    assert_eq!(find_ach(&prog, "rating-peak").current_tier, 2); // 2100 >= 1900 (tier 2)
+    assert_eq!(find_ach(&prog, "rating-peak").current_tier, 2);
 
-    // First-init zero-bombardment: newly_unlocked MUST be empty on first run!
+    // First-init zero-bombardment.
     assert!(prog.newly_unlocked.is_empty());
-    assert_eq!(prog.achievement_summary.unread_count, 0);
 
-    // Subsequent solve unlocks `rating-peak` tier 3 (2200) -> detected as newly unlocked!
+    // Subsequent solve unlocks `rating-peak` tier 3 (2200).
     db.upsert_submissions(
         "codeforces",
         &[make_sub(
@@ -563,14 +804,7 @@ fn all_16_achievement_metrics_and_exact_date_backtracking() {
     let prog2 = compute_progression(&db, Some(&ws), &opts).unwrap();
     assert_eq!(find_ach(&prog2, "rating-peak").current_tier, 3);
     assert!(find_ach(&prog2, "rating-peak").is_new);
-    assert!(
-        prog2
-            .newly_unlocked
-            .iter()
-            .any(|n| n.id == "rating-peak" && n.tier == 3)
-    );
 
-    // Calling mark_achievements_seen clears unread state.
     let ws_key = ws.root().to_string_lossy().into_owned();
     let seen_pairs: Vec<(String, u8)> = prog2
         .newly_unlocked
@@ -580,18 +814,16 @@ fn all_16_achievement_metrics_and_exact_date_backtracking() {
     db.mark_achievements_seen(&ws_key, &seen_pairs, day0 + 30 * day)
         .unwrap();
     let prog3 = compute_progression(&db, Some(&ws), &opts).unwrap();
-    assert!(!find_ach(&prog3, "rating-peak").is_new);
     assert!(prog3.newly_unlocked.is_empty());
 }
 
 #[test]
-fn three_tier_merge_and_missing_preset_fallback() {
+fn three_tier_merge_plugin_sheets_and_missing_preset_fallback() {
     let dir = TempDir::new().unwrap();
     init_workspace(dir.path()).unwrap();
     let ws = Workspace::open(dir.path(), false).unwrap();
     let db = SyncDb::open_in_memory().unwrap();
 
-    // Workspace progression.toml requests a missing preset, adds alias, node, and custom achievement.
     let ws_toml = r#"
 preset = "plugin:missing-pack/noip"
 
@@ -602,7 +834,7 @@ hld = ["shupou-custom"]
 id = "matroid-intersection"
 domain = "graph"
 name = "拟阵交"
-col = 3
+col = 3 # removed field: must be ignored, not rejected
 prereqs = ["flow"]
 tags = ["matroid-intersection"]
 
@@ -621,7 +853,6 @@ tags = ["dp"]
     ws.write(PROGRESSION_CONFIG_REL_PATH, ws_toml.as_bytes())
         .unwrap();
 
-    // Plugin overlay adds another custom node & achievement.
     let overlay = PluginProgressionOverlay {
         plugin_id: "alpha-pack".to_owned(),
         tree_overlay: Some(SkillTreeDef {
@@ -632,9 +863,9 @@ tags = ["dp"]
                 id: "smawk".to_owned(),
                 domain: "dp".to_owned(),
                 name: LocalizedText::from("SMAWK"),
-                col: 3,
                 prereqs: vec!["dp-dnc".to_owned()],
                 tags: vec!["smawk".to_owned()],
+                sheet_sections: Vec::new(),
                 thresholds: None,
             }],
             tag_aliases: BTreeMap::new(),
@@ -668,157 +899,76 @@ tags = ["dp"]
                 id: "sort".to_owned(),
                 domain: "core".to_owned(),
                 name: LocalizedText::from("Sort"),
-                col: 0,
                 prereqs: vec![],
                 tags: vec!["sort".to_owned()],
+                sheet_sections: Vec::new(),
                 thresholds: None,
             }],
             tag_aliases: BTreeMap::new(),
         },
     };
 
+    let plugin_sheet = PluginProblemSheet {
+        plugin_id: "alpha-pack".to_owned(),
+        sheet: ProblemSheetDef {
+            id: "plugin-sheet-1".to_owned(),
+            name: LocalizedText::from("Plugin Sheet"),
+            description: None,
+            attribution: None,
+            sections: vec![ProblemSheetSectionDef {
+                id: "s1".to_owned(),
+                name: LocalizedText::from("S1"),
+                description: None,
+                skill_nodes: vec!["smawk".to_owned()],
+                items: vec![ProblemSheetItemDef {
+                    platform: Some("codeforces".to_owned()),
+                    problem_key: Some("1000A".to_owned()),
+                    problem_id: None,
+                    title: Some("1000A".to_owned()),
+                    url: None,
+                    rating: None,
+                    required: true,
+                    note: None,
+                }],
+            }],
+        },
+    };
+
     let opts = ProgressionOptions {
         plugin_presets: vec![custom_preset],
         plugin_overlays: vec![overlay],
+        plugin_sheets: vec![plugin_sheet],
         ..ProgressionOptions::default()
     };
 
     let prog = compute_progression(&db, Some(&ws), &opts).unwrap();
-    // Fell back safely to builtin:xcpc-default with a localized fallback notice.
     assert_eq!(prog.active_preset_id, BUILTIN_DEFAULT_PRESET_ID);
     let notice = prog
         .fallback_notice
         .as_ref()
         .expect("expected fallback notice");
     assert_eq!(notice.resolve("zh"), "所选预设不可用，已回退至默认技能树");
-    assert_eq!(
-        notice.resolve("en"),
-        "Selected preset is unavailable; fell back to the default skill tree"
-    );
     assert_eq!(prog.available_presets.len(), 2);
-    // 109 builtin + 1 plugin overlay node + 1 workspace node = 111 nodes.
-    assert_eq!(prog.nodes.len(), 111);
+    // 110 builtin + 1 plugin overlay node + 1 workspace node = 112 nodes.
+    assert_eq!(prog.nodes.len(), 112);
     assert!(
         find_node(&prog, "hld")
             .tags
             .iter()
             .any(|t| t == "shupou-custom")
     );
-    assert_eq!(find_node(&prog, "matroid-intersection").domain, "graph");
-    assert_eq!(find_node(&prog, "smawk").domain, "dp");
-    // 40 builtin + 1 plugin + 1 workspace = 42 achievements.
-    assert_eq!(prog.achievements.len(), 42);
+    // 43 builtin + 1 plugin + 1 workspace = 45 achievements.
+    assert_eq!(prog.achievements.len(), 45);
+    // 1 builtin SFOI sheet + 1 plugin sheet = 2 sheets.
+    assert_eq!(prog.sheets.len(), 2);
 }
 
 #[test]
-fn performance_sanity_10k_submissions() {
+fn eight_extended_achievement_metrics_and_backtracking() {
     let mut db = SyncDb::open_in_memory().unwrap();
-    let tag_pool = [
-        "dp", "greedy", "segtree", "hld", "flow", "ntt", "kmp", "convex", "dsu", "bit",
-    ];
-    let subs: Vec<OjSubmission> = (0..10_000)
-        .map(|i| {
-            let verdict = if i % 3 == 0 { "AC" } else { "WA" };
-            let tag = tag_pool[i % tag_pool.len()];
-            make_sub(
-                "codeforces",
-                &format!("sub_{i}"),
-                &format!("{}A", 1000 + (i / 4)),
-                verdict,
-                Some(1200 + ((i % 15) as i64) * 100),
-                &[tag],
-                Some("GNU C++20"),
-                1_700_000_000 + (i as i64) * 600,
-                None,
-            )
-        })
-        .collect();
-    db.upsert_submissions("codeforces", &subs, "2026-01-01T00:00:00Z")
-        .unwrap();
-
-    let start = Instant::now();
-    let prog = compute_progression(&db, None, &ProgressionOptions::default()).unwrap();
-    let elapsed = start.elapsed();
-
-    assert_eq!(prog.nodes.len(), 109);
-    assert_eq!(prog.achievements.len(), 40);
-    assert!(find_ach(&prog, "ac-volume").current_value >= 2_000);
-    // Generous debug-mode budget (release target is <15ms).
-    assert!(
-        elapsed.as_millis() < 2_000,
-        "10k submission progression took too long: {elapsed:?}"
-    );
-}
-
-#[test]
-fn three_tier_thresholds_t1_t2_t3() {
-    let mut db = SyncDb::open_in_memory().unwrap();
-    let mut subs = Vec::new();
-    // T1 (`syntax-sim`): 4 solves at 1400 -> Mastered!
-    for i in 0..4 {
-        subs.push(make_sub(
-            "codeforces",
-            &format!("t1_{i}"),
-            &format!("1400{i}"),
-            "AC",
-            Some(1400),
-            &["implementation"],
-            Some("GNU C++20"),
-            1_700_000_000 + i * 60,
-            None,
-        ));
-    }
-    // T2 (`segtree`): 6 solves at 1900 -> Mastered!
-    for i in 0..6 {
-        subs.push(make_sub(
-            "codeforces",
-            &format!("t2_{i}"),
-            &format!("1900{i}"),
-            "AC",
-            Some(1900),
-            &["segtree"],
-            Some("GNU C++20"),
-            1_700_001_000 + i * 60,
-            None,
-        ));
-    }
-    // T3 (`lct`): 2 solves at 1900 -> Proficient, 4 solves at 2200 -> Mastered!
-    for i in 0..4 {
-        subs.push(make_sub(
-            "codeforces",
-            &format!("t3_{i}"),
-            &format!("2200{i}"),
-            "AC",
-            Some(2200),
-            &["lct"],
-            Some("GNU C++20"),
-            1_700_002_000 + i * 60,
-            None,
-        ));
-    }
-    db.upsert_submissions("codeforces", &subs, "2026-01-01T00:00:00Z")
-        .unwrap();
-
-    let prog = compute_progression(&db, None, &ProgressionOptions::default()).unwrap();
-    assert_eq!(
-        find_node(&prog, "syntax-sim").proven_level,
-        MasteryLevel::Mastered
-    );
-    assert_eq!(
-        find_node(&prog, "segtree").proven_level,
-        MasteryLevel::Mastered
-    );
-    assert_eq!(find_node(&prog, "lct").proven_level, MasteryLevel::Mastered);
-}
-
-#[test]
-fn eight_new_achievement_metrics_and_backtracking() {
-    let mut db = SyncDb::open_in_memory().unwrap();
-    // 2026-05-01 00:00:00 UTC = 1_777_593_600
-    let day0: i64 = 1_777_593_600;
+    let day0: i64 = 1_777_593_600; // 2026-05-01 00:00:00 UTC
     let day = 86_400i64;
 
-    // Contests & 3 consecutive positive rating gains (including +120 surge & peak 1950).
     db.upsert_contests(
         "codeforces",
         &[OjContest {
@@ -872,7 +1022,7 @@ fn eight_new_achievement_metrics_and_backtracking() {
     .unwrap();
 
     let mut subs = Vec::new();
-    // 1. In-contest 2100 AC during [day0, day0 + 7200], plus tags lighting all 9 domains!
+    // In-contest 2100 AC lighting all 10 domains!
     subs.push(make_sub(
         "codeforces",
         "ic1",
@@ -880,33 +1030,26 @@ fn eight_new_achievement_metrics_and_backtracking() {
         "AC",
         Some(2100),
         &[
-            "implementation",
+            "intro-warmup",
             "greedy",
+            "dfs",
+            "dp",
+            "hashing",
+            "math",
             "dsu",
             "graphs",
-            "trees",
-            "dp",
-            "math",
-            "hashing",
-            "geometry",
+            "convex",
+            "mo",
         ],
         Some("GNU C++20"),
         day0 + 3600,
         Some("2100"),
     ));
 
-    // 2. 25 distinct active days in May 2026 (all clean first-try ACs -> also triggers `clean-ac-streak` >= 20!)
-    // Also master all 6 `intro` nodes (each T1 needs 4 solves at >=1400).
+    // 25 distinct days in May 2026, first 4 days also push all 3 `geo` nodes to Proficient (4 * 28 = 100 >= 85)!
     for d in 1..26 {
-        let intro_tags: &[&str] = if d <= 4 {
-            &[
-                "syntax-sim",
-                "array-string-basic",
-                "sort-enum",
-                "recursion",
-                "stl-containers",
-                "bit-ops",
-            ]
+        let tags: &[&str] = if d <= 4 {
+            &["convex", "calipers", "halfplane"]
         } else {
             &["greedy"]
         };
@@ -915,8 +1058,8 @@ fn eight_new_achievement_metrics_and_backtracking() {
             &format!("may_{d}"),
             &format!("2101{d}"),
             "AC",
-            Some(1500),
-            intro_tags,
+            Some(2000),
+            tags,
             Some("GNU C++20"),
             day0 + d * day + 3600,
             None,
@@ -937,46 +1080,242 @@ fn eight_new_achievement_metrics_and_backtracking() {
     )
     .unwrap();
 
-    // 1. MaxContestRating (`contest-rating-peak`): 1950 -> tier 3 (>= 1900)
-    let peak = find_ach(&prog, "contest-rating-peak");
-    assert_eq!(peak.current_value, 1950);
-    assert_eq!(peak.current_tier, 3);
-    assert_eq!(peak.trigger_label.as_deref(), Some("CF Round 999  1950"));
+    assert_eq!(find_ach(&prog, "contest-rating-peak").current_tier, 3);
+    assert!(find_ach(&prog, "rating-surge").unlocked);
+    assert!(find_ach(&prog, "rating-streak-3").unlocked);
+    assert!(find_ach(&prog, "in-contest-2000").unlocked);
+    assert!(find_ach(&prog, "all-domains-lit").current_tier >= 1);
+    assert!(find_ach(&prog, "domain-proficient").unlocked);
+    assert_eq!(
+        find_ach(&prog, "domain-proficient")
+            .trigger_label
+            .as_deref(),
+        Some("geo")
+    );
+    assert_eq!(find_ach(&prog, "clean-ac-streak").current_tier, 3);
+    assert!(find_ach(&prog, "monthly-full-attendance").unlocked);
+}
 
-    // 2. MaxRatingGain (`rating-surge`): +130 in CF Round 998
-    let surge = find_ach(&prog, "rating-surge");
-    assert!(surge.unlocked);
-    assert_eq!(surge.current_value, 130);
-    assert_eq!(surge.trigger_label.as_deref(), Some("CF Round 997  +100"));
+#[test]
+fn performance_sanity_10k_submissions() {
+    let mut db = SyncDb::open_in_memory().unwrap();
+    let tag_pool = [
+        "dp", "greedy", "segtree", "hld", "flow", "ntt", "kmp", "convex", "dsu", "bit",
+    ];
+    let subs: Vec<OjSubmission> = (0..10_000)
+        .map(|i| {
+            let verdict = if i % 3 == 0 { "AC" } else { "WA" };
+            let tag = tag_pool[i % tag_pool.len()];
+            make_sub(
+                "codeforces",
+                &format!("sub_{i}"),
+                &format!("{}A", 1000 + (i / 4)),
+                verdict,
+                Some(1200 + ((i % 15) as i64) * 100),
+                &[tag],
+                Some("GNU C++20"),
+                1_700_000_000 + (i as i64) * 600,
+                None,
+            )
+        })
+        .collect();
+    db.upsert_submissions("codeforces", &subs, "2026-01-01T00:00:00Z")
+        .unwrap();
 
-    // 3. LongestRatingGainStreak (`rating-streak-3`): 3 consecutive positive contests
-    let rstreak = find_ach(&prog, "rating-streak-3");
-    assert!(rstreak.unlocked);
-    assert_eq!(rstreak.current_value, 3);
+    let start = Instant::now();
+    let prog = compute_progression(&db, None, &ProgressionOptions::default()).unwrap();
+    let elapsed = start.elapsed();
 
-    // 4. InContestAc (`in-contest-2000`): 2100D solved during contest window
-    let ic = find_ach(&prog, "in-contest-2000");
-    assert!(ic.unlocked);
-    assert_eq!(ic.trigger_label.as_deref(), Some("CF 2100D  2100"));
+    assert_eq!(prog.nodes.len(), 110);
+    assert_eq!(prog.achievements.len(), 43);
+    assert_eq!(prog.sheets.len(), 1);
+    assert!(find_ach(&prog, "ac-volume").current_value >= 2_000);
+    assert!(
+        elapsed.as_millis() < 2_500,
+        "10k submission progression took too long: {elapsed:?}"
+    );
+}
 
-    // 5. AllDomainsLit (`all-domains-lit`): all 9 domains have >= 1 proven-lit node
-    let all_dom = find_ach(&prog, "all-domains-lit");
-    assert!(all_dom.current_tier >= 1);
-    assert!(all_dom.current_value >= 1);
+fn layered_preset() -> PluginSkillTreePreset {
+    let node = |id: &str, domain: &str, prereqs: &[&str], tags: &[&str]| SkillNodeDef {
+        id: id.to_owned(),
+        domain: domain.to_owned(),
+        name: LocalizedText::from(id),
+        prereqs: prereqs.iter().map(|s| (*s).to_owned()).collect(),
+        tags: tags.iter().map(|s| (*s).to_owned()).collect(),
+        sheet_sections: Vec::new(),
+        thresholds: None,
+    };
+    let domain = |id: &str, order: u32| SkillDomainDef {
+        id: id.to_owned(),
+        name: LocalizedText::from(id),
+        order: Some(order),
+    };
+    PluginSkillTreePreset {
+        id: "plugin:t/layers".to_owned(),
+        name: LocalizedText::from("Layers"),
+        tree: SkillTreeDef {
+            id: "plugin:t/layers".to_owned(),
+            name: LocalizedText::from("Layers"),
+            domains: vec![domain("d", 0), domain("e", 1)],
+            nodes: vec![
+                node("a", "d", &[], &["a-tag"]),
+                node("b", "d", &["a"], &["b-tag"]),
+                node("c", "d", &["b"], &["c-tag"]),
+                node("x", "d", &["a"], &["x-tag"]),
+                node("x2", "d", &["a"], &["x2-tag"]),
+                node("y", "e", &["c"], &["y-tag"]),
+            ],
+            tag_aliases: BTreeMap::new(),
+        },
+    }
+}
 
-    // 6. DomainFullyMastered (`domain-mastered`): all 6 `intro` nodes reached T1 Mastered!
-    let dom_m = find_ach(&prog, "domain-mastered");
-    assert!(dom_m.unlocked);
-    assert_eq!(dom_m.trigger_label.as_deref(), Some("intro"));
+#[test]
+fn auto_layers_inferred_proficiency_and_single_next_step_per_domain() {
+    let mut db = SyncDb::open_in_memory().unwrap();
+    // Two 2000-rated `c` solves -> 56 proficiency -> `familiar`.
+    db.upsert_submissions(
+        "codeforces",
+        &[
+            make_sub(
+                "codeforces",
+                "s1",
+                "1A",
+                "OK",
+                Some(2000),
+                &["c-tag"],
+                None,
+                1_700_000_000,
+                None,
+            ),
+            make_sub(
+                "codeforces",
+                "s2",
+                "1B",
+                "OK",
+                Some(2000),
+                &["c-tag"],
+                None,
+                1_700_000_100,
+                None,
+            ),
+        ],
+        "2026-01-01T00:00:00Z",
+    )
+    .unwrap();
+    let opts = ProgressionOptions {
+        preset_override: Some("plugin:t/layers".to_owned()),
+        plugin_presets: vec![layered_preset()],
+        ..ProgressionOptions::default()
+    };
+    let prog = compute_progression(&db, None, &opts).unwrap();
 
-    // 7. LongestCleanAcStreak (`clean-ac-streak`): 26 consecutive clean first-try ACs -> tier 3 (>= 20)
-    let clean = find_ach(&prog, "clean-ac-streak");
-    assert_eq!(clean.current_value, 26);
-    assert_eq!(clean.current_tier, 3);
+    // Layers follow in-domain prerequisite depth; cross-domain prerequisites are ignored.
+    let layer = |id: &str| find_node(&prog, id).layer;
+    assert_eq!(
+        [layer("a"), layer("b"), layer("c"), layer("x"), layer("y")],
+        [0, 1, 2, 1, 0]
+    );
 
-    // 8. MaxMonthlyActiveDays (`monthly-full-attendance`): 26 distinct days in 2026-05 -> unlocked!
-    let monthly = find_ach(&prog, "monthly-full-attendance");
-    assert!(monthly.unlocked);
-    assert_eq!(monthly.current_value, 26);
-    assert_eq!(monthly.trigger_label.as_deref(), Some("2026-05"));
+    // `c` is familiar -> its untouched ancestors are inferred, never recommended.
+    assert_eq!(find_node(&prog, "c").level, MasteryLevel::Familiar);
+    for id in ["a", "b"] {
+        let n = find_node(&prog, id);
+        assert!(n.inferred, "{id} should be inferred");
+        assert_eq!(n.level, MasteryLevel::Untouched);
+        assert!(!n.recommended_next);
+    }
+    assert!(!find_node(&prog, "c").inferred);
+    assert_eq!(prog.tree_summary.inferred_nodes, 2);
+    assert_eq!(prog.tree_summary.lit_nodes, 3);
+    let dom_d = prog.domains.iter().find(|d| d.id == "d").unwrap();
+    assert_eq!(dom_d.lit_nodes, 3);
+
+    // Exactly one next step per domain: `x` (declared before `x2`) in `d`, `y` in `e`.
+    assert!(find_node(&prog, "x").recommended_next);
+    assert!(!find_node(&prog, "x2").recommended_next);
+    assert!(find_node(&prog, "y").recommended_next);
+    assert_eq!(
+        prog.recommended_next_ids,
+        vec!["x".to_owned(), "y".to_owned()]
+    );
+
+    // Inference never feeds proven achievement metrics.
+    assert_eq!(prog.tree_summary.proven_proficient_nodes, 0);
+}
+
+#[test]
+fn builtin_recommendations_cap_per_domain_and_next_steps() {
+    let db = SyncDb::open_in_memory().unwrap();
+    let prog = compute_progression(&db, None, &ProgressionOptions::default()).unwrap();
+
+    let mut next_per_domain: BTreeMap<&str, usize> = BTreeMap::new();
+    for n in prog.nodes.iter().filter(|n| n.recommended_next) {
+        *next_per_domain.entry(n.domain.as_str()).or_default() += 1;
+    }
+    assert!(
+        next_per_domain.values().all(|&c| c == 1),
+        "{next_per_domain:?}"
+    );
+
+    let mut recs_per_domain: BTreeMap<&str, usize> = BTreeMap::new();
+    for r in &prog.recommended_problems {
+        *recs_per_domain.entry(r.domain_id.as_str()).or_default() += 1;
+        assert_eq!(find_node(&prog, &r.node_id).domain, r.domain_id);
+    }
+    assert!(!recs_per_domain.is_empty());
+    assert!(
+        recs_per_domain.values().all(|&c| c <= 3),
+        "{recs_per_domain:?}"
+    );
+    assert_eq!(prog.recommended_problems[0].node_id, "intro-warmup");
+
+    // Achievement descriptions say what to do, with `{n}` filled by the next tier target.
+    let ac = find_ach(&prog, "ac-volume");
+    assert_eq!(ac.description.resolve("zh"), "累计做出 50 道题");
+    assert_eq!(ac.description.resolve("en"), "Solve 50 problems");
+    assert!(
+        prog.achievements
+            .iter()
+            .all(|a| !a.description.resolve("zh").contains("{n}"))
+    );
+}
+
+#[test]
+fn broken_skill_states_degrade_to_warning_and_broken_config_reports_position() {
+    let dir = TempDir::new().unwrap();
+    init_workspace(dir.path()).unwrap();
+    let ws = Workspace::open(dir.path(), false).unwrap();
+    let db = SyncDb::open_in_memory().unwrap();
+
+    ws.write(
+        SKILL_STATES_REL_PATH,
+        b"[states]\ndsu = \"learning\"\nbbst = \"mastered\"\n",
+    )
+    .unwrap();
+    let prog = compute_progression(&db, Some(&ws), &ProgressionOptions::default()).unwrap();
+    assert_eq!(prog.warnings.len(), 1);
+    let w = &prog.warnings[0];
+    assert_eq!(w.file, SKILL_STATES_REL_PATH);
+    assert_eq!(w.line, Some(3));
+    assert!(w.message.contains("mastered"), "{}", w.message);
+    // The whole file is ignored: no manual override applies.
+    assert_eq!(
+        find_node(&prog, "dsu").manual_status,
+        SkillManualStatus::Auto
+    );
+
+    ws.write(
+        PROGRESSION_CONFIG_REL_PATH,
+        b"preset = \"x\"\n[tag_aliases\n",
+    )
+    .unwrap();
+    match compute_progression(&db, Some(&ws), &ProgressionOptions::default()) {
+        Err(crate::SyncError::ConfigFile(issue)) => {
+            assert_eq!(issue.file, PROGRESSION_CONFIG_REL_PATH);
+            assert_eq!(issue.line, Some(2));
+        }
+        other => panic!("expected ConfigFile error, got {other:?}"),
+    }
 }

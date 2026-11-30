@@ -31,20 +31,33 @@ import { isEn, zhEn } from "./training/locale";
 import { ManualLogModal } from "./training/ManualLogModal";
 import type { OnboardingOjSource } from "./training/OnboardingEmptyState";
 import { OverviewTab } from "./training/OverviewTab";
+import { ProblemSheetsPane } from "./training/ProblemSheetsPane";
 import {
+  addWorkspaceProblemSheetItem,
+  createWorkspaceProblemSheet,
   fetchTrainingProgression,
   markTrainingAchievementsSeen,
+  ProgressionLoadError,
   setTrainingSkillStatus,
   showNewlyUnlockedAchievementsToast,
+  toggleProblemSheetItemAc,
+  upsertWorkspaceProblemSheetSection,
+  type AddSheetItemPayload,
+  type CreateSheetPayload,
+  type UpsertSheetSectionPayload,
 } from "./training/progressionBridge";
 import {
   applyOptimisticSkillStatus,
   drilldownFromSkillNode,
+  type ConfigFileIssue,
+  type ProblemSheetItemState,
   type ProgressionSubTab,
   type SkillManualStatus,
   type SkillNodeState,
+  type ToggleSheetItemAcRequest,
   type TrainingProgression,
 } from "./training/progressionLogic";
+import { ProgressionErrorState, ProgressionWarningBar } from "./training/ProgressionNotice";
 import { SkillTreePane } from "./training/SkillTreePane";
 import { SubmissionsTab } from "./training/SubmissionsTab";
 import {
@@ -103,6 +116,29 @@ export interface TrainingViewProps {
   ) =>
     | { ok: boolean; data?: TrainingProgression; error?: string }
     | Promise<{ ok: boolean; data?: TrainingProgression; error?: string }>;
+  toggleSheetItemAc?: (
+    req: ToggleSheetItemAcRequest,
+  ) =>
+    | { ok: boolean; data?: TrainingProgression; error?: string }
+    | Promise<{ ok: boolean; data?: TrainingProgression; error?: string }>;
+  createWorkspaceSheet?: (
+    req: CreateSheetPayload,
+  ) =>
+    | { ok: boolean; data?: TrainingProgression; error?: string }
+    | Promise<{ ok: boolean; data?: TrainingProgression; error?: string }>;
+  upsertWorkspaceSheetSection?: (
+    sheetId: string,
+    sec: UpsertSheetSectionPayload,
+  ) =>
+    | { ok: boolean; data?: TrainingProgression; error?: string }
+    | Promise<{ ok: boolean; data?: TrainingProgression; error?: string }>;
+  addWorkspaceSheetItem?: (
+    sheetId: string,
+    sectionId: string,
+    item: AddSheetItemPayload,
+  ) =>
+    | { ok: boolean; data?: TrainingProgression; error?: string }
+    | Promise<{ ok: boolean; data?: TrainingProgression; error?: string }>;
   markAchievementsSeen?: () => boolean | Promise<boolean>;
   fetchOjSources?: () => OnboardingOjSource[];
   fetchContests?: (platform: string | null, includeFinished: boolean) => ContestCalendarItem[];
@@ -134,10 +170,14 @@ export function TrainingView(props: TrainingViewProps) {
 
   const dashboard = signal<TrainingDashboardData | undefined>(undefined);
   const progression = signal<TrainingProgression | undefined>(undefined);
+  const progressionError = signal<ProgressionLoadError | null>(null);
+  const dismissedWarningKey = signal("");
   const progressionSubTab = signal<ProgressionSubTab>("skills");
   const selectedPreset = signal<string | null>(null);
   const selectedDomainId = signal<string>("");
   const selectedNodeId = signal<string | null>(null);
+  const selectedSheetId = signal<string>("");
+  const focusedSectionId = signal<string | null>(null);
   const contests = signal<ContestCalendarItem[]>([]);
   const seenContestPlatforms = signal<string[]>([]);
   const submissions = signal<SubmissionsPage>(EMPTY_SUBMISSIONS_PAGE);
@@ -344,7 +384,14 @@ export function TrainingView(props: TrainingViewProps) {
     progression.set(next);
     const curDom = untracked(selectedDomainId);
     if (!curDom || !next.domains.some((d) => d.id === curDom)) {
-      selectedDomainId.set(next.domains[0]?.id ?? "");
+      // Open where the overall next problem lives, not blindly on the first domain (8D §2).
+      const nextDomain = next.recommended_problems[0]?.domain_id;
+      const fallback = next.domains.some((d) => d.id === nextDomain) ? nextDomain! : next.domains[0]?.id;
+      selectedDomainId.set(fallback ?? "");
+    }
+    const curSheet = untracked(selectedSheetId);
+    if (!curSheet || !next.sheets.some((s) => s.id === curSheet)) {
+      selectedSheetId.set(next.sheets[0]?.id ?? "");
     }
   };
 
@@ -362,6 +409,7 @@ export function TrainingView(props: TrainingViewProps) {
         ? await Promise.resolve(props.fetchProgression(preset))
         : await fetchTrainingProgression(preset);
       if (seq !== progressionReqSeq) return { toasted: false };
+      if (next) progressionError.set(null);
       applyProgressionData(next);
       const shouldNotify = pendingNotifyNew;
       pendingNotifyNew = false;
@@ -372,9 +420,14 @@ export function TrainingView(props: TrainingViewProps) {
         });
       }
       return { data: next, toasted };
-    } catch {
+    } catch (err) {
       if (seq === progressionReqSeq) {
         pendingNotifyNew = false;
+        progressionError.set(
+          err instanceof ProgressionLoadError
+            ? err
+            : new ProgressionLoadError(err instanceof Error ? err.message : String(err)),
+        );
       }
       return { toasted: false };
     }
@@ -424,6 +477,117 @@ export function TrainingView(props: TrainingViewProps) {
     tab.set("progression");
   };
 
+  const openSheetSection = (sheetId: string, sectionId: string) => {
+    selectedSheetId.set(sheetId);
+    focusedSectionId.set(sectionId);
+    progressionSubTab.set("sheets");
+    tab.set("progression");
+  };
+
+  const jumpToSkillNodeFromSheet = (nodeId: string) => {
+    const target = progression()?.nodes.find((n) => n.id === nodeId);
+    if (target) {
+      selectedDomainId.set(target.domain);
+    }
+    selectedNodeId.set(nodeId);
+    progressionSubTab.set("skills");
+    tab.set("progression");
+  };
+
+  const handleToggleSheetItemAc = (req: ToggleSheetItemAcRequest) => {
+    const run = props.toggleSheetItemAc
+      ? Promise.resolve(props.toggleSheetItemAc(req))
+      : toggleProblemSheetItemAc(req);
+    void run.then((res) => {
+      if (res.ok && res.data) {
+        applyProgressionData(res.data);
+        reloadTick.set(reloadTick() + 1);
+        if (res.data.newly_unlocked.length > 0) {
+          showNewlyUnlockedAchievementsToast(res.data.newly_unlocked, () => {
+            openAchievements();
+          });
+        }
+      } else if (!res.ok && res.error) {
+        showToast({ tone: "issues", text: res.error });
+      }
+    });
+  };
+
+  const handleIngestSheetItem = (item: ProblemSheetItemState) => {
+    const res = preview.trainingIngestProblem({
+      url: item.url ?? null,
+      platform: item.platform ?? null,
+      problemKey: item.problem_key ?? null,
+      title: item.title || null,
+      rating: item.rating ?? null,
+      tags: null,
+    });
+    if (!res.ok) {
+      showToast({ tone: "issues", text: res.error || t("training.submissions.ingestFailed") });
+      return;
+    }
+    refresh();
+    reloadTick.set(reloadTick() + 1);
+    const pid = res.problemId ?? "";
+    const displayTitle = res.title || pid;
+    showToast({
+      tone: "success",
+      text: res.created
+        ? t("training.submissions.ingestedToast", { title: displayTitle })
+        : t("training.submissions.alreadyInLibraryToast", { title: displayTitle }),
+      action: pid
+        ? {
+            label: t("training.submissions.openEditorial"),
+            run: () => openProblemEditorial(pid),
+          }
+        : undefined,
+      durationMs: 4500,
+    });
+  };
+
+  const handleCreateSheet = async (req: CreateSheetPayload): Promise<boolean> => {
+    const res = props.createWorkspaceSheet
+      ? await Promise.resolve(props.createWorkspaceSheet(req))
+      : await createWorkspaceProblemSheet(req);
+    if (res.ok && res.data) {
+      applyProgressionData(res.data);
+      return true;
+    }
+    if (res.error) showToast({ tone: "issues", text: res.error });
+    return false;
+  };
+
+  const handleAddSheetSection = async (
+    sheetId: string,
+    sec: UpsertSheetSectionPayload,
+  ): Promise<boolean> => {
+    const res = props.upsertWorkspaceSheetSection
+      ? await Promise.resolve(props.upsertWorkspaceSheetSection(sheetId, sec))
+      : await upsertWorkspaceProblemSheetSection(sheetId, sec);
+    if (res.ok && res.data) {
+      applyProgressionData(res.data);
+      return true;
+    }
+    if (res.error) showToast({ tone: "issues", text: res.error });
+    return false;
+  };
+
+  const handleAddSheetItem = async (
+    sheetId: string,
+    sectionId: string,
+    item: AddSheetItemPayload,
+  ): Promise<boolean> => {
+    const res = props.addWorkspaceSheetItem
+      ? await Promise.resolve(props.addWorkspaceSheetItem(sheetId, sectionId, item))
+      : await addWorkspaceProblemSheetItem(sheetId, sectionId, item);
+    if (res.ok && res.data) {
+      applyProgressionData(res.data);
+      return true;
+    }
+    if (res.error) showToast({ tone: "issues", text: res.error });
+    return false;
+  };
+
   const openAchievements = () => {
     progressionSubTab.set("achievements");
     tab.set("progression");
@@ -436,6 +600,8 @@ export function TrainingView(props: TrainingViewProps) {
     lastHandledRouteSeq = req.seq;
     if (req.domainId) selectedDomainId.set(req.domainId);
     if (req.nodeId !== undefined) selectedNodeId.set(req.nodeId);
+    if (req.sheetId) selectedSheetId.set(req.sheetId);
+    if (req.sectionId !== undefined) focusedSectionId.set(req.sectionId);
     if (req.subTab) progressionSubTab.set(req.subTab);
     tab.set(req.tab);
   });
@@ -614,6 +780,12 @@ export function TrainingView(props: TrainingViewProps) {
     }
   };
 
+  const warningKey = (w: ConfigFileIssue) => `${w.file}:${w.line ?? ""}:${w.message}`;
+  const activeWarning = computed<ConfigFileIssue | undefined>(() => {
+    const w = progression()?.warnings?.[0];
+    return w && warningKey(w) !== dismissedWarningKey() ? w : undefined;
+  });
+
   const unreadAchievementsCount = computed(() => {
     const p = progression();
     if (!p) return 0;
@@ -626,7 +798,8 @@ export function TrainingView(props: TrainingViewProps) {
       value: "progression" as const,
       label: t("training.tab.progression"),
       testID: "training-tab-progression",
-      dot: unreadAchievementsCount() > 0,
+      // One dot at a time (8D §9.3): on the tab until the user is inside Growth.
+      dot: unreadAchievementsCount() > 0 && tab() !== "progression",
     },
     { value: "contests" as const, label: t("training.tab.contests"), testID: "training-tab-contests" },
     { value: "submissions" as const, label: t("training.tab.submissions"), testID: "training-tab-submissions" },
@@ -635,6 +808,7 @@ export function TrainingView(props: TrainingViewProps) {
 
   const progressionSubItems = computed(() => [
     { value: "skills" as const, label: t("training.progression.subSkills"), testID: "progression-subtab-skills" },
+    { value: "sheets" as const, label: t("training.progression.subSheets"), testID: "progression-subtab-sheets" },
     {
       value: "achievements" as const,
       label: t("training.progression.subAchievements"),
@@ -806,19 +980,22 @@ export function TrainingView(props: TrainingViewProps) {
           </View>
         </If>
 
-        <If when={tab() === "progression"}>
-          <If
-            when={progressionSubTab() === "skills"}
-            else={
-              <View style={{ flex: 1, minHeight: 0, width: "100%", maxWidth: 1120, alignSelf: "center", overflow: "hidden" }}>
-                <AchievementsPane
-                  progression={progression()}
-                  active={props.active && tab() === "progression" && progressionSubTab() === "achievements"}
-                  onMarkSeen={handleMarkAchievementsSeen}
-                />
-              </View>
-            }
-          >
+        <If when={tab() === "progression" && progressionError()}>
+          <ProgressionErrorState
+            error={progressionError()!}
+            onRetry={() => void loadProgression()}
+          />
+        </If>
+
+        <If when={tab() === "progression" && !progressionError() && activeWarning()}>
+          <ProgressionWarningBar
+            issue={activeWarning()!}
+            onDismiss={() => dismissedWarningKey.set(warningKey(activeWarning()!))}
+          />
+        </If>
+
+        <If when={tab() === "progression" && !progressionError()}>
+          <If when={progressionSubTab() === "skills"}>
             <SkillTreePane
               progression={progression()}
               selectedDomainId={selectedDomainId()}
@@ -827,10 +1004,39 @@ export function TrainingView(props: TrainingViewProps) {
               onSelectDomain={(domId) => selectedDomainId.set(domId)}
               onSelectNode={(nodeId) => selectedNodeId.set(nodeId)}
               onSetNodeStatus={handleSetSkillStatus}
+              onToggleSheetItemAc={handleToggleSheetItemAc}
+              onIngestSheetItem={handleIngestSheetItem}
+              onOpenSheetSection={openSheetSection}
               onDrilldownNode={handleDrilldownSkillNode}
               onOpenSnippet={openSnippet}
               onOpenProblemEditorial={openProblemEditorial}
             />
+          </If>
+          <If when={progressionSubTab() === "sheets"}>
+            <ProblemSheetsPane
+              progression={progression()}
+              selectedSheetId={selectedSheetId()}
+              focusedSectionId={focusedSectionId()}
+              readOnly={readOnly()}
+              onSelectSheet={(sid) => selectedSheetId.set(sid)}
+              onFocusSection={(secId) => focusedSectionId.set(secId)}
+              onJumpToSkillNode={jumpToSkillNodeFromSheet}
+              onToggleItemAc={handleToggleSheetItemAc}
+              onIngestItem={handleIngestSheetItem}
+              onOpenProblemEditorial={openProblemEditorial}
+              onCreateSheet={handleCreateSheet}
+              onAddSection={handleAddSheetSection}
+              onAddItem={handleAddSheetItem}
+            />
+          </If>
+          <If when={progressionSubTab() === "achievements"}>
+            <View style={{ flex: 1, minHeight: 0, width: "100%", maxWidth: 1120, alignSelf: "center", overflow: "hidden" }}>
+              <AchievementsPane
+                progression={progression()}
+                active={props.active && tab() === "progression" && progressionSubTab() === "achievements"}
+                onMarkSeen={handleMarkAchievementsSeen}
+              />
+            </View>
           </If>
         </If>
 

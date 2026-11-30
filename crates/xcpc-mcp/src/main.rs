@@ -812,19 +812,78 @@ enum TrainingCommand {
         #[arg(long)]
         max_rating: Option<i32>,
     },
-    /// Show full-history algorithm skill tree and milestone achievements progression.
+    /// Show full-history algorithm skill tree, problem sheets, and milestone achievements progression.
     Progression {
         /// Optional skill tree preset ID (e.g. `builtin:xcpc-default` or `plugin:<id>/<tree>`).
         #[arg(long)]
         preset: Option<String>,
     },
-    /// Set or clear a manual status override (`auto`, `learning`, or `mastered`) for a skill node.
+    /// Set or clear a manual status override (`auto`, `learning`, or `proficient`) for a skill node.
     #[command(name = "skill-set")]
     SkillSet {
-        /// Skill node ID (e.g. `dsu-rb`, `bbst`, `dp-mono`).
+        /// Skill node ID (e.g. `dsu`, `bbst`, `dp-mono`).
         node_id: String,
-        /// Manual status override (`auto`, `learning`, or `mastered`).
+        /// Manual status override (`auto`, `learning`, or `proficient`).
         status: SkillStatusArg,
+    },
+    /// Manage built-in, plugin, and workspace training problem sheets.
+    Sheets {
+        #[command(subcommand)]
+        action: TrainingSheetsCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum TrainingSheetsCommand {
+    /// List all active problem sheets (built-in, plugin, and workspace) with progress summary.
+    List,
+    /// Show detailed sections, problem AC statuses, and attribution for one problem sheet.
+    Show {
+        /// Problem sheet ID (e.g. `builtin:sfoi-luogu`).
+        sheet_id: String,
+    },
+    /// Create a new editable workspace problem sheet under `training/sheets/<id>.toml`.
+    Create {
+        /// Sheet ID (`^[a-z0-9][a-z0-9:_-]{0,63}$`).
+        id: String,
+        /// Primary display name (Chinese or default).
+        #[arg(long)]
+        name: String,
+        /// Optional English display name.
+        #[arg(long)]
+        name_en: Option<String>,
+        /// Optional short description.
+        #[arg(long)]
+        description: Option<String>,
+    },
+    /// Append a problem item to a section of a workspace problem sheet.
+    #[command(name = "add-item")]
+    AddItem {
+        /// Workspace problem sheet ID.
+        sheet_id: String,
+        /// Section ID within the sheet.
+        section_id: String,
+        /// External OJ platform ID (e.g. `luogu`, `codeforces`, `atcoder`).
+        #[arg(long)]
+        platform: Option<String>,
+        /// External OJ problem key (e.g. `P1020`, `1984D`).
+        #[arg(long)]
+        problem_key: Option<String>,
+        /// Workspace library problem slug under `problems/`.
+        #[arg(long)]
+        problem_id: Option<String>,
+        /// Optional display title override.
+        #[arg(long)]
+        title: Option<String>,
+        /// Optional `http://` or `https://` problem URL.
+        #[arg(long)]
+        url: Option<String>,
+        /// Mark this item as optional instead of required.
+        #[arg(long)]
+        optional: bool,
+        /// Optional short study note.
+        #[arg(long)]
+        note: Option<String>,
     },
 }
 
@@ -832,7 +891,7 @@ enum TrainingCommand {
 enum SkillStatusArg {
     Auto,
     Learning,
-    Mastered,
+    Proficient,
 }
 
 impl SkillStatusArg {
@@ -840,7 +899,7 @@ impl SkillStatusArg {
         match self {
             SkillStatusArg::Auto => xcpc_domain::SkillManualStatus::Auto,
             SkillStatusArg::Learning => xcpc_domain::SkillManualStatus::Learning,
-            SkillStatusArg::Mastered => xcpc_domain::SkillManualStatus::Mastered,
+            SkillStatusArg::Proficient => xcpc_domain::SkillManualStatus::Proficient,
         }
     }
 }
@@ -1190,6 +1249,18 @@ impl From<xcpc_sync::SyncError> for Fatal {
                 code: "invalid_progression",
                 message: err.to_string(),
                 human: None,
+                exit_code: 2,
+            },
+            xcpc_sync::SyncError::ConfigFile(issue) => Fatal {
+                code: "invalid_config",
+                human: Some(match issue.line {
+                    Some(line) => format!(
+                        "配置文件 {} 第 {line} 行有误：{}",
+                        issue.file, issue.message
+                    ),
+                    None => format!("配置文件 {} 有误：{}", issue.file, issue.message),
+                }),
+                message: issue.to_string(),
                 exit_code: 2,
             },
         }
@@ -4994,7 +5065,8 @@ fn run_training(cli: &Cli, action: &TrainingCommand) -> Result<ExitCode, Fatal> 
             let data_dir = resolve_data_dir()?;
             let db = xcpc_sync::SyncDb::open(&data_dir)?;
             let ws = open_workspace_optional(cli)?;
-            let (plugin_presets, plugin_overlays) = load_plugin_progression_packs(&data_dir);
+            let (plugin_presets, plugin_overlays, plugin_sheets) =
+                load_plugin_progression_packs(&data_dir);
             let opts = xcpc_sync::ProgressionOptions {
                 preset_override: preset
                     .as_deref()
@@ -5004,6 +5076,7 @@ fn run_training(cli: &Cli, action: &TrainingCommand) -> Result<ExitCode, Fatal> 
                 workspace_key: Some(progression_workspace_key(ws.as_ref())),
                 plugin_presets,
                 plugin_overlays,
+                plugin_sheets,
                 tz_offset_secs: Some(local_tz_offset_secs()),
                 now_unix: Some(current_unix_secs()),
                 verified_snippets_override: None,
@@ -5037,7 +5110,8 @@ fn run_training(cli: &Cli, action: &TrainingCommand) -> Result<ExitCode, Fatal> 
                 });
             }
             let data_dir = resolve_data_dir()?;
-            let (plugin_presets, plugin_overlays) = load_plugin_progression_packs(&data_dir);
+            let (plugin_presets, plugin_overlays, plugin_sheets) =
+                load_plugin_progression_packs(&data_dir);
             let ws_config = xcpc_sync::read_progression_config(&ws)?;
             let resolved = xcpc_sync::resolve_progression_definitions(
                 None,
@@ -5066,6 +5140,7 @@ fn run_training(cli: &Cli, action: &TrainingCommand) -> Result<ExitCode, Fatal> 
                 workspace_key: Some(progression_workspace_key(Some(&ws))),
                 plugin_presets,
                 plugin_overlays,
+                plugin_sheets,
                 tz_offset_secs: Some(local_tz_offset_secs()),
                 now_unix: Some(current_unix_secs()),
                 verified_snippets_override: None,
@@ -5097,6 +5172,207 @@ fn run_training(cli: &Cli, action: &TrainingCommand) -> Result<ExitCode, Fatal> 
                 );
             } else {
                 println!("{node_id}\tmanual={manual_status}");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        TrainingCommand::Sheets { action } => run_training_sheets(cli, action),
+    }
+}
+
+fn run_training_sheets(cli: &Cli, action: &TrainingSheetsCommand) -> Result<ExitCode, Fatal> {
+    match action {
+        TrainingSheetsCommand::List => {
+            let data_dir = resolve_data_dir()?;
+            let db = xcpc_sync::SyncDb::open(&data_dir)?;
+            let ws = open_workspace_optional(cli)?;
+            let (plugin_presets, plugin_overlays, plugin_sheets) =
+                load_plugin_progression_packs(&data_dir);
+            let opts = xcpc_sync::ProgressionOptions {
+                preset_override: None,
+                workspace_key: Some(progression_workspace_key(ws.as_ref())),
+                plugin_presets,
+                plugin_overlays,
+                plugin_sheets,
+                tz_offset_secs: Some(local_tz_offset_secs()),
+                now_unix: Some(current_unix_secs()),
+                verified_snippets_override: None,
+            };
+            let progression = xcpc_sync::compute_progression(&db, ws.as_ref(), &opts)?;
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "ok": true,
+                        "count": progression.sheets.len(),
+                        "sheets": progression.sheets,
+                    }))
+                    .expect("serializable")
+                );
+            } else {
+                print_problem_sheets_list(&progression.sheets);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        TrainingSheetsCommand::Show { sheet_id } => {
+            let data_dir = resolve_data_dir()?;
+            let db = xcpc_sync::SyncDb::open(&data_dir)?;
+            let ws = open_workspace_optional(cli)?;
+            let (plugin_presets, plugin_overlays, plugin_sheets) =
+                load_plugin_progression_packs(&data_dir);
+            let opts = xcpc_sync::ProgressionOptions {
+                preset_override: None,
+                workspace_key: Some(progression_workspace_key(ws.as_ref())),
+                plugin_presets,
+                plugin_overlays,
+                plugin_sheets,
+                tz_offset_secs: Some(local_tz_offset_secs()),
+                now_unix: Some(current_unix_secs()),
+                verified_snippets_override: None,
+            };
+            let progression = xcpc_sync::compute_progression(&db, ws.as_ref(), &opts)?;
+            let target = sheet_id.trim();
+            let Some(sheet) = progression.sheets.into_iter().find(|s| s.id == target) else {
+                return Err(Fatal {
+                    code: "not_found",
+                    message: format!("problem sheet '{target}' not found"),
+                    human: None,
+                    exit_code: 2,
+                });
+            };
+            if cli.json {
+                let mut value = serde_json::to_value(&sheet).expect("serializable");
+                value["ok"] = json!(true);
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&value).expect("serializable")
+                );
+            } else {
+                print_problem_sheet_detail(&sheet);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        TrainingSheetsCommand::Create {
+            id,
+            name,
+            name_en,
+            description,
+        } => {
+            let ws = open_workspace(cli)?;
+            if ws.is_read_only() {
+                return Err(xcpc_storage::Error::ReadOnly.into());
+            }
+            let localized_name = match name_en.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(en) => xcpc_domain::LocalizedText::bilingual(name.trim(), en),
+                None => xcpc_domain::LocalizedText::Plain(name.trim().to_owned()),
+            };
+            let localized_desc = description
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| xcpc_domain::LocalizedText::Plain(s.to_owned()));
+            let created =
+                xcpc_sync::create_workspace_sheet(&ws, id.trim(), localized_name, localized_desc)?;
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "ok": true,
+                        "sheet": created,
+                    }))
+                    .expect("serializable")
+                );
+            } else {
+                println!(
+                    "created workspace problem sheet '{}' ({})",
+                    created.id,
+                    created.name.resolve("en")
+                );
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        TrainingSheetsCommand::AddItem {
+            sheet_id,
+            section_id,
+            platform,
+            problem_key,
+            problem_id,
+            title,
+            url,
+            optional,
+            note,
+        } => {
+            let ws = open_workspace(cli)?;
+            if ws.is_read_only() {
+                return Err(xcpc_storage::Error::ReadOnly.into());
+            }
+            let item = xcpc_domain::ProblemSheetItemDef {
+                platform: platform
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned),
+                problem_key: problem_key
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned),
+                problem_id: problem_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned),
+                title: title
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned),
+                url: url
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned),
+                rating: None,
+                required: !*optional,
+                note: note
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(|s| xcpc_domain::LocalizedText::Plain(s.to_owned())),
+            };
+            let sheet_id = sheet_id.trim();
+            let section_id = section_id.trim();
+            if let Some(existing) = xcpc_sync::read_workspace_sheet(&ws, sheet_id)?
+                && !existing.sections.iter().any(|s| s.id == section_id)
+            {
+                xcpc_sync::upsert_workspace_sheet_section(
+                    &ws,
+                    sheet_id,
+                    xcpc_domain::ProblemSheetSectionDef {
+                        id: section_id.to_owned(),
+                        name: xcpc_domain::LocalizedText::Plain(section_id.to_owned()),
+                        description: None,
+                        skill_nodes: Vec::new(),
+                        items: Vec::new(),
+                    },
+                )?;
+            }
+            let updated = xcpc_sync::add_workspace_sheet_item(&ws, sheet_id, section_id, item)?;
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "ok": true,
+                        "sheet": updated,
+                    }))
+                    .expect("serializable")
+                );
+            } else {
+                println!(
+                    "added item to '{}/{}' (sections={})",
+                    updated.id,
+                    section_id.trim(),
+                    updated.sections.len()
+                );
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -5174,6 +5450,7 @@ pub(crate) fn load_plugin_progression_packs(
 ) -> (
     Vec<xcpc_sync::PluginSkillTreePreset>,
     Vec<xcpc_sync::PluginProgressionOverlay>,
+    Vec<xcpc_sync::PluginProblemSheet>,
 ) {
     let loaded = xcpc_plugin::PluginManager::new(data_dir).load_training_packs();
     let presets = loaded
@@ -5194,7 +5471,23 @@ pub(crate) fn load_plugin_progression_packs(
             achievements: o.achievements,
         })
         .collect();
-    (presets, overlays)
+    let sheets = loaded
+        .sheets
+        .into_iter()
+        .map(|s| xcpc_sync::PluginProblemSheet {
+            plugin_id: s.plugin_id,
+            sheet: s.sheet,
+        })
+        .collect();
+    (presets, overlays, sheets)
+}
+
+fn sheet_source_label(source: xcpc_domain::SheetSourceKind) -> &'static str {
+    match source {
+        xcpc_domain::SheetSourceKind::Builtin => "builtin",
+        xcpc_domain::SheetSourceKind::Plugin => "plugin",
+        xcpc_domain::SheetSourceKind::Workspace => "workspace",
+    }
 }
 
 fn print_training_progression(p: &xcpc_sync::TrainingProgression) {
@@ -5208,28 +5501,43 @@ fn print_training_progression(p: &xcpc_sync::TrainingProgression) {
     }
     let s = &p.tree_summary;
     println!(
-        "\nSkill Tree: {}/{} lit (mastered={}, proficient={}, novice={}, learning={}, snippets={})",
+        "\nSkill Tree: {}/{} lit (proficient={}, familiar={}, novice={}, learning={}, snippets={})",
         s.lit_nodes,
         s.total_nodes,
-        s.mastered_nodes,
         s.proficient_nodes,
+        s.familiar_nodes,
         s.novice_nodes,
         s.learning_nodes,
         s.verified_snippets_total,
     );
     for d in &p.domains {
         println!(
-            "  {:<10} {:<24} {}/{} lit (mastered={}, solves={}, snippets={})",
+            "  {:<10} {:<24} {}/{} lit (proficient={}, solves={}, snippets={})",
             d.id,
             d.name.resolve("en"),
             d.lit_nodes,
             d.total_nodes,
-            d.mastered_nodes,
+            d.proficient_nodes,
             d.unique_solves,
             d.verified_snippets,
         );
     }
-    if !p.recommended_next_ids.is_empty() {
+    if !p.recommended_problems.is_empty() {
+        println!("\nRecommended Problems:");
+        for rp in &p.recommended_problems {
+            let tag = if rp.required { "required" } else { "optional" };
+            let reason = match rp.reason {
+                xcpc_sync::RecommendationReason::InProgress => {
+                    format!("in progress, {}% proficiency", rp.proficiency)
+                }
+                xcpc_sync::RecommendationReason::Ready => "prerequisites ready".to_owned(),
+            };
+            println!(
+                "  [{}/{}] {} ({}) - {} ({})",
+                rp.domain_id, rp.node_id, rp.title, tag, reason, rp.sheet_id,
+            );
+        }
+    } else if !p.recommended_next_ids.is_empty() {
         println!(
             "\nRecommended Next: {}",
             p.recommended_next_ids
@@ -5239,6 +5547,29 @@ fn print_training_progression(p: &xcpc_sync::TrainingProgression) {
                 .collect::<Vec<_>>()
                 .join(", ")
         );
+    }
+    if !p.sheets.is_empty() {
+        println!("\nProblem Sheets:");
+        for sh in &p.sheets {
+            let attr = sh
+                .attribution
+                .as_ref()
+                .map(|a| match &a.license {
+                    Some(lic) => format!("  by {} ({lic})", a.author),
+                    None => format!("  by {}", a.author),
+                })
+                .unwrap_or_default();
+            println!(
+                "  {:<22} [{}] {}/{} items ({}/{} sections){}",
+                sh.id,
+                sheet_source_label(sh.source),
+                sh.solved_items,
+                sh.total_items,
+                sh.completed_sections,
+                sh.total_sections,
+                attr,
+            );
+        }
     }
     let a = &p.achievement_summary;
     println!(
@@ -5262,6 +5593,107 @@ fn print_training_progression(p: &xcpc_sync::TrainingProgression) {
                 date,
                 trigger
             );
+        }
+    }
+}
+
+fn print_problem_sheets_list(sheets: &[xcpc_sync::ProblemSheetState]) {
+    if sheets.is_empty() {
+        println!("No active problem sheets.");
+        return;
+    }
+    println!("Problem Sheets ({}):", sheets.len());
+    for sh in sheets {
+        let attr = sh
+            .attribution
+            .as_ref()
+            .map(|a| match &a.license {
+                Some(lic) => format!("  [{} / {lic}]", a.author),
+                None => format!("  [{}]", a.author),
+            })
+            .unwrap_or_default();
+        println!(
+            "  {:<22} {:<9} {:<28} {}/{} items (req {}/{}, sections {}/{}){}",
+            sh.id,
+            sheet_source_label(sh.source),
+            sh.name.resolve("en"),
+            sh.solved_items,
+            sh.total_items,
+            sh.solved_required_items,
+            sh.required_items,
+            sh.completed_sections,
+            sh.total_sections,
+            attr,
+        );
+    }
+}
+
+fn print_problem_sheet_detail(sh: &xcpc_sync::ProblemSheetState) {
+    println!(
+        "{} ({}) [{}]",
+        sh.name.resolve("en"),
+        sh.id,
+        sheet_source_label(sh.source)
+    );
+    if let Some(desc) = &sh.description {
+        let text = desc.resolve("en");
+        if !text.is_empty() {
+            println!("{text}");
+        }
+    }
+    println!(
+        "Progress: {}/{} items solved (required {}/{}, sections {}/{})",
+        sh.solved_items,
+        sh.total_items,
+        sh.solved_required_items,
+        sh.required_items,
+        sh.completed_sections,
+        sh.total_sections,
+    );
+    for sec in &sh.sections {
+        let nodes = if sec.skill_nodes.is_empty() {
+            String::new()
+        } else {
+            format!("  [nodes: {}]", sec.skill_nodes.join(", "))
+        };
+        println!(
+            "\n## {} ({})  {}/{} ({}%){}",
+            sec.name.resolve("en"),
+            sec.id,
+            sec.solved_items,
+            sec.total_items,
+            sec.proficiency,
+            nodes,
+        );
+        for item in &sec.items {
+            let mark = if item.solved { "x" } else { " " };
+            let req = if item.required { "" } else { " [optional]" };
+            let oj = if item.solved_by_oj { " (OJ)" } else { "" };
+            let url = item
+                .url
+                .as_deref()
+                .map(|u| format!("  {u}"))
+                .unwrap_or_default();
+            println!("  [{mark}] {}{}{}{}", item.title, req, oj, url);
+        }
+    }
+    if let Some(attr) = &sh.attribution {
+        println!("\nAttribution:");
+        println!("  Author:  {}", attr.author);
+        if let Some(lic) = &attr.license {
+            println!("  License: {lic}");
+        }
+        if let Some(src) = &attr.source_url {
+            println!("  Source:  {src}");
+        }
+        if let Some(home) = &attr.homepage_url {
+            println!("  Home:    {home}");
+        }
+        if let Some(notice) = &attr.notice {
+            let text = notice.resolve("en");
+            if !text.is_empty() {
+                println!("  Notice:  {text}");
+            }
         }
     }
 }

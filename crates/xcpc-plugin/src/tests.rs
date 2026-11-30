@@ -60,6 +60,7 @@ fn minimal_manifest(id: &str, domains: &[&str], workspace_read: bool) -> PluginM
         font_dirs: Vec::new(),
         skill_trees: Vec::new(),
         achievement_packs: Vec::new(),
+        problem_sheets: Vec::new(),
     }
 }
 
@@ -3618,13 +3619,13 @@ metric = "all_domains_lit"
 
 [[achievements]]
 id = "m6"
-title = "Domain Mastered"
+title = "Domain Proficient"
 icon = "crown"
 kind = "highlight"
 tiers = [1]
 display_tier = 4
 [achievements.rule]
-metric = "domain_fully_mastered"
+metric = "domain_fully_proficient"
 
 [[achievements]]
 id = "m7"
@@ -3643,10 +3644,183 @@ kind = "tiered"
 tiers = [15, 22, 27, 30]
 [achievements.rule]
 metric = "max_monthly_active_days"
+
+[[achievements]]
+id = "m9"
+title = "Sheet Items"
+icon = "book-open"
+kind = "tiered"
+tiers = [10, 50, 150, 400]
+[achievements.rule]
+metric = "sheet_items_solved"
+
+[[achievements]]
+id = "m10"
+title = "Sheet Sections"
+icon = "layers"
+kind = "tiered"
+tiers = [1, 5, 20, 50]
+[achievements.rule]
+metric = "sheet_sections_completed"
+include_optional = false
+
+[[achievements]]
+id = "m11"
+title = "Sheets Clear"
+icon = "trophy"
+kind = "highlight"
+tiers = [1]
+display_tier = 4
+[achievements.rule]
+metric = "sheets_completed"
 "#,
     )
     .unwrap();
 
     let check = crate::check_plugin_dir(&pack_dir);
     assert!(check.ok, "unexpected check issues: {:?}", check.issues);
+}
+
+#[test]
+fn phase8c_problem_sheets_loading_sorting_warnings_and_security_guardrails() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let pm = PluginManager::new(&data_dir);
+
+    // 1. Pure problem_sheets training_pack plugin (no index.js, no trust gate, accepts `file` alias).
+    let write_sheet_plugin =
+        |plugin_id: &str, sheet_id: &str, skill_node: &str, use_file_alias: bool| {
+            let dir = data_dir.join("plugins").join(plugin_id);
+            std::fs::create_dir_all(dir.join("sheets")).unwrap();
+            let entry_key = if use_file_alias { "file" } else { "entry" };
+            std::fs::write(
+                dir.join("manifest.toml"),
+                format!(
+                    r#"id = "{plugin_id}"
+name = "Sheet Pack {plugin_id}"
+version = "0.1.0"
+capabilities = ["training_pack"]
+
+[[problem_sheets]]
+id = "{sheet_id}"
+name = {{ zh = "题单 {sheet_id}", en = "Sheet {sheet_id}" }}
+{entry_key} = "sheets/{sheet_id}.toml"
+"#
+                ),
+            )
+            .unwrap();
+            std::fs::write(
+                dir.join(format!("sheets/{sheet_id}.toml")),
+                format!(
+                    r#"id = "{sheet_id}"
+name = {{ zh = "题单 {sheet_id}", en = "Sheet {sheet_id}" }}
+
+[[sections]]
+id = "sec-1"
+name = {{ zh = "第一章", en = "Chapter 1" }}
+skill_nodes = ["{skill_node}"]
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1020"
+  title = "导弹拦截"
+  url = "https://www.luogu.com.cn/problem/P1020"
+  required = true
+"#
+                ),
+            )
+            .unwrap();
+            dir
+        };
+
+    let zeta_dir = write_sheet_plugin("zeta-sheets", "zeta-dp", "nonexistent-node-xyz", true);
+    let alpha_dir = write_sheet_plugin("alpha-sheets", "alpha-dp", "dp-linear", false);
+
+    // Unknown `skill_nodes` emits a non-fatal warning in check_plugin_dir and does NOT block pack.
+    let zeta_check = crate::check_plugin_dir(&zeta_dir);
+    assert!(
+        zeta_check.ok,
+        "unknown skill_nodes must not fail check: {:?}",
+        zeta_check.issues
+    );
+    assert!(
+        zeta_check
+            .issues
+            .iter()
+            .any(|i| i.severity == "warning" && i.code == "UNKNOWN_SKILL_NODE"),
+        "expected UNKNOWN_SKILL_NODE warning, got: {:?}",
+        zeta_check.issues
+    );
+
+    // Pack and round-trip install `alpha-sheets`.
+    let zip_path = tmp.path().join("alpha-sheets.zip");
+    let pack = crate::pack_plugin_dir(&alpha_dir, Some(&zip_path)).unwrap();
+    assert!(pack.files.contains(&"sheets/alpha-dp.toml".to_string()));
+
+    let pm2 = PluginManager::new(tmp.path().join("data2"));
+    let installed = pm2.install_from_zip(&zip_path).unwrap();
+    assert!(!installed.pending_trust);
+    let sheets2 = pm2.list_plugin_problem_sheets();
+    assert_eq!(sheets2.len(), 1);
+    assert_eq!(sheets2[0].0, "alpha-sheets");
+    assert_eq!(sheets2[0].1.id, "alpha-dp");
+
+    // Deterministic sorting by plugin_id across multiple plugins.
+    let loaded = pm.load_training_packs();
+    assert!(loaded.errors.is_empty(), "errors: {:?}", loaded.errors);
+    assert_eq!(loaded.sheets.len(), 2);
+    assert_eq!(loaded.sheets[0].plugin_id, "alpha-sheets");
+    assert_eq!(loaded.sheets[1].plugin_id, "zeta-sheets");
+    assert_eq!(loaded.warnings.len(), 1);
+    assert_eq!(loaded.warnings[0].plugin_id, "zeta-sheets");
+
+    // 2. Reject path traversal in [[problem_sheets]].
+    let traversal_err = PluginManifest::from_toml_str(
+        r#"id = "evil-sheet"
+name = "Evil"
+version = "0.1.0"
+capabilities = ["training_pack"]
+
+[[problem_sheets]]
+id = "bad"
+entry = "../escape.toml"
+"#,
+    )
+    .unwrap_err();
+    assert_eq!(traversal_err.code(), "INVALID_MANIFEST");
+
+    // 3. Reject non-http(s) URL in problem sheet item.
+    let bad_url_dir = tmp.path().join("bad-url-sheet");
+    std::fs::create_dir_all(bad_url_dir.join("sheets")).unwrap();
+    std::fs::write(
+        bad_url_dir.join("manifest.toml"),
+        r#"id = "bad-url-sheet"
+name = "Bad URL"
+version = "0.1.0"
+capabilities = ["training_pack"]
+
+[[problem_sheets]]
+id = "bad-url"
+entry = "sheets/bad-url.toml"
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        bad_url_dir.join("sheets/bad-url.toml"),
+        r#"id = "bad-url"
+name = "Bad URL"
+
+[[sections]]
+id = "s1"
+name = "S1"
+
+  [[sections.items]]
+  platform = "luogu"
+  problem_key = "P1000"
+  url = "javascript:alert(1)"
+"#,
+    )
+    .unwrap();
+    let bad_url_check = crate::check_plugin_dir(&bad_url_dir);
+    assert!(!bad_url_check.ok);
 }

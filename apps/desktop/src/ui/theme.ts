@@ -284,11 +284,11 @@ export function hexTierPalette(tier: number, unlocked: boolean, dark = colorSche
     };
   }
   switch (tier) {
-    case 1: // Bronze I
+    case 1: // Bronze I: low-saturation antique bronze, kept apart from warning amber `chart-4` (design-system §3.5)
       return {
-        stroke: dark ? "#D97706" : "#B45309",
-        fill: dark ? "rgba(217,119,6,0.12)" : "rgba(180,83,9,0.08)",
-        text: dark ? "#F59E0B" : "#B45309",
+        stroke: dark ? "#C4A484" : "#8A6A4F",
+        fill: dark ? "rgba(196,164,132,0.12)" : "rgba(138,106,79,0.08)",
+        text: dark ? "#D6BC9F" : "#7A5C43",
         doubleRing: false,
       };
     case 2: // Silver II

@@ -2609,6 +2609,39 @@ impl Preview {
         self.app.training_achievements_mark_seen().into()
     }
 
+    /// Toggles local AC status for a problem sheet item in `training/logs.jsonl` and returns updated progression JSON.
+    pub fn training_sheet_toggle_ac(&self, req_json: String) -> JsonReportResultJs {
+        self.app.toggle_sheet_item_ac(req_json).into()
+    }
+
+    /// Creates a new editable workspace problem sheet (`training/sheets/<id>.toml`) and returns updated progression JSON.
+    pub fn training_sheet_create(&self, req_json: String) -> JsonReportResultJs {
+        self.app.create_workspace_problem_sheet(req_json).into()
+    }
+
+    /// Upserts a section inside a workspace problem sheet and returns updated progression JSON.
+    pub fn training_sheet_upsert_section(
+        &self,
+        sheet_id: String,
+        section_json: String,
+    ) -> JsonReportResultJs {
+        self.app
+            .upsert_workspace_sheet_section(sheet_id, section_json)
+            .into()
+    }
+
+    /// Adds a problem item to a section inside a workspace problem sheet and returns updated progression JSON.
+    pub fn training_sheet_add_item(
+        &self,
+        sheet_id: String,
+        section_id: String,
+        item_json: String,
+    ) -> JsonReportResultJs {
+        self.app
+            .add_workspace_sheet_item(sheet_id, section_id, item_json)
+            .into()
+    }
+
     /// Queries aggregated upcoming / running (and optional finished) OJ contests as JSON.
     pub fn training_contests(
         &self,

@@ -1261,7 +1261,7 @@ impl AppController {
         self.state.training_progression(preset)
     }
 
-    /// Sets or clears a manual status override (`auto | learning | mastered`) for a skill node
+    /// Sets or clears a manual status override (`auto | learning | proficient`) for a skill node
     /// in `training/skill-states.toml` and returns the updated `TrainingProgression` JSON.
     pub fn training_skill_set(&self, node_id: String, status: String) -> JsonReportResultJs {
         self.state.training_skill_set(&node_id, &status)
@@ -1270,6 +1270,57 @@ impl AppController {
     /// Marks all currently unlocked achievements as seen in `oj_sync.db`.
     pub fn training_achievements_mark_seen(&self) -> ActionResult {
         self.state.training_achievements_mark_seen()
+    }
+
+    /// Lists all active problem sheets (built-in, plugin, and workspace) as JSON.
+    pub fn list_problem_sheets(&self) -> JsonReportResultJs {
+        self.state.list_problem_sheets()
+    }
+
+    /// Returns a single active problem sheet by ID (with derived AC statuses) as JSON.
+    pub fn get_problem_sheet(&self, sheet_id: String) -> JsonReportResultJs {
+        self.state.get_problem_sheet(&sheet_id)
+    }
+
+    /// Creates a new workspace problem sheet in `training/sheets/<id>.toml` and returns
+    /// the updated `TrainingProgression` JSON.
+    pub fn create_workspace_problem_sheet(&self, req_json: String) -> JsonReportResultJs {
+        self.state.create_workspace_problem_sheet(&req_json)
+    }
+
+    /// Creates or replaces a workspace problem sheet in `training/sheets/<id>.toml` and
+    /// returns the updated `TrainingProgression` JSON.
+    pub fn upsert_workspace_problem_sheet(&self, sheet_json: String) -> JsonReportResultJs {
+        self.state.upsert_workspace_problem_sheet(&sheet_json)
+    }
+
+    /// Inserts or updates a section in a workspace problem sheet and returns the updated
+    /// `TrainingProgression` JSON.
+    pub fn upsert_workspace_sheet_section(
+        &self,
+        sheet_id: String,
+        section_json: String,
+    ) -> JsonReportResultJs {
+        self.state
+            .upsert_workspace_sheet_section(&sheet_id, &section_json)
+    }
+
+    /// Appends a problem item to a section of a workspace problem sheet and returns the
+    /// updated `TrainingProgression` JSON.
+    pub fn add_workspace_sheet_item(
+        &self,
+        sheet_id: String,
+        section_id: String,
+        item_json: String,
+    ) -> JsonReportResultJs {
+        self.state
+            .add_workspace_sheet_item(&sheet_id, &section_id, &item_json)
+    }
+
+    /// Toggles local AC / clear status for a problem sheet item in `training/logs.jsonl`
+    /// and returns the updated `TrainingProgression` JSON.
+    pub fn toggle_sheet_item_ac(&self, req_json: String) -> JsonReportResultJs {
+        self.state.toggle_sheet_item_ac(&req_json)
     }
 
     /// Queries aggregated upcoming / running (and optional finished) OJ contests as JSON.

@@ -466,6 +466,156 @@ export type PluginModuleExports = Partial<
   OjSourcePlugin & ToolPlugin & CommandPlugin & ImporterPlugin & ExporterPlugin
 >;
 
+// ---- Declarative Training Pack (`training_pack`) Types (Phase 8C) ----
+
+export type LocalizedText = string | Record<string, string>;
+
+export type MasteryLevel =
+  | "untouched"
+  | "learning"
+  | "novice"
+  | "familiar"
+  | "proficient";
+
+export type SkillManualStatus = "auto" | "learning" | "proficient";
+
+export type ProficiencySource = "none" | "sheet" | "tags" | "snippet";
+
+export interface NodeMasteryThresholds {
+  familiar_proficiency?: number;
+  proficient_proficiency?: number;
+}
+
+export interface SkillDomainDef {
+  id: string;
+  name: LocalizedText;
+  order?: number;
+}
+
+export interface SkillNodeDef {
+  id: string;
+  domain: string;
+  name: LocalizedText;
+  prereqs?: string[];
+  tags?: string[];
+  sheet_sections?: string[];
+  thresholds?: NodeMasteryThresholds;
+}
+
+export interface SkillTreeDef {
+  id?: string;
+  name?: LocalizedText;
+  domains?: SkillDomainDef[];
+  nodes?: SkillNodeDef[];
+  tag_aliases?: Record<string, string[]>;
+}
+
+export type AchievementKind = "tiered" | "highlight" | "hidden";
+
+export type AchievementMetric =
+  | "ac_count"
+  | "max_solved_rating"
+  | "longest_streak_days"
+  | "contest_count"
+  | "editorial_count"
+  | "verified_snippet_count"
+  | "skill_lit_count"
+  | "skill_proficient_count"
+  | "distinct_languages"
+  | "distinct_platforms"
+  | "max_daily_ac"
+  | "max_contest_rating"
+  | "max_rating_gain"
+  | "longest_rating_gain_streak"
+  | "longest_clean_ac_streak"
+  | "max_monthly_active_days"
+  | "sheet_items_solved"
+  | "sheet_sections_completed"
+  | "sheets_completed"
+  | "one_shot_ac"
+  | "comeback_ac"
+  | "post_contest_upsolve"
+  | "local_hour_ac"
+  | "domain_fully_lit"
+  | "domain_fully_proficient"
+  | "in_contest_ac"
+  | "all_domains_lit";
+
+export interface AchievementRule {
+  metric: AchievementMetric;
+  min_rating?: number;
+  tags?: string[];
+  platform?: string;
+  domain_id?: string;
+  sheet_id?: string;
+  include_optional?: boolean;
+  upsolved_only?: boolean;
+  min_ac_per_platform?: number;
+  min_failed_attempts?: number;
+  within_days?: number;
+  hour_start?: number;
+  hour_end?: number;
+}
+
+export interface AchievementDef {
+  id: string;
+  title: LocalizedText;
+  description?: LocalizedText;
+  icon: string;
+  kind?: AchievementKind;
+  hidden_hint?: LocalizedText;
+  tiers?: number[];
+  display_tier?: number;
+  unit?: LocalizedText;
+  rule: AchievementRule;
+}
+
+export interface AchievementPackDef {
+  achievements: AchievementDef[];
+}
+
+export interface SheetAttribution {
+  author?: string;
+  license?: string;
+  source_url?: string;
+  homepage_url?: string;
+  notice?: LocalizedText;
+}
+
+export interface ProblemSheetItemDef {
+  platform?: string;
+  problem_key?: string;
+  problem_id?: string;
+  title?: string;
+  url?: string;
+  rating?: number;
+  required?: boolean;
+  note?: LocalizedText;
+}
+
+export interface ProblemSheetSectionDef {
+  id: string;
+  name: LocalizedText;
+  description?: LocalizedText;
+  skill_nodes?: string[];
+  items?: ProblemSheetItemDef[];
+}
+
+export interface ProblemSheetDef {
+  id: string;
+  name: LocalizedText;
+  description?: LocalizedText;
+  attribution?: SheetAttribution;
+  sections?: ProblemSheetSectionDef[];
+}
+
+export interface ProblemSheetSpec {
+  id: string;
+  name?: LocalizedText;
+  entry: string;
+  file?: string;
+}
+
 export interface HostApi {
   readonly http: {
     fetch(req: HostHttpRequest): HostHttpResponse;
