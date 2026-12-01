@@ -712,10 +712,12 @@ pub fn compute_progression(
     let rating_history = db.list_rating_history(None)?;
     let contests = db.list_contests()?;
 
-    // Sort submissions chronologically ascending for deterministic backtracking.
+    // Sort submissions chronologically ascending for deterministic backtracking, placing
+    // unknown-timestamp records (`submitted_at <= 0`, e.g. OJ solved-list backfill) last so
+    // timed submissions always take precedence for first-AC timestamps and attempt history.
     submissions.sort_by(|a, b| {
-        a.submitted_at
-            .cmp(&b.submitted_at)
+        known_ts_sort_key(a.submitted_at)
+            .cmp(&known_ts_sort_key(b.submitted_at))
             .then_with(|| a.platform.cmp(&b.platform))
             .then_with(|| a.submission_id.cmp(&b.submission_id))
     });
@@ -970,6 +972,7 @@ fn build_full_history(
     struct ProbScan {
         failed_before_ac: u64,
         first_ac_at: Option<i64>,
+        has_timed_ac: bool,
         in_contest_failed: bool,
         in_contest_ac: bool,
         contest_end: Option<i64>,
@@ -1012,6 +1015,7 @@ fn build_full_history(
         let entry = scans.entry(canonical.clone()).or_insert_with(|| ProbScan {
             failed_before_ac: 0,
             first_ac_at: None,
+            has_timed_ac: false,
             in_contest_failed: false,
             in_contest_ac: false,
             contest_end: None,
@@ -1041,11 +1045,13 @@ fn build_full_history(
             }
         }
 
+        let has_known_time = sub.submitted_at > 0;
+
         // Check contest window membership if contest_id is known.
         let in_contest_window = sub.contest_id.as_deref().and_then(|cid| {
             contest_windows.get(&(p_lower.clone(), cid.trim().to_ascii_lowercase()))
         });
-        if let Some(&(start, end)) = in_contest_window {
+        if has_known_time && let Some(&(start, end)) = in_contest_window {
             entry.contest_end = Some(end);
             if sub.submitted_at >= start && sub.submitted_at <= end {
                 if is_ac {
@@ -1073,27 +1079,31 @@ fn build_full_history(
                 trigger_label: label.clone(),
             });
 
-            if entry.first_ac_at.is_none() {
-                entry.first_ac_at = Some(sub.submitted_at);
-                if entry.failed_before_ac == 0 {
-                    one_shot_events.push(OneShotEvent {
-                        submitted_at: sub.submitted_at,
-                        rating: entry.rating,
-                        effective_priority: eff_prio,
-                        trigger_label: label.clone(),
-                    });
-                } else {
-                    comeback_events.push(ComebackEvent {
-                        submitted_at: sub.submitted_at,
-                        failed_attempts: entry.failed_before_ac,
-                        rating: entry.rating,
-                        effective_priority: eff_prio,
-                        trigger_label: label.clone(),
-                    });
+            if entry.first_ac_at.is_none() || (entry.first_ac_at == Some(0) && has_known_time) {
+                entry.first_ac_at = Some(sub.submitted_at.max(0));
+                if has_known_time {
+                    entry.has_timed_ac = true;
+                    if entry.failed_before_ac == 0 {
+                        one_shot_events.push(OneShotEvent {
+                            submitted_at: sub.submitted_at,
+                            rating: entry.rating,
+                            effective_priority: eff_prio,
+                            trigger_label: label.clone(),
+                        });
+                    } else {
+                        comeback_events.push(ComebackEvent {
+                            submitted_at: sub.submitted_at,
+                            failed_attempts: entry.failed_before_ac,
+                            rating: entry.rating,
+                            effective_priority: eff_prio,
+                            trigger_label: label.clone(),
+                        });
+                    }
                 }
             }
 
-            if !entry.post_contest_recorded
+            if has_known_time
+                && !entry.post_contest_recorded
                 && entry.in_contest_failed
                 && !entry.in_contest_ac
                 && let Some(end) = entry.contest_end
@@ -1162,7 +1172,7 @@ fn build_full_history(
                 is_upsolved: scan.is_upsolved,
                 in_contest_ac: scan.in_contest_ac,
                 has_oj_submissions: true,
-                clean_first_ac: scan.failed_before_ac == 0,
+                clean_first_ac: scan.has_timed_ac && scan.failed_before_ac == 0,
                 library_problem_id: lib_pid,
                 has_editorial,
                 trigger_label,
@@ -1185,11 +1195,11 @@ fn build_full_history(
 
     let mut solved_problems: Vec<SolvedProblem> = solved_map.into_values().collect();
     solved_problems.sort_by(|a, b| {
-        a.first_ac_at
-            .cmp(&b.first_ac_at)
+        known_ts_sort_key(a.first_ac_at)
+            .cmp(&known_ts_sort_key(b.first_ac_at))
             .then_with(|| a.canonical_key.cmp(&b.canonical_key))
     });
-    ac_events.sort_by_key(|a| a.submitted_at);
+    ac_events.sort_by_key(|a| known_ts_sort_key(a.submitted_at));
 
     FullHistory {
         solved_problems,
@@ -1560,7 +1570,7 @@ fn section_completed_at(sec: &ProblemSheetSectionState, include_optional: bool) 
             .iter()
             .filter(|i| !i.required)
             .filter_map(|i| i.solved_at)
-            .min()
+            .min_by_key(|&ts| known_ts_sort_key(ts))
     }
 }
 
@@ -1688,7 +1698,7 @@ fn evaluate_problem_sheets(
 
                 let matched = match (matched_ext, matched_local) {
                     (Some(a), Some(b)) => {
-                        if a.first_ac_at <= b.first_ac_at {
+                        if known_ts_sort_key(a.first_ac_at) <= known_ts_sort_key(b.first_ac_at) {
                             Some(a)
                         } else {
                             Some(b)
@@ -1736,7 +1746,7 @@ fn evaluate_problem_sheets(
                 let solved = matched.is_some();
                 let solved_by_oj = matched.is_some_and(|m| m.has_oj_submissions);
                 let solved_at = matched.map(|m| m.first_ac_at);
-                let solved_date = solved_at.map(unix_secs_to_ymd_str);
+                let solved_date = solved_at.and_then(unix_secs_to_ymd_opt);
 
                 if item_def.required {
                     required_items += 1;
@@ -1981,8 +1991,8 @@ fn evaluate_skill_tree(
             if let Some(r) = eff_prio.or(prob.rating) {
                 node_max_rating[idx] = Some(node_max_rating[idx].map_or(r, |cur| cur.max(r)));
             }
-            let snippet_bonus_active =
-                node_earliest_snippet_at[idx].is_some_and(|st| st <= prob.first_ac_at);
+            let snippet_bonus_active = node_earliest_snippet_at[idx]
+                .is_some_and(|st| prob.first_ac_at > 0 && st <= prob.first_ac_at);
             let tag_prof_at_t = (node_tag_weight_sum[idx].saturating_add(if snippet_bonus_active {
                 u64::from(VERIFIED_SNIPPET_BONUS)
             } else {
@@ -1991,7 +2001,8 @@ fn evaluate_skill_tree(
             .min(100) as u8;
 
             let lit_slot = &mut node_proven_lit_at[idx];
-            *lit_slot = Some(lit_slot.map_or(prob.first_ac_at, |cur| cur.min(prob.first_ac_at)));
+            *lit_slot =
+                Some(lit_slot.map_or(prob.first_ac_at, |cur| min_known_ts(cur, prob.first_ac_at)));
 
             if node_proven_familiar_at[idx].is_none() && tag_prof_at_t >= familiar_min {
                 node_proven_familiar_at[idx] = Some(prob.first_ac_at);
@@ -2100,7 +2111,7 @@ fn evaluate_skill_tree(
                         .or_insert((item.required, item.solved_at));
                     entry.0 |= item.required;
                     if let Some(ts) = item.solved_at {
-                        entry.1 = Some(entry.1.map_or(ts, |cur| cur.min(ts)));
+                        entry.1 = Some(entry.1.map_or(ts, |cur| min_known_ts(cur, ts)));
                     }
                     // Also count solved sheet items into domain_unique_solves so domain rollup reflects sheet work!
                     if item.solved
@@ -2141,7 +2152,7 @@ fn evaluate_skill_tree(
                 }
             }
         }
-        sheet_solved_events.sort_by_key(|&(ts, _)| ts);
+        sheet_solved_events.sort_by_key(|&(ts, _)| known_ts_sort_key(ts));
 
         let p_sheet = compute_sheet_section_proficiency(r_ac, r_tot, o_ac, o_tot);
         let sheet_proficiency = if has_sheet_items {
@@ -2166,7 +2177,7 @@ fn evaluate_skill_tree(
         if has_sheet_items {
             if let Some(&(first_ts, _)) = sheet_solved_events.first() {
                 let slot = &mut node_proven_lit_at[idx];
-                *slot = Some(slot.map_or(first_ts, |cur| cur.min(first_ts)));
+                *slot = Some(slot.map_or(first_ts, |cur| min_known_ts(cur, first_ts)));
             }
             if sheet_level >= MasteryLevel::Familiar {
                 let mut cur_r = 0usize;
@@ -2179,7 +2190,7 @@ fn evaluate_skill_tree(
                     } else {
                         cur_o += 1;
                     }
-                    let snip_active = snippet_ts.is_some_and(|st| st <= ts);
+                    let snip_active = snippet_ts.is_some_and(|st| ts > 0 && st <= ts);
                     let ps = compute_sheet_section_proficiency(cur_r, r_tot, cur_o, o_tot);
                     let prof_t = ps
                         .saturating_add(if snip_active {
@@ -2210,7 +2221,7 @@ fn evaluate_skill_tree(
                 }
                 if let Some(ts) = path_a_fam_ts {
                     let slot = &mut node_proven_familiar_at[idx];
-                    *slot = Some(slot.map_or(ts, |cur| cur.min(ts)));
+                    *slot = Some(slot.map_or(ts, |cur| min_known_ts(cur, ts)));
                 }
                 if sheet_level == MasteryLevel::Proficient {
                     if path_a_prof_ts.is_none() {
@@ -2218,7 +2229,7 @@ fn evaluate_skill_tree(
                     }
                     if let Some(ts) = path_a_prof_ts {
                         let slot = &mut node_proven_proficient_at[idx];
-                        *slot = Some(slot.map_or(ts, |cur| cur.min(ts)));
+                        *slot = Some(slot.map_or(ts, |cur| min_known_ts(cur, ts)));
                     }
                 }
             }
@@ -2395,7 +2406,7 @@ fn evaluate_skill_tree(
             ]
             .into_iter()
             .flatten()
-            .min()
+            .min_by_key(|&t| known_ts_sort_key(t))
             .unwrap_or(now_unix);
             node_lit_at.insert(node.id.clone(), ts);
         }
@@ -2407,7 +2418,7 @@ fn evaluate_skill_tree(
             ]
             .into_iter()
             .flatten()
-            .min()
+            .min_by_key(|&t| known_ts_sort_key(t))
             .unwrap_or(now_unix);
             node_proficient_at.insert(node.id.clone(), ts);
         }
@@ -2571,7 +2582,7 @@ fn compute_inferred_timestamps(
                     .or_else(|| proven_lit_map.get(&s.id))
                     .copied()
             {
-                earliest = Some(earliest.map_or(ts, |cur| cur.min(ts)));
+                earliest = Some(earliest.map_or(ts, |cur| min_known_ts(cur, ts)));
             }
             if let Some(child_ts) = visit(
                 s.id.as_str(),
@@ -2581,7 +2592,7 @@ fn compute_inferred_timestamps(
                 memo,
                 visiting,
             ) {
-                earliest = Some(earliest.map_or(child_ts, |cur| cur.min(child_ts)));
+                earliest = Some(earliest.map_or(child_ts, |cur| min_known_ts(cur, child_ts)));
             }
         }
         visiting.remove(id);
@@ -2809,8 +2820,10 @@ fn evaluate_achievement(
     };
     let next_threshold = thresholds.get(usize::from(current_tier)).copied();
     let latest_unlock = tier_unlocks.last();
-    let unlocked_at = latest_unlock.map(|u| u.unlocked_at);
-    let unlocked_date = latest_unlock.map(|u| u.unlocked_date.clone());
+    let unlocked_at = latest_unlock.map(|u| u.unlocked_at).filter(|&ts| ts > 0);
+    let unlocked_date = latest_unlock
+        .map(|u| u.unlocked_date.clone())
+        .filter(|d| !d.is_empty());
     let trigger_label = latest_unlock.and_then(|u| u.trigger_label.clone());
 
     AchievementState {
@@ -2868,7 +2881,7 @@ fn record_crossed_tiers(
         unlocks.push(AchievementTierUnlock {
             tier,
             threshold,
-            unlocked_at: ts,
+            unlocked_at: ts.max(0),
             unlocked_date: unix_secs_to_ymd_str(ts),
             trigger_label: trigger_label.clone(),
         });
@@ -2980,6 +2993,9 @@ fn evaluate_metric(
         AchievementMetric::LongestStreakDays => {
             let mut day_ts: BTreeMap<i64, i64> = BTreeMap::new();
             for p in &history.solved_problems {
+                if p.first_ac_at <= 0 {
+                    continue;
+                }
                 let day = (p.first_ac_at + tz_offset).div_euclid(SECS_PER_DAY);
                 day_ts
                     .entry(day)
@@ -3076,7 +3092,11 @@ fn evaluate_metric(
                     events.push((ts, node.id.clone()));
                 }
             }
-            events.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            events.sort_by(|a, b| {
+                known_ts_sort_key(a.0)
+                    .cmp(&known_ts_sort_key(b.0))
+                    .then_with(|| a.1.cmp(&b.1))
+            });
             let mut count = 0u64;
             for (ts, node_id) in events {
                 count += 1;
@@ -3098,7 +3118,11 @@ fn evaluate_metric(
                     events.push((ts, node.id.clone()));
                 }
             }
-            events.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            events.sort_by(|a, b| {
+                known_ts_sort_key(a.0)
+                    .cmp(&known_ts_sort_key(b.0))
+                    .then_with(|| a.1.cmp(&b.1))
+            });
             let mut count = 0u64;
             for (ts, node_id) in events {
                 count += 1;
@@ -3161,6 +3185,9 @@ fn evaluate_metric(
             let mut per_day: HashMap<i64, u64> = HashMap::new();
             let mut best = 0u64;
             for p in &history.solved_problems {
+                if p.first_ac_at <= 0 {
+                    continue;
+                }
                 let day = (p.first_ac_at + tz_offset).div_euclid(SECS_PER_DAY);
                 let cnt = per_day.entry(day).or_insert(0);
                 *cnt += 1;
@@ -3261,6 +3288,9 @@ fn evaluate_metric(
             let min_r = rule.min_rating.unwrap_or(i64::MIN);
             let mut count = 0u64;
             for ev in &history.ac_events {
+                if ev.submitted_at <= 0 {
+                    continue;
+                }
                 if rule.min_rating.is_some()
                     && ev
                         .effective_priority
@@ -3318,7 +3348,11 @@ fn evaluate_metric(
                     completed.push((max_ts, d.id.clone()));
                 }
             }
-            completed.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            completed.sort_by(|a, b| {
+                known_ts_sort_key(a.0)
+                    .cmp(&known_ts_sort_key(b.0))
+                    .then_with(|| a.1.cmp(&b.1))
+            });
             let mut count = 0u64;
             for (ts, dom_id) in completed {
                 count += 1;
@@ -3494,7 +3528,11 @@ fn evaluate_metric(
                     completed.push((max_ts, d.id.clone()));
                 }
             }
-            completed.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            completed.sort_by(|a, b| {
+                known_ts_sort_key(a.0)
+                    .cmp(&known_ts_sort_key(b.0))
+                    .then_with(|| a.1.cmp(&b.1))
+            });
             let mut count = 0u64;
             for (ts, dom_id) in completed {
                 count += 1;
@@ -3508,7 +3546,7 @@ fn evaluate_metric(
             let mut cur = 0u64;
             let mut best = 0u64;
             for p in &history.solved_problems {
-                if !p.has_oj_submissions {
+                if !p.has_oj_submissions || p.first_ac_at <= 0 {
                     continue;
                 }
                 if p.clean_first_ac {
@@ -3535,6 +3573,9 @@ fn evaluate_metric(
             let mut month_days: HashMap<String, HashSet<String>> = HashMap::new();
             let mut best = 0u64;
             for p in &history.solved_problems {
+                if p.first_ac_at <= 0 {
+                    continue;
+                }
                 let ymd = unix_secs_to_ymd_str(p.first_ac_at + tz_offset);
                 let ym = ymd.get(..7).unwrap_or("1970-01").to_owned();
                 let set = month_days.entry(ym.clone()).or_default();
@@ -3579,7 +3620,7 @@ fn evaluate_metric(
                             dedup
                                 .entry(key)
                                 .and_modify(|(cur_ts, cur_label)| {
-                                    if ts < *cur_ts {
+                                    if known_ts_sort_key(ts) < known_ts_sort_key(*cur_ts) {
                                         *cur_ts = ts;
                                         *cur_label = label.clone();
                                     }
@@ -3590,7 +3631,11 @@ fn evaluate_metric(
                 }
             }
             let mut events: Vec<(i64, String)> = dedup.into_values().collect();
-            events.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            events.sort_by(|a, b| {
+                known_ts_sort_key(a.0)
+                    .cmp(&known_ts_sort_key(b.0))
+                    .then_with(|| a.1.cmp(&b.1))
+            });
             let mut count = 0u64;
             for (ts, label) in events {
                 count += 1;
@@ -3622,7 +3667,11 @@ fn evaluate_metric(
                     }
                 }
             }
-            events.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            events.sort_by(|a, b| {
+                known_ts_sort_key(a.0)
+                    .cmp(&known_ts_sort_key(b.0))
+                    .then_with(|| a.1.cmp(&b.1))
+            });
             let mut count = 0u64;
             for (ts, label) in events {
                 count += 1;
@@ -3665,7 +3714,11 @@ fn evaluate_metric(
                     events.push((max_ts, label));
                 }
             }
-            events.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            events.sort_by(|a, b| {
+                known_ts_sort_key(a.0)
+                    .cmp(&known_ts_sort_key(b.0))
+                    .then_with(|| a.1.cmp(&b.1))
+            });
             let mut count = 0u64;
             for (ts, label) in events {
                 count += 1;
@@ -3811,9 +3864,32 @@ fn current_unix_secs() -> i64 {
         .unwrap_or(0)
 }
 
-fn unix_secs_to_ymd_str(secs: i64) -> String {
+/// Sort key that orders known timestamps (`> 0`) chronologically first, and places unknown
+/// timestamps (`<= 0`, e.g. OJ solved-list backfill without submission time) last.
+fn known_ts_sort_key(ts: i64) -> (u8, i64) {
+    if ts > 0 { (0, ts) } else { (1, 0) }
+}
+
+/// Returns the earlier of two timestamps, preferring a known timestamp (`> 0`) over unknown (`<= 0`).
+fn min_known_ts(a: i64, b: i64) -> i64 {
+    match (a > 0, b > 0) {
+        (true, true) => a.min(b),
+        (true, false) => a,
+        (false, true) => b,
+        (false, false) => 0,
+    }
+}
+
+fn unix_secs_to_ymd_opt(secs: i64) -> Option<String> {
+    if secs <= 0 {
+        return None;
+    }
     let rfc = crate::unix_secs_to_rfc3339_utc(secs);
-    rfc.get(..10).unwrap_or("1970-01-01").to_owned()
+    rfc.get(..10).map(str::to_owned)
+}
+
+fn unix_secs_to_ymd_str(secs: i64) -> String {
+    unix_secs_to_ymd_opt(secs).unwrap_or_default()
 }
 
 fn parse_rfc3339_to_unix_secs(s: &str) -> Option<i64> {

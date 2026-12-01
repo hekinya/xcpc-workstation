@@ -15,6 +15,7 @@ import { ratingTier } from "../logic";
 import { SANS, tierColor, token } from "../theme";
 import { buildPlatformRatingBands, matchRatingTier, readableNativeColor } from "./difficulty";
 import { ojPlatformsMetadataMap } from "./difficultyState";
+import { pickYearTicks } from "./DifficultyTrendCard";
 import { isEn } from "./locale";
 import { SECTION_HEAD_GAP } from "./OverviewSection";
 import { niceRatingTicks, platformDisplayName, type PlatformAccountMetric, type PlatformRatingSeries } from "./types";
@@ -331,16 +332,19 @@ export function RatingChartCard(props: {
                 cx.lineWidth = 1.5;
                 cx.stroke();
 
-                // Real-time axis: whole years; a span inside one year shows first / last month.
+                // Real-time axis: whole years with automatic thinning; a span inside one year shows first / last month.
                 cx.fillStyle = muted;
                 cx.textBaseline = "top";
                 const first = new Date(pts[0].at * 1000);
                 const last = new Date(pts[pts.length - 1].at * 1000);
-                const years: number[] = [];
-                for (let y = first.getFullYear() + 1; y <= last.getFullYear(); y++) years.push(y);
+                const years = pickYearTicks(first.getFullYear(), last.getFullYear(), Math.max(1, plotR - PAD_L));
                 if (years.length > 0) {
                   cx.textAlign = "center";
-                  for (const y of years) cx.fillText(String(y), xOf(new Date(y, 0, 1).getTime() / 1000, w), CHART_H - PAD_B + 6);
+                  for (const y of years) {
+                    const x = xOf(new Date(y, 0, 1).getTime() / 1000, w);
+                    if (x < PAD_L + 14 || x > plotR - 14) continue;
+                    cx.fillText(String(y), x, CHART_H - PAD_B + 6);
+                  }
                 } else {
                   const ym = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
                   cx.textAlign = "left";

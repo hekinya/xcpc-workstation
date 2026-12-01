@@ -30,7 +30,7 @@ import {
   resolveSourceDifficulty,
   type OjPlatformMetadata,
 } from "./training/difficulty";
-import { drawableTrend, MIN_TREND_SAMPLES } from "./training/DifficultyTrendCard";
+import { computeTierAxisPadL, drawableTrend, MIN_TREND_SAMPLES, pickYearTicks } from "./training/DifficultyTrendCard";
 import {
   buildRollingHeatmapGrid,
   DEFAULT_SUBMISSIONS_FILTER,
@@ -1186,5 +1186,21 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(app.shows("id:skill-inspector-drawer")).toBe(true);
     expect(app.shows("id:skill-zoom-hud")).toBe(true);
     expect(app.shows("id:skill-zoom-fit")).toBe(true);
+  });
+
+  test("DifficultyTrendCard axis helpers fit Luogu tier labels without truncation and thin dense year ticks", () => {
+    const luoguLabels = ["入门", "普及-", "普及/提高-", "普及+/提高", "提高+/省选-", "省选/NOI-", "NOI/NOI+/CTSC"];
+    const padL = computeTierAxisPadL(luoguLabels);
+    expect(padL).toBeGreaterThanOrEqual(96);
+    expect(padL).toBeLessThanOrEqual(148);
+
+    // Dense 56-year span in a 320px plot must thin to readable intervals instead of colliding.
+    const wide = pickYearTicks(1970, 2026, 320);
+    expect(wide.length).toBeGreaterThanOrEqual(2);
+    expect(wide.length).toBeLessThanOrEqual(8);
+    expect(wide.every((y) => y % 10 === 0)).toBe(true);
+
+    // Short 4-year span in a 320px plot shows every whole year.
+    expect(pickYearTicks(2022, 2026, 320)).toEqual([2023, 2024, 2025, 2026]);
   });
 });

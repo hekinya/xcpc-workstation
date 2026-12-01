@@ -1511,3 +1511,109 @@ priority = 2000
     assert_eq!(cleared.get("c"), SkillManualStatus::Auto);
     assert!(cleared.marked_at("c").is_none());
 }
+
+#[test]
+fn unknown_timestamp_submissions_never_produce_1970_unlocks_or_fake_time_metrics() {
+    let mut db = SyncDb::open_in_memory().unwrap();
+    let ts_2026 = 1_780_000_000; // 2026-05-27
+
+    let mut subs = Vec::new();
+    // 50 untimed Luogu backfill ACs (`submitted_at = 0`), including high-rated ones.
+    for i in 0..50 {
+        subs.push(make_sub(
+            "luogu",
+            &format!("passed-{i}"),
+            &format!("P3{i:03}"),
+            "AC",
+            Some(2600),
+            &["dp", "graphs"],
+            Some("C++"),
+            0,
+            None,
+        ));
+    }
+    // 2 timed Codeforces ACs in 2026.
+    for i in 0..2 {
+        subs.push(make_sub(
+            "codeforces",
+            &format!("cf-{i}"),
+            &format!("1900{}", if i == 0 { "A" } else { "B" }),
+            "AC",
+            Some(1200),
+            &["greedy"],
+            Some("C++"),
+            ts_2026 + i * 86_400,
+            None,
+        ));
+    }
+    db.upsert_submissions("luogu", &subs[..50], "2026-06-01T00:00:00Z")
+        .unwrap();
+    db.upsert_submissions("codeforces", &subs[50..], "2026-06-01T00:00:00Z")
+        .unwrap();
+
+    let opts = ProgressionOptions {
+        now_unix: Some(ts_2026 + 5 * 86_400),
+        ..Default::default()
+    };
+    let prog = compute_progression(&db, None, &opts).unwrap();
+
+    // No achievement may ever display 1970-01-01 as its unlock date.
+    for a in &prog.achievements {
+        assert_ne!(
+            a.unlocked_date.as_deref(),
+            Some("1970-01-01"),
+            "achievement `{}` must not have 1970-01-01 unlock date",
+            a.id
+        );
+        for u in &a.tier_unlocks {
+            assert_ne!(
+                u.unlocked_date, "1970-01-01",
+                "tier unlock on `{}` must not be 1970-01-01",
+                a.id
+            );
+        }
+    }
+
+    // Untimed backfill ACs must still count toward AC volume, with unknown (None) unlock date
+    // when the threshold is crossed by an untimed problem.
+    let ac_vol = prog
+        .achievements
+        .iter()
+        .find(|a| a.id == "ac-volume")
+        .unwrap();
+    assert_eq!(ac_vol.current_value, 52);
+    assert!(ac_vol.unlocked);
+    assert!(ac_vol.unlocked_date.is_none());
+
+    // Untimed backfill ACs must NOT trigger one-shot or clean-AC-streak achievements.
+    let one_shot = prog
+        .achievements
+        .iter()
+        .find(|a| a.id == "one-shot-2000")
+        .unwrap();
+    assert!(
+        !one_shot.unlocked,
+        "untimed backfill ACs must not unlock one-shot-2000"
+    );
+
+    let clean_streak = prog
+        .achievements
+        .iter()
+        .find(|a| a.id == "clean-ac-streak")
+        .unwrap();
+    assert_eq!(
+        clean_streak.current_value, 2,
+        "only timed OJ submissions should count toward clean-ac-streak"
+    );
+
+    // Daily max AC must NOT pile all 50 untimed ACs onto 1970-01-01.
+    let daily_surge = prog
+        .achievements
+        .iter()
+        .find(|a| a.id == "daily-surge")
+        .unwrap();
+    assert_eq!(
+        daily_surge.current_value, 1,
+        "untimed ACs must not inflate max daily AC"
+    );
+}

@@ -525,9 +525,12 @@ pub fn compute_training_dashboard_with_resolver(
             }
         }
         let ac = is_ac_verdict(&sub.verdict);
+        let has_known_time = sub.submitted_at > 0;
         let sub_day = sub.submitted_at.div_euclid(SECS_PER_DAY);
         let (sub_year, sub_month, _) = days_to_ymd(sub_day);
-        years_set.insert(sub_year);
+        if has_known_time {
+            years_set.insert(sub_year);
+        }
         let eff_prio = resolver.resolve_priority(&p_lower, &sub.problem_key, sub.raw_rating);
 
         *platform_sub_counts.entry(p_lower.clone()).or_insert(0) += 1;
@@ -541,29 +544,31 @@ pub fn compute_training_dashboard_with_resolver(
                 .or_default()
                 .insert(k_lower.clone());
             all_ac_set.insert(pk.clone());
-            all_ac_days.insert(sub_day);
+            if has_known_time {
+                all_ac_days.insert(sub_day);
+            }
         }
 
-        if sub_day == today_day {
+        if has_known_time && sub_day == today_day {
             today_submissions += 1;
             if ac {
                 today_ac_set.insert(pk.clone());
             }
         }
-        if sub.submitted_at >= week_cutoff {
+        if has_known_time && sub.submitted_at >= week_cutoff {
             week_submissions += 1;
             if ac {
                 week_ac_set.insert(pk.clone());
             }
         }
-        if sub.submitted_at >= month_cutoff {
+        if has_known_time && sub.submitted_at >= month_cutoff {
             month_submissions += 1;
             if ac {
                 month_ac_set.insert(pk.clone());
             }
         }
 
-        let in_window = window_cutoff.is_none_or(|c| sub.submitted_at >= c);
+        let in_window = window_cutoff.is_none_or(|c| has_known_time && sub.submitted_at >= c);
         if in_window {
             window_submissions += 1;
             if ac {
@@ -590,7 +595,7 @@ pub fn compute_training_dashboard_with_resolver(
             }
         }
 
-        if ac {
+        if ac && has_known_time {
             let period_entry = platform_trend_periods
                 .entry(p_lower.clone())
                 .or_default()
@@ -603,10 +608,11 @@ pub fn compute_training_dashboard_with_resolver(
             }
         }
 
-        let in_heatmap = match query.heatmap_year {
-            Some(y) => sub_year == y,
-            None => sub_day >= rolling_heatmap_start && sub_day <= today_day,
-        };
+        let in_heatmap = has_known_time
+            && match query.heatmap_year {
+                Some(y) => sub_year == y,
+                None => sub_day >= rolling_heatmap_start && sub_day <= today_day,
+            };
         if in_heatmap {
             let cell = heatmap_days.entry(sub_day).or_insert_with(|| DayAgg {
                 ac_keys: HashSet::new(),
@@ -751,26 +757,29 @@ pub fn compute_training_dashboard_with_resolver(
 
             let pk = rec.canonical_key;
             let at = rec.effective_ac_at.unwrap_or(rec.latest_at);
+            let has_known_time = at > 0;
             let ac_day = at.div_euclid(SECS_PER_DAY);
             let (ac_year, ac_month, _) = days_to_ymd(ac_day);
-            years_set.insert(ac_year);
+            if has_known_time {
+                years_set.insert(ac_year);
+                all_ac_days.insert(ac_day);
+            }
             all_ac_set.insert(pk.clone());
-            all_ac_days.insert(ac_day);
 
-            if ac_day == today_day {
+            if has_known_time && ac_day == today_day {
                 today_submissions += 1;
                 today_ac_set.insert(pk.clone());
             }
-            if at >= week_cutoff {
+            if has_known_time && at >= week_cutoff {
                 week_submissions += 1;
                 week_ac_set.insert(pk.clone());
             }
-            if at >= month_cutoff {
+            if has_known_time && at >= month_cutoff {
                 month_submissions += 1;
                 month_ac_set.insert(pk.clone());
             }
 
-            let in_window = window_cutoff.is_none_or(|c| at >= c);
+            let in_window = window_cutoff.is_none_or(|c| has_known_time && at >= c);
             let manual_platform = pk.0.clone();
             let manual_key = rec.display_key.clone();
             let manual_prio = resolver.resolve_priority(&manual_platform, &manual_key, rec.rating);
@@ -799,21 +808,24 @@ pub fn compute_training_dashboard_with_resolver(
                 }
             }
 
-            let period_entry = platform_trend_periods
-                .entry(manual_platform.clone())
-                .or_default()
-                .entry(format!("{ac_year:04}-{ac_month:02}"))
-                .or_default()
-                .entry(pk.1.clone())
-                .or_insert(None);
-            if period_entry.is_none() && rec.rating.is_some() {
-                *period_entry = rec.rating;
+            if has_known_time {
+                let period_entry = platform_trend_periods
+                    .entry(manual_platform.clone())
+                    .or_default()
+                    .entry(format!("{ac_year:04}-{ac_month:02}"))
+                    .or_default()
+                    .entry(pk.1.clone())
+                    .or_insert(None);
+                if period_entry.is_none() && rec.rating.is_some() {
+                    *period_entry = rec.rating;
+                }
             }
 
-            let in_heatmap = match query.heatmap_year {
-                Some(y) => ac_year == y,
-                None => ac_day >= rolling_heatmap_start && ac_day <= today_day,
-            };
+            let in_heatmap = has_known_time
+                && match query.heatmap_year {
+                    Some(y) => ac_year == y,
+                    None => ac_day >= rolling_heatmap_start && ac_day <= today_day,
+                };
             if in_heatmap {
                 let cell = heatmap_days.entry(ac_day).or_insert_with(|| DayAgg {
                     ac_keys: HashSet::new(),

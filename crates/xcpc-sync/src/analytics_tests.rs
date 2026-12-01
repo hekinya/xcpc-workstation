@@ -1466,3 +1466,81 @@ fn query_training_editorials_filters_by_search_tag_and_rating() {
     assert_eq!(by_rating.total, 1);
     assert_eq!(by_rating.items[0].problem_id, "dp-tree");
 }
+
+#[test]
+fn unknown_timestamp_submissions_excluded_from_trend_and_years_but_counted_in_totals() {
+    let mut db = SyncDb::open_in_memory().unwrap();
+    let cfg = SyncConfig::default();
+    let now = ymd_to_unix_secs(2026, 6, 15) + 12 * 3600;
+
+    let mut subs = Vec::new();
+    // 10 Luogu passedProblems backfill records with unknown timestamp (`submitted_at = 0`).
+    for i in 0..10 {
+        subs.push(make_sub(
+            "luogu",
+            &format!("passed-P{i}"),
+            &format!("P100{i}"),
+            &format!("Backfill {i}"),
+            Some(2),
+            &["greedy"],
+            "AC",
+            0,
+        ));
+    }
+    // 6 timed Luogu submissions in 2026-05.
+    for i in 0..6 {
+        subs.push(make_sub(
+            "luogu",
+            &format!("real-P{i}"),
+            &format!("P200{i}"),
+            &format!("Timed {i}"),
+            Some(4),
+            &["dp"],
+            "AC",
+            ymd_to_unix_secs(2026, 5, 1 + i) + 3600,
+        ));
+    }
+    db.upsert_submissions("luogu", &subs, "2026-06-15T12:00:00Z")
+        .unwrap();
+
+    let dash = compute_training_dashboard(
+        &db,
+        &cfg,
+        None,
+        &TrainingDashboardQuery {
+            window: TimeWindow::All,
+            now_unix: Some(now),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    // All 16 distinct ACs are counted in total_ac and all-time window_ac.
+    assert_eq!(dash.kpi.total_ac, 16);
+    assert_eq!(dash.kpi.window_ac, 16);
+
+    // Year 1970 must NOT appear in available_years.
+    assert!(
+        !dash.available_years.contains(&1970),
+        "available_years should not contain 1970: {:?}",
+        dash.available_years
+    );
+    assert!(dash.available_years.contains(&2026));
+
+    // Luogu trend must NOT contain any 1970-* periods.
+    let luogu = dash
+        .platform_difficulty
+        .iter()
+        .find(|p| p.platform == "luogu")
+        .expect("luogu platform_difficulty");
+    assert!(
+        !luogu.trend.is_empty(),
+        "timed Luogu submissions should still build a trend"
+    );
+    assert!(
+        luogu.trend.iter().all(|pt| !pt.period.starts_with("1970")),
+        "Luogu trend must exclude unknown-timestamp 1970 points: {:?}",
+        luogu.trend
+    );
+    assert!(luogu.trend.iter().all(|pt| pt.period.starts_with("2026-")));
+}

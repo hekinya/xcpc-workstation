@@ -28,11 +28,53 @@ import { colorTransition, CONTROL, FONT_SIZE, LINE_HEIGHT, RADIUS, SPACE, TYPE }
 
 const CHART_H = 160;
 const PAD_L = 44;
+const MAX_TIER_PAD_L = 148;
 const PAD_R = 8;
 const PAD_T = 8;
 const PAD_B = 20;
+const MIN_YEAR_TICK_GAP = 42;
 /** Points whose 6-month window has fewer rated problems than this are not drawn. */
 export const MIN_TREND_SAMPLES = 5;
+
+/** Estimates rendered width of a short axis label without needing Canvas `measureText`. */
+function estimateAxisLabelWidth(label: string, fontSize: number): number {
+  let w = 0;
+  for (const ch of label) {
+    w += ch.charCodeAt(0) > 0x7f ? fontSize : fontSize * 0.65;
+  }
+  return w;
+}
+
+/** Computes left padding wide enough to fit tier labels without truncation. */
+export function computeTierAxisPadL(labels: readonly string[], fontSize = FONT_SIZE.micro - 0.5): number {
+  let maxW = 0;
+  for (const label of labels) {
+    maxW = Math.max(maxW, estimateAxisLabelWidth(label, fontSize));
+  }
+  return Math.max(PAD_L, Math.min(MAX_TIER_PAD_L, Math.ceil(maxW) + 12));
+}
+
+/**
+ * Picks whole-year ticks inside `(startYear, endYear]` with a clean step (`1, 2, 5, 10, …`)
+ * so adjacent labels are always at least `minGap` px apart and never collide.
+ */
+export function pickYearTicks(startYear: number, endYear: number, plotWidth: number, minGap = MIN_YEAR_TICK_GAP): number[] {
+  if (endYear <= startYear || plotWidth <= 0) return [];
+  const span = endYear - startYear;
+  const maxLabels = Math.max(1, Math.floor(plotWidth / minGap));
+  const steps = [1, 2, 5, 10, 20, 50];
+  let step = steps[steps.length - 1];
+  for (const s of steps) {
+    if (Math.ceil(span / s) <= maxLabels) {
+      step = s;
+      break;
+    }
+  }
+  const first = step === 1 ? startYear + 1 : Math.ceil((startYear + 1) / step) * step;
+  const out: number[] = [];
+  for (let y = first; y <= endYear; y += step) out.push(y);
+  return out;
+}
 
 /** `YYYY-MM` -> local ms timestamp of the month start. */
 function monthStartMs(period: string): number | null {
@@ -172,9 +214,14 @@ export function DifficultyTrendCard(props: {
     return { min: pts[0].ms, max: Math.max(pts[pts.length - 1].ms, pts[0].ms + 1) };
   });
 
+  const padL = computed(() =>
+    isTiers() ? computeTierAxisPadL(tiers().map((x) => localizedTierLabel(x, isEn()))) : PAD_L,
+  );
+
   const xOf = (ms: number, width: number) => {
     const { min, max } = xRange();
-    return PAD_L + ((ms - min) / Math.max(1, max - min)) * Math.max(1, width - PAD_L - PAD_R);
+    const left = padL();
+    return left + ((ms - min) / Math.max(1, max - min)) * Math.max(1, width - left - PAD_R);
   };
   const yOf = (v: number) => {
     const { min, max } = yRange();
@@ -311,6 +358,7 @@ export function DifficultyTrendCard(props: {
                 cx.textAlign = "right";
 
                 // Y axis: rating ticks, or the platform's tier labels.
+                const left = padL();
                 const { min, max } = yRange();
                 const yTicks = isTiers()
                   ? tiers().map((x) => x.value).filter((v) => v >= min && v <= max)
@@ -320,12 +368,12 @@ export function DifficultyTrendCard(props: {
                 for (const v of yTicks) {
                   const y = yOf(v);
                   cx.beginPath();
-                  cx.moveTo(PAD_L, y);
+                  cx.moveTo(left, y);
                   cx.lineTo(w - PAD_R, y);
                   cx.stroke();
                   cx.fillStyle = muted;
                   const label = isTiers() ? tierLabelOf(v) : String(v);
-                  cx.fillText(label.length > 5 ? `${label.slice(0, 4)}…` : label, PAD_L - 6, y);
+                  cx.fillText(label, left - 6, y);
                 }
 
                 // Runs of consecutive months form one band + line; gaps break them.
@@ -382,20 +430,24 @@ export function DifficultyTrendCard(props: {
                   cx.fill();
                 }
 
-                // X axis: whole years when the span allows, else first / last month.
+                // X axis: whole years with automatic thinning when the span is wide, else first / last month.
                 cx.fillStyle = muted;
                 cx.textBaseline = "top";
                 const { min: x0, max: x1 } = xRange();
                 const y0 = new Date(x0).getFullYear();
                 const y1 = new Date(x1).getFullYear();
-                const yearTicks: number[] = [];
-                for (let y = y0 + 1; y <= y1; y++) yearTicks.push(new Date(y, 0, 1).getTime());
+                const plotW = Math.max(1, w - left - PAD_R);
+                const yearTicks = pickYearTicks(y0, y1, plotW);
                 if (yearTicks.length >= 1) {
                   cx.textAlign = "center";
-                  for (const ms of yearTicks) cx.fillText(String(new Date(ms).getFullYear()), xOf(ms, w), CHART_H - PAD_B + 6);
+                  for (const yr of yearTicks) {
+                    const x = xOf(new Date(yr, 0, 1).getTime(), w);
+                    if (x < left + 14 || x > w - PAD_R - 14) continue;
+                    cx.fillText(String(yr), x, CHART_H - PAD_B + 6);
+                  }
                 } else {
                   cx.textAlign = "left";
-                  cx.fillText(pts[0].period, PAD_L, CHART_H - PAD_B + 6);
+                  cx.fillText(pts[0].period, left, CHART_H - PAD_B + 6);
                   cx.textAlign = "right";
                   cx.fillText(pts[pts.length - 1].period, w - PAD_R, CHART_H - PAD_B + 6);
                 }
