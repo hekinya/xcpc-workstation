@@ -2,6 +2,19 @@
 
 所有值得注意的变更都会记录在本文件中。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.8.0-rc.0] - 2026-12-01
+
+Phase 8 首个候选发布版（RC）：新增 **9 套内置浅/深双模式配色预设（Phase 8G）**，采用极克制的微色温外壳、纯中性灰 PDF 预览舞台与低饱和莫兰迪强调色，实现全站品牌色 OKLCH 动态联动与 `theme.toml` 单一配置源保注释原子持久化。
+
+### 新增功能
+
+- **内置配色预设与全站品牌色联动（`xcpc-app`、`apps/desktop`）**：
+  - **9 套浅/深双模式莫兰迪配色预设**：内置 `default`（默认）、`sage-green`（鼠尾草绿）、`baby-blue`（晴空蓝）、`lavender-mist`（薰衣草雾）、`mint-breeze`（薄荷微风）、`rose-blush`（玫瑰绯红）、`sage-meadow`（草甸浅绿）、`indigo-dusk`（靛蓝暮色）、`amber-glow`（琥珀暖光）。主工作面板与 PDF 预览舞台保持绝对干净（纯白/纯中性灰），外壳与边框仅带极微弱冷暖倾向，选中态为极淡薄雾微染，全部 18 组浅/深色表固化自动化 WCAG AA 对比度护栏。
+  - **`theme.toml` 单一配置源与保注释原子写入**：`xcpc-app` 新增顶层 `preset` 解析、白名单校验与 `set_theme_preset` 保注释原子落盘，无损保留 `[editor]`、`[radius]`、`[colors.*]` 手动微调层与原有注释；桌面端「设置 → 外观」新增 3×3 紧凑色块胶囊网格（双色预览环 + 即时切换 + 自定义覆盖提示），并保留「自定义配色…」高级入口。
+  - **全站品牌色 OKLCH 动态派生**：训练热力图 5 阶色板、技能树蓝图强调色、成就满阶 IV 徽记色相与插件 WebView 宿主 `--xcpc-*` CSS 变量均随当前生效主题自动联动。
+- **文档同步**：
+  - 同步更新 `docs/design-system.md` 与中英双语文档站（`publishing/templates.md`、`reference/workspace-files.md`）中的 `theme.toml` `preset` 配置说明。
+
 ## [0.8.0-beta.4] - 2026-12-01
 
 Phase 8 第四个测试版：完成**全站 UI/UX 精致度收敛（Phase 8E-Craft）**与**训练总览重构（Phase 8F-Refine）**，统一全站侧栏、OKLCH 色彩校准与难度分档口径，并全面同步中英双语文档站、README 与最新界面截图。
