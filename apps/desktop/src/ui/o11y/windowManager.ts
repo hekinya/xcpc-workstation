@@ -1,5 +1,6 @@
 // Multi-window lifecycle manager for the independent `XCPC 诊断` window (NSH 0.7).
 
+import { cleanup, platform } from "nsh";
 import { Application, currentWindow, isAvailable as desktopAvailable, Window, type WindowRef } from "nsh/desktop";
 import { t } from "../i18n";
 import { flushAllBeforeQuit, preview } from "../store";
@@ -89,29 +90,99 @@ export function toggleDiagnosticsWindow(): void {
   }
 }
 
+export interface MainWindowLifecycleHost {
+  set(attributes: { closeOnPress?: boolean }): void;
+  show(): void;
+  hide(): void;
+  focus(): void;
+  on(event: "close", listener: () => void): () => void;
+  on(event: "closePress", listener: () => void): () => void;
+}
+
+export interface ApplicationLifecycleHost {
+  quit(): void;
+  cancelQuitRequest(): void;
+  on(event: "reopen", listener: () => void): () => void;
+  on(event: "quitRequest", listener: () => void): () => void;
+}
+
 /**
- * Binds the main window's close lifecycle so closing the main window also closes
- * the diagnostics window and lets the app exit cleanly per `QuitMode`.
+ * Wires main-window close, macOS hide-to-Dock/reopen, and cancellable quitRequest handlers.
+ * On macOS (`QuitMode::Platform`), closing the implicit main window destroys it while leaving
+ * the app running in the Dock with no way to reopen; intercepting `closePress` to hide the
+ * window and restoring it on `Application.on("reopen")` preserves native macOS Dock behavior.
+ */
+export function bindMainWindowLifecycle(
+  mainWin: MainWindowLifecycleHost,
+  app: ApplicationLifecycleHost,
+  isMacOs: boolean,
+  hooks: {
+    flushBeforeQuit: () => boolean;
+    closeDiagnostics: () => void;
+  },
+): () => void {
+  const unsubs: Array<() => void> = [];
+
+  if (isMacOs) {
+    mainWin.set({ closeOnPress: false });
+    unsubs.push(
+      mainWin.on("closePress", () => {
+        hooks.flushBeforeQuit();
+        mainWin.hide();
+      }),
+    );
+  }
+
+  unsubs.push(
+    mainWin.on("close", () => {
+      hooks.flushBeforeQuit();
+      hooks.closeDiagnostics();
+    }),
+  );
+
+  unsubs.push(
+    app.on("reopen", () => {
+      mainWin.show();
+      mainWin.focus();
+    }),
+  );
+
+  // NSH 0.7 cancellable quitRequest: atomically flush pending studio/snippet/prefs edits
+  // before approving quit; if an unresolved save conflict exists, cancel quit and bring the
+  // main window back so the user can see and resolve it.
+  unsubs.push(
+    app.on("quitRequest", () => {
+      if (hooks.flushBeforeQuit()) {
+        hooks.closeDiagnostics();
+        app.quit();
+      } else {
+        app.cancelQuitRequest();
+        mainWin.show();
+        mainWin.focus();
+      }
+    }),
+  );
+
+  return () => {
+    for (const unsub of unsubs) {
+      unsub();
+    }
+  };
+}
+
+/**
+ * Binds the main window's close/reopen lifecycle and cancellable quitRequest handling.
  * Also auto-opens the diagnostics window when launched with `XCPC_O11Y=1`.
  */
 export function bindDiagnosticsLifecycle(): void {
   if (desktopAvailable) {
     try {
       const mainWin = currentWindow();
-      mainWin.on("close", () => {
-        flushAllBeforeQuit();
-        closeDiagnosticsWindow();
+      const dispose = bindMainWindowLifecycle(mainWin, Application, platform.os === "macos", {
+        flushBeforeQuit: flushAllBeforeQuit,
+        closeDiagnostics: closeDiagnosticsWindow,
       });
-      // NSH 0.7 cancellable quitRequest: atomically flush pending studio/snippet/prefs edits
-      // before approving quit; if an unresolved save conflict exists, cancel quit so no work is lost.
-      Application.on("quitRequest", () => {
-        if (flushAllBeforeQuit()) {
-          closeDiagnosticsWindow();
-          Application.quit();
-        } else {
-          Application.cancelQuitRequest();
-        }
-      });
+      cleanup(dispose);
     } catch {
       // Headless / test environment without desktop window host.
     }

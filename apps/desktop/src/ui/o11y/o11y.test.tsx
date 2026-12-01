@@ -1,9 +1,12 @@
 import { describe, expect, test } from "nsh/test";
 import { DiagnosticsWindowContent } from "./DiagnosticsWindow";
 import {
+  bindMainWindowLifecycle,
   closeDiagnosticsWindow,
   openDiagnosticsWindow,
   toggleDiagnosticsWindow,
+  type ApplicationLifecycleHost,
+  type MainWindowLifecycleHost,
 } from "./windowManager";
 import {
   capturedTraces,
@@ -221,5 +224,147 @@ describe("Phase 6B o11y telemetry and diagnostics window", () => {
     expect(pendingTraces().length).toBe(0);
     expect(capturedTraces().length).toBe(2);
     expect(capturedTraces()[0]?.id).toBe("nav-queued");
+  });
+
+  test("bindMainWindowLifecycle hides on closePress and restores on Dock reopen on macOS", () => {
+    const events: string[] = [];
+    const winListeners = new Map<string, Set<() => void>>();
+    const appListeners = new Map<string, Set<() => void>>();
+    let allowQuit = true;
+
+    const mainWin: MainWindowLifecycleHost = {
+      set(attrs) {
+        events.push(`win.set:${JSON.stringify(attrs)}`);
+      },
+      show() {
+        events.push("win.show");
+      },
+      hide() {
+        events.push("win.hide");
+      },
+      focus() {
+        events.push("win.focus");
+      },
+      on(event, listener) {
+        const set = winListeners.get(event) ?? new Set();
+        set.add(listener);
+        winListeners.set(event, set);
+        return () => set.delete(listener);
+      },
+    };
+
+    const app: ApplicationLifecycleHost = {
+      quit() {
+        events.push("app.quit");
+      },
+      cancelQuitRequest() {
+        events.push("app.cancelQuitRequest");
+      },
+      on(event, listener) {
+        const set = appListeners.get(event) ?? new Set();
+        set.add(listener);
+        appListeners.set(event, set);
+        return () => set.delete(listener);
+      },
+    };
+
+    const dispose = bindMainWindowLifecycle(mainWin, app, true, {
+      flushBeforeQuit: () => {
+        events.push("flush");
+        return allowQuit;
+      },
+      closeDiagnostics: () => {
+        events.push("closeDiagnostics");
+      },
+    });
+
+    expect(events).toEqual(['win.set:{"closeOnPress":false}']);
+    events.length = 0;
+
+    // Clicking red close button on macOS flushes and hides instead of destroying the window.
+    for (const fn of winListeners.get("closePress") ?? []) fn();
+    expect(events).toEqual(["flush", "win.hide"]);
+    events.length = 0;
+
+    // Clicking Dock icon triggers reopen -> show + focus.
+    for (const fn of appListeners.get("reopen") ?? []) fn();
+    expect(events).toEqual(["win.show", "win.focus"]);
+    events.length = 0;
+
+    // Cmd+Q with unresolved conflict cancels quit and brings window back to front.
+    allowQuit = false;
+    for (const fn of appListeners.get("quitRequest") ?? []) fn();
+    expect(events).toEqual(["flush", "app.cancelQuitRequest", "win.show", "win.focus"]);
+    events.length = 0;
+
+    // Cmd+Q when clean closes diagnostics and quits.
+    allowQuit = true;
+    for (const fn of appListeners.get("quitRequest") ?? []) fn();
+    expect(events).toEqual(["flush", "closeDiagnostics", "app.quit"]);
+
+    dispose();
+    expect(winListeners.get("closePress")?.size ?? 0).toBe(0);
+    expect(appListeners.get("reopen")?.size ?? 0).toBe(0);
+    expect(appListeners.get("quitRequest")?.size ?? 0).toBe(0);
+  });
+
+  test("bindMainWindowLifecycle preserves normal close behavior on non-macOS", () => {
+    const events: string[] = [];
+    const winListeners = new Map<string, Set<() => void>>();
+    const appListeners = new Map<string, Set<() => void>>();
+
+    const mainWin: MainWindowLifecycleHost = {
+      set(attrs) {
+        events.push(`win.set:${JSON.stringify(attrs)}`);
+      },
+      show() {
+        events.push("win.show");
+      },
+      hide() {
+        events.push("win.hide");
+      },
+      focus() {
+        events.push("win.focus");
+      },
+      on(event, listener) {
+        const set = winListeners.get(event) ?? new Set();
+        set.add(listener);
+        winListeners.set(event, set);
+        return () => set.delete(listener);
+      },
+    };
+
+    const app: ApplicationLifecycleHost = {
+      quit() {
+        events.push("app.quit");
+      },
+      cancelQuitRequest() {
+        events.push("app.cancelQuitRequest");
+      },
+      on(event, listener) {
+        const set = appListeners.get(event) ?? new Set();
+        set.add(listener);
+        appListeners.set(event, set);
+        return () => set.delete(listener);
+      },
+    };
+
+    const dispose = bindMainWindowLifecycle(mainWin, app, false, {
+      flushBeforeQuit: () => {
+        events.push("flush");
+        return true;
+      },
+      closeDiagnostics: () => {
+        events.push("closeDiagnostics");
+      },
+    });
+
+    expect(events).toEqual([]);
+    expect(winListeners.get("closePress")?.size ?? 0).toBe(0);
+
+    for (const fn of winListeners.get("close") ?? []) fn();
+    expect(events).toEqual(["flush", "closeDiagnostics"]);
+
+    dispose();
   });
 });
