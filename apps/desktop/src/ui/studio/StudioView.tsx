@@ -84,6 +84,27 @@ type StudioMode = "statement" | "authoring";
 type Tab = "statement" | "samples" | "editorial";
 const lastStudioModeByProblem = new Map<string, "statement" | "authoring">();
 const SAVE_AFTER = 500;
+const AUTHORING_TREE_WIDTH = 228;
+const INSPECTOR_MIN_CONTENT_WIDTH = 420;
+const OUTLINE_FALLBACK_WIDTH = 220;
+
+/**
+ * Whether full-width Studio panes (Authoring console or Statement with preview hidden)
+ * should shrink to leave room for the right Inspector instead of letting it overlay.
+ * Falls back to overlay when the remaining content width would drop below 420px.
+ */
+export function shouldReserveInspectorInset(opts: {
+  inspectorOpen: boolean;
+  previewHidden: boolean;
+  isAuthoring: boolean;
+  containerWidth: number;
+}): boolean {
+  if (!opts.inspectorOpen || !opts.previewHidden) return false;
+  if (opts.containerWidth <= 0) return true;
+  const minContainer =
+    INSPECTOR_WIDTH + INSPECTOR_MIN_CONTENT_WIDTH + (opts.isAuthoring ? AUTHORING_TREE_WIDTH : 0);
+  return opts.containerWidth >= minContainer;
+}
 const TAB_DEFS: readonly { value: Tab; labelKey: MessageKey; keys: string }[] = [
   { value: "statement", labelKey: "studio.tab.statement", keys: "alt+1" },
   { value: "samples", labelKey: "studio.tab.samples", keys: "alt+2" },
@@ -149,6 +170,58 @@ export function StudioView(props: { active: boolean }) {
   const previewCollapsed = signal(false);
   const focusMode = signal(false);
   const previewHidden = computed(() => focusMode() || previewCollapsed() || isFullConsole());
+
+  // Single-commit right inset for full-width panes (Authoring + Statement with preview hidden):
+  // reserve INSPECTOR_WIDTH immediately on open (zero mid-slide reflow, matching Sidebar §8.1),
+  // reclaim after the Inspector slide-out finishes, and fall back to overlay on narrow windows.
+  const studioBodyWidth = signal(0);
+  const effectiveBodyWidth = computed(() => {
+    const measured = studioBodyWidth();
+    if (measured > 0) return measured;
+    const winW = windowSize().width;
+    if (winW <= 0) return 0;
+    const hasOutline = target()?.target === "contest" && !focusMode() && !isAuthoring();
+    return Math.max(0, winW - (hasOutline ? OUTLINE_FALLBACK_WIDTH : 0));
+  });
+  const wantsContentInset = computed(() =>
+    shouldReserveInspectorInset({
+      inspectorOpen: inspectorOpen(),
+      previewHidden: previewHidden(),
+      isAuthoring: isAuthoring(),
+      containerWidth: effectiveBodyWidth(),
+    }),
+  );
+  const inspectorInsetActive = signal(untracked(wantsContentInset));
+  let inspectorInsetTimer: ReturnType<typeof setTimeout> | undefined;
+  effect(() => {
+    const want = wantsContentInset();
+    const open = inspectorOpen();
+    if (inspectorInsetTimer !== undefined) {
+      clearTimeout(inspectorInsetTimer);
+      inspectorInsetTimer = undefined;
+    }
+    if (want) {
+      inspectorInsetActive.set(true);
+    } else if (!open) {
+      const dur = panelExitMs();
+      if (dur === 0) {
+        inspectorInsetActive.set(false);
+      } else {
+        inspectorInsetTimer = setTimeout(() => {
+          inspectorInsetTimer = undefined;
+          inspectorInsetActive.set(false);
+        }, dur);
+      }
+    } else {
+      // Narrow-window fallback or mode switch while Inspector stays open: release immediately.
+      inspectorInsetActive.set(false);
+    }
+  });
+  cleanup(() => {
+    if (inspectorInsetTimer !== undefined) clearTimeout(inspectorInsetTimer);
+  });
+  const authoringInset = computed(() => (isAuthoring() && inspectorInsetActive() ? INSPECTOR_WIDTH : 0));
+  const statementFullInset = computed(() => (!isAuthoring() && previewHidden() && inspectorInsetActive() ? INSPECTOR_WIDTH : 0));
 
   // Lift the global bottom-right toast above the preview canvas's zoom pill when preview is shown.
   effect(() => {
@@ -1470,7 +1543,15 @@ export function StudioView(props: { active: boolean }) {
             />
           </View>
         </If>
-        <View style={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
+        <View
+          style={{ flex: 1, minWidth: 0, overflow: "hidden" }}
+          onLayout={(e) => {
+            const w = e.bounds.size.width;
+            if (w > 0 && Math.abs(w - untracked(studioBodyWidth)) > 0.5) {
+              studioBodyWidth.set(w);
+            }
+          }}
+        >
           <ResizablePanelGroup
             onResize={(e) => {
               if (previewHidden() || e.sizes.length !== 2) return;
@@ -1481,7 +1562,11 @@ export function StudioView(props: { active: boolean }) {
             handleThumbClass="h-6 w-[3px] rounded-full bg-muted-foreground/40 opacity-0 group-hover:opacity-100 group-active:opacity-100 transition-opacity"
           >
             <ResizablePanel size={initialRatio * 1000} minSize={320}>
-              <View style={{ flex: 1 }} class="bg-card">
+              <View
+                testID="studio-left-pane"
+                style={{ flex: 1, paddingRight: statementFullInset() }}
+                class="bg-card"
+              >
                 {/* Single merged 38pt bar (Statement mode only): 3 crisp tabs on the left, 4 compact insert icons on the right */}
                 <If when={!isFullConsole()}>
                   <View
@@ -1740,6 +1825,7 @@ export function StudioView(props: { active: boolean }) {
                       contestId={target()?.target === "contest" ? target()!.id : undefined}
                       readOnly={info().readOnly || frozen() || archived()}
                       inspectionResult={packageInspection()}
+                      inspectorInset={authoringInset()}
                       controller={(c) => buildConsole.set(c)}
                       onInitPackage={initPackageScaffold}
                       onCollapseInspector={() => {
@@ -1773,7 +1859,7 @@ export function StudioView(props: { active: boolean }) {
                     style={{
                       position: "absolute",
                       left: 12,
-                      right: 12,
+                      right: 12 + (isAuthoring() ? authoringInset() : statementFullInset()),
                       bottom: 12,
                       padding: SPACE[12],
                       borderRadius: RADIUS.md,

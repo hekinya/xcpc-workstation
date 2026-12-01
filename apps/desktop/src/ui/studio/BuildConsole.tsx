@@ -265,6 +265,8 @@ export function BuildConsole(props: {
   contestId?: string;
   readOnly: boolean;
   inspectionResult: PackageInspectionResultJs | undefined;
+  /** Right inset reserved when Studio's Inspector drawer is open (0 when closed or narrow overlay). */
+  inspectorInset?: number;
   onInitPackage?: () => void;
   /** `afterBuild`: a check just finished; nothing but the package and its status changed. */
   onRefreshPackage: (opts?: { afterBuild?: boolean }) => void;
@@ -1360,29 +1362,34 @@ export function BuildConsole(props: {
       <If
         when={hasPackage()}
         else={
-          <EmptyState
-            icon="database"
-            title={t("build.empty.title")}
-            hint={t("build.empty.desc")}
-            action={
-              !props.readOnly && props.onInitPackage ? (
-                <Btn
-                  testID="authoring-init-package-btn"
-                  label={t("build.empty.action")}
-                  icon="plus"
-                  variant="primary"
-                  size="md"
-                  onPress={props.onInitPackage}
-                />
-              ) : undefined
-            }
-          />
+          <View style={{ flex: 1, minHeight: 0, paddingRight: props.inspectorInset ?? 0 }}>
+            <EmptyState
+              icon="database"
+              title={t("build.empty.title")}
+              hint={t("build.empty.desc")}
+              action={
+                !props.readOnly && props.onInitPackage ? (
+                  <Btn
+                    testID="authoring-init-package-btn"
+                    label={t("build.empty.action")}
+                    icon="plus"
+                    variant="primary"
+                    size="md"
+                    onPress={props.onInitPackage}
+                  />
+                ) : undefined
+              }
+            />
+          </View>
         }
       >
         <AuthoringToolbar ctrl={toolbarCtrl} readOnly={props.readOnly} />
 
         {/* ── Main Split: Left Object Tree (~228pt) + Right Content Area ── */}
-        <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
+        <View
+          testID="build-console-body"
+          style={{ flex: 1, minHeight: 0, flexDirection: "row", paddingRight: props.inspectorInset ?? 0 }}
+        >
           {/* Decluttered Left Object Tree */}
           <Scroll
             testID="authoring-object-tree"

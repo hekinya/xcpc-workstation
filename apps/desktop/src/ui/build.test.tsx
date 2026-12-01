@@ -50,6 +50,7 @@ import {
   verdictBadgeStyle,
   type MatrixCellData,
 } from "./studio/buildLogic";
+import { shouldReserveInspectorInset } from "./studio/StudioView";
 
 describe("Build tab visibility & package completeness", () => {
   test("shows Build tab only for single problems with a package", () => {
@@ -816,5 +817,24 @@ describe("Phase 3C interactive, multi-run, and OI subtask helpers", () => {
         diagnostics: [],
       }),
     ).toBe("solutions/std.cpp");
+  });
+});
+
+describe("Studio Inspector right-inset reservation", () => {
+  test("reserves inset in Authoring and preview-hidden Statement modes, falls back to overlay on narrow windows", () => {
+    // Closed inspector or split-preview Statement mode never squeezes the left pane.
+    expect(shouldReserveInspectorInset({ inspectorOpen: false, previewHidden: true, isAuthoring: true, containerWidth: 1400 })).toBe(false);
+    expect(shouldReserveInspectorInset({ inspectorOpen: true, previewHidden: false, isAuthoring: false, containerWidth: 1400 })).toBe(false);
+
+    // Authoring mode: requires 332 (inspector) + 228 (tree) + 420 (detail) = 980px.
+    expect(shouldReserveInspectorInset({ inspectorOpen: true, previewHidden: true, isAuthoring: true, containerWidth: 980 })).toBe(true);
+    expect(shouldReserveInspectorInset({ inspectorOpen: true, previewHidden: true, isAuthoring: true, containerWidth: 979 })).toBe(false);
+
+    // Statement mode with preview hidden: requires 332 (inspector) + 420 (editor) = 752px.
+    expect(shouldReserveInspectorInset({ inspectorOpen: true, previewHidden: true, isAuthoring: false, containerWidth: 752 })).toBe(true);
+    expect(shouldReserveInspectorInset({ inspectorOpen: true, previewHidden: true, isAuthoring: false, containerWidth: 751 })).toBe(false);
+
+    // Unmeasured initial layout (0) defaults to reserving inset so there is no initial flash.
+    expect(shouldReserveInspectorInset({ inspectorOpen: true, previewHidden: true, isAuthoring: true, containerWidth: 0 })).toBe(true);
   });
 });
