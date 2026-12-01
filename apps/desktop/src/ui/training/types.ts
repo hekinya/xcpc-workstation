@@ -1,5 +1,6 @@
-// Pure TypeScript types & helpers for the Phase 4B Training space.
-// Free of `nsh` runtime imports so unit tests can exercise all data transforms headlessly.
+// Types & helpers for the Phase 4B Training space.
+import { hexToOklch, oklchToHex } from "../oklch";
+import { activeThemePalette } from "../theme";
 
 
 export type TimeWindow = "30d" | "90d" | "year" | "all";
@@ -604,9 +605,41 @@ export function buildRollingHeatmapGrid(
   return { weeks, days, monthStarts };
 }
 
-// Brand Deep Petrol / Teal-Blue (H:195°) 5-step heatmap scale (§3.4); green is reserved for AC / pass.
+// Fallback 5-step teal-blue scale (§3.4); dynamically derived in OKLCH from `activeThemePalette()` below.
 const COUNT_PALETTE_LIGHT = ["#EFEFF1", "#CBE5EE", "#7DC0D6", "#2B92B3", "#0B6989"];
 const COUNT_PALETTE_DARK = ["#1B1B1F", "#113B4A", "#13617C", "#1689B0", "#45C4E8"];
+
+function buildHeatmapPalette(dark: boolean): readonly string[] {
+  const pal = activeThemePalette();
+  if (dark) {
+    const empty = pal.dark.muted ?? COUNT_PALETTE_DARK[0];
+    const anchor = pal.dark.ring ?? "#249AC2";
+    const base = hexToOklch(anchor);
+    if (!base) return COUNT_PALETTE_DARK;
+    const lowL = 0.33;
+    const topL = Math.max(0.74, base.l);
+    return [
+      empty,
+      oklchToHex({ l: lowL, c: base.c * 0.45, h: base.h }),
+      oklchToHex({ l: lowL + (topL - lowL) * 0.33, c: base.c * 0.72, h: base.h }),
+      oklchToHex({ l: lowL + (topL - lowL) * 0.66, c: base.c * 0.92, h: base.h }),
+      oklchToHex({ l: topL, c: base.c, h: base.h }),
+    ];
+  }
+  const empty = pal.light.muted ?? COUNT_PALETTE_LIGHT[0];
+  const anchor = pal.light.primary ?? "#0B6989";
+  const base = hexToOklch(anchor);
+  if (!base) return COUNT_PALETTE_LIGHT;
+  const hiL = 0.9;
+  const loL = base.l;
+  return [
+    empty,
+    oklchToHex({ l: hiL, c: base.c * 0.35, h: base.h }),
+    oklchToHex({ l: loL + (hiL - loL) * 0.67, c: base.c * 0.7, h: base.h }),
+    oklchToHex({ l: loL + (hiL - loL) * 0.33, c: base.c * 0.92, h: base.h }),
+    anchor.toUpperCase(),
+  ];
+}
 
 /** Nearest-rank percentile of an ascending list. */
 function percentileOf(sorted: readonly number[], p: number): number {
@@ -630,9 +663,9 @@ export function heatmapLevel(acCount: number, thresholds: readonly [number, numb
   return 1 + thresholds.filter((t) => acCount > t).length;
 }
 
-/** The fill color for a heatmap level (0–4). */
+/** The fill color for a heatmap level (0–4), dynamically derived from the active theme preset. */
 export function heatmapLevelColor(level: number, dark: boolean): string {
-  const palette = dark ? COUNT_PALETTE_DARK : COUNT_PALETTE_LIGHT;
+  const palette = buildHeatmapPalette(dark);
   return palette[Math.max(0, Math.min(4, level))];
 }
 

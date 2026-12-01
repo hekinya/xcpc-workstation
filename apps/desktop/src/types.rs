@@ -2105,6 +2105,7 @@ pub struct ThemeColorEntryJs {
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ThemeOverridesJs {
+    pub preset: Option<String>,
     pub light_colors: Vec<ThemeColorEntryJs>,
     pub dark_colors: Vec<ThemeColorEntryJs>,
     pub radius: Option<f64>,
@@ -5088,6 +5089,7 @@ impl From<ThemeColorEntryJs> for xcpc_app::ThemeColorEntryJs {
 impl From<xcpc_app::ThemeOverridesJs> for ThemeOverridesJs {
     fn from(v: xcpc_app::ThemeOverridesJs) -> Self {
         Self {
+            preset: v.preset,
             light_colors: v.light_colors.into_iter().map(Into::into).collect(),
             dark_colors: v.dark_colors.into_iter().map(Into::into).collect(),
             radius: v.radius,
@@ -5102,6 +5104,7 @@ impl From<xcpc_app::ThemeOverridesJs> for ThemeOverridesJs {
 impl From<ThemeOverridesJs> for xcpc_app::ThemeOverridesJs {
     fn from(v: ThemeOverridesJs) -> Self {
         Self {
+            preset: v.preset,
             light_colors: v.light_colors.into_iter().map(Into::into).collect(),
             dark_colors: v.dark_colors.into_iter().map(Into::into).collect(),
             radius: v.radius,

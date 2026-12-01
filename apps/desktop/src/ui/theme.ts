@@ -1,5 +1,5 @@
 import { batch, colorScheme, computed, lifecycle, setColorScheme, setTheme, signal, token } from "nsh";
-import { oklchToHex, readableGraphicColor, withAlpha } from "./oklch";
+import { hexToOklch, oklchToHex, readableGraphicColor, withAlpha } from "./oklch";
 export { token };
 
 // The design tokens of docs/design-system.md §3 on shadcn's names, which the classes
@@ -100,6 +100,357 @@ export function setWindowActiveForTest(active: boolean | undefined): void {
   windowActiveOverride.set(active);
 }
 
+export type ThemePresetId =
+  | "default"
+  | "sage-green"
+  | "baby-blue"
+  | "lavender-mist"
+  | "mint-breeze"
+  | "rose-blush"
+  | "sage-meadow"
+  | "indigo-dusk"
+  | "amber-glow";
+
+export type ThemePresetNameKey =
+  | "settings.appearance.preset.default"
+  | "settings.appearance.preset.sageGreen"
+  | "settings.appearance.preset.babyBlue"
+  | "settings.appearance.preset.lavenderMist"
+  | "settings.appearance.preset.mintBreeze"
+  | "settings.appearance.preset.roseBlush"
+  | "settings.appearance.preset.sageMeadow"
+  | "settings.appearance.preset.indigoDusk"
+  | "settings.appearance.preset.amberGlow";
+
+export interface ThemePresetMeta {
+  id: ThemePresetId;
+  nameKey: ThemePresetNameKey;
+  swatchBg: string;
+  swatchAccent: string;
+  light: Record<string, string>;
+  dark: Record<string, string>;
+}
+
+/** Built-in soft-tint + accent color presets (docs/specs/theme-presets.md §3). */
+export const THEME_PRESETS: readonly ThemePresetMeta[] = [
+  {
+    id: "default",
+    nameKey: "settings.appearance.preset.default",
+    swatchBg: "#E4E4E7",
+    swatchAccent: "#0B6989",
+    light: {
+      background: "#FAFAFA",
+      muted: "#F4F4F5",
+      secondary: "#F4F4F5",
+      accent: "#EBEBED",
+      border: "#E4E4E7",
+      input: "#D4D4D8",
+      sidebar: "#E4E4E7",
+      primary: "#0B6989",
+      "sidebar-primary": "#09546D",
+      ring: "#0B6989",
+    },
+    dark: {
+      background: "#09090B",
+      card: "#111113",
+      popover: "#18181B",
+      muted: "#18181B",
+      secondary: "#18181B",
+      accent: "#232327",
+      border: "#27272A",
+      input: "#3F3F46",
+      sidebar: "#141417",
+      primary: "#0E7FA6",
+      "sidebar-primary": "#0C6F91",
+      ring: "#249AC2",
+    },
+  },
+  {
+    id: "sage-green",
+    nameKey: "settings.appearance.preset.sageGreen",
+    swatchBg: "#D8E8DD",
+    swatchAccent: "#396F4F",
+    light: {
+      background: "#F8FBF9",
+      muted: "#F1F5F2",
+      secondary: "#F1F5F2",
+      accent: "#E6EEE8",
+      border: "#E0E5E1",
+      input: "#D0D5D1",
+      sidebar: "#E4E4E7",
+      primary: "#396F4F",
+      "sidebar-primary": "#2C5F41",
+      ring: "#396F4F",
+    },
+    dark: {
+      background: "#080A08",
+      card: "#0F1210",
+      popover: "#161917",
+      muted: "#161917",
+      secondary: "#161917",
+      accent: "#1E2420",
+      border: "#252926",
+      input: "#3C413D",
+      sidebar: "#141417",
+      primary: "#3C7653",
+      "sidebar-primary": "#316647",
+      ring: "#7EBB94",
+    },
+  },
+  {
+    id: "baby-blue",
+    nameKey: "settings.appearance.preset.babyBlue",
+    swatchBg: "#D7E5F1",
+    swatchAccent: "#1A6AA1",
+    light: {
+      background: "#F8FAFD",
+      muted: "#F1F5F8",
+      secondary: "#F1F5F8",
+      accent: "#E5EDF4",
+      border: "#DFE4E8",
+      input: "#CFD4D9",
+      sidebar: "#E4E4E7",
+      primary: "#1A6AA1",
+      "sidebar-primary": "#0B5A8D",
+      ring: "#1A6AA1",
+    },
+    dark: {
+      background: "#08090B",
+      card: "#0F1113",
+      popover: "#16191B",
+      muted: "#16191B",
+      secondary: "#16191B",
+      accent: "#1E2327",
+      border: "#25282B",
+      input: "#3B4044",
+      sidebar: "#141417",
+      primary: "#1E71AC",
+      "sidebar-primary": "#126298",
+      ring: "#6FB2E9",
+    },
+  },
+  {
+    id: "lavender-mist",
+    nameKey: "settings.appearance.preset.lavenderMist",
+    swatchBg: "#E3E1F1",
+    swatchAccent: "#64549B",
+    light: {
+      background: "#FAFAFD",
+      muted: "#F4F3F8",
+      secondary: "#F4F3F8",
+      accent: "#ECEAF3",
+      border: "#E3E2E8",
+      input: "#D3D3D8",
+      sidebar: "#E4E4E7",
+      primary: "#64549B",
+      "sidebar-primary": "#544686",
+      ring: "#64549B",
+    },
+    dark: {
+      background: "#09090B",
+      card: "#111113",
+      popover: "#18181B",
+      muted: "#18181B",
+      secondary: "#18181B",
+      accent: "#222127",
+      border: "#28272B",
+      input: "#3F3E44",
+      sidebar: "#141417",
+      primary: "#6B5BA5",
+      "sidebar-primary": "#5D4E92",
+      ring: "#AC9FE8",
+    },
+  },
+  {
+    id: "mint-breeze",
+    nameKey: "settings.appearance.preset.mintBreeze",
+    swatchBg: "#D5E8E1",
+    swatchAccent: "#1F7059",
+    light: {
+      background: "#F8FBFA",
+      muted: "#F0F5F3",
+      secondary: "#F0F5F3",
+      accent: "#E4EFEA",
+      border: "#DFE5E2",
+      input: "#CFD5D3",
+      sidebar: "#E4E4E7",
+      primary: "#1F7059",
+      "sidebar-primary": "#115F4A",
+      ring: "#1F7059",
+    },
+    dark: {
+      background: "#080A09",
+      card: "#0F1211",
+      popover: "#161918",
+      muted: "#161918",
+      secondary: "#161918",
+      accent: "#1D2421",
+      border: "#252927",
+      input: "#3B413E",
+      sidebar: "#141417",
+      primary: "#21785F",
+      "sidebar-primary": "#156852",
+      ring: "#6BC2A5",
+    },
+  },
+  {
+    id: "rose-blush",
+    nameKey: "settings.appearance.preset.roseBlush",
+    swatchBg: "#F1DDE1",
+    swatchAccent: "#96425A",
+    light: {
+      background: "#FDF9FA",
+      muted: "#F8F2F3",
+      secondary: "#F8F2F3",
+      accent: "#F3E9EB",
+      border: "#E8E1E3",
+      input: "#D8D1D3",
+      sidebar: "#E4E4E7",
+      primary: "#96425A",
+      "sidebar-primary": "#81354C",
+      ring: "#96425A",
+    },
+    dark: {
+      background: "#0B0809",
+      card: "#131011",
+      popover: "#1B1718",
+      muted: "#1B1718",
+      secondary: "#1B1718",
+      accent: "#272021",
+      border: "#2B2627",
+      input: "#443D3F",
+      sidebar: "#141417",
+      primary: "#A04761",
+      "sidebar-primary": "#8D3C53",
+      ring: "#E38EA3",
+    },
+  },
+  {
+    id: "sage-meadow",
+    nameKey: "settings.appearance.preset.sageMeadow",
+    swatchBg: "#DFE6D6",
+    swatchAccent: "#58693C",
+    light: {
+      background: "#F9FBF8",
+      muted: "#F3F5F1",
+      secondary: "#F3F5F1",
+      accent: "#EAEDE5",
+      border: "#E2E4DF",
+      input: "#D2D4CF",
+      sidebar: "#E4E4E7",
+      primary: "#58693C",
+      "sidebar-primary": "#495930",
+      ring: "#58693C",
+    },
+    dark: {
+      background: "#090908",
+      card: "#11120F",
+      popover: "#181916",
+      muted: "#181916",
+      secondary: "#181916",
+      accent: "#21231D",
+      border: "#272925",
+      input: "#3E403B",
+      sidebar: "#141417",
+      primary: "#5D6F3F",
+      "sidebar-primary": "#506034",
+      ring: "#A2B781",
+    },
+  },
+  {
+    id: "indigo-dusk",
+    nameKey: "settings.appearance.preset.indigoDusk",
+    swatchBg: "#DCE3F2",
+    swatchAccent: "#435AA0",
+    light: {
+      background: "#F9FAFD",
+      muted: "#F2F4F8",
+      secondary: "#F2F4F8",
+      accent: "#E8ECF4",
+      border: "#E1E3E8",
+      input: "#D1D3D9",
+      sidebar: "#E4E4E7",
+      primary: "#435AA0",
+      "sidebar-primary": "#364B8B",
+      ring: "#435AA0",
+    },
+    dark: {
+      background: "#08090B",
+      card: "#101113",
+      popover: "#17181B",
+      muted: "#17181B",
+      secondary: "#17181B",
+      accent: "#202228",
+      border: "#26282B",
+      input: "#3D3F44",
+      sidebar: "#141417",
+      primary: "#4A63AC",
+      "sidebar-primary": "#3E5598",
+      ring: "#8AA5ED",
+    },
+  },
+  {
+    id: "amber-glow",
+    nameKey: "settings.appearance.preset.amberGlow",
+    swatchBg: "#F0DFD7",
+    swatchAccent: "#9F4D1A",
+    light: {
+      background: "#FCF9F8",
+      muted: "#F8F3F1",
+      secondary: "#F8F3F1",
+      accent: "#F3EAE5",
+      border: "#E7E2DF",
+      input: "#D8D2CF",
+      sidebar: "#E4E4E7",
+      primary: "#9F4D1A",
+      "sidebar-primary": "#8B3F0E",
+      ring: "#9F4D1A",
+    },
+    dark: {
+      background: "#0B0908",
+      card: "#13110F",
+      popover: "#1B1816",
+      muted: "#1B1816",
+      secondary: "#1B1816",
+      accent: "#27211E",
+      border: "#2B2725",
+      input: "#433E3B",
+      sidebar: "#141417",
+      primary: "#A8511C",
+      "sidebar-primary": "#944512",
+      ring: "#ED9A6F",
+    },
+  },
+];
+
+const THEME_PRESET_BY_ID: Record<ThemePresetId, ThemePresetMeta> = Object.fromEntries(
+  THEME_PRESETS.map((p) => [p.id, p]),
+) as Record<ThemePresetId, ThemePresetMeta>;
+
+/** Normalizes any raw preset string (from `theme.toml` or IPC) into a valid built-in preset ID. */
+export function normalizeThemePresetId(raw?: string | null): ThemePresetId {
+  const key = (raw ?? "").trim().toLowerCase();
+  if (key in THEME_PRESET_BY_ID) {
+    return key as ThemePresetId;
+  }
+  return "default";
+}
+
+/** Active built-in theme preset ID. */
+export const activeThemePreset = signal<ThemePresetId>("default");
+
+/** Active full light & dark token maps (base → preset → `theme.toml` custom overrides). */
+export const activeThemePalette = signal<{
+  light: Record<string, string>;
+  dark: Record<string, string>;
+}>({
+  light: { ...BASE_LIGHT_THEME },
+  dark: { ...BASE_DARK_THEME },
+});
+
+/** Whether `<dataDir>/theme.toml` currently defines custom `[colors.light]` or `[colors.dark]` overrides. */
+export const hasCustomColorOverrides = signal<boolean>(false);
+
 setTheme({
   cssVars: {
     theme: { radius: "8px", "font-sans": SANS, "font-mono": MONO },
@@ -110,20 +461,31 @@ setTheme({
 
 const customEditorFontFamily = signal<string | undefined>(undefined);
 
-/** Applies global `<dataDir>/theme.toml` overrides. */
-export function applyThemeOverrides(overrides: {
-  lightColors: readonly { key: string; value: string }[];
-  darkColors: readonly { key: string; value: string }[];
+export interface ThemeOverridesInput {
+  preset?: string | null;
+  lightColors?: readonly { key: string; value: string }[];
+  darkColors?: readonly { key: string; value: string }[];
   radius?: number | null;
   editorFontFamily?: string | null;
   editorFontSize?: number | null;
   editorLineHeight?: number | null;
-}): void {
-  const light = { ...BASE_LIGHT_THEME };
-  const dark = { ...BASE_DARK_THEME };
-  for (const { key, value } of overrides.lightColors) light[key] = value;
-  for (const { key, value } of overrides.darkColors) dark[key] = value;
-  const radiusPx = overrides.radius != null && Number.isFinite(overrides.radius) ? `${Math.round(overrides.radius)}px` : "8px";
+}
+
+/** Applies global `<dataDir>/theme.toml` overrides (base → preset → custom `[colors.*]`). */
+export function applyThemeOverrides(overrides?: ThemeOverridesInput | null): void {
+  const presetId = normalizeThemePresetId(overrides?.preset);
+  const preset = THEME_PRESET_BY_ID[presetId];
+  const lightColors = overrides?.lightColors ?? [];
+  const darkColors = overrides?.darkColors ?? [];
+
+  const light: Record<string, string> = { ...BASE_LIGHT_THEME, ...preset.light };
+  const dark: Record<string, string> = { ...BASE_DARK_THEME, ...preset.dark };
+  for (const { key, value } of lightColors) light[key] = value;
+  for (const { key, value } of darkColors) dark[key] = value;
+
+  const radiusPx =
+    overrides?.radius != null && Number.isFinite(overrides.radius) ? `${Math.round(overrides.radius)}px` : "8px";
+
   setTheme({
     cssVars: {
       theme: { radius: radiusPx, "font-sans": SANS, "font-mono": MONO },
@@ -131,14 +493,21 @@ export function applyThemeOverrides(overrides: {
       dark,
     },
   });
-  customEditorFontFamily.set(overrides.editorFontFamily?.trim() || undefined);
-  if (overrides.editorFontSize != null && Number.isFinite(overrides.editorFontSize)) {
-    setEditorFontSize(overrides.editorFontSize);
-  }
-  if (overrides.editorLineHeight != null && Number.isFinite(overrides.editorLineHeight)) {
-    const ratio = overrides.editorLineHeight > 3 ? overrides.editorLineHeight / editorFontSize() : overrides.editorLineHeight;
-    setEditorLineHeight(ratio);
-  }
+
+  batch(() => {
+    activeThemePreset.set(presetId);
+    activeThemePalette.set({ light, dark });
+    hasCustomColorOverrides.set(lightColors.length > 0 || darkColors.length > 0);
+    customEditorFontFamily.set(overrides?.editorFontFamily?.trim() || undefined);
+    if (overrides?.editorFontSize != null && Number.isFinite(overrides.editorFontSize)) {
+      setEditorFontSize(overrides.editorFontSize);
+    }
+    if (overrides?.editorLineHeight != null && Number.isFinite(overrides.editorLineHeight)) {
+      const ratio =
+        overrides.editorLineHeight > 3 ? overrides.editorLineHeight / editorFontSize() : overrides.editorLineHeight;
+      setEditorLineHeight(ratio);
+    }
+  });
 }
 
 /** §3.3: the 7 Codeforces / AtCoder tiers and `unrated`, as the Core names them. */
@@ -271,7 +640,7 @@ export interface HexTierColors {
   readonly doubleRing: boolean;
 }
 
-/** Light & dark theme-aware palette for achievement hexagon tiers 0..4 (Spec §6.4). */
+/** Light & dark theme-aware palette for achievement hexagon tiers 0..4 (Spec §6.4, theme-presets §5.4). */
 export function hexTierPalette(tier: number, unlocked: boolean, dark = colorScheme() === "dark"): HexTierColors {
   if (!unlocked || tier <= 0) {
     return {
@@ -281,12 +650,22 @@ export function hexTierPalette(tier: number, unlocked: boolean, dark = colorSche
       doubleRing: false,
     };
   }
-  const metal = ACHIEVEMENT_METALS[Math.min(4, Math.max(1, tier)) as 1 | 2 | 3 | 4];
-  const stroke = oklchToHex({ l: dark ? METAL_L_DARK : METAL_L_LIGHT, c: metal.c, h: metal.h });
+  const clamped = Math.min(4, Math.max(1, tier)) as 1 | 2 | 3 | 4;
+  const metal = ACHIEVEMENT_METALS[clamped];
+  let hue: number = metal.h;
+  if (clamped === 4) {
+    const pal = activeThemePalette();
+    const primaryHex = (dark ? pal.dark.primary : pal.light.primary) ?? BASE_LIGHT_THEME.primary;
+    const primaryOklch = hexToOklch(primaryHex);
+    if (primaryOklch && primaryOklch.c > 0.01) {
+      hue = primaryOklch.h;
+    }
+  }
+  const stroke = oklchToHex({ l: dark ? METAL_L_DARK : METAL_L_LIGHT, c: metal.c, h: hue });
   return { stroke, fill: withAlpha(stroke, dark ? 0.12 : 0.08), text: stroke, doubleRing: tier >= 4 };
 }
 
-// Achievement metals (Phase 8F-Refine P-2): bronze / silver / amber gold / brand teal, tuned in
+// Achievement metals (Phase 8F-Refine P-2): bronze / silver / amber gold / active brand hue, tuned in
 // OKLCH at one shared lightness per appearance so no tier reads louder than another. Gold takes
 // an amber hue (≈ 75°), away from the greenish mustard zone.
 const METAL_L_LIGHT = 0.56;
@@ -295,7 +674,7 @@ const ACHIEVEMENT_METALS = {
   1: { h: 50, c: 0.075 }, // bronze I
   2: { h: 250, c: 0.025 }, // silver II
   3: { h: 75, c: 0.13 }, // gold III
-  4: { h: 222, c: 0.1 }, // max IV: brand teal, double ring
+  4: { h: 222, c: 0.1 }, // max IV: active theme primary hue (fallback 222°), double ring
 } as const;
 
 export interface SkillTreePalette {
@@ -309,31 +688,34 @@ export interface SkillTreePalette {
   readonly dotGrid: string;
 }
 
-const SKILL_TREE_LIGHT: SkillTreePalette = {
-  tealSoft: "rgba(11,105,137,0.48)",
-  tealLight: "rgba(11,105,137,0.38)",
-  tealDeep: "#09546D",
-  tealInner: "rgba(11,105,137,0.16)",
-  untouchedBg: "#F8F8FA",
-  mutedEdge: "rgba(113,113,122,0.34)",
-  recommendedEdge: "rgba(11,105,137,0.58)",
-  dotGrid: "rgba(9,9,11,0.10)",
-};
-
-const SKILL_TREE_DARK: SkillTreePalette = {
-  tealSoft: "rgba(34,211,238,0.52)",
-  tealLight: "rgba(34,211,238,0.42)",
-  tealDeep: "#22D3EE",
-  tealInner: "rgba(34,211,238,0.22)",
-  untouchedBg: "#18181B",
-  mutedEdge: "rgba(161,161,170,0.34)",
-  recommendedEdge: "rgba(34,211,238,0.62)",
-  dotGrid: "rgba(255,255,255,0.08)",
-};
-
-/** Reactive theme-aware palette for the Skill Tree Blueprint DAG (Spec §6.2–6.3). */
+/** Reactive theme-aware palette for the Skill Tree Blueprint DAG (Spec §6.2–6.3, theme-presets §5.2). */
 export function skillTreePalette(dark = colorScheme() === "dark"): SkillTreePalette {
-  return dark ? SKILL_TREE_DARK : SKILL_TREE_LIGHT;
+  const pal = activeThemePalette();
+  if (dark) {
+    const accent = pal.dark.ring ?? BASE_DARK_THEME.ring;
+    return {
+      tealSoft: withAlpha(accent, 0.52),
+      tealLight: withAlpha(accent, 0.42),
+      tealDeep: accent,
+      tealInner: withAlpha(accent, 0.22),
+      untouchedBg: pal.dark.muted ?? BASE_DARK_THEME.muted,
+      mutedEdge: "rgba(161,161,170,0.34)",
+      recommendedEdge: withAlpha(accent, 0.62),
+      dotGrid: "rgba(255,255,255,0.08)",
+    };
+  }
+  const accent = pal.light.primary ?? BASE_LIGHT_THEME.primary;
+  const deep = pal.light["sidebar-primary"] ?? accent;
+  return {
+    tealSoft: withAlpha(accent, 0.48),
+    tealLight: withAlpha(accent, 0.38),
+    tealDeep: deep,
+    tealInner: withAlpha(accent, 0.16),
+    untouchedBg: pal.light.background ?? BASE_LIGHT_THEME.background,
+    mutedEdge: "rgba(113,113,122,0.34)",
+    recommendedEdge: withAlpha(accent, 0.58),
+    dotGrid: "rgba(9,9,11,0.10)",
+  };
 }
 
 // ── Appearance & editor typography preferences (Phase 2.5) ───────────────────

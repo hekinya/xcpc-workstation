@@ -376,3 +376,36 @@ skill_nodes = ["dp-linear"]
   required = true
   note = { zh = "Dilworth 定理 + 二分优化 LIS", en = "Dilworth theorem + binary-searched LIS" }
 ```
+
+---
+
+## 10. `<dataDir>/theme.toml` (Global Appearance Theme Configuration)
+
+Located in the user's global data directory at `<dataDir>/theme.toml` (optional, stored outside the workspace and never committed to Git). It serves as the single configuration source for desktop UI color presets, manual semantic token overrides, editor typography, and corner radius.
+
+In the desktop app under **Settings → Appearance**, you can switch built-in presets with one click. The app atomically updates the top-level `preset` field while preserving comments and any existing `[editor]`, `[radius]`, and `[colors.*]` manual overrides. Colors resolve in order from lowest to highest priority: base theme → selected `preset` → manual `[colors.light]` / `[colors.dark]` overrides.
+
+### Fields
+
+| Field | Type | Required | Default | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `preset` | `string` | No | `"default"` | Built-in color preset ID (omitted or unrecognized values fall back to `"default"`). Valid IDs: `default`, `sage-green`, `baby-blue`, `lavender-mist`, `mint-breeze`, `rose-blush`, `sage-meadow`, `indigo-dusk`, `amber-glow`. |
+| `[colors.light]` | `table` | No | `{}` | Light-mode semantic color overrides (hex values, layered on top of `preset`), supporting 22 tokens including `background`, `foreground`, `card`, `muted`, `border`, `primary`, `accent`, `secondary`, `sidebar`, `ring`, `destructive`, and more. |
+| `[colors.dark]` | `table` | No | `{}` | Dark-mode semantic color overrides (same token set as above). |
+| `[editor]` | `table` | No | `{}` | Editor typography settings: `font_family`, `font_size` (11–22), and `line_height` (16–36). |
+| `[radius]` | `table` | No | `{}` | Global corner radius settings: `base` (0–20). |
+
+### Minimal Example
+
+```toml
+# Global appearance theme configuration (all fields are optional)
+preset = "sage-green"
+
+[editor]
+font_family = "JetBrains Mono"
+font_size = 14
+line_height = 22
+
+[radius]
+base = 8
+```

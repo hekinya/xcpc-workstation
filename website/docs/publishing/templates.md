@@ -198,12 +198,13 @@ xcpc template fork olymp-classic icpc-regional-2026
 
 ## 应用外观主题定制（全局 `theme.toml`）
 
-出版模板控制的是 **PDF 版式**（随工作区进 Git），而桌面客户端本身的配色、圆角与编辑器字体属于**个人全局偏好**，存放在用户数据目录 `<dataDir>/theme.toml`（不写入工作区）。
+出版模板控制的是 **PDF 版式**（随工作区进 Git），而桌面客户端本身的配色预设、圆角与编辑器字体属于**个人全局偏好**，存放在用户数据目录 `<dataDir>/theme.toml`（不写入工作区）。
 
-在桌面端 **「设置 → 外观 → 自定义配色…」** 可自动生成并定位该文件，保存后无需重启即自动生效：
+在桌面端 **「设置 → 外观」** 中可一键切换 **9 套内置浅/深双模式配色预设**；切换时会自动原子更新 `<dataDir>/theme.toml` 的顶层 `preset` 字段，并完整保留已有的 `[editor]`、`[radius]`、`[colors.*]` 手动微调项与文件注释。点击下方的 **「自定义配色…」** 可打开并编辑该文件，保存后无需重启即自动生效：
 
 ```toml
 # <dataDir>/theme.toml（所有字段均可选）
+preset = "default"
 
 [colors.light]
 primary = "#0B6989"
@@ -226,6 +227,7 @@ line_height = 22
 base = 8
 ```
 
-- `[colors.light]` / `[colors.dark]` 支持覆写 22 个语义色彩 Token（十六进制颜色值），包括 `background`、`foreground`、`card`、`muted`、`border`、`primary`、`accent`、`secondary`、`sidebar`、`ring`、`destructive` 等。
-- `[editor]` 支持自定义 `font_family`、`font_size`（11–22）与 `line_height`（16–36）。
-- `[radius]` 的 `base` 控制全局基础圆角半径（0–20）。
+- `preset`：内置配色预设 ID（缺省或未知值回退为 `"default"`），支持 `default`（默认）、`sage-green`（鼠尾草绿）、`baby-blue`（晴空蓝）、`lavender-mist`（薰衣草雾）、`mint-breeze`（薄荷微风）、`rose-blush`（玫瑰绯红）、`sage-meadow`（草甸浅绿）、`indigo-dusk`（靛蓝暮色）、`amber-glow`（琥珀暖光）。
+- `[colors.light]` / `[colors.dark]`：在所选 `preset` 之上叠加覆写 22 个语义色彩 Token（十六进制颜色值），包括 `background`、`foreground`、`card`、`muted`、`border`、`primary`、`accent`、`secondary`、`sidebar`、`ring`、`destructive` 等。
+- `[editor]`：自定义 `font_family`、`font_size`（11–22）与 `line_height`（16–36）。
+- `[radius]`：`base` 控制全局基础圆角半径（0–20）。

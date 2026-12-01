@@ -26,7 +26,7 @@ import {
   preview,
   refresh,
 } from "../store";
-import { MONO, SANS, token } from "../theme";
+import { activeThemePalette, MONO, SANS, token } from "../theme";
 import { showToast, type ToastTone } from "../Toast";
 import { zhEn } from "../training/locale";
 import { classifyPluginUiError, formatPluginError, type PluginUiErrorInfo } from "./pluginErrors";
@@ -114,40 +114,27 @@ const FALLBACK_DARK_VARS: Record<string, string> = {
   "--xcpc-font-mono": MONO,
 };
 
-type ThemeTokenKey = Parameters<typeof token>[0];
-
-function safeToken(name: ThemeTokenKey, fallback: string): string {
-  try {
-    const val = token(name);
-    return val && typeof val === "string" ? val : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
 /** Builds optional `--xcpc-*` CSS custom properties matching the host's active palette. */
 export function buildThemeCssVars(scheme: "light" | "dark"): Record<string, string> {
   const fb = scheme === "dark" ? FALLBACK_DARK_VARS : FALLBACK_LIGHT_VARS;
-  const activeScheme: "light" | "dark" = colorScheme() === "dark" ? "dark" : "light";
-  if (scheme !== activeScheme) {
-    return { ...fb };
-  }
+  const palette = activeThemePalette()[scheme];
+  const pick = (key: string, fbKey: string) => palette[key] || fb[fbKey];
   return {
-    "--xcpc-bg": safeToken("background", fb["--xcpc-bg"]),
-    "--xcpc-fg": safeToken("foreground", fb["--xcpc-fg"]),
-    "--xcpc-card": safeToken("card", fb["--xcpc-card"]),
-    "--xcpc-card-fg": safeToken("card-foreground", fb["--xcpc-card-fg"]),
-    "--xcpc-muted": safeToken("muted", fb["--xcpc-muted"]),
-    "--xcpc-muted-fg": safeToken("muted-foreground", fb["--xcpc-muted-fg"]),
-    "--xcpc-secondary-fg": safeToken("secondary-foreground", fb["--xcpc-secondary-fg"]),
-    "--xcpc-border": safeToken("border", fb["--xcpc-border"]),
-    "--xcpc-input": safeToken("input", fb["--xcpc-input"]),
-    "--xcpc-primary": safeToken("primary", fb["--xcpc-primary"]),
-    "--xcpc-primary-fg": safeToken("primary-foreground", fb["--xcpc-primary-fg"]),
-    "--xcpc-accent": safeToken("accent", fb["--xcpc-accent"]),
-    "--xcpc-destructive": safeToken("destructive", fb["--xcpc-destructive"]),
-    "--xcpc-success": safeToken("chart-2", fb["--xcpc-success"]),
-    "--xcpc-warning": safeToken("chart-4", fb["--xcpc-warning"]),
+    "--xcpc-bg": pick("background", "--xcpc-bg"),
+    "--xcpc-fg": pick("foreground", "--xcpc-fg"),
+    "--xcpc-card": pick("card", "--xcpc-card"),
+    "--xcpc-card-fg": pick("card-foreground", "--xcpc-card-fg"),
+    "--xcpc-muted": pick("muted", "--xcpc-muted"),
+    "--xcpc-muted-fg": pick("muted-foreground", "--xcpc-muted-fg"),
+    "--xcpc-secondary-fg": pick("secondary-foreground", "--xcpc-secondary-fg"),
+    "--xcpc-border": pick("border", "--xcpc-border"),
+    "--xcpc-input": pick("input", "--xcpc-input"),
+    "--xcpc-primary": pick("primary", "--xcpc-primary"),
+    "--xcpc-primary-fg": pick("primary-foreground", "--xcpc-primary-fg"),
+    "--xcpc-accent": pick("accent", "--xcpc-accent"),
+    "--xcpc-destructive": pick("destructive", "--xcpc-destructive"),
+    "--xcpc-success": pick("chart-2", "--xcpc-success"),
+    "--xcpc-warning": pick("chart-4", "--xcpc-warning"),
     "--xcpc-font-sans": SANS,
     "--xcpc-font-mono": MONO,
   };

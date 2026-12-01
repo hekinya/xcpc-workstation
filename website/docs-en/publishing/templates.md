@@ -198,12 +198,13 @@ xcpc template fork olymp-classic icpc-regional-2026
 
 ## App Appearance Theme Customization (Global `theme.toml`)
 
-Publishing templates control **PDF layout** (Git-tracked in the workspace), whereas desktop UI colors, corner radius, and editor typography are **personal global preferences** stored in `<dataDir>/theme.toml` (outside the workspace).
+Publishing templates control **PDF layout** (Git-tracked in the workspace), whereas desktop UI color presets, corner radius, and editor typography are **personal global preferences** stored in `<dataDir>/theme.toml` (outside the workspace).
 
-Click **Settings → Appearance → Customize Colors…** in the desktop app to generate and reveal the file; changes apply automatically on save without restarting:
+In the desktop app under **Settings → Appearance**, you can switch between **9 built-in light/dark color presets** with one click. Switching a preset atomically updates the top-level `preset` field in `<dataDir>/theme.toml` while preserving existing `[editor]`, `[radius]`, manual `[colors.*]` overrides, and comments. Click **Customize Colors…** below the preset grid to open and fine-tune the file directly; changes apply automatically on save without restarting:
 
 ```toml
 # <dataDir>/theme.toml (all fields are optional)
+preset = "default"
 
 [colors.light]
 primary = "#0B6989"
@@ -226,6 +227,7 @@ line_height = 22
 base = 8
 ```
 
-- `[colors.light]` / `[colors.dark]` allow overriding 22 semantic color tokens (hex values), including `background`, `foreground`, `card`, `muted`, `border`, `primary`, `accent`, `secondary`, `sidebar`, `ring`, `destructive`, and more.
-- `[editor]` configures `font_family`, `font_size` (11–22), and `line_height` (16–36).
-- `[radius]` `base` sets the global base corner radius (0–20).
+- `preset`: Built-in color preset ID (omitted or unrecognized values fall back to `"default"`). Valid IDs: `default` (Default), `sage-green` (Sage Green), `baby-blue` (Baby Blue), `lavender-mist` (Lavender Mist), `mint-breeze` (Mint Breeze), `rose-blush` (Rose Blush), `sage-meadow` (Sage Meadow), `indigo-dusk` (Indigo Dusk), and `amber-glow` (Amber Glow).
+- `[colors.light]` / `[colors.dark]`: Layered on top of the active `preset`, allowing manual overrides for 22 semantic color tokens (hex values), including `background`, `foreground`, `card`, `muted`, `border`, `primary`, `accent`, `secondary`, `sidebar`, `ring`, `destructive`, and more.
+- `[editor]`: Configures `font_family`, `font_size` (11–22), and `line_height` (16–36).
+- `[radius]`: `base` sets the global base corner radius (0–20).

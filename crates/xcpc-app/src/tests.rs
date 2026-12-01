@@ -2289,10 +2289,148 @@ fn theme_overrides_load_global_only() {
     assert_eq!(loaded.editor_font_family.as_deref(), Some("JetBrains Mono"));
     assert_eq!(loaded.editor_font_size, Some(15.0));
     assert_eq!(loaded.radius, Some(10.0));
+    assert_eq!(loaded.preset, None);
     assert_eq!(
         loaded.active_path.as_deref(),
         Some(data.0.join("theme.toml").to_string_lossy().as_ref())
     );
+}
+
+#[test]
+fn theme_preset_load_valid_normalized_and_ignores_unknown() {
+    let data = TempDir::new("theme-preset-load");
+    let path = data.0.join("theme.toml");
+
+    // Valid preset with surrounding whitespace and mixed case is normalized to lowercase.
+    std::fs::write(&path, "preset = \"  Sage-Green  \"\n").unwrap();
+    let loaded = crate::theme_config::load_theme_overrides(Some(&data.0));
+    assert_eq!(loaded.preset.as_deref(), Some("sage-green"));
+
+    // All 9 allowed presets load cleanly.
+    for &id in crate::ALLOWED_THEME_PRESETS {
+        std::fs::write(&path, format!("preset = \"{id}\"\n")).unwrap();
+        let loaded = crate::theme_config::load_theme_overrides(Some(&data.0));
+        assert_eq!(loaded.preset.as_deref(), Some(id));
+    }
+
+    // Unknown preset is ignored (returns None) without breaking other overrides.
+    std::fs::write(&path, "preset = \"neon-cyberpunk\"\n[radius]\nbase = 12\n").unwrap();
+    let loaded = crate::theme_config::load_theme_overrides(Some(&data.0));
+    assert_eq!(loaded.preset, None);
+    assert_eq!(loaded.radius, Some(12.0));
+}
+
+#[test]
+fn theme_preset_creates_starter_file_when_absent() {
+    let data = TempDir::new("theme-preset-create");
+    let path = data.0.join("theme.toml");
+    assert!(!path.exists());
+
+    let loaded = crate::set_theme_preset(Some(&data.0), "  Baby-Blue ").unwrap();
+    assert_eq!(loaded.preset.as_deref(), Some("baby-blue"));
+    assert_eq!(
+        loaded.active_path.as_deref(),
+        Some(path.to_string_lossy().as_ref())
+    );
+
+    let raw = std::fs::read_to_string(&path).unwrap();
+    assert!(raw.contains("preset = \"baby-blue\""));
+    assert!(raw.contains("# [colors.light]"));
+    assert!(raw.contains("# [editor]"));
+    assert!(raw.contains("amber-glow"));
+}
+
+#[test]
+fn theme_preset_preserves_comments_and_sections_and_is_idempotent() {
+    let data = TempDir::new("theme-preset-preserve");
+    let path = data.0.join("theme.toml");
+    let original = "\
+# 用户顶部注释 1
+# 用户顶部注释 2
+
+[colors.light]
+# 保留浅色注释
+primary = \"#123456\"
+
+[colors.dark]
+# 保留深色注释
+background = \"#101012\"
+
+[editor]
+# 编辑器字体注释
+font_family = \"JetBrains Mono\"
+font_size = 15
+line_height = 24
+
+[radius]
+# 圆角注释
+base = 10
+";
+    std::fs::write(&path, original).unwrap();
+
+    // First switch inserts `preset = "sage-meadow"` after top comments, before [colors.light].
+    let first = crate::set_theme_preset(Some(&data.0), "sage-meadow").unwrap();
+    assert_eq!(first.preset.as_deref(), Some("sage-meadow"));
+    assert_eq!(first.radius, Some(10.0));
+    assert_eq!(first.editor_font_size, Some(15.0));
+    assert_eq!(first.editor_line_height, Some(24.0));
+    assert_eq!(first.light_colors.len(), 1);
+    assert_eq!(first.light_colors[0].value, "#123456");
+    assert_eq!(first.dark_colors.len(), 1);
+    assert_eq!(first.dark_colors[0].value, "#101012");
+
+    let after_first = std::fs::read_to_string(&path).unwrap();
+    for expected in [
+        "# 用户顶部注释 1",
+        "# 用户顶部注释 2",
+        "preset = \"sage-meadow\"",
+        "# 保留浅色注释",
+        "primary = \"#123456\"",
+        "# 保留深色注释",
+        "background = \"#101012\"",
+        "# 编辑器字体注释",
+        "font_family = \"JetBrains Mono\"",
+        "# 圆角注释",
+        "base = 10",
+    ] {
+        assert!(
+            after_first.contains(expected),
+            "missing `{expected}` in:\n{after_first}"
+        );
+    }
+    assert!(
+        after_first.find("preset = \"sage-meadow\"").unwrap()
+            < after_first.find("[colors.light]").unwrap()
+    );
+
+    // Repeated switches update in place, stay idempotent, and never duplicate lines.
+    let second = crate::set_theme_preset(Some(&data.0), "rose-blush").unwrap();
+    assert_eq!(second.preset.as_deref(), Some("rose-blush"));
+    let after_second = std::fs::read_to_string(&path).unwrap();
+
+    let third = crate::set_theme_preset(Some(&data.0), "rose-blush").unwrap();
+    assert_eq!(third.preset.as_deref(), Some("rose-blush"));
+    let after_third = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(after_second, after_third);
+    assert_eq!(after_third.matches("preset = ").count(), 1);
+
+    let fourth = crate::set_theme_preset(Some(&data.0), "indigo-dusk").unwrap();
+    assert_eq!(fourth.preset.as_deref(), Some("indigo-dusk"));
+    let after_fourth = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(after_fourth.matches("preset = ").count(), 1);
+    assert!(after_fourth.contains("# 用户顶部注释 1"));
+    assert!(after_fourth.contains("# 保留深色注释"));
+    assert!(after_fourth.contains("# 圆角注释"));
+
+    // Invalid preset returns Err and does not modify the file.
+    let err = crate::set_theme_preset(Some(&data.0), "not-a-preset").unwrap_err();
+    assert!(err.contains("not-a-preset"), "unexpected err: {err}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), after_fourth);
+
+    // AppController convenience method delegates cleanly.
+    let app = crate::AppController::new(Some(data.0.display().to_string()));
+    let via_app = app.set_theme_preset("amber-glow").unwrap();
+    assert_eq!(via_app.preset.as_deref(), Some("amber-glow"));
 }
 
 #[test]

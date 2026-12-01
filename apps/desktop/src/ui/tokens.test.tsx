@@ -5,7 +5,25 @@
 import { describe, expect, test } from "nsh/test";
 import { FOCUS_RING, SOLID_FOCUS_RING } from "./kit";
 import { computeDropDeltaY, computeReleaseVelocity } from "./studio/reorder";
-import { BASE_DARK_THEME, BASE_LIGHT_THEME, EDITOR_INK_DARK, MONO, SANS, setWindowActiveForTest, windowActive } from "./theme";
+import {
+  activeThemePalette,
+  activeThemePreset,
+  applyThemeOverrides,
+  BASE_DARK_THEME,
+  BASE_LIGHT_THEME,
+  EDITOR_INK_DARK,
+  hasCustomColorOverrides,
+  hexTierPalette,
+  MONO,
+  normalizeThemePresetId,
+  SANS,
+  setWindowActiveForTest,
+  skillTreePalette,
+  THEME_PRESETS,
+  windowActive,
+} from "./theme";
+import { buildThemeCssVars } from "./tools/PluginWebView";
+import { heatmapLevelColor } from "./training/types";
 import {
   anchorOrigin,
   colorTransition,
@@ -329,6 +347,127 @@ describe("Dark mode WCAG contrast invariants (dark-mode-ui-polish §3)", () => {
       const bg = parseHexRgb(fill);
       const blended = blendRgb(ringFg, 0.85, bg);
       expect(contrastRatio(blended, bg)).toBeGreaterThanOrEqual(3.0);
+    }
+  });
+});
+
+describe("Theme presets WCAG AA guardrails & brand-color linkage (theme-presets §3, §5, §7.2)", () => {
+  test("all 9 presets × 2 modes (18 palettes) satisfy WCAG AA contrast invariants", () => {
+    expect(THEME_PRESETS.map((p) => p.id)).toEqual([
+      "default",
+      "sage-green",
+      "baby-blue",
+      "lavender-mist",
+      "mint-breeze",
+      "rose-blush",
+      "sage-meadow",
+      "indigo-dusk",
+      "amber-glow",
+    ]);
+
+    for (const preset of THEME_PRESETS) {
+      const light = { ...BASE_LIGHT_THEME, ...preset.light };
+      const dark = { ...BASE_DARK_THEME, ...preset.dark };
+
+      expect(light.secondary).toBe(light.muted);
+      expect(dark.secondary).toBe(dark.muted);
+      expect(dark.popover).toBe(dark.muted);
+
+      // White text (#FFFFFF) on primary & sidebar-primary >= 4.5:1 in both modes
+      for (const palette of [light, dark]) {
+        expect(contrastRatio("#FFFFFF", palette.primary)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio("#FFFFFF", palette["sidebar-primary"])).toBeGreaterThanOrEqual(4.5);
+      }
+
+      // ring (text accent / focus ring) on card, popover, accent >= 4.5:1 in both modes
+      for (const palette of [light, dark]) {
+        for (const surface of [palette.card, palette.popover, palette.accent]) {
+          expect(contrastRatio(palette.ring, surface)).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+
+      // Dark mode muted-foreground on card, popover, accent >= 4.5:1
+      for (const surface of [dark.card, dark.popover, dark.accent]) {
+        expect(contrastRatio(dark["muted-foreground"], surface)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  test("normalizeThemePresetId normalizes case/whitespace and falls back to default", () => {
+    expect(normalizeThemePresetId("  Sage-Green  ")).toBe("sage-green");
+    expect(normalizeThemePresetId("AMBER-GLOW")).toBe("amber-glow");
+    expect(normalizeThemePresetId("unknown-preset")).toBe("default");
+    expect(normalizeThemePresetId(null)).toBe("default");
+    expect(normalizeThemePresetId(undefined)).toBe("default");
+  });
+
+  test("switching presets dynamically updates heatmap, skill tree, tier IV badge, WebView vars, and layers custom overrides", () => {
+    try {
+      applyThemeOverrides({ preset: "default", lightColors: [], darkColors: [] });
+      expect(activeThemePreset()).toBe("default");
+      expect(hasCustomColorOverrides()).toBe(false);
+
+      const defaultHeatmapLight = heatmapLevelColor(4, false);
+      const defaultHeatmapDark = heatmapLevelColor(4, true);
+      const defaultSkillLight = skillTreePalette(false);
+      const defaultSkillDark = skillTreePalette(true);
+      const defaultBadgeLight = hexTierPalette(4, true, false);
+      const defaultVarsLight = buildThemeCssVars("light");
+      const defaultVarsDark = buildThemeCssVars("dark");
+
+      expect(defaultHeatmapLight).toBe("#0B6989");
+      expect(defaultVarsLight["--xcpc-primary"]).toBe("#0B6989");
+      expect(defaultVarsDark["--xcpc-primary"]).toBe("#0E7FA6");
+
+      // Switch to rose-blush preset
+      applyThemeOverrides({ preset: "rose-blush", lightColors: [], darkColors: [] });
+      expect(activeThemePreset()).toBe("rose-blush");
+      expect(hasCustomColorOverrides()).toBe(false);
+      expect(activeThemePalette().light.primary).toBe("#96425A");
+      expect(activeThemePalette().light.sidebar).toBe("#E4E4E7");
+      expect(activeThemePalette().dark.sidebar).toBe("#141417");
+      expect(activeThemePalette().dark.ring).toBe("#E38EA3");
+
+      expect(heatmapLevelColor(4, false)).toBe("#96425A");
+      expect(heatmapLevelColor(4, false)).not.toBe(defaultHeatmapLight);
+      expect(heatmapLevelColor(4, true)).not.toBe(defaultHeatmapDark);
+      expect(heatmapLevelColor(0, false)).toBe("#F8F2F3");
+      expect(heatmapLevelColor(0, true)).toBe("#1B1718");
+
+      const roseSkillLight = skillTreePalette(false);
+      const roseSkillDark = skillTreePalette(true);
+      expect(roseSkillLight.tealDeep).toBe("#81354C");
+      expect(roseSkillLight.tealSoft).not.toBe(defaultSkillLight.tealSoft);
+      expect(roseSkillDark.tealDeep).toBe("#E38EA3");
+      expect(roseSkillDark.tealSoft).not.toBe(defaultSkillDark.tealSoft);
+
+      const roseBadgeLight = hexTierPalette(4, true, false);
+      expect(roseBadgeLight.doubleRing).toBe(true);
+      expect(roseBadgeLight.stroke).not.toBe(defaultBadgeLight.stroke);
+
+      const roseVarsLight = buildThemeCssVars("light");
+      const roseVarsDark = buildThemeCssVars("dark");
+      expect(roseVarsLight["--xcpc-primary"]).toBe("#96425A");
+      expect(roseVarsLight["--xcpc-bg"]).toBe("#FDF9FA");
+      expect(roseVarsDark["--xcpc-primary"]).toBe("#A04761");
+      expect(roseVarsDark["--xcpc-bg"]).toBe("#0B0809");
+
+      // User [colors.light] / [colors.dark] overrides sit on top of the selected preset
+      applyThemeOverrides({
+        preset: "rose-blush",
+        lightColors: [{ key: "primary", value: "#123456" }],
+        darkColors: [{ key: "ring", value: "#ABCDEF" }],
+      });
+      expect(activeThemePreset()).toBe("rose-blush");
+      expect(hasCustomColorOverrides()).toBe(true);
+      expect(activeThemePalette().light.primary).toBe("#123456");
+      expect(activeThemePalette().light.background).toBe("#FDF9FA");
+      expect(activeThemePalette().dark.ring).toBe("#ABCDEF");
+      expect(buildThemeCssVars("light")["--xcpc-primary"]).toBe("#123456");
+      expect(heatmapLevelColor(4, false)).toBe("#123456");
+      expect(skillTreePalette(true).tealDeep).toBe("#ABCDEF");
+    } finally {
+      applyThemeOverrides({ preset: "default", lightColors: [], darkColors: [] });
     }
   });
 });

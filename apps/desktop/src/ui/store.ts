@@ -41,6 +41,7 @@ import {
   editorLigatures,
   editorLineHeight,
   editorVimMode,
+  normalizeThemePresetId,
   setAppearanceMode,
   setEditorFontSize,
   setEditorLigatures,
@@ -48,6 +49,8 @@ import {
   setEditorVimMode,
   type AppearanceMode,
   type AppearancePrefs,
+  type ThemeOverridesInput,
+  type ThemePresetId,
 } from "./theme";
 
 const UNTRACED_IPC_METHODS = new Set([
@@ -150,12 +153,44 @@ export function errorOf(res: ActionResult, context?: string): UiError | undefine
 // ── Workspace ────────────────────────────────────────────────────────────────
 
 export const info = signal<WorkspaceInfo>(preview.workspace());
+let lastThemeOverrides: ThemeOverridesInput | null = null;
+
 /** Reloads and applies global `<dataDir>/theme.toml` overrides. */
 export function reloadThemeOverrides() {
   try {
-    applyThemeOverrides(preview.loadThemeOverrides());
+    const loaded = preview.loadThemeOverrides();
+    lastThemeOverrides = loaded;
+    applyThemeOverrides(loaded);
   } catch {
     // Headless test environments without theme file stay on default palette.
+  }
+}
+
+/** Optimistically switches the active theme preset and persists it to `<dataDir>/theme.toml`. */
+export function selectThemePreset(id: ThemePresetId): ActionResult {
+  const normalized = normalizeThemePresetId(id);
+  const optimistic: ThemeOverridesInput = {
+    ...(lastThemeOverrides ?? { lightColors: [], darkColors: [] }),
+    preset: normalized,
+  };
+  applyThemeOverrides(optimistic);
+
+  const setter = (preview as { setThemePreset?: (preset: string) => ActionResult }).setThemePreset;
+  if (typeof setter !== "function") {
+    lastThemeOverrides = optimistic;
+    return { ok: true };
+  }
+  try {
+    const res = setter.call(preview, normalized);
+    if (!res.ok) {
+      reloadThemeOverrides();
+      return res;
+    }
+    lastThemeOverrides = optimistic;
+    return res;
+  } catch (err) {
+    reloadThemeOverrides();
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
 

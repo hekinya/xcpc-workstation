@@ -686,6 +686,19 @@ impl Preview {
         self.app.load_theme_overrides().into()
     }
 
+    /// Atomically updates the top-level `preset` in `<dataDir>/theme.toml` while preserving
+    /// existing comments, formatting, and other sections.
+    pub fn set_theme_preset(&self, preset: String) -> ActionResult {
+        let is_valid = xcpc_app::theme_config::is_valid_theme_preset(&preset);
+        match self.app.set_theme_preset(&preset) {
+            Ok(_) => ActionResult::ok(),
+            Err(e) => {
+                let code = if !is_valid { "invalid_arg" } else { "io" };
+                ActionResult::err(code, e)
+            }
+        }
+    }
+
     /// Detects the operating system UI locale and normalizes it to `"zh-CN"` or `"en"`.
     pub fn system_locale(&self) -> String {
         self.app.system_locale()

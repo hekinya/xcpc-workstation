@@ -376,3 +376,36 @@ skill_nodes = ["dp-linear"]
   required = true
   note = { zh = "Dilworth 定理 + 二分优化 LIS", en = "Dilworth theorem + binary-searched LIS" }
 ```
+
+---
+
+## 10. `<dataDir>/theme.toml`（全局外观主题配置）
+
+位于用户全局数据目录 `<dataDir>/theme.toml`（可选，不写入工作区，不进 Git）。作为桌面客户端外观主题的单一配置源，保存配色预设、手工语义色覆写、编辑器排版与圆角设置。
+
+在桌面端 **「设置 → 外观」** 中可一键切换内置预设，应用会自动原子更新顶层 `preset` 字段，同时完整保留文件注释以及用户已配置的 `[editor]`、`[radius]` 与 `[colors.*]` 手动微调项。颜色按「内置底座 → 所选 `preset` → `[colors.light]` / `[colors.dark]` 手动覆写」的顺序叠加生效。
+
+### 字段说明
+
+| 字段 | 类型 | 必填 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- | :--- |
+| `preset` | `string` | 否 | `"default"` | 内置配色预设 ID（缺省或未知值回退为 `"default"`）。合法取值：`default`、`sage-green`、`baby-blue`、`lavender-mist`、`mint-breeze`、`rose-blush`、`sage-meadow`、`indigo-dusk`、`amber-glow`。 |
+| `[colors.light]` | `table` | 否 | `{}` | 浅色模式语义色覆写（十六进制颜色值，在 `preset` 之上叠加），支持 `background`、`foreground`、`card`、`muted`、`border`、`primary`、`accent`、`secondary`、`sidebar`、`ring`、`destructive` 等 22 个 Token。 |
+| `[colors.dark]` | `table` | 否 | `{}` | 深色模式语义色覆写（同上）。 |
+| `[editor]` | `table` | 否 | `{}` | 编辑器排版配置：`font_family`（字体族）、`font_size`（11–22）、`line_height`（16–36）。 |
+| `[radius]` | `table` | 否 | `{}` | 全局圆角配置：`base`（0–20）。 |
+
+### 最小示例
+
+```toml
+# 全局外观主题配置（所有字段均可选）
+preset = "sage-green"
+
+[editor]
+font_family = "JetBrains Mono"
+font_size = 14
+line_height = 22
+
+[radius]
+base = 8
+```

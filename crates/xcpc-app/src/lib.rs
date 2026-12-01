@@ -25,8 +25,8 @@ pub use crate::cache::{CancelToken, LayerKind, PIXELS, PixelCache, RgbaPixels};
 pub use crate::plugins::atomic_write_file;
 pub use crate::state::{State, WatchSession};
 pub use crate::theme_config::{
-    STARTER_THEME_TOML, ThemeColorEntryJs, ThemeOverridesJs, ensure_theme_file,
-    load_theme_overrides,
+    ALLOWED_THEME_PRESETS, STARTER_THEME_TOML, ThemeColorEntryJs, ThemeOverridesJs,
+    ensure_theme_file, load_theme_overrides, set_theme_preset,
 };
 pub use crate::types::*;
 pub use crate::web_session::{DesktopWebSessionBridge, WebFetchRequestJs};
@@ -372,6 +372,12 @@ impl AppController {
     /// Loads user-global theme overrides from `<dataDir>/theme.toml`.
     pub fn load_theme_overrides(&self) -> ThemeOverridesJs {
         theme_config::load_theme_overrides(self.state.data_dir.as_deref())
+    }
+
+    /// Atomically updates the top-level `preset` in `<dataDir>/theme.toml` while preserving
+    /// existing comments, formatting, and other sections.
+    pub fn set_theme_preset(&self, preset: &str) -> Result<ThemeOverridesJs, String> {
+        theme_config::set_theme_preset(self.state.data_dir.as_deref(), preset)
     }
 
     /// Detects the operating system UI locale and normalizes it to `"zh-CN"` or `"en"`.
