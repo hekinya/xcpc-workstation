@@ -33,13 +33,30 @@ ditto "$app_bundle" "$dmg_root/$app_name"
 ln -s /Applications "$dmg_root/Applications"
 
 dmg_path="$out_dir/xcpc-workstation-${version}-macos-${arch}.dmg"
-rm -f "$dmg_path"
 
-hdiutil create \
-  -volname "XCPC Workstation ${version}" \
-  -srcfolder "$dmg_root" \
-  -ov \
-  -format UDZO \
-  "$dmg_path" >/dev/null
+# macOS CI runners intermittently fail `hdiutil create` with "Resource busy"
+# while Spotlight / diskarbitrationd holds the freshly staged volume.
+max_attempts=5
+attempt=1
+while true; do
+  rm -f "$dmg_path"
+  sync
+  if hdiutil create \
+    -volname "XCPC Workstation ${version}" \
+    -srcfolder "$dmg_root" \
+    -ov \
+    -format UDZO \
+    "$dmg_path" >/dev/null; then
+    break
+  fi
+  if [[ "$attempt" -ge "$max_attempts" ]]; then
+    echo "error: hdiutil create failed after ${max_attempts} attempts" >&2
+    exit 1
+  fi
+  delay=$((attempt * 5))
+  echo "warning: hdiutil create failed (attempt ${attempt}/${max_attempts}), retrying in ${delay}s..." >&2
+  sleep "$delay"
+  attempt=$((attempt + 1))
+done
 
 echo "Built macOS DMG: $dmg_path"
