@@ -1,0 +1,189 @@
+# 规格：榜单与本地 VP（Board & Local VP，Info Hub Phase 2）
+
+> 状态：设计已对齐，排期在 [info-hub.md](./info-hub.md)（Phase 1：`动态 | 导航`）之后的下一阶段；后续 Phase 3 见 [info-wiki.md](./info-wiki.md)。  
+> 关联文档：统一需求文档 [info-prd.md](./info-prd.md)、生态调研 [info-hub-ecosystem-research.md](../research/info-hub-ecosystem-research.md)。
+
+本规格在「信息」空间（[info-hub.md](./info-hub.md)）的基础上扩展第三个顶部分段 **`榜单`**（`动态 | 导航 | 榜单`），为 XCPC 选手提供离线优先的历年赛站榜单查阅与 5 小时本地虚拟参赛（VP）模拟赛工作台。
+
+---
+
+## 1. 定位与边界
+
+### 1.1 目标
+
+1. **离线优先的高性能看榜**：基于通用榜单模型与 XCPCIO 开放数据协议，本地缓存赛站数据后毫秒级过滤学校/队伍、查看逐题过题率、一血（First Blood）、奖牌线（金/银/铜）与单队提交时间轴。
+2. **防剧透本地 VP 模拟赛**：任选一场历史赛站开启 5 小时倒计时模拟赛，按当前经过时间动态重算真实赛场实时排名与各题过题数（可选还原最后 1 小时封榜），还原真实跟榜体感。
+3. **灵活记分 + 团队支持**：支持零依赖手动快捷记分（一键 `+AC` / `+WA`），并可选绑定已安装 `oj_source` 插件账号（支持 1–3 个队员 handle 合并为一支虚拟队）自动拉取提交记录。
+4. **开放源扩展、零 Core 硬编码**：Core 原生内置三套国际/社区开放榜单协议解析器——**RankLand（`.srk.json` v0.3.14，MIT）**、**XCPCIO 静态协议**（`contest_list.json` + `config.json`/`team.json`/`run.json`）与 **CLICS Contest API**（DOMjudge `/api/v4` 及本地 Contest Package）；非标准外榜（如 `rank.iccpc.cn`/CSGOJ、Codeforces Gym、QOJ、牛客）统一隔离在 QuickJS `info_source` 插件层。官方榜单目录索引（如 `official-rankland-xcpcio-index`）以插件形式按需在线拉取，**严禁将 AGPL-3.0 的 `srk-collection` 仓库数据打包进主程序本体**。
+5. **与「训练」无感衔接**：VP 成绩、逐题时间轴与复盘笔记自动保存在用户全局历史中，支持一键同步写入当前工作区的 `training/logs.jsonl`，避免误污染非训练工作区。
+6. **VP 赛制与封榜灵活度**：支持切换赛制规则（「跟随原比赛」「ICPC / 传统 CCPC」「CCPC 2026」）、可选还原最后 1 小时封榜（`usesFreeze`）与复盘倍速回放。
+
+### 1.2 明确不做
+
+- **不做赛前战力预测 / Elo 排行系统**（如 `xcpc-sight` 类的全网选手 Elo 建模，可由独立插件或外部工具承担）。
+- **不做重型现场滚榜动画演出器（Resolver）**（聚焦赛后看榜分析与赛中 VP 跟榜）。
+- **不替选手提交代码到外部 OJ**（VP 仅做计时、跟榜与提交状态聚合，代码提交仍在对应 OJ 或本地完成）。
+
+---
+
+## 2. 信息架构集成
+
+在 [info-hub.md](./info-hub.md) 的「信息」空间中扩展第三个顶部分段：
+
+- 顶部分段控件：`动态 | 导航 | 榜单`
+- 「榜单」子视图采用两种状态：
+  1. **赛站目录与终榜浏览态**：搜索/按年份与赛事类型筛选赛站，进入单场赛站查看完整终榜、奖牌线、队伍详情与提交时间轴，顶栏提供主操作 **「开始 VP」**。
+  2. **VP 进行中（沉浸式/专注态）**：启动 VP 后隐藏终榜剧透信息，顶栏固定展示倒计时（支持暂停/继续/倍速回放用于复盘）、虚拟队当前排名与奖牌区间、快捷记分栏（`A`–`M` 题号按钮）与「结束 / 复盘」入口。
+
+---
+
+## 3. 通用榜单模型与协议扩展
+
+### 3.1 Core 通用榜单模型（扩展 `crates/xcpc-info`）
+
+所有来源（原生 XCPCIO、本地导入、`info_source` 插件）在进入缓存前统一归一化为同一套模型：
+
+- **`BoardContestMeta`**：`id`、`source_id`、`title`、`start_time`、`duration_seconds`（默认 18000 = 5h）、`frozen_seconds`（默认 3600 = 最后 1h）、`problem_count`、`problem_labels`（`["A", "B", ...]`）、`penalty_minutes`（默认 20）、`medals`（金/银/铜名额或比例规则）、`groups`（正式队/打星队/女队等分组）。
+- **`BoardTeam`**：`team_id`、`name`、`organization`（学校/单位）、`members`、`groups`（如 `official` / `unofficial` / `girl`）。
+- **`BoardRun`**：`run_id`、`team_id`、`problem_index`、`timestamp_seconds`（距开赛秒数）、`status`（`AC | WA | TLE | MLE | RE | CE | PENDING | REJECTED`）。
+
+> **实时重算原则**：榜单不在存储层预计算死排名，而是由 Core 内存引擎按 `(cutoff_seconds, apply_freeze, group_filter, virtual_team_runs)` 毫秒级重算（一场 500 队 × 5000 发提交的赛事在 Rust 中全量重算耗时 `< 2ms`），天然支撑 VP 实时跟榜、封榜模拟与任意时间点拖拽回放。
+
+### 3.2 原生三大开放协议支持
+
+1. **RankLand（`.srk.json` v0.3.14，MIT 协议）**：支持直接导入或通过官方索引插件按需拉取公开 CDN 的 `.srk.json`；严格保留未知扩展字段，处理 `rows[].statuses` 终榜摘要态（适合快速还原 AC 节奏与奖牌线）；因 `algoux/srk-collection` 采用 AGPL-3.0，主程序绝不打包其数据文件。
+2. **XCPCIO 静态协议**：支持订阅任意 XCPCIO 兼容 HTTPS 镜像（`index/contest_list.json` + `config.json`/`team.json`/`run.json`）与本地目录/ZIP 导入；因 XCPCIO 缺乏正式字段文档，编码前须直接审计 `xcpcio/board-data/python/validate_data.py` 与 2020–2026 真实样例，Rust 解析层须实现宽容反序列化（启发式秒/毫秒时间戳归一化、状态多别名折叠、`serde(untagged)` 兼容多形态奖牌与解封时间字段）。
+3. **CLICS Contest API（DOMjudge `/api/v4` / Kattis / ICPC Tools CDS）**：支持标准 HTTPS 只读 REST 端点（`contests`/`problems`/`teams`/`submissions`/`judgements`/`scoreboard`）与本地 CLICS Contest Package 目录导入，覆盖高校校赛与海外赛事。
+
+### 3.3 插件 `info_source` 扩展（`[[board_sources]]`）
+
+在 Phase 1 的 `capabilities = ["info_source"]` 基础上增量扩展，零破坏兼容：
+
+```toml
+[[board_sources]]
+id = "iccpc-rank"
+name = { zh = "ICCPC 外榜", en = "ICCPC Standings" }
+```
+
+QuickJS 导出新增可选方法（复用 `[permissions].domains` 与 `pending_trust`）：
+
+```ts
+export interface InfoSourcePlugin {
+  // Phase 1
+  fetchInfoFeed?(ctx: InfoFeedFetchContext): InfoFeedFetchResult | Promise<InfoFeedFetchResult>;
+  fetchInfoNav?(): InfoNavFetchResult | Promise<InfoNavFetchResult>;
+
+  // Phase 2
+  fetchBoardIndex?(ctx: { boardSourceId: string }): BoardIndexResult | Promise<BoardIndexResult>;
+  fetchBoardContest?(ctx: { boardSourceId: string; contestId: string }): BoardContestData | Promise<BoardContestData>;
+}
+```
+
+---
+
+## 4. 存储设计（扩展 `<dataDir>/info.db`）
+
+复用用户全局 `<dataDir>/info.db`（通过 `PRAGMA user_version` 递增迁移）：
+
+```sql
+-- 1. 赛站目录索引（轻量元数据，按需加载完整 run 数据）
+CREATE TABLE board_contests (
+    id                TEXT PRIMARY KEY,        -- "<source_id>::<contest_key>"
+    source_id         TEXT NOT NULL REFERENCES info_sources(id) ON DELETE CASCADE,
+    title             TEXT NOT NULL,
+    year              INTEGER,
+    category          TEXT,                    -- icpc | ccpc | provincial | invitational | custom
+    start_time        INTEGER,
+    duration_seconds  INTEGER NOT NULL DEFAULT 18000,
+    frozen_seconds    INTEGER NOT NULL DEFAULT 3600,
+    problem_count     INTEGER NOT NULL DEFAULT 0,
+    meta_json         TEXT NOT NULL,           -- BoardContestMeta 完整 JSON
+    data_cached_at    INTEGER,                 -- NULL 表示仅索引、尚未下载 teams/runs
+    data_blob_path    TEXT                     -- 缓存于 <dataDir>/board_cache/<hash>.json.zst（避免大 JSON 撑大 SQLite）
+);
+
+-- 2. VP 模拟赛会话与历史
+CREATE TABLE vp_sessions (
+    id                TEXT PRIMARY KEY,
+    contest_id        TEXT NOT NULL REFERENCES board_contests(id),
+    contest_title     TEXT NOT NULL,           -- 冗余保留，防上游源删除后历史丢失
+    team_name         TEXT NOT NULL,
+    started_at        INTEGER NOT NULL,
+    ended_at          INTEGER,                 -- NULL 表示进行中
+    elapsed_seconds   INTEGER NOT NULL DEFAULT 0, -- 累计有效计时（支持暂停）
+    apply_freeze      INTEGER NOT NULL DEFAULT 1, -- 是否模拟最后 1h 封榜
+    oj_bindings_json  TEXT NOT NULL DEFAULT '[]', -- [{ platform, handle, external_contest_id }]（最多 3 人）
+    final_rank        INTEGER,
+    final_medal       TEXT,                    -- gold | silver | bronze | honorable | null
+    solved_count      INTEGER NOT NULL DEFAULT 0,
+    penalty_minutes   INTEGER NOT NULL DEFAULT 0,
+    notes_md          TEXT NOT NULL DEFAULT '',
+    synced_workspace  TEXT                     -- 已同步到的工作区标识（可重复显式同步）
+);
+
+-- 3. VP 虚拟队提交记录（手动录入与 OJ 自动拉取统一落表）
+CREATE TABLE vp_runs (
+    id                TEXT PRIMARY KEY,
+    session_id        TEXT NOT NULL REFERENCES vp_sessions(id) ON DELETE CASCADE,
+    problem_index     INTEGER NOT NULL,
+    timestamp_seconds INTEGER NOT NULL,        -- 距 VP 开赛秒数
+    status            TEXT NOT NULL,           -- AC | WA | TLE | MLE | RE | CE
+    source            TEXT NOT NULL,           -- manual | oj:<platform>:<handle>
+    external_run_id   TEXT                     -- OJ 同步去重键
+);
+CREATE INDEX idx_vp_runs_session ON vp_runs(session_id, timestamp_seconds);
+```
+
+- 赛站完整 `teams` + `runs` 以压缩缓存文件存放在 `<dataDir>/board_cache/`，避免上百场赛站数据膨胀 `info.db` 体积；支持在「设置 / 源管理」中一键清理离线榜单缓存（不影响 `vp_sessions` 历史）。
+
+---
+
+## 5. VP 工作流与训练联动
+
+### 5.1 VP 生命周期
+
+1. **发起 VP**：选中任意赛站（点击「开始 VP」前默认不剧透各题通过率，也可从终榜页发起），填写虚拟队名、选择是否模拟封榜、可选绑定 1–3 个已安装 `oj_source` 平台的 `(handle, external_contest_id)`。
+2. **赛中跟榜**：
+   - 计时器以本地单调时钟推进（支持暂停、手动调整偏移、或仅做赛后快速复盘录入）；
+   - 榜单仅纳入 `timestamp_seconds <= elapsed_seconds` 的历史提交，虚拟队置顶高亮（或固定悬浮条显示当前名次与距下一奖牌线题数/罚时差）；
+   - **手动记分**：顶栏快捷题号按钮一键记 `+AC` / `+WA`（默认填入当前经过时间，可点开微调或删除误触）；
+   - **OJ 自动同步**：如已绑定外部 OJ 比赛，后台按固定间隔（如 60 秒）或手动点刷新调用对应 `oj_source` 插件拉取指定队员提交，过滤出赛段内记录按 `external_run_id` 去重写入 `vp_runs`。
+3. **赛后复盘与写入训练**：
+   - 5 小时结束或点击「提前交卷」后，自动揭榜（解除封榜、锁定最终虚拟排名与对应奖牌档位），展示逐题赛时表现与未过题按真实赛场过题率排序的「建议补题顺序」；
+   - 用户可撰写简短复盘笔记；
+   - 点击 **「同步到当前工作区训练日志」** 时，将本场 VP 摘要及赛时 AC / 待补题条目原子追加到当前打开工作区的 `training/logs.jsonl`（若当前未打开工作区或处于 `--read-only`，按钮置灰并提示原因）。
+
+---
+
+## 6. CLI 与只读 MCP 扩展
+
+### 6.1 CLI（`xcpc info board` / `xcpc info vp`）
+
+```bash
+# 榜单源与浏览
+xcpc info sources add-board <xcpcio-index-url> [--name <name>]
+xcpc info board list [--query <q>] [--year <y>] [--json]
+xcpc info board show <contest-id> [--at <minutes>] [--team <q>] [--org <q>] [--json]
+xcpc info board import-local <dir-or-zip>
+
+# 本地 VP
+xcpc info vp start <contest-id> [--team <name>] [--no-freeze]
+xcpc info vp submit <session-id> <problem-label> <AC|WA|TLE|MLE|RE|CE> [--at <minutes>]
+xcpc info vp sync-oj <session-id>
+xcpc info vp finish <session-id>
+xcpc info vp list [--json]
+```
+
+### 6.2 只读 MCP 工具增量
+
+- `info_list_boards`：检索已索引赛站列表；
+- `info_get_board_summary`：查询单场赛站奖牌线、逐题过题统计与指定学校/队伍排名；
+- `info_list_vp_sessions`：查询本地历史 VP 成绩与复盘笔记（供 AI 辅助赛后复盘与制定补题计划）。
+
+---
+
+## 7. 安全边界
+
+- XCPCIO 远程目录与赛站数据拉取同样强制 `https://`（仅豁免本地回环地址），单场赛站数据包上限 `16 MiB`、连接超时 10s / 读取超时 30s；
+- 本地 ZIP 导入强制防 Zip Slip 路径穿越与解压体积上限；
+- 非 XCPCIO 榜单插件与 OJ 提交同步完全复用现有 `xcpc-plugin` 沙箱、`[permissions].domains` 白名单与 `pending_trust` 信任门。
