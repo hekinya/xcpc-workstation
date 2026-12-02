@@ -19,7 +19,7 @@ XCPC Workstation 是本地优先的 **个人 XCPC 工作站**（以 Linux 桌面
 
 | 目录 | 定位与内容 |
 | :--- | :--- |
-| [specs/](./specs/) | **活跃待实施规格**：当前正在推进或排期中的 PRD 与技术规格 |
+| [specs/](./specs/) | **活跃待实施规格**：当前正在推进或待排期的 PRD 与技术规格（[Polygon API 导出推送](./specs/polygon-api-export.md)） |
 | [specs/info/](./specs/info/) | 「信息」模块（[PRD](./specs/info/prd.md) · [Phase 1 动态与导航](./specs/info/hub.md) · [Phase 2 榜单与本地 VP](./specs/info/board-vp.md) · [Phase 3 离线算法百科](./specs/info/wiki.md) · [9A 精致度审查](./specs/info/9a-polish.md)） |
 | [specs/backlog/](./specs/backlog/) | **延后 / 概念草案**：[极简领域化 Git 与盲验流转](./specs/backlog/workspace-vcs-and-handoff.md) · [本地比赛求解器概念](./specs/backlog/local-contest-solver-concept.md) |
 | [research/](./research/) | **外部生态调研报告**：[信息模块生态调研](./research/info-hub-ecosystem-research.md) · [离线算法百科生态调研](./research/info-wiki-ecosystem-research.md) |
