@@ -5901,8 +5901,10 @@ dependencies = [
 name = "xcpc-info"
 version = "0.8.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "encoding_rs",
+ "image",
  "quick-xml 0.38.4",
  "rusqlite",
  "scraper",
@@ -5961,6 +5963,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "xcpc-app",
  "xcpc-convert",
  "xcpc-domain",
  "xcpc-engine",

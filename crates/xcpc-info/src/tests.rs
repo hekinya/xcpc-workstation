@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
@@ -140,6 +140,28 @@ fn parse_rss2_with_cdata_relative_links_and_gbk_encoding() {
     assert!(item.published_at.is_some());
     assert_eq!(item.tags, vec!["CCPC"]);
     assert!(item.content.as_deref().unwrap().contains("/rules"));
+}
+
+#[test]
+fn parse_rss2_entity_escaped_html_description_and_title_entities() {
+    // The most common RSS 2.0 form: HTML body entity-escaped inside <description>.
+    let rss = r#"<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>Tom &amp; Jerry&#39;s Blog</title><link>https://example.com/</link>
+<item>
+  <title>Segment Tree &amp; Li Chao &#x2014; Notes</title>
+  <link>https://example.com/p/1</link>
+  <guid>p1</guid>
+  <description>&lt;h2&gt;Heading&lt;/h2&gt;&lt;p&gt;Body with &lt;code&gt;a &amp;amp;&amp;amp; b&lt;/code&gt;.&lt;/p&gt;&lt;pre&gt;&lt;code&gt;#include &amp;lt;bits/stdc++.h&amp;gt;&lt;/code&gt;&lt;/pre&gt;</description>
+</item>
+</channel></rss>"#;
+    let parsed = parse_feed(rss.as_bytes(), Some("application/rss+xml"), None).unwrap();
+    assert_eq!(parsed.title.as_deref(), Some("Tom & Jerry's Blog"));
+    let item = &parsed.items[0];
+    assert_eq!(item.title, "Segment Tree & Li Chao — Notes");
+    let html = item.content.as_deref().unwrap();
+    assert!(html.starts_with("<h2>Heading</h2><p>"), "{html}");
+    assert!(html.contains("<code>a &amp;&amp; b</code>"), "{html}");
+    assert!(html.contains("#include &lt;bits/stdc++.h&gt;"), "{html}");
 }
 
 #[test]
@@ -843,7 +865,7 @@ fn sync_304_hash_skip_backoff_and_force_bypass() {
 #[test]
 fn retention_preserves_starred_items_and_upsert_preserves_state_and_fts5() {
     let db = InfoDb::open_in_memory().unwrap();
-    assert_eq!(db.schema_version().unwrap(), 2);
+    assert_eq!(db.schema_version().unwrap(), crate::SCHEMA_VERSION);
     let mut svc =
         InfoService::with_fetcher(db, Arc::new(HttpFetcher::new())).with_retention_limit(5);
 
@@ -966,6 +988,7 @@ fn nav_aggregation_pins_custom_nav_and_plugin_nav_uninstall() {
                 meta: None,
                 note: None,
                 detail: None,
+                icon: None,
             }],
         },
     )
@@ -1261,7 +1284,7 @@ fn sqlite_v1_to_v2_migration_preserves_existing_rows_and_allows_null_url() {
 
     // Re-open via InfoService -> triggers v1 -> v2 migration
     let svc = InfoService::open(&db_path).unwrap();
-    assert_eq!(svc.db().schema_version().unwrap(), 2);
+    assert_eq!(svc.db().schema_version().unwrap(), crate::SCHEMA_VERSION);
 
     // Existing v1 rows preserved with default grid layout
     let nav = svc.list_nav(&NavQuery::default()).unwrap();
@@ -1280,4 +1303,194 @@ fn sqlite_v1_to_v2_migration_preserves_existing_rows_and_allows_null_url() {
         .unwrap();
     assert!(copy_only.url.is_none());
     assert_eq!(copy_only.copy_value.as_deref(), Some("246813579"));
+}
+
+/// Fetcher keyed by URL so concurrent `sync_all` batches stay deterministic.
+struct UrlFetcher(HashMap<String, (String, &'static str)>);
+
+impl Fetcher for UrlFetcher {
+    fn fetch(&self, url: &str, _opts: &FetchOptions) -> crate::error::Result<FetchOutcome> {
+        let (body, ctype) = self
+            .0
+            .get(url)
+            .ok_or_else(|| InfoError::Http(format!("HTTP 404 for {url}")))?;
+        Ok(FetchOutcome::Ok {
+            body: body.as_bytes().to_vec(),
+            body_hash: sha256_hex(body.as_bytes()),
+            content_type: Some((*ctype).to_string()),
+            etag: None,
+            last_modified: None,
+            final_url: url.to_string(),
+        })
+    }
+}
+
+#[test]
+fn sync_all_isolates_parse_failures_and_backfills_default_names() {
+    let rss = |title: &str| {
+        format!(
+            r#"<rss version="2.0"><channel><title>{title}</title><link>https://a.example/</link>
+<item><guid>{title}-1</guid><title>Post</title><link>https://a.example/1</link></item></channel></rss>"#
+        )
+    };
+    let nav = r#"schema_version = 1
+name = { zh = "测试导航", en = "Test Directory" }
+[[categories]]
+id = "b"
+name = "B"
+order = 20
+[[categories]]
+id = "a"
+name = "A"
+order = 10
+[[entries]]
+id = "b1"
+category = "b"
+title = "B1"
+url = "https://b.example/"
+[[entries]]
+id = "a1"
+category = "a"
+title = "A1"
+url = "https://a.example/"
+"#;
+    let mut map = HashMap::new();
+    map.insert(
+        "https://broken.example/feed".to_string(),
+        (
+            "<html><body>not a feed</body></html>".to_string(),
+            "text/html",
+        ),
+    );
+    map.insert(
+        "https://one.example/feed".to_string(),
+        (rss("Blog One"), "application/rss+xml"),
+    );
+    map.insert(
+        "https://two.example/feed".to_string(),
+        (rss("Blog Two"), "application/rss+xml"),
+    );
+    map.insert(
+        "https://dir.example/nav.toml".to_string(),
+        (nav.to_string(), "text/plain"),
+    );
+
+    let db = InfoDb::open_in_memory().unwrap();
+    let mut svc = InfoService::with_fetcher(db, Arc::new(UrlFetcher(map)));
+    let broken = svc
+        .add_feed_source("https://broken.example/feed", None, None)
+        .unwrap();
+    let one = svc
+        .add_feed_source("https://one.example/feed", None, None)
+        .unwrap();
+    let two = svc
+        .add_feed_source("https://two.example/feed", Some("我的命名"), None)
+        .unwrap();
+    let missing = svc
+        .add_feed_source("https://gone.example/feed", None, None)
+        .unwrap();
+    let dir = svc
+        .add_nav_source("https://dir.example/nav.toml", None, None)
+        .unwrap();
+    assert_eq!(one.name, LocalizedText::plain("one.example"));
+
+    let results = svc.sync_all(true).unwrap();
+    assert_eq!(
+        results.len(),
+        5,
+        "one broken source must not abort the round"
+    );
+    let status = |id: &str| results.iter().find(|r| r.source_id == id).unwrap().status;
+    assert_eq!(status(&broken.id), SyncStatus::Error);
+    assert_eq!(status(&missing.id), SyncStatus::Error);
+    assert_eq!(status(&one.id), SyncStatus::Updated);
+    assert_eq!(status(&two.id), SyncStatus::Updated);
+    assert_eq!(status(&dir.id), SyncStatus::Updated);
+
+    let broken = svc.get_source(&broken.id).unwrap().unwrap();
+    assert_eq!(broken.consecutive_failures, 1);
+    assert!(broken.last_error.is_some());
+
+    // Placeholder host names are replaced by the feed / manifest title; explicit names are kept.
+    assert_eq!(
+        svc.get_source(&one.id).unwrap().unwrap().name,
+        LocalizedText::plain("Blog One")
+    );
+    assert_eq!(
+        svc.get_source(&two.id).unwrap().unwrap().name,
+        LocalizedText::plain("我的命名")
+    );
+    let dir = svc.get_source(&dir.id).unwrap().unwrap();
+    assert_eq!(dir.name.resolve("en"), "Test Directory");
+    assert_eq!(dir.name.resolve("zh"), "测试导航");
+
+    // Category `order` wins over declaration order.
+    let listed = svc.list_nav(&NavQuery::default()).unwrap();
+    let ids: Vec<&str> = listed.categories.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(ids, vec!["a", "b"]);
+    assert_eq!(
+        listed.categories[0].entries[0]
+            .source_name
+            .as_ref()
+            .map(|n| n.resolve("en")),
+        Some("Test Directory".to_string())
+    );
+}
+
+#[test]
+fn feed_search_matches_chinese_substrings_of_any_length() {
+    let mut db = InfoDb::open_in_memory().unwrap();
+    let src = crate::model::InfoSource {
+        id: "feed:zh".to_string(),
+        kind: SourceKind::FeedUrl,
+        name: LocalizedText::plain("中文博客"),
+        url: Some("https://zh.example/feed".to_string()),
+        plugin_id: None,
+        enabled: true,
+        ttl_seconds: 3600,
+        etag: None,
+        last_modified: None,
+        body_hash: None,
+        last_synced_at: None,
+        last_error: None,
+        consecutive_failures: 0,
+        next_retry_at: None,
+        config_json: None,
+        created_at: 1,
+    };
+    db.upsert_source(&src).unwrap();
+    let item = FeedItemInput {
+        id: Some("p1".to_string()),
+        title: "从线段树到李超树再到 KTT 的完整演进".to_string(),
+        url: "https://zh.example/p1".to_string(),
+        author: None,
+        published_at: Some(1_700_000_000),
+        summary: None,
+        content: Some("正文".to_string()),
+        content_format: ContentFormat::Text,
+        tags: vec![],
+    };
+    db.upsert_feed_items(&src.id, &[item], 1_700_000_100, 100, None)
+        .unwrap();
+
+    let search = |q: &str| {
+        db.list_items(&FeedQuery {
+            query: Some(q.to_string()),
+            ..FeedQuery::default()
+        })
+        .unwrap()
+        .len()
+    };
+    assert_eq!(
+        search("线段树"),
+        1,
+        "three-character Chinese word inside a title"
+    );
+    assert_eq!(
+        search("李超"),
+        1,
+        "two-character Chinese word falls back to substring match"
+    );
+    assert_eq!(search("KTT 演进"), 1);
+    assert_eq!(search("树状数组"), 0);
 }

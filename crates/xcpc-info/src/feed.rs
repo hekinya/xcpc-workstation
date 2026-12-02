@@ -266,6 +266,19 @@ fn parse_xml_feed(text: &str, feed_url: Option<&str>) -> Result<ParsedFeed> {
                 let decoded = String::from_utf8_lossy(e.as_ref());
                 current_text.push_str(&unescape_xml_lenient(&decoded));
             }
+            // quick-xml >= 0.38 reports entity references (`&lt;`, `&#38;`, …) as
+            // separate events instead of folding them into `Text`.
+            Ok(Event::GeneralRef(e)) => {
+                let name = String::from_utf8_lossy(e.as_ref());
+                match decode_entity(&name) {
+                    Some(decoded) => current_text.push_str(&decoded),
+                    None => {
+                        current_text.push('&');
+                        current_text.push_str(&name);
+                        current_text.push(';');
+                    }
+                }
+            }
             Ok(Event::CData(e)) => {
                 current_text.push_str(&String::from_utf8_lossy(e.as_ref()));
             }

@@ -162,9 +162,28 @@ impl LocalizedText {
     }
 }
 
+/// Displays the Chinese-first default variant (CLI human-readable output).
+impl std::fmt::Display for LocalizedText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.default_text())
+    }
+}
+
 impl From<String> for LocalizedText {
     fn from(value: String) -> Self {
         Self::Plain(value)
+    }
+}
+
+impl From<&String> for LocalizedText {
+    fn from(value: &String) -> Self {
+        Self::Plain(value.clone())
+    }
+}
+
+impl From<&LocalizedText> for LocalizedText {
+    fn from(value: &LocalizedText) -> Self {
+        value.clone()
     }
 }
 
@@ -189,7 +208,9 @@ pub enum ContentFormat {
 pub struct InfoSource {
     pub id: String,
     pub kind: SourceKind,
-    pub name: String,
+    /// Plain string for user-named sources; `{ zh, en }` for plugin packs and manifests that
+    /// declare bilingual names (serialized untagged, so plain names stay plain strings in JSON).
+    pub name: LocalizedText,
     pub url: Option<String>,
     pub plugin_id: Option<String>,
     pub enabled: bool,
@@ -210,7 +231,7 @@ pub struct InfoSource {
 pub struct InfoItem {
     pub id: String,
     pub source_id: String,
-    pub source_name: Option<String>,
+    pub source_name: Option<LocalizedText>,
     pub external_id: String,
     pub title: String,
     pub url: String,
@@ -229,7 +250,7 @@ pub struct InfoItem {
 pub struct InfoItemSummary {
     pub id: String,
     pub source_id: String,
-    pub source_name: Option<String>,
+    pub source_name: Option<LocalizedText>,
     pub external_id: String,
     pub title: String,
     pub url: String,
@@ -315,7 +336,7 @@ impl NavColumnLabels {
 pub struct NavEntry {
     pub id: String,
     pub source_id: Option<String>,
-    pub source_name: Option<String>,
+    pub source_name: Option<LocalizedText>,
     pub category: String,
     pub category_label: LocalizedText,
     pub title: String,
@@ -336,6 +357,10 @@ pub struct NavEntry {
     pub note: Option<LocalizedText>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<LocalizedText>,
+    /// Site icon: a `data:` URI (bundled with a pack or local manifest) or an `https://` image URL.
+    /// Absent: the UI resolves the entry URL's favicon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// User-created custom navigation link or directory item.
@@ -504,6 +529,10 @@ pub struct NavEntryInput {
     pub note: Option<LocalizedText>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<LocalizedText>,
+    /// Site icon: a `data:` URI (bundled with a pack or local manifest) or an `https://` image URL.
+    /// Absent: the UI resolves the entry URL's favicon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// Input payload for plugin navigation ingestion.

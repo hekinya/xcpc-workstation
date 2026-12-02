@@ -60,7 +60,7 @@
 - 在 `manifest.toml` 中声明 `capabilities = ["info_source"]`，支持两种可组合形态：
   - **纯声明式（零 JS、免信任弹窗）**：声明 `[[nav_packs]]`（`.toml` 或 `.json` 精选资源导航清单）与/或 `[[declarative_feeds]]`（Tier-2 非图灵完备 HTML/JSON 提取描述符），**无需提供 `index.js`**，未声明敏感权限时**不触发** `pending_trust`。
   - **QuickJS 动态信息源**：声明 `[[info_feeds]]`（需导出 `fetchInfoFeed(ctx)`）与/或 `nav_dynamic = true`（需导出 `fetchInfoNav()`），需要 `entry = "index.js"`；若声明 `[permissions].domains` / `[[credentials]]` / `workspace_*`，一律进入 `pending_trust = true` 信任门。
-- Core 在加载与 `xcpc plugin check` 阶段强制执行安全护栏：仅读取插件目录内 UTF-8 `.toml` / `.json` 文件（拒绝 `..` 路径穿越与任何符号链接）；单插件所有 `nav_packs` 总大小 `≤ 2 MiB`，单包 `≤ 64` 分类、`≤ 1000` 条目、ID 唯一；分类 `layout` 仅允许 `"grid"`（默认）或 `"table"`（支持 `column_labels.{copy, meta, note}`）；每条导航项至少包含非空 `url`（仅允许 `http://`/`https://`）或 `copy_value`（`≤ 256` 字符），可选 `copy_label` / `meta` / `note` / `detail`（`≤ 4096` 字符）；单个 `declarative_feeds` 描述符 `≤ 256 KiB`、`schema_version = 1`、URL 强制 `https://`（本地回环豁免）、`mode` 仅限 `"html"` 或 `"json"`。
+- Core 在加载与 `xcpc plugin check` 阶段强制执行安全护栏：仅读取插件目录内 UTF-8 `.toml` / `.json` 文件（拒绝 `..` 路径穿越与任何符号链接）；单插件所有 `nav_packs` 总大小 `≤ 2 MiB`，单包 `≤ 64` 分类、`≤ 1000` 条目、ID 唯一；分类 `layout` 仅允许 `"grid"`（默认）或 `"table"`（支持 `column_labels.{copy, meta, note}`）；每条导航项至少包含非空 `url`（仅允许 `http://`/`https://`）或 `copy_value`（`≤ 256` 字符），可选 `copy_label` / `meta` / `note` / `detail`（`≤ 4096` 字符）与 `icon`（导航包内相对路径的 `.png` / `.svg` / `.ico` / `.jpg` / `.webp` / `.gif` 文件，`≤ 256 KiB`，不得越出插件目录；或 `https://` 图标地址；QuickJS `fetchInfoNav()` 只接受 `https://`）。省略 `icon` 时，桌面端直接从条目网址所在站点获取 favicon（不经第三方服务、不带 `Referer`，缓存于 `<dataDir>/favicons/`），取不到时显示首字母徽标；单个 `declarative_feeds` 描述符 `≤ 256 KiB`、`schema_version = 1`、URL 强制 `https://`（本地回环豁免）、`mode` 仅限 `"html"` 或 `"json"`。
 - 导出契约见 [`InfoSourcePlugin`](../packages/plugin-sdk/host.d.ts)。
 
 > 除上述六种主形态外，`manifest.toml` 还支持 `commands`、`importer`、`exporter`、`credentials` 扩展点。宿主侧同时为 QuickJS 与 WebView 统一提供完整的工作区只读投影（题目、比赛、算法模板、TRD）、受控工作区写接口（`workspace_write`）、纯内存无磁盘 `renderTypst` / `renderMath` 渲染，以及 QuickJS 内存 ZIP（`host.archive.*`）、`host.crypto.sha256` 与 WebView `files.{saveBinary, pickFiles}`，详见 [`manifest.schema.json`](../packages/plugin-sdk/manifest.schema.json)、[`host.d.ts`](../packages/plugin-sdk/host.d.ts) 与 [`ui.d.ts`](../packages/plugin-sdk/ui.d.ts)。
@@ -597,6 +597,7 @@ copy_label = { zh = "复制编号", en = "Copy ID" }
 meta = { zh = "官方维护", en = "Official" }
 note = { zh = "示例纯复制条目", en = "Copy-only entry example" }
 detail = { zh = "可选详细说明（最多 4096 字符）。", en = "Optional expanded details (up to 4096 chars)." }
+icon = "icons/example.svg"   # 可选：插件包内相对路径或 https:// 地址；省略则使用站点 favicon
 ```
 
 #### 形态 2：QuickJS 动态信息源（`[[info_feeds]]` / `nav_dynamic`）

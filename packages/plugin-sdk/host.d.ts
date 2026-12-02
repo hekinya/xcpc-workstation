@@ -613,6 +613,8 @@ export interface InfoNavEntryInput {
   note?: LocalizedText;
   /** Optional expanded detail text (max 4096 chars per locale). */
   detail?: LocalizedText;
+  /** Optional `https://` icon image URL; omitted → the desktop app shows the site's own favicon. */
+  icon?: string;
 }
 
 export interface InfoNavFetchResult {

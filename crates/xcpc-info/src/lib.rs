@@ -14,6 +14,7 @@ pub mod db;
 pub mod declarative;
 pub mod encoding;
 pub mod error;
+pub mod favicon;
 pub mod feed;
 pub mod fetch;
 pub mod model;
@@ -29,6 +30,7 @@ pub use declarative::{
     extract_declarative_items, parse_declarative_descriptor, validate_declarative_spec,
 };
 pub use error::{InfoError, Result};
+pub use favicon::{FaviconStore, IconData, IconRequest, load_bundled_icon, normalize_icon};
 pub use feed::{ParsedFeed, parse_feed};
 pub use fetch::{FetchOptions, FetchOutcome, Fetcher, HttpFetcher};
 pub use model::{

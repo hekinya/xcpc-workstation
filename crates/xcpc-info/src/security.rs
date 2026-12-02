@@ -69,12 +69,9 @@ pub fn resolve_and_validate_external_url(raw: &str, base_url: Option<&Url>) -> O
         return None;
     }
 
-    let resolved = if let Ok(abs) = Url::parse(trimmed) {
-        abs
-    } else if let Some(base) = base_url {
-        base.join(trimmed).ok()?
-    } else {
-        return None;
+    let resolved = match Url::parse(trimmed) {
+        Ok(abs) => abs,
+        Err(_) => base_url?.join(trimmed).ok()?,
     };
 
     match resolved.scheme() {

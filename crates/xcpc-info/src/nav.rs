@@ -57,6 +57,10 @@ pub struct NavManifestEntry {
     pub note: Option<LocalizedText>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<LocalizedText>,
+    /// Optional icon: a path relative to the manifest (local manifests and plugin packs) or an
+    /// `https://` image URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// Validated navigation manifest with structured warnings for skipped invalid URLs.
@@ -241,6 +245,10 @@ pub fn validate_nav_manifest(raw: NavManifest) -> Result<ParsedNavManifest> {
             meta: entry.meta.filter(|v| !v.is_empty()),
             note: entry.note.filter(|v| !v.is_empty()),
             detail,
+            icon: entry
+                .icon
+                .map(|i| i.trim().to_string())
+                .filter(|i| !i.is_empty()),
         });
     }
 

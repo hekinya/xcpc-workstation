@@ -85,12 +85,11 @@ fn convert_localized(lt: &xcpc_domain::LocalizedText) -> InfoLocalizedText {
     }
 }
 
-fn default_localized_name(lt: &xcpc_domain::LocalizedText, fallback: &str) -> String {
-    let resolved = lt.resolve("zh");
-    if resolved.trim().is_empty() {
-        fallback.to_owned()
+fn default_localized_name(lt: &xcpc_domain::LocalizedText, fallback: &str) -> InfoLocalizedText {
+    if lt.resolve("zh").trim().is_empty() {
+        InfoLocalizedText::Plain(fallback.to_owned())
     } else {
-        resolved.to_owned()
+        convert_localized(lt)
     }
 }
 
@@ -109,7 +108,7 @@ fn parse_nav_layout(raw: Option<&str>) -> NavLayout {
         .unwrap_or_default()
 }
 
-fn nav_pack_to_payload(doc: &NavPackDocument) -> NavPayloadInput {
+fn nav_pack_to_payload(doc: &NavPackDocument, root: &Path) -> NavPayloadInput {
     let categories = doc
         .categories
         .iter()
@@ -124,26 +123,47 @@ fn nav_pack_to_payload(doc: &NavPackDocument) -> NavPayloadInput {
     let entries = doc
         .entries
         .iter()
-        .enumerate()
-        .map(|(idx, e)| NavEntryInput {
+        .map(|e| NavEntryInput {
             id: e.id.clone(),
             category: e.category.clone(),
             title: e.title.clone(),
             url: e.url.clone(),
             description: convert_localized(&e.description),
             tags: e.tags.clone(),
-            sort_order: Some(idx as i64),
+            sort_order: None,
             copy_value: e.copy_value.clone(),
             copy_label: e.copy_label.as_ref().map(convert_localized),
             meta: e.meta.as_ref().map(convert_localized),
             note: e.note.as_ref().map(convert_localized),
             detail: e.detail.as_ref().map(convert_localized),
+            icon: e
+                .icon
+                .as_deref()
+                .and_then(|icon| bundled_or_remote_icon(root, icon)),
         })
         .collect();
     NavPayloadInput {
         categories,
         entries,
     }
+}
+
+/// Bundled icons are embedded as `data:` URIs at ingest (the UI never reads plugin files);
+/// `https://` icons are kept as URLs for the favicon cache to fetch.
+fn bundled_or_remote_icon(root: &Path, icon: &str) -> Option<String> {
+    let icon = icon.trim();
+    if icon.starts_with("https://") {
+        return Some(icon.to_owned());
+    }
+    xcpc_info::load_bundled_icon(root, icon)
+        .ok()
+        .map(|data| data.to_data_uri())
+}
+
+/// Script-provided icons may only point at `https://` images.
+fn remote_icon(icon: &str) -> Option<String> {
+    let icon = icon.trim();
+    icon.starts_with("https://").then(|| icon.to_owned())
 }
 
 fn dynamic_nav_to_payload(res: &InfoNavFetchResult) -> NavPayloadInput {
@@ -161,20 +181,20 @@ fn dynamic_nav_to_payload(res: &InfoNavFetchResult) -> NavPayloadInput {
     let entries = res
         .entries
         .iter()
-        .enumerate()
-        .map(|(idx, e)| NavEntryInput {
+        .map(|e| NavEntryInput {
             id: e.id.clone(),
             category: e.category.clone(),
             title: e.title.clone(),
             url: e.url.clone(),
             description: convert_localized(&e.description),
             tags: e.tags.clone(),
-            sort_order: Some(idx as i64),
+            sort_order: None,
             copy_value: e.copy_value.clone(),
             copy_label: e.copy_label.as_ref().map(convert_localized),
             meta: e.meta.as_ref().map(convert_localized),
             note: e.note.as_ref().map(convert_localized),
             detail: e.detail.as_ref().map(convert_localized),
+            icon: e.icon.as_deref().and_then(remote_icon),
         })
         .collect();
     NavPayloadInput {
@@ -274,12 +294,12 @@ pub fn sync_plugins_into_info_service(
                             pid,
                             &np.pack_id,
                             SourceKind::PluginNav,
-                            &name,
+                            name.clone(),
                             None,
                             enabled,
                         )?;
                         if plugin_active && enabled {
-                            let payload = nav_pack_to_payload(&np.document);
+                            let payload = nav_pack_to_payload(&np.document, root);
                             let _ = svc.ingest_plugin_nav(&src.id, &payload);
                         }
                         current_source_ids.insert(full_id);
@@ -335,7 +355,7 @@ pub fn sync_plugins_into_info_service(
                             pid,
                             &np.id,
                             SourceKind::PluginNav,
-                            &name,
+                            name.clone(),
                             None,
                             false,
                         ) {
@@ -616,7 +636,7 @@ fn sync_single_plugin_source(
         match load_info_pack_from_dir(root, &plugin.manifest) {
             Ok(single) => {
                 if let Some(np) = single.nav_packs.iter().find(|n| n.pack_id == local_id) {
-                    let payload = nav_pack_to_payload(&np.document);
+                    let payload = nav_pack_to_payload(&np.document, root);
                     return svc.ingest_plugin_nav(&source.id, &payload);
                 }
             }
@@ -743,6 +763,13 @@ fn parse_custom_nav_patch_json(raw: &str) -> Result<CustomNavPatch, String> {
     })
 }
 
+fn icon_request(key: &str) -> xcpc_info::IconRequest {
+    match key.strip_prefix("img:") {
+        Some(url) => xcpc_info::IconRequest::Image(url.to_owned()),
+        None => xcpc_info::IconRequest::Page(key.to_owned()),
+    }
+}
+
 pub fn open_info_service_in_dir(data_dir: &Path) -> Result<InfoService, InfoError> {
     InfoService::open(data_dir.join(DB_FILENAME))
 }
@@ -755,6 +782,58 @@ impl State {
         let svc = open_info_service_in_dir(&dir)
             .map_err(|e| (info_err_code(&e).to_owned(), e.to_string()))?;
         Ok((dir, svc))
+    }
+
+    /// Cached site icons for `keys` (a page URL, or `img:<url>` for an explicit icon image),
+    /// without network access: `{ "icons": { key: dataUri }, "pending": [key] }`, where `pending`
+    /// lists the keys worth resolving in the background (missing or stale).
+    pub fn info_icons_cached(&self, keys: &[String]) -> JsonReportResultJs {
+        let dir = match self.effective_data_dir() {
+            Ok(d) => d,
+            Err(e) => return err_json("data_dir", e),
+        };
+        let store = xcpc_info::FaviconStore::new(&dir, Arc::new(xcpc_info::HttpFetcher::new()));
+        let mut icons = serde_json::Map::new();
+        let mut pending = Vec::new();
+        for key in keys {
+            let req = icon_request(key);
+            if let Some(uri) = store.cached(&req) {
+                icons.insert(key.clone(), serde_json::Value::String(uri));
+            }
+            if store.needs_resolve(&req) {
+                pending.push(key.clone());
+            }
+        }
+        ok_json(&serde_json::json!({ "icons": icons, "pending": pending }))
+    }
+
+    /// Fetches and caches site icons for `keys` (bounded concurrency); `{ "icons": { key: dataUri } }`
+    /// for the keys that have one.
+    pub fn info_icons_resolve(&self, keys: &[String]) -> JsonReportResultJs {
+        let dir = match self.effective_data_dir() {
+            Ok(d) => d,
+            Err(e) => return err_json("data_dir", e),
+        };
+        let store = xcpc_info::FaviconStore::new(&dir, Arc::new(xcpc_info::HttpFetcher::new()));
+        let mut icons = serde_json::Map::new();
+        for chunk in keys.chunks(6) {
+            let resolved: Vec<(String, Option<String>)> = std::thread::scope(|scope| {
+                let handles: Vec<_> = chunk
+                    .iter()
+                    .map(|key| {
+                        let store = &store;
+                        scope.spawn(move || (key.clone(), store.resolve(&icon_request(key))))
+                    })
+                    .collect();
+                handles.into_iter().filter_map(|h| h.join().ok()).collect()
+            });
+            for (key, uri) in resolved {
+                if let Some(uri) = uri {
+                    icons.insert(key, serde_json::Value::String(uri));
+                }
+            }
+        }
+        ok_json(&serde_json::json!({ "icons": icons }))
     }
 
     /// Best-effort sync of all installed `info_source` plugins into `<dataDir>/info.db`.

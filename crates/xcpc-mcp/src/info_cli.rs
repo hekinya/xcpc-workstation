@@ -1,7 +1,6 @@
 //! Phase 9A CLI (`xcpc info ...`) for Info Hub source management, syncing, dynamic feeds,
 //! navigation, and OPML import/export.
 
-use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::str::FromStr;
@@ -10,18 +9,10 @@ use std::sync::Arc;
 use clap::Subcommand;
 use serde_json::json;
 use xcpc_info::{
-    ContentFormat, CustomNavInput, DB_FILENAME, DEFAULT_TTL_SECONDS, DeclarativeExtractSpec,
-    DeclarativeFeedSpec, DeclarativeMode, FeedItemInput, FeedQuery, InfoError, InfoService,
-    InfoSource, LocalizedText as InfoLocalizedText, MAX_SYNC_CONCURRENCY, NavCategoryInput,
-    NavColumnLabels as InfoNavColumnLabels, NavEntry, NavEntryInput, NavLayout, NavPayloadInput,
-    NavQuery, SourceKind, SyncResult, SyncStatus,
+    CustomNavInput, DB_FILENAME, FeedQuery, InfoError, InfoService,
+    LocalizedText as InfoLocalizedText, NavEntry, NavQuery, SourceKind,
 };
-use xcpc_plugin::{
-    CredentialStore, DeclarativeFeedMode as PluginDeclarativeMode, HttpClient,
-    InfoFeedFetchContext, InfoFeedItemInput, InfoNavFetchResult, InstalledPlugin,
-    NavColumnLabels as PluginNavColumnLabels, NavPackDocument, PluginCapability, PluginManager,
-    SystemKeyringStore, UreqHttpClient, load_info_pack_from_dir,
-};
+use xcpc_plugin::{PluginManager, SystemKeyringStore, UreqHttpClient};
 
 use crate::{Cli, Fatal, resolve_data_dir};
 
@@ -258,121 +249,6 @@ fn info_fatal(err: InfoError) -> Fatal {
     }
 }
 
-fn now_unix_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
-
-fn convert_localized(lt: &xcpc_domain::LocalizedText) -> InfoLocalizedText {
-    match lt {
-        xcpc_domain::LocalizedText::Plain(s) => InfoLocalizedText::Plain(s.clone()),
-        xcpc_domain::LocalizedText::Map(map) => InfoLocalizedText::Map {
-            zh: map.get("zh").cloned(),
-            en: map.get("en").cloned(),
-        },
-    }
-}
-
-fn default_localized_name(lt: &xcpc_domain::LocalizedText, fallback: &str) -> String {
-    let resolved = lt.resolve("zh");
-    if resolved.trim().is_empty() {
-        fallback.to_owned()
-    } else {
-        resolved.to_owned()
-    }
-}
-
-fn convert_column_labels(labels: Option<&PluginNavColumnLabels>) -> Option<InfoNavColumnLabels> {
-    let l = labels?;
-    let converted = InfoNavColumnLabels {
-        copy: l.copy.as_ref().map(convert_localized),
-        meta: l.meta.as_ref().map(convert_localized),
-        note: l.note.as_ref().map(convert_localized),
-    };
-    (!converted.is_empty()).then_some(converted)
-}
-
-fn parse_nav_layout(raw: Option<&str>) -> NavLayout {
-    raw.and_then(|s| NavLayout::from_str(s).ok())
-        .unwrap_or_default()
-}
-
-fn nav_pack_to_payload(doc: &NavPackDocument) -> NavPayloadInput {
-    let categories = doc
-        .categories
-        .iter()
-        .map(|c| NavCategoryInput {
-            id: c.id.clone(),
-            name: convert_localized(&c.name),
-            order: c.order,
-            layout: parse_nav_layout(c.layout.as_deref()),
-            column_labels: convert_column_labels(c.column_labels.as_ref()),
-        })
-        .collect();
-    let entries = doc
-        .entries
-        .iter()
-        .enumerate()
-        .map(|(idx, e)| NavEntryInput {
-            id: e.id.clone(),
-            category: e.category.clone(),
-            title: e.title.clone(),
-            url: e.url.clone(),
-            description: convert_localized(&e.description),
-            tags: e.tags.clone(),
-            sort_order: Some(idx as i64),
-            copy_value: e.copy_value.clone(),
-            copy_label: e.copy_label.as_ref().map(convert_localized),
-            meta: e.meta.as_ref().map(convert_localized),
-            note: e.note.as_ref().map(convert_localized),
-            detail: e.detail.as_ref().map(convert_localized),
-        })
-        .collect();
-    NavPayloadInput {
-        categories,
-        entries,
-    }
-}
-
-fn dynamic_nav_to_payload(res: &InfoNavFetchResult) -> NavPayloadInput {
-    let categories = res
-        .categories
-        .iter()
-        .map(|c| NavCategoryInput {
-            id: c.id.clone(),
-            name: convert_localized(&c.name),
-            order: c.order,
-            layout: parse_nav_layout(c.layout.as_deref()),
-            column_labels: convert_column_labels(c.column_labels.as_ref()),
-        })
-        .collect();
-    let entries = res
-        .entries
-        .iter()
-        .enumerate()
-        .map(|(idx, e)| NavEntryInput {
-            id: e.id.clone(),
-            category: e.category.clone(),
-            title: e.title.clone(),
-            url: e.url.clone(),
-            description: convert_localized(&e.description),
-            tags: e.tags.clone(),
-            sort_order: Some(idx as i64),
-            copy_value: e.copy_value.clone(),
-            copy_label: e.copy_label.as_ref().map(convert_localized),
-            meta: e.meta.as_ref().map(convert_localized),
-            note: e.note.as_ref().map(convert_localized),
-            detail: e.detail.as_ref().map(convert_localized),
-        })
-        .collect();
-    NavPayloadInput {
-        categories,
-        entries,
-    }
-}
-
 fn format_nav_entry_line(e: &NavEntry) -> String {
     let mut parts = vec![e.id.clone(), e.title.clone()];
     if let Some(ref url) = e.url {
@@ -404,415 +280,6 @@ fn format_nav_entry_line(e: &NavEntry) -> String {
     parts.join("\t")
 }
 
-fn plugin_feed_item_to_input(item: &InfoFeedItemInput) -> FeedItemInput {
-    let content_format = match item.content_format.as_deref() {
-        Some("markdown") | Some("md") => ContentFormat::Markdown,
-        Some("text") | Some("plain") => ContentFormat::Text,
-        _ => ContentFormat::Html,
-    };
-    FeedItemInput {
-        id: Some(item.id.clone()),
-        title: item.title.clone(),
-        url: item.url.clone(),
-        author: item.author.clone(),
-        published_at: item.published_at,
-        summary: item.summary.clone(),
-        content: item.content.clone(),
-        content_format,
-        tags: item.tags.clone(),
-    }
-}
-
-fn parse_plugin_source_id(full_id: &str) -> Option<(&str, &str)> {
-    let rest = full_id.strip_prefix("plugin:")?;
-    rest.split_once('/')
-}
-
-fn sync_plugins_into_info_service(
-    pm: &PluginManager,
-    svc: &mut InfoService,
-) -> Result<(), InfoError> {
-    let plugins = match pm.list_plugins() {
-        Ok(list) => list,
-        Err(_) => return Ok(()),
-    };
-
-    let info_plugins: Vec<InstalledPlugin> = plugins
-        .into_iter()
-        .filter(|p| p.manifest.has_capability(PluginCapability::InfoSource))
-        .collect();
-
-    let installed_ids: HashSet<&str> = info_plugins
-        .iter()
-        .map(|p| p.manifest.id.as_str())
-        .collect();
-
-    let existing_sources = svc.list_sources(None, false)?;
-    let mut existing_enabled: HashMap<String, bool> = HashMap::new();
-    let mut stale_plugin_ids: HashSet<String> = HashSet::new();
-
-    for src in &existing_sources {
-        if let Some(ref pid) = src.plugin_id {
-            existing_enabled.insert(src.id.clone(), src.enabled);
-            if !installed_ids.contains(pid.as_str()) {
-                stale_plugin_ids.insert(pid.clone());
-            }
-        }
-    }
-
-    for stale_pid in stale_plugin_ids {
-        let _ = svc.uninstall_plugin_sources(&stale_pid);
-    }
-
-    for plugin in &info_plugins {
-        let pid = &plugin.manifest.id;
-        let plugin_active = plugin.enabled && !plugin.pending_trust;
-        let mut current_source_ids: HashSet<String> = HashSet::new();
-
-        if (!plugin.manifest.nav_packs.is_empty() || !plugin.manifest.declarative_feeds.is_empty())
-            && let Some(ref root) = plugin.local_dir
-            && let Ok(single) = load_info_pack_from_dir(root, &plugin.manifest)
-        {
-            for np in &single.nav_packs {
-                let full_id = format!("plugin:{pid}/{}", np.pack_id);
-                let enabled = if plugin_active {
-                    existing_enabled.get(&full_id).copied().unwrap_or(true)
-                } else {
-                    false
-                };
-                let name = default_localized_name(&np.name, &np.pack_id);
-                let src = svc.upsert_plugin_source(
-                    pid,
-                    &np.pack_id,
-                    SourceKind::PluginNav,
-                    &name,
-                    None,
-                    enabled,
-                )?;
-                if plugin_active && enabled {
-                    let payload = nav_pack_to_payload(&np.document);
-                    let _ = svc.ingest_plugin_nav(&src.id, &payload);
-                }
-                current_source_ids.insert(full_id);
-            }
-
-            for df in &single.declarative_feeds {
-                let full_id = format!("plugin:{pid}/{}", df.feed_id);
-                let enabled = if plugin_active {
-                    existing_enabled.get(&full_id).copied().unwrap_or(true)
-                } else {
-                    false
-                };
-                let name = if df.name.resolve("zh").trim().is_empty() {
-                    convert_localized(&df.descriptor.name)
-                } else {
-                    convert_localized(&df.name)
-                };
-                let spec = DeclarativeFeedSpec {
-                    schema_version: df.descriptor.schema_version,
-                    id: df.feed_id.clone(),
-                    name,
-                    url: df.descriptor.url.clone(),
-                    mode: match df.descriptor.mode {
-                        PluginDeclarativeMode::Html => DeclarativeMode::Html,
-                        PluginDeclarativeMode::Json => DeclarativeMode::Json,
-                    },
-                    ttl_seconds: df
-                        .descriptor
-                        .ttl_seconds
-                        .map(|t| t as i64)
-                        .unwrap_or(DEFAULT_TTL_SECONDS),
-                    extract: DeclarativeExtractSpec {
-                        item_selector: df.descriptor.extract.item_selector.clone(),
-                        title: df.descriptor.extract.title.clone(),
-                        url: df.descriptor.extract.url.clone(),
-                        published_at: df.descriptor.extract.published_at.clone(),
-                        summary: df.descriptor.extract.summary.clone(),
-                    },
-                };
-                let src = svc.add_declarative_feed(&spec, Some(pid))?;
-                if !enabled {
-                    let _ = svc.set_source_enabled(&src.id, false);
-                }
-                current_source_ids.insert(full_id);
-            }
-        }
-
-        for feed in &plugin.manifest.info_feeds {
-            let full_id = format!("plugin:{pid}/{}", feed.id);
-            let enabled = if plugin_active {
-                existing_enabled.get(&full_id).copied().unwrap_or(true)
-            } else {
-                false
-            };
-            let name = default_localized_name(&feed.name, &feed.id);
-            let _ = svc.upsert_plugin_source(
-                pid,
-                &feed.id,
-                SourceKind::PluginFeed,
-                &name,
-                feed.ttl_seconds.map(|t| t as i64),
-                enabled,
-            )?;
-            current_source_ids.insert(full_id);
-        }
-
-        if plugin.manifest.nav_dynamic.unwrap_or(false) {
-            let full_id = format!("plugin:{pid}/nav");
-            let enabled = if plugin_active {
-                existing_enabled.get(&full_id).copied().unwrap_or(true)
-            } else {
-                false
-            };
-            let _ = svc.upsert_plugin_source(
-                pid,
-                "nav",
-                SourceKind::PluginNav,
-                &plugin.manifest.name,
-                None,
-                enabled,
-            )?;
-            current_source_ids.insert(full_id);
-        }
-
-        if !plugin_active {
-            let _ = svc.set_plugin_enabled(pid, false);
-        }
-
-        for src in &existing_sources {
-            if src.plugin_id.as_deref() == Some(pid.as_str())
-                && !current_source_ids.contains(&src.id)
-            {
-                let _ = svc.remove_source(&src.id);
-            }
-        }
-    }
-
-    Ok(())
-}
-
-enum DynamicPluginOutcome {
-    Feed(Result<Vec<FeedItemInput>, String>),
-    Nav(Result<NavPayloadInput, String>),
-}
-
-fn sync_all_with_plugins(
-    pm: &PluginManager,
-    svc: &mut InfoService,
-    source_id: Option<&str>,
-    force: bool,
-) -> Result<Vec<SyncResult>, InfoError> {
-    sync_plugins_into_info_service(pm, svc)?;
-
-    let plugins_by_id: HashMap<String, InstalledPlugin> = pm
-        .list_plugins()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|p| (p.manifest.id.clone(), p))
-        .collect();
-    let http: Arc<dyn HttpClient> = Arc::new(UreqHttpClient::new());
-    let creds: Arc<dyn CredentialStore> = Arc::new(SystemKeyringStore::new());
-    let now = now_unix_secs();
-
-    if let Some(sid) = source_id {
-        let source = svc
-            .get_source(sid)?
-            .ok_or_else(|| InfoError::NotFound(format!("source not found: {sid}")))?;
-        if !source.kind.is_plugin() {
-            return Ok(vec![svc.sync_source(sid, force)?]);
-        }
-        if !InfoService::should_sync_source(&source, now, force) {
-            return Ok(vec![SyncResult {
-                source_id: source.id,
-                status: SyncStatus::SkippedCooldown,
-                items_upserted: 0,
-                items_pruned: 0,
-                warnings: Vec::new(),
-                error: None,
-            }]);
-        }
-        let Some((pid, local_id)) = parse_plugin_source_id(&source.id) else {
-            return Err(InfoError::InvalidSource(format!(
-                "invalid plugin source id: {}",
-                source.id
-            )));
-        };
-        let Some(plugin) = plugins_by_id.get(pid) else {
-            let msg = format!("plugin '{pid}' is not installed");
-            let _ = svc.record_plugin_sync_error(&source.id, &msg);
-            return Ok(vec![SyncResult {
-                source_id: source.id,
-                status: SyncStatus::Error,
-                items_upserted: 0,
-                items_pruned: 0,
-                warnings: Vec::new(),
-                error: Some(msg),
-            }]);
-        };
-        if !plugin.enabled || plugin.pending_trust {
-            let msg = if plugin.pending_trust {
-                format!("plugin '{pid}' is pending trust approval")
-            } else {
-                format!("plugin '{pid}' is disabled")
-            };
-            let _ = svc.record_plugin_sync_error(&source.id, &msg);
-            return Ok(vec![SyncResult {
-                source_id: source.id,
-                status: SyncStatus::Error,
-                items_upserted: 0,
-                items_pruned: 0,
-                warnings: Vec::new(),
-                error: Some(msg),
-            }]);
-        }
-        if source.kind == SourceKind::PluginNav
-            && plugin.manifest.nav_packs.iter().any(|np| np.id == local_id)
-            && let Some(ref root) = plugin.local_dir
-            && let Ok(single) = load_info_pack_from_dir(root, &plugin.manifest)
-            && let Some(np) = single.nav_packs.iter().find(|n| n.pack_id == local_id)
-        {
-            let payload = nav_pack_to_payload(&np.document);
-            return Ok(vec![svc.ingest_plugin_nav(&source.id, &payload)?]);
-        }
-        let outcome = if source.kind == SourceKind::PluginFeed {
-            let ctx = InfoFeedFetchContext {
-                feed_id: local_id.to_owned(),
-                since: source.last_synced_at,
-            };
-            match pm.fetch_info_feed_with_host(pid, &ctx, http, creds) {
-                Ok(res) => DynamicPluginOutcome::Feed(Ok(res
-                    .items
-                    .iter()
-                    .map(plugin_feed_item_to_input)
-                    .collect())),
-                Err(e) => DynamicPluginOutcome::Feed(Err(e.to_string())),
-            }
-        } else {
-            match pm.fetch_info_nav_with_host(pid, http, creds) {
-                Ok(res) => DynamicPluginOutcome::Nav(Ok(dynamic_nav_to_payload(&res))),
-                Err(e) => DynamicPluginOutcome::Nav(Err(e.to_string())),
-            }
-        };
-        return Ok(vec![apply_outcome(svc, &source.id, outcome)?]);
-    }
-
-    let mut results = svc.sync_all(force)?;
-
-    let plugin_sources: Vec<InfoSource> = svc
-        .list_sources(None, true)?
-        .into_iter()
-        .filter(|s| s.kind.is_plugin())
-        .collect();
-
-    let mut to_fetch: Vec<(InfoSource, String, String, bool)> = Vec::new();
-    for src in plugin_sources {
-        let Some((pid, local_id)) =
-            parse_plugin_source_id(&src.id).map(|(p, l)| (p.to_owned(), l.to_owned()))
-        else {
-            continue;
-        };
-        let Some(plugin) = plugins_by_id.get(pid.as_str()) else {
-            continue;
-        };
-        if !plugin.enabled || plugin.pending_trust {
-            continue;
-        }
-        if src.kind == SourceKind::PluginNav
-            && plugin.manifest.nav_packs.iter().any(|np| np.id == local_id)
-        {
-            continue;
-        }
-        if !InfoService::should_sync_source(&src, now, force) {
-            results.push(SyncResult {
-                source_id: src.id,
-                status: SyncStatus::SkippedCooldown,
-                items_upserted: 0,
-                items_pruned: 0,
-                warnings: Vec::new(),
-                error: None,
-            });
-            continue;
-        }
-        let is_feed = src.kind == SourceKind::PluginFeed;
-        to_fetch.push((src, pid, local_id, is_feed));
-    }
-
-    for chunk in to_fetch.chunks(MAX_SYNC_CONCURRENCY) {
-        let batch: Vec<(&InfoSource, DynamicPluginOutcome)> = std::thread::scope(|s| {
-            let handles: Vec<_> = chunk
-                .iter()
-                .map(|(src, pid, local_id, is_feed)| {
-                    let h = Arc::clone(&http);
-                    let c = Arc::clone(&creds);
-                    let pid = pid.clone();
-                    let local_id = local_id.clone();
-                    let since = src.last_synced_at;
-                    let is_feed = *is_feed;
-                    s.spawn(move || {
-                        let outcome = if is_feed {
-                            let ctx = InfoFeedFetchContext {
-                                feed_id: local_id,
-                                since,
-                            };
-                            match pm.fetch_info_feed_with_host(&pid, &ctx, h, c) {
-                                Ok(res) => DynamicPluginOutcome::Feed(Ok(res
-                                    .items
-                                    .iter()
-                                    .map(plugin_feed_item_to_input)
-                                    .collect())),
-                                Err(e) => DynamicPluginOutcome::Feed(Err(e.to_string())),
-                            }
-                        } else {
-                            match pm.fetch_info_nav_with_host(&pid, h, c) {
-                                Ok(res) => {
-                                    DynamicPluginOutcome::Nav(Ok(dynamic_nav_to_payload(&res)))
-                                }
-                                Err(e) => DynamicPluginOutcome::Nav(Err(e.to_string())),
-                            }
-                        };
-                        (src, outcome)
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|h| {
-                    h.join()
-                        .unwrap_or_else(|_| panic!("info plugin sync worker panicked"))
-                })
-                .collect()
-        });
-
-        for (src, outcome) in batch {
-            results.push(apply_outcome(svc, &src.id, outcome)?);
-        }
-    }
-
-    Ok(results)
-}
-
-fn apply_outcome(
-    svc: &mut InfoService,
-    source_id: &str,
-    outcome: DynamicPluginOutcome,
-) -> Result<SyncResult, InfoError> {
-    match outcome {
-        DynamicPluginOutcome::Feed(Ok(items)) => svc.ingest_plugin_feed(source_id, &items),
-        DynamicPluginOutcome::Nav(Ok(payload)) => svc.ingest_plugin_nav(source_id, &payload),
-        DynamicPluginOutcome::Feed(Err(msg)) | DynamicPluginOutcome::Nav(Err(msg)) => {
-            let _ = svc.record_plugin_sync_error(source_id, &msg);
-            Ok(SyncResult {
-                source_id: source_id.to_owned(),
-                status: SyncStatus::Error,
-                items_upserted: 0,
-                items_pruned: 0,
-                warnings: Vec::new(),
-                error: Some(msg),
-            })
-        }
-    }
-}
-
 pub(crate) fn run_info(cli: &Cli, action: &InfoCommand) -> Result<ExitCode, Fatal> {
     let data_dir = resolve_data_dir()?;
     let mut svc = InfoService::open(data_dir.join(DB_FILENAME)).map_err(info_fatal)?;
@@ -821,7 +288,7 @@ pub(crate) fn run_info(cli: &Cli, action: &InfoCommand) -> Result<ExitCode, Fata
     match action {
         InfoCommand::Sources { action } => match action {
             InfoSourcesCommand::List { kind, enabled_only } => {
-                let _ = sync_plugins_into_info_service(&pm, &mut svc);
+                let _ = xcpc_app::info::sync_plugins_into_info_service(&pm, &mut svc);
                 let parsed_kind = match kind.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                     Some(raw) => Some(SourceKind::from_str(raw).map_err(info_fatal)?),
                     None => None,
@@ -947,8 +414,15 @@ pub(crate) fn run_info(cli: &Cli, action: &InfoCommand) -> Result<ExitCode, Fata
             }
         },
         InfoCommand::Sync { source, force } => {
-            let results = sync_all_with_plugins(&pm, &mut svc, source.as_deref(), *force)
-                .map_err(info_fatal)?;
+            let results = xcpc_app::info::sync_info_sources_with_host(
+                &pm,
+                &mut svc,
+                source.as_deref(),
+                *force,
+                Arc::new(UreqHttpClient::new()),
+                Arc::new(SystemKeyringStore::new()),
+            )
+            .map_err(info_fatal)?;
             if cli.json {
                 println!(
                     "{}",
@@ -1137,7 +611,7 @@ pub(crate) fn run_info(cli: &Cli, action: &InfoCommand) -> Result<ExitCode, Fata
                 query,
                 pinned,
             } => {
-                let _ = sync_plugins_into_info_service(&pm, &mut svc);
+                let _ = xcpc_app::info::sync_plugins_into_info_service(&pm, &mut svc);
                 let nav = svc
                     .list_nav(&NavQuery {
                         category: category.clone(),

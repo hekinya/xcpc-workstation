@@ -132,7 +132,7 @@ pub fn export_opml(sources: &[InfoSource], title: &str) -> String {
         let Some(ref url) = src.url else {
             continue;
         };
-        let esc_name = escape_xml_attr(&src.name);
+        let esc_name = escape_xml_attr(&src.name.default_text());
         let esc_url = escape_xml_attr(url);
         out.push_str(&format!(
             "    <outline type=\"rss\" text=\"{esc_name}\" title=\"{esc_name}\" xmlUrl=\"{esc_url}\" />\n"

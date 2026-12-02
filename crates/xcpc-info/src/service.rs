@@ -13,7 +13,7 @@ use crate::feed::parse_feed;
 use crate::fetch::{FetchOptions, FetchOutcome, Fetcher, HttpFetcher};
 use crate::model::{
     CustomNavEntry, CustomNavInput, CustomNavPatch, DEFAULT_RETENTION_LIMIT, DEFAULT_TTL_SECONDS,
-    FeedItemInput, FeedQuery, InfoItem, InfoItemSummary, InfoSource, NavListResult,
+    FeedItemInput, FeedQuery, InfoItem, InfoItemSummary, InfoSource, LocalizedText, NavListResult,
     NavPayloadInput, NavQuery, OpmlImportReport, SourceKind, SyncResult, SyncStatus,
 };
 use crate::nav::parse_nav_manifest;
@@ -90,12 +90,12 @@ impl InfoService {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned)
-            .unwrap_or_else(|| parsed.host_str().unwrap_or(&normalized_url).to_string());
+            .unwrap_or_else(|| default_source_name(&normalized_url));
 
         let source = InfoSource {
             id,
             kind: SourceKind::FeedUrl,
-            name: display_name,
+            name: LocalizedText::Plain(display_name),
             url: Some(normalized_url),
             plugin_id: None,
             enabled: true,
@@ -128,19 +128,12 @@ impl InfoService {
             ));
         }
 
-        let (stored_loc, default_name) = if is_http_like(trimmed) {
-            let parsed = validate_source_url(trimmed)?;
-            let host = parsed.host_str().unwrap_or(trimmed).to_string();
-            (parsed.to_string(), host)
+        let stored_loc = if is_http_like(trimmed) {
+            validate_source_url(trimmed)?.to_string()
         } else {
-            let path = Path::new(trimmed);
-            let fname = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or(trimmed)
-                .to_string();
-            (trimmed.to_string(), fname)
+            trimmed.to_string()
         };
+        let default_name = default_source_name(&stored_loc);
 
         let id = native_source_id("nav", &stored_loc);
         let display_name = name
@@ -152,7 +145,7 @@ impl InfoService {
         let source = InfoSource {
             id,
             kind: SourceKind::NavUrl,
-            name: display_name,
+            name: LocalizedText::Plain(display_name),
             url: Some(stored_loc),
             plugin_id: None,
             enabled: true,
@@ -186,7 +179,7 @@ impl InfoService {
         let source = InfoSource {
             id,
             kind: SourceKind::DeclarativeFeed,
-            name: spec.name.default_text(),
+            name: spec.name.clone(),
             url: Some(spec.url.clone()),
             plugin_id: plugin_id.map(ToOwned::to_owned),
             enabled: true,
@@ -211,10 +204,14 @@ impl InfoService {
         plugin_id: &str,
         source_id: &str,
         kind: SourceKind,
-        name: &str,
+        name: impl Into<LocalizedText>,
         ttl_seconds: Option<i64>,
         enabled: bool,
     ) -> Result<InfoSource> {
+        let name = match name.into() {
+            LocalizedText::Plain(p) => LocalizedText::Plain(p.trim().to_string()),
+            other => other,
+        };
         if !kind.is_plugin() {
             return Err(InfoError::InvalidSource(format!(
                 "expected plugin_feed or plugin_nav, got {kind}"
@@ -224,7 +221,7 @@ impl InfoService {
         let source = InfoSource {
             id,
             kind,
-            name: name.trim().to_string(),
+            name,
             url: None,
             plugin_id: Some(plugin_id.to_string()),
             enabled,
@@ -449,7 +446,10 @@ impl InfoService {
                     });
                 }
 
-                let apply_result: Result<(usize, usize, Vec<String>)> = match source.kind {
+                // Parse/apply failures must stay scoped to this source: record them and
+                // keep syncing the rest instead of aborting the whole round with `?`.
+                let mut apply = || -> Result<(usize, usize, Vec<String>, Option<LocalizedText>)> {
+                    match source.kind {
                     SourceKind::FeedUrl => {
                         let parsed = parse_feed(
                             &body,
@@ -469,12 +469,19 @@ impl InfoService {
                             self.retention_limit,
                             base.as_ref(),
                         )?;
-                        Ok((upserted, pruned, parsed.warnings))
+                        Ok((upserted, pruned, parsed.warnings, parsed.title.map(LocalizedText::Plain)))
                     }
                     SourceKind::NavUrl => {
-                        let parsed = parse_nav_manifest(&body, hint_ext.as_deref())?;
+                        let mut parsed = parse_nav_manifest(&body, hint_ext.as_deref())?;
+                        let manifest_loc = final_url.as_deref().or(source.url.as_deref());
+                        for entry in &mut parsed.payload.entries {
+                            entry.icon = entry
+                                .icon
+                                .take()
+                                .and_then(|icon| resolve_manifest_icon(manifest_loc, &icon));
+                        }
                         let count = self.db.replace_source_nav(&source.id, &parsed.payload)?;
-                        Ok((count, 0, parsed.warnings))
+                        Ok((count, 0, parsed.warnings, Some(parsed.name)))
                     }
                     SourceKind::DeclarativeFeed => {
                         let raw_cfg = source.config_json.as_deref().ok_or_else(|| {
@@ -494,7 +501,7 @@ impl InfoService {
                             self.retention_limit,
                             base.as_ref(),
                         )?;
-                        Ok((upserted, pruned, warnings))
+                        Ok((upserted, pruned, warnings, None))
                     }
                     SourceKind::PluginFeed | SourceKind::PluginNav => {
                         Err(InfoError::InvalidSource(
@@ -502,10 +509,21 @@ impl InfoService {
                                 .to_string(),
                         ))
                     }
+                }
                 };
+                let apply_result = apply();
 
                 match apply_result {
-                    Ok((items_upserted, items_pruned, warnings)) => {
+                    Ok((items_upserted, items_pruned, warnings, title)) => {
+                        // Sources added without an explicit name default to the host / file
+                        // stem; replace that placeholder with the feed's or manifest's own title.
+                        if let Some(title) = title.filter(|t| !t.is_empty())
+                            && source.url.as_deref().is_some_and(|u| {
+                                source.name == LocalizedText::Plain(default_source_name(u))
+                            })
+                        {
+                            self.db.rename_source(&source.id, &title)?;
+                        }
                         self.db.record_sync_success(
                             &source.id,
                             now,
@@ -805,4 +823,43 @@ fn fetch_source_payload(source: &InfoSource, fetcher: &dyn Fetcher) -> Result<Fe
 fn is_http_like(s: &str) -> bool {
     let lower = s.to_ascii_lowercase();
     lower.starts_with("https://") || lower.starts_with("http://")
+}
+
+/// Placeholder name for a source added without an explicit name: the URL host, or the file stem
+/// of a local manifest path. Replaced by the feed's / manifest's own title after the first sync.
+fn default_source_name(url_or_path: &str) -> String {
+    if is_http_like(url_or_path)
+        && let Ok(parsed) = Url::parse(url_or_path)
+        && let Some(host) = parsed.host_str()
+    {
+        return host.to_string();
+    }
+    Path::new(url_or_path)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(url_or_path)
+        .to_string()
+}
+
+/// Resolves a manifest entry's `icon` against the manifest location: remote manifests yield an
+/// absolute `https://` image URL; local manifests embed the file next to them as a `data:` URI.
+fn resolve_manifest_icon(manifest_loc: Option<&str>, icon: &str) -> Option<String> {
+    let icon = icon.trim();
+    if icon.is_empty() {
+        return None;
+    }
+    if icon.starts_with("https://") {
+        return Some(icon.to_owned());
+    }
+    let loc = manifest_loc?;
+    if is_http_like(loc) {
+        let joined = Url::parse(loc).ok()?.join(icon).ok()?;
+        return (joined.scheme() == "https"
+            || crate::security::validate_source_url(joined.as_str()).is_ok())
+        .then(|| joined.to_string());
+    }
+    let dir = Path::new(loc).parent()?;
+    crate::favicon::load_bundled_icon(dir, icon)
+        .ok()
+        .map(|d| d.to_data_uri())
 }

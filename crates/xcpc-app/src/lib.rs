@@ -1864,6 +1864,11 @@ impl AppController {
             .info_list_nav(category.as_deref(), query.as_deref(), pinned_only)
     }
 
+    /// Cached site icons (no network); see [`State::info_icons_cached`].
+    pub fn info_icons_cached(&self, keys: Vec<String>) -> JsonReportResultJs {
+        self.state.info_icons_cached(&keys)
+    }
+
     /// Adds a personal custom navigation link or directory item (`CustomNavInput` JSON).
     pub fn info_add_custom_nav(&self, input_json: String) -> JsonReportResultJs {
         self.state.info_add_custom_nav(&input_json)

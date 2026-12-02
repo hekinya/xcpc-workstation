@@ -17,7 +17,7 @@ use crate::sanitize::{build_summary, sanitize_content};
 use crate::security::{compute_stable_item_key, short_hash, validate_external_url};
 
 pub const DB_FILENAME: &str = "info.db";
-pub const SCHEMA_VERSION: i32 = 2;
+pub const SCHEMA_VERSION: i32 = 4;
 
 const MIGRATION_V1_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS info_sources (
@@ -108,6 +108,20 @@ CREATE TABLE IF NOT EXISTS info_custom_nav (
     created_at      INTEGER NOT NULL,
     updated_at      INTEGER NOT NULL
 );
+"#;
+
+const MIGRATION_V3_SQL: &str = "ALTER TABLE info_nav_entries ADD COLUMN icon TEXT;";
+
+/// Trigram full-text index: the default `unicode61` tokenizer keeps a run of Chinese characters
+/// as one token, so searching a word inside a title never matched. The `info_items` triggers keep
+/// pointing at the table by name and survive the rebuild.
+const MIGRATION_V4_SQL: &str = r#"
+DROP TABLE IF EXISTS info_items_fts;
+CREATE VIRTUAL TABLE info_items_fts USING fts5(
+    title, summary_md, content_md, tags_json,
+    content='info_items', content_rowid='rowid', tokenize='trigram'
+);
+INSERT INTO info_items_fts(info_items_fts) VALUES ('rebuild');
 "#;
 
 const MIGRATION_V2_SQL: &str = r#"
@@ -212,6 +226,22 @@ impl InfoDb {
             tx.execute_batch(MIGRATION_V2_SQL)?;
             tx.pragma_update(None, "user_version", 2)?;
             tx.commit()?;
+            version = 2;
+        }
+
+        if version < 3 {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(MIGRATION_V3_SQL)?;
+            tx.pragma_update(None, "user_version", 3)?;
+            tx.commit()?;
+            version = 3;
+        }
+
+        if version < 4 {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(MIGRATION_V4_SQL)?;
+            tx.pragma_update(None, "user_version", 4)?;
+            tx.commit()?;
         }
 
         Ok(())
@@ -247,7 +277,7 @@ impl InfoDb {
             params![
                 source.id,
                 source.kind.as_str(),
-                source.name,
+                source.name.to_storage_string(),
                 source.url,
                 source.plugin_id,
                 i32::from(source.enabled),
@@ -315,6 +345,15 @@ impl InfoDb {
         Ok(out)
     }
 
+    /// Replace a source's display name (plain or bilingual storage string).
+    pub fn rename_source(&self, id: &str, name: &LocalizedText) -> Result<()> {
+        self.conn.execute(
+            "UPDATE info_sources SET name = ?1 WHERE id = ?2",
+            params![name.to_storage_string(), id],
+        )?;
+        Ok(())
+    }
+
     pub fn update_source(
         &self,
         id: &str,
@@ -326,7 +365,7 @@ impl InfoDb {
             .get_source(id)?
             .ok_or_else(|| InfoError::NotFound(format!("source not found: {id}")))?;
         if let Some(n) = name {
-            src.name = n.trim().to_string();
+            src.name = LocalizedText::Plain(n.trim().to_string());
         }
         if let Some(ttl) = ttl_seconds {
             src.ttl_seconds = ttl.max(60);
@@ -336,7 +375,12 @@ impl InfoDb {
         }
         self.conn.execute(
             "UPDATE info_sources SET name = ?1, ttl_seconds = ?2, enabled = ?3 WHERE id = ?4",
-            params![src.name, src.ttl_seconds, i32::from(src.enabled), id],
+            params![
+                src.name.to_storage_string(),
+                src.ttl_seconds,
+                i32::from(src.enabled),
+                id
+            ],
         )?;
         Ok(src)
     }
@@ -510,11 +554,22 @@ impl InfoDb {
         let limit = query.limit.unwrap_or(50).clamp(1, 200) as i64;
         let offset = query.offset.unwrap_or(0) as i64;
 
-        let fts_query = query
-            .query
-            .as_deref()
-            .map(build_fts5_query)
-            .filter(|q| !q.is_empty());
+        let raw_query = query.query.as_deref().unwrap_or("");
+        let fts_query = Some(build_fts5_query(raw_query)).filter(|q| !q.is_empty());
+        // Trigram matching needs at least three characters; shorter terms (most Chinese words)
+        // fall back to substring matching.
+        let short_terms: Vec<String> = raw_query
+            .split_whitespace()
+            .filter(|t| t.chars().count() < 3)
+            .map(|t| {
+                format!(
+                    "%{}%",
+                    t.replace('\\', "\\\\")
+                        .replace('%', "\\%")
+                        .replace('_', "\\_")
+                )
+            })
+            .collect();
 
         let mut sql = String::from(
             r#"
@@ -534,6 +589,14 @@ impl InfoDb {
             params_vec.push(rusqlite::types::Value::Text(fts.clone()));
         } else {
             sql.push_str(" WHERE 1=1");
+        }
+        for term in &short_terms {
+            sql.push_str(
+                " AND (i.title LIKE ? ESCAPE '\\' OR i.summary_md LIKE ? ESCAPE '\\' OR i.content_md LIKE ? ESCAPE '\\')",
+            );
+            for _ in 0..3 {
+                params_vec.push(rusqlite::types::Value::Text(term.clone()));
+            }
         }
 
         if let Some(ref src_id) = query.source_id {
@@ -560,7 +623,9 @@ impl InfoDb {
             Ok(InfoItemSummary {
                 id: row.get(0)?,
                 source_id: row.get(1)?,
-                source_name: row.get(2)?,
+                source_name: row
+                    .get::<_, Option<String>>(2)?
+                    .map(|n| LocalizedText::from_storage_string(&n)),
                 external_id: row.get(3)?,
                 title: row.get(4)?,
                 url: row.get(5)?,
@@ -600,7 +665,9 @@ impl InfoDb {
                     Ok(InfoItem {
                         id: row.get(0)?,
                         source_id: row.get(1)?,
-                        source_name: row.get(2)?,
+                        source_name: row
+                            .get::<_, Option<String>>(2)?
+                            .map(|n| LocalizedText::from_storage_string(&n)),
                         external_id: row.get(3)?,
                         title: row.get(4)?,
                         url: row.get(5)?,
@@ -691,8 +758,8 @@ impl InfoDb {
                 INSERT INTO info_nav_entries (
                     id, source_id, category, category_label, category_layout,
                     category_column_labels_json, title, url, description, tags_json,
-                    sort_order, copy_value, copy_label, meta, note, detail
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+                    sort_order, copy_value, copy_label, meta, note, detail, icon
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
                 "#,
             )?;
 
@@ -786,6 +853,11 @@ impl InfoDb {
                     meta,
                     note,
                     detail,
+                    entry
+                        .icon
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty()),
                 ])?;
                 inserted += 1;
             }
@@ -823,7 +895,7 @@ impl InfoDb {
                 SELECT e.id, e.source_id, s.name, e.category, e.category_label,
                        e.category_layout, e.category_column_labels_json,
                        e.title, e.url, e.description, e.tags_json, e.sort_order,
-                       e.copy_value, e.copy_label, e.meta, e.note, e.detail
+                       e.copy_value, e.copy_label, e.meta, e.note, e.detail, e.icon
                 FROM info_nav_entries e
                 INNER JOIN info_sources s ON s.id = e.source_id
                 WHERE s.enabled = 1
@@ -854,7 +926,9 @@ impl InfoDb {
                     is_pinned: pin_order.contains_key(&id),
                     id,
                     source_id: Some(row.get(1)?),
-                    source_name: Some(row.get(2)?),
+                    source_name: Some(LocalizedText::from_storage_string(
+                        &row.get::<_, String>(2)?,
+                    )),
                     category: row.get(3)?,
                     category_label: LocalizedText::from_storage_string(&cat_label_raw),
                     title: row.get(7)?,
@@ -880,6 +954,7 @@ impl InfoDb {
                         .as_deref()
                         .filter(|s| !s.trim().is_empty())
                         .map(LocalizedText::from_storage_string),
+                    icon: normalize_opt_str(row.get(17)?),
                 };
                 Ok((entry, layout, col_labels))
             })?;
@@ -937,6 +1012,7 @@ impl InfoDb {
                     meta: normalize_opt_str(meta).map(LocalizedText::Plain),
                     note: normalize_opt_str(note).map(LocalizedText::Plain),
                     detail: normalize_opt_str(detail).map(LocalizedText::Plain),
+                    icon: None,
                 };
                 Ok((entry, NavLayout::Grid, None))
             })?;
@@ -1044,8 +1120,43 @@ impl InfoDb {
             group.entries.push(entry);
         }
 
+        // Categories stay together per source (in the order sources were added), then follow each
+        // source's own `order`: two packs that both number from 10 never interleave.
+        let source_rank: HashMap<String, (i64, String)> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id, created_at FROM info_sources")?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })?;
+            let mut map = HashMap::new();
+            for r in rows {
+                let (id, created) = r?;
+                map.insert(id.clone(), (created, id));
+            }
+            map
+        };
+        let rank_of = |g: &NavCategoryGroup| -> (i64, String) {
+            g.entries
+                .first()
+                .and_then(|e| {
+                    if e.is_custom {
+                        None
+                    } else {
+                        e.source_id
+                            .as_ref()
+                            .and_then(|sid| source_rank.get(sid).cloned())
+                    }
+                })
+                .unwrap_or((i64::MAX, String::new()))
+        };
         let mut categories: Vec<NavCategoryGroup> = grouped.into_values().collect();
-        categories.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id)));
+        categories.sort_by(|a, b| {
+            rank_of(a)
+                .cmp(&rank_of(b))
+                .then_with(|| a.order.cmp(&b.order))
+                .then_with(|| a.id.cmp(&b.id))
+        });
 
         Ok(NavListResult { pinned, categories })
     }
@@ -1423,7 +1534,7 @@ fn row_to_source(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<InfoSource>
     Ok(Ok(InfoSource {
         id: row.get(0)?,
         kind,
-        name: row.get(2)?,
+        name: LocalizedText::from_storage_string(&row.get::<_, String>(2)?),
         url: row.get(3)?,
         plugin_id: row.get(4)?,
         enabled: row.get::<_, i64>(5)? != 0,
@@ -1451,6 +1562,7 @@ pub fn compute_backoff_seconds(consecutive_failures: i64) -> i64 {
 pub fn build_fts5_query(raw: &str) -> String {
     let tokens: Vec<String> = raw
         .split_whitespace()
+        .filter(|tok| tok.chars().count() >= 3)
         .map(|tok| tok.replace('"', "\"\""))
         .filter(|tok| !tok.is_empty())
         .map(|tok| format!("\"{tok}\""))

@@ -70,6 +70,10 @@ pub struct NavPackEntry {
     pub note: Option<xcpc_domain::LocalizedText>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<xcpc_domain::LocalizedText>,
+    /// Optional icon: `https://` image URL, or (nav packs only) a path relative to the plugin root
+    /// (`.png` / `.svg` / `.ico` / `.jpg` / `.webp` / `.gif`, at most 256 KiB).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -231,6 +235,10 @@ pub struct InfoNavEntryInput {
     pub note: Option<xcpc_domain::LocalizedText>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<xcpc_domain::LocalizedText>,
+    /// Optional icon: `https://` image URL, or (nav packs only) a path relative to the plugin root
+    /// (`.png` / `.svg` / `.ico` / `.jpg` / `.webp` / `.gif`, at most 256 KiB).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -693,6 +701,11 @@ pub fn load_info_pack_from_dir(
         if doc.name.resolve("en").trim().is_empty() {
             doc.name = np.name.clone();
         }
+        for entry in &doc.entries {
+            if let Some(icon) = entry.icon.as_deref() {
+                validate_bundled_icon(dir, icon, &format!("nav_pack entry '{}'", entry.id))?;
+            }
+        }
         nav_packs.push(LoadedNavPack {
             plugin_id: manifest.id.clone(),
             pack_id: np.id.clone(),
@@ -729,6 +742,49 @@ pub fn load_info_pack_from_dir(
         nav_packs,
         declarative_feeds,
     })
+}
+
+/// Largest bundled nav icon accepted (bytes).
+pub const MAX_NAV_ICON_BYTES: u64 = 256 * 1024;
+
+/// A nav entry `icon` is an `https://` URL or a file inside the plugin package.
+fn validate_bundled_icon(root: &Path, icon: &str, context: &str) -> Result<()> {
+    let icon = icon.trim();
+    if icon.is_empty() || icon.starts_with("https://") {
+        return Ok(());
+    }
+    let rel = Path::new(icon);
+    let ext = rel
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if rel.is_absolute()
+        || icon.contains("://")
+        || !matches!(
+            ext.as_str(),
+            "png" | "svg" | "ico" | "jpg" | "jpeg" | "webp" | "gif"
+        )
+    {
+        return Err(PluginError::InvalidPackage(format!(
+            "{context} icon '{icon}' must be an https:// URL or a .png/.svg/.ico/.jpg/.webp/.gif file in the package"
+        )));
+    }
+    let base = root.canonicalize()?;
+    let path = base.join(rel).canonicalize().map_err(|_| {
+        PluginError::InvalidPackage(format!("{context} icon '{icon}' not found in the package"))
+    })?;
+    if !path.starts_with(&base) {
+        return Err(PluginError::InvalidPackage(format!(
+            "{context} icon '{icon}' escapes the plugin package"
+        )));
+    }
+    if std::fs::metadata(&path)?.len() > MAX_NAV_ICON_BYTES {
+        return Err(PluginError::InvalidPackage(format!(
+            "{context} icon '{icon}' exceeds 256 KiB"
+        )));
+    }
+    Ok(())
 }
 
 // ---- QuickJS Runtime Client (§5.2) ----
