@@ -2,6 +2,27 @@
 
 所有值得注意的变更都会记录在本文件中。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.0-beta.0] - 2026-12-02
+
+预览版上线全新一级空间「信息（Info）」，提供本地缓存的资源导航、赛程/群组目录与零打扰动态阅读器，并扩展 `info_source` 插件能力与对应 CLI / 只读 MCP 接口。
+
+### 新增
+
+- **全新「信息」一级空间（桌面端）**：
+  - 左侧导航栏在「训练」与「工具」之间新增「信息」槽位（`Cmd+5`，可在 `workspace.toml` 中通过 `info = false` 隐藏并顺延后续快捷键），左侧导航不显示未读红点或数字角标。
+  - **导航视图（默认进入）**：左侧按来源分组展示分类栏，右侧单分类呈现；支持网格与紧凑表格（`layout = "table"`）两种布局，表格支持自定义列标题、自动隐藏空列、`tabular-nums` 一键复制胶囊与行内展开详情；支持站点本地 favicon 自动缓存、高频置顶、即时搜索与个人自定义条目（支持网址与/或可复制内容，详细说明支持多行输入）。
+  - **动态视图**：共享列表-详情纯净阅读器，支持中文全文检索、按来源与已读/未读/收藏筛选、`j`/`k`/`m`/`s`/`o`/`r` 键盘导航、代码块复制与数学公式渲染；外链图片降级为可点击占位块且不发起远程图片请求；已收藏条目永不自动淘汰。
+  - **统一「管理源」弹窗与内容过滤**：支持添加原生 RSS 2.0 / Atom 1.0 / JSON Feed 1.1、远程或本地导航清单（TOML/JSON）、OPML 2.0 导入导出与插件源启停；为所有动态源提供统一的内联关键词过滤（「排除关键词」与「仅保留关键词」），查询层实时生效且豁免已收藏条目，修改或清空无需重新联网。
+- **三层信息源引擎与插件扩展（`xcpc-info`、`xcpc-plugin`）**：
+  - 新增 `crates/xcpc-info` 引擎与用户全局 `<dataDir>/info.db`（SQLite + FTS5 + WAL），内置 HTTP 304 条件请求、SHA-256 响应去重、失败指数退避、编码探测与单源失败隔离。
+  - 支持标准订阅源 / 导航清单、非图灵完备纯声明式提取描述符（`[[declarative_feeds]]`，免信任授权）与 `info_source` 插件能力（`[[nav_packs]]`、`[[info_feeds]]`、`nav_dynamic`、QuickJS `fetchInfoFeed` / `fetchInfoNav`、`default_exclude_keywords` 初始排除词，以及 `xcpc plugin init --kind info-source` 脚手架）。
+- **CLI 与只读 MCP（`xcpc-mcp`）**：
+  - 新增 `xcpc info` 子命令族（`sources`、`sync`、`feed`、`nav`、`opml`，均支持 `--json`），包含 `xcpc info sources set-filter` 过滤配置。
+  - 新增 4 个只读 MCP 工具：`info_list_sources`、`info_list_items`、`info_get_item`、`info_list_nav`（严格读取本地缓存，兼容 `--read-only`）。
+- **文档与交互修复**：
+  - 同步更新插件开发文档、设计系统与中英双语产品文档站。
+  - 修复多行悬停提示气泡溢出与导航卡片截断文本嵌套提示冲突，修复赛程复制胶囊与来源筛选下拉按钮的固定高度折行裁切问题。
+
 ## [0.8.0] - 2026-12-02
 
 正式发布个人训练成长体系、三层题单、多 OJ 原生难度与内置配色预设，同步升级 `@xcpc-workstation/plugin-sdk` 至 `v0.4.0`。

@@ -508,17 +508,17 @@
 
 2026-12-02 `/grill-me` 对齐确认并正式排期，聚焦「信息（Info）」模块完整三期，详细规格见 [specs/info/prd.md](./specs/info/prd.md)、[specs/info/hub.md](./specs/info/hub.md)、[specs/info/board-vp.md](./specs/info/board-vp.md) 与 [specs/info/wiki.md](./specs/info/wiki.md)。按 **9A → 9B → 9C** 顺序推进，不穿插待定远期项；每个子阶段发 beta 前直接完成该模块的 **linux-cua 实机走查与 UI 精修**、双语文档站同步及全量本地门禁（不单设 9D），9C 验收通过后统一收口发布 **`v0.9.0`** 正式版与 `@xcpc-workstation/plugin-sdk` **`v0.5.0`**。
 
-### Phase 9A：资源导航与动态资讯流（目标：`v0.9.0-beta.1`）
+### Phase 9A：资源导航与动态资讯流（已完成，`v0.9.0-beta.0`）
 
 1. **Core 引擎与三层信息源（`crates/xcpc-info`、`crates/xcpc-plugin`）**：
-   - 建立用户全局 `<dataDir>/info.db`（SQLite + FTS5 + `PRAGMA user_version` 迁移），实现三层增量刷新（HTTP 304 → SHA-256 → 全量解析 + 指数退避）、三级兜底去重、HTML 安全清洗 → Markdown（外链图片降级占位、XSS 剥离、不发 `Referer`、GBK/GB18030 探测）与收藏永不淘汰策略；
-   - 首发完整落地**三层信息源**：Tier-1 原生标准 RSS 2.0 / Atom 1.0 / JSON Feed 1.1、OPML 2.0 导入导出与远程/本地导航清单（TOML/JSON，支持 `grid` / `table` 双布局与可复制/可展开条目字段）；Tier-2 非图灵完备纯声明式 CSS/JSON 提取描述符（`[[declarative_feeds]]`，单次 HTTPS GET、零脚本免信任弹窗）；Tier-3 `PluginCapability::InfoSource`（`[[nav_packs]]` / `[[info_feeds]]`、QuickJS `fetchInfoFeed` / `fetchInfoNav` 与 `xcpc plugin init --kind info-source`）。
+   - 建立用户全局 `<dataDir>/info.db`（SQLite + FTS5 + `PRAGMA user_version` 迁移），实现三层增量刷新（HTTP 304 → SHA-256 → 全量解析 + 指数退避）、单源失败隔离、三级兜底去重、本地站点 favicon 缓存、HTML 安全清洗 → Markdown（外链图片降级占位、XSS 剥离、不发 `Referer`、GBK/GB18030 探测）、单源查询层关键词过滤（已收藏豁免）与收藏永不淘汰策略；
+   - 首发完整落地**三层信息源**：Tier-1 原生标准 RSS 2.0 / Atom 1.0 / JSON Feed 1.1、OPML 2.0 导入导出与远程/本地导航清单（TOML/JSON，支持 `grid` / `table` 双布局、站点 `icon` 与可复制/可展开条目字段）；Tier-2 非图灵完备纯声明式 CSS/JSON 提取描述符（`[[declarative_feeds]]`，单次 HTTPS GET、零脚本免信任弹窗）；Tier-3 `PluginCapability::InfoSource`（`[[nav_packs]]` / `[[info_feeds]]` 含可选 `default_exclude_keywords`、QuickJS `fetchInfoFeed` / `fetchInfoNav` 与 `xcpc plugin init --kind info-source`）。
 2. **App / CLI / 只读 MCP（`crates/xcpc-app`、`crates/xcpc-mcp`）**：
-   - `AppState` 聚合原生源与插件源并支持后台并发刷新；落地 `xcpc info` 源管理、同步、动态流、导航与 OPML 全套子命令（`--json`）及 4 个只读 MCP 工具（`info_list_sources`、`info_list_items`、`info_get_item`、`info_list_nav`）。
+   - `AppState` 聚合原生源与插件源并支持后台并发刷新；落地 `xcpc info` 源管理（含 `set-filter`）、同步、动态流、导航与 OPML 全套子命令（`--json`）及 4 个只读 MCP 工具（`info_list_sources`、`info_list_items`、`info_get_item`、`info_list_nav`）。
 3. **桌面端 UI（`apps/desktop`）**：
-   - 左侧导航升级为 7 槽位（新增「信息」`compass` / `Cmd+5`，支持 `workspace.toml` `info = false` 隐藏并顺延后续快捷键）；落地 **`导航 | 动态`** 双视图（默认进入「导航」，支持网格与表格布局、一键复制与行内详情展开；「动态」为用户按需订阅的纯净阅读器，支持 `j/k/m/s/o/r` 键盘流）与 `SourceManagerModal`，遵循全站空态单口径与零导航红点原则。
-4. **官方配套插件与验收（`../xcpc-plugins`）**：
-   - 同步在 `../xcpc-plugins` 落地 `official-xcpc-starter-pack`（纯声明式资源导航包，仅含 `[[nav_packs]]`，零动态源、零 JS、免信任弹窗）并完成端到端联调；完成 9A 的 linux-cua 实机走查、UI 精修（审查结论与待裁决项见 [specs/info/9a-polish.md](./specs/info/9a-polish.md)）、文档与双语 `website/` 同步，通过全量本地门禁后切出 **`v0.9.0-beta.1`**。
+   - 左侧导航升级为 7 槽位（新增「信息」`compass` / `Cmd+5`，支持 `workspace.toml` `info = false` 隐藏并顺延后续快捷键）；落地 **`导航 | 动态`** 双视图（默认进入「导航」，左侧按来源分组分类栏、右侧单分类支持网格与表格布局、一键复制与行内详情展开；「动态」为纯净阅读器，支持 `j/k/m/s/o/r` 键盘流）与带内联过滤编辑的 `SourceManagerModal`，遵循全站空态单口径与零导航红点原则。
+4. **外部独立插件联调与验收**：
+   - 以独立外部第三方插件仓库完成真实生态数据源联调（`xcpc-plugin-xcpc-link`、`xcpc-plugin-acmer-info`、`xcpc-plugin-official-notices`、`xcpc-plugin-junjie-updates`）；完成 9A 的 linux-cua 实机走查、UI 精修（见 [specs/info/9a-polish.md](./specs/info/9a-polish.md)）、文档与双语 `website/` 同步，通过全量本地门禁后切出 **`v0.9.0-beta.0`**。
 
 ### Phase 9B：离线看榜与本地 VP 模拟赛（目标：`v0.9.0-beta.2`）
 
