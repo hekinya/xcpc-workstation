@@ -3882,6 +3882,18 @@ impl Preview {
             .into()
     }
 
+    /// Updates a dynamic feed source's query-time keyword filter.
+    pub fn info_set_source_filter(
+        &self,
+        id: String,
+        exclude_keywords: Vec<String>,
+        include_keywords: Vec<String>,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_set_source_filter(id, exclude_keywords, include_keywords)
+            .into()
+    }
+
     /// Removes a native information source by ID.
     pub fn info_remove_source(&self, id: String) -> ActionResult {
         self.app.info_remove_source(id).into()

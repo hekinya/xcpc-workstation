@@ -376,13 +376,18 @@ pub fn sync_plugins_into_info_service(
                 false
             };
             let name = default_localized_name(&feed.name, &feed.id);
-            let _ = svc.upsert_plugin_source(
+            let initial_filter = xcpc_info::SourceFilter {
+                exclude_keywords: feed.default_exclude_keywords.clone(),
+                include_keywords: Vec::new(),
+            };
+            let _ = svc.upsert_plugin_source_with_filter(
                 pid,
                 &feed.id,
                 SourceKind::PluginFeed,
                 &name,
                 feed.ttl_seconds.map(|t| t as i64),
                 enabled,
+                initial_filter,
             )?;
             current_source_ids.insert(full_id);
         }
@@ -970,6 +975,26 @@ impl State {
             Err((code, msg)) => return err_json(code, msg),
         };
         match svc.update_source(id, name, ttl_seconds, enabled) {
+            Ok(source) => ok_json(&source),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_set_source_filter(
+        &self,
+        id: &str,
+        exclude_keywords: Vec<String>,
+        include_keywords: Vec<String>,
+    ) -> JsonReportResultJs {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        let filter = xcpc_info::SourceFilter {
+            exclude_keywords,
+            include_keywords,
+        };
+        match svc.set_source_filter(id, &filter) {
             Ok(source) => ok_json(&source),
             Err(e) => err_json(info_err_code(&e), e.to_string()),
         }

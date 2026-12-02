@@ -655,15 +655,15 @@ export function NavTile(props: {
         outerPadding={TILE_PAD}
       />
       <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
-        <TruncText
+        <Text
           style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1, textOverflow: "ellipsis" }}
           class="text-foreground"
         >
           {props.entry.title}
-        </TruncText>
-        <TruncText style={{ ...TYPE.caption, numberOfLines: 1, textOverflow: "ellipsis" }} class={tileCopied.active() ? "text-primary" : "text-muted-foreground"}>
+        </Text>
+        <Text style={{ ...TYPE.caption, numberOfLines: 1, textOverflow: "ellipsis" }} class={tileCopied.active() ? "text-primary" : "text-muted-foreground"}>
           {tileCopied.active() ? t("info.nav.copied") : subtitle()}
-        </TruncText>
+        </Text>
       </View>
 
       {copyValue() && hasUrl() ? (

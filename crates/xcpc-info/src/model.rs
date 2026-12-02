@@ -203,6 +203,85 @@ pub enum ContentFormat {
     Text,
 }
 
+/// Per-source query-time keyword filter for dynamic feed items.
+/// Starred items (`is_starred = true`) are always exempt from filtering.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceFilter {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude_keywords: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub include_keywords: Vec<String>,
+}
+
+impl SourceFilter {
+    pub fn is_empty(&self) -> bool {
+        self.exclude_keywords.is_empty() && self.include_keywords.is_empty()
+    }
+
+    /// Normalize keywords: trim whitespace, drop blanks, deduplicate case-insensitively.
+    pub fn normalized(&self) -> Self {
+        fn clean(list: &[String]) -> Vec<String> {
+            let mut out = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            for raw in list {
+                let t = raw.trim();
+                if t.is_empty() {
+                    continue;
+                }
+                let lower = t.to_lowercase();
+                if seen.insert(lower) {
+                    out.push(t.to_string());
+                }
+            }
+            out
+        }
+        Self {
+            exclude_keywords: clean(&self.exclude_keywords),
+            include_keywords: clean(&self.include_keywords),
+        }
+    }
+
+    /// Returns `true` if a feed item passes this source filter.
+    /// Starred items are always exempt so users never lose bookmarked entries.
+    pub fn matches_item(
+        &self,
+        title: &str,
+        summary_md: &str,
+        tags: &[String],
+        is_starred: bool,
+    ) -> bool {
+        if is_starred || self.is_empty() {
+            return true;
+        }
+        let mut haystack = String::with_capacity(title.len() + summary_md.len() + 32);
+        haystack.push_str(&title.to_lowercase());
+        if !summary_md.is_empty() {
+            haystack.push(' ');
+            haystack.push_str(&summary_md.to_lowercase());
+        }
+        for tag in tags {
+            haystack.push(' ');
+            haystack.push_str(&tag.to_lowercase());
+        }
+        for kw in &self.exclude_keywords {
+            let needle = kw.trim().to_lowercase();
+            if !needle.is_empty() && haystack.contains(&needle) {
+                return false;
+            }
+        }
+        if !self.include_keywords.is_empty() {
+            let any_hit = self.include_keywords.iter().any(|kw| {
+                let needle = kw.trim().to_lowercase();
+                !needle.is_empty() && haystack.contains(&needle)
+            });
+            if !any_hit {
+                return false;
+            }
+        }
+        true
+    }
+}
+
 /// Configured native or plugin information source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InfoSource {
@@ -223,6 +302,8 @@ pub struct InfoSource {
     pub consecutive_failures: i64,
     pub next_retry_at: Option<i64>,
     pub config_json: Option<String>,
+    #[serde(default, skip_serializing_if = "SourceFilter::is_empty")]
+    pub filter: SourceFilter,
     pub created_at: i64,
 }
 

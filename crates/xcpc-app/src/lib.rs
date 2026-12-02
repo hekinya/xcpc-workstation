@@ -1797,6 +1797,17 @@ impl AppController {
             .info_update_source(&id, name.as_deref(), ttl_seconds, enabled)
     }
 
+    /// Updates a dynamic feed source's query-time keyword filter (`exclude_keywords` / `include_keywords`).
+    pub fn info_set_source_filter(
+        &self,
+        id: String,
+        exclude_keywords: Vec<String>,
+        include_keywords: Vec<String>,
+    ) -> JsonReportResultJs {
+        self.state
+            .info_set_source_filter(&id, exclude_keywords, include_keywords)
+    }
+
     /// Removes a source from `<dataDir>/info.db`.
     pub fn info_remove_source(&self, id: String) -> ActionResult {
         self.state.info_remove_source(&id)

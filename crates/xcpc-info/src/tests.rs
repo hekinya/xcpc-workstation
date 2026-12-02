@@ -1456,6 +1456,7 @@ fn feed_search_matches_chinese_substrings_of_any_length() {
         consecutive_failures: 0,
         next_retry_at: None,
         config_json: None,
+        filter: crate::model::SourceFilter::default(),
         created_at: 1,
     };
     db.upsert_source(&src).unwrap();
@@ -1493,4 +1494,108 @@ fn feed_search_matches_chinese_substrings_of_any_length() {
     );
     assert_eq!(search("KTT 演进"), 1);
     assert_eq!(search("树状数组"), 0);
+}
+
+#[test]
+fn source_filter_applies_at_query_time_exempts_starred_and_preserves_user_edits() {
+    use crate::model::SourceFilter;
+    let mut svc = InfoService::open_in_memory().unwrap();
+    let initial = SourceFilter {
+        exclude_keywords: vec!["赞助".to_string(), "领导".to_string()],
+        include_keywords: vec![],
+    };
+    let src = svc
+        .upsert_plugin_source_with_filter(
+            "official-notices",
+            "ccpc",
+            SourceKind::PluginFeed,
+            "CCPC 官方通知",
+            Some(3600),
+            true,
+            initial.clone(),
+        )
+        .unwrap();
+    assert_eq!(src.filter, initial);
+
+    svc.ingest_plugin_feed(
+        &src.id,
+        &[
+            FeedItemInput {
+                id: Some("a".to_string()),
+                title: "2026 CCPC 网络赛通知".to_string(),
+                url: "https://ccpc.io/post/1".to_string(),
+                author: None,
+                published_at: Some(1_700_000_003),
+                summary: None,
+                content: None,
+                content_format: ContentFormat::Text,
+                tags: vec!["CCPC".to_string()],
+            },
+            FeedItemInput {
+                id: Some("b".to_string()),
+                title: "2026 CCPC 征集赞助商说明".to_string(),
+                url: "https://ccpc.io/post/2".to_string(),
+                author: None,
+                published_at: Some(1_700_000_002),
+                summary: None,
+                content: None,
+                content_format: ContentFormat::Text,
+                tags: vec![],
+            },
+            FeedItemInput {
+                id: Some("c".to_string()),
+                title: "某领导出席开幕式致辞".to_string(),
+                url: "https://ccpc.io/post/3".to_string(),
+                author: None,
+                published_at: Some(1_700_000_001),
+                summary: None,
+                content: None,
+                content_format: ContentFormat::Text,
+                tags: vec![],
+            },
+        ],
+    )
+    .unwrap();
+
+    // Default initial filter excludes "赞助" and "领导"
+    let listed = svc.list_items(&FeedQuery::default()).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].external_id, "a");
+
+    // Starred item is exempt even when it matches exclude_keywords
+    let b_id = format!("{}::b", src.id);
+    svc.set_starred(&b_id, true).unwrap();
+    let listed_with_star = svc.list_items(&FeedQuery::default()).unwrap();
+    assert_eq!(listed_with_star.len(), 2);
+
+    // Clearing filter immediately reveals all 3 cached items without re-fetching
+    svc.set_source_filter(&src.id, &SourceFilter::default())
+        .unwrap();
+    assert_eq!(svc.list_items(&FeedQuery::default()).unwrap().len(), 3);
+
+    // Re-upserting plugin source with initial filter does NOT overwrite user's cleared filter
+    let reloaded = svc
+        .upsert_plugin_source_with_filter(
+            "official-notices",
+            "ccpc",
+            SourceKind::PluginFeed,
+            "CCPC 官方通知",
+            Some(3600),
+            true,
+            initial,
+        )
+        .unwrap();
+    assert!(reloaded.filter.is_empty());
+
+    // Include keyword filter narrows to matching items (+ starred exemption)
+    svc.set_source_filter(
+        &src.id,
+        &SourceFilter {
+            exclude_keywords: vec![],
+            include_keywords: vec!["网络赛".to_string()],
+        },
+    )
+    .unwrap();
+    let inc = svc.list_items(&FeedQuery::default()).unwrap();
+    assert_eq!(inc.len(), 2); // "a" (matches 网络赛) + "b" (starred)
 }

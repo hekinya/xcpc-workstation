@@ -38,7 +38,7 @@ pub use model::{
     DEFAULT_TTL_SECONDS, FeedItemInput, FeedQuery, InfoItem, InfoItemSummary, InfoSource,
     LocalizedText, MAX_NAV_COPY_VALUE_CHARS, MAX_NAV_DETAIL_CHARS, NavCategoryGroup,
     NavCategoryInput, NavColumnLabels, NavEntry, NavEntryInput, NavLayout, NavListResult,
-    NavPayloadInput, NavQuery, OpmlImportReport, SourceKind, SyncResult, SyncStatus,
+    NavPayloadInput, NavQuery, OpmlImportReport, SourceFilter, SourceKind, SyncResult, SyncStatus,
 };
 pub use nav::{
     MAX_NAV_CATEGORIES, MAX_NAV_ENTRIES, NavManifest, NavManifestCategory, NavManifestEntry,

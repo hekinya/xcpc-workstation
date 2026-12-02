@@ -46,20 +46,36 @@ export function syncFailureText(message: string | null | undefined): string {
   }
 }
 
+function parseKeywordList(raw: string): string[] {
+  return raw
+    .split(/[,，;\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 function SourceRow(props: {
   source: () => InfoSource;
   syncing: boolean;
   onSync: () => void;
   onToggle: (next: boolean) => void;
   onRename: (name: string) => void;
+  onSaveFilter: (excludeKeywords: string[], includeKeywords: string[]) => void;
   onRemove: () => void;
 }) {
   const src = props.source;
   const renaming = signal(false);
   const draft = signal("");
+  const filtering = signal(false);
+  const excludeDraft = signal("");
+  const includeDraft = signal("");
   const name = () => resolveLocalized(src().name, locale());
   const native = () => isNativeSource(src());
-  const kind = () => (isFeedSourceKind(src().kind) ? t("info.sources.kindFeed") : t("info.sources.kindNav"));
+  const isFeed = () => isFeedSourceKind(src().kind);
+  const kind = () => (isFeed() ? t("info.sources.kindFeed") : t("info.sources.kindNav"));
+  const hasFilter = () => {
+    const f = src().filter;
+    return Boolean((f?.exclude_keywords?.length ?? 0) > 0 || (f?.include_keywords?.length ?? 0) > 0);
+  };
   const status = () => {
     const s = src();
     if (s.last_error && s.consecutive_failures > 0) return { text: syncFailureText(s.last_error), error: true };
@@ -77,84 +93,186 @@ function SourceRow(props: {
     if (next && next !== name()) props.onRename(next);
   }
 
+  function toggleFilterEditor() {
+    if (!filtering()) {
+      excludeDraft.set((src().filter?.exclude_keywords ?? []).join(", "));
+      includeDraft.set((src().filter?.include_keywords ?? []).join(", "));
+    }
+    filtering.set(!filtering());
+  }
+
+  function saveFilter() {
+    props.onSaveFilter(parseKeywordList(excludeDraft()), parseKeywordList(includeDraft()));
+    filtering.set(false);
+  }
+
+  function clearFilter() {
+    excludeDraft.set("");
+    includeDraft.set("");
+    props.onSaveFilter([], []);
+    filtering.set(false);
+  }
+
   return (
-    <View
-      testID={`info-source-row-${src().id}`}
-      style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12], height: 52, paddingHorizontal: SPACE[4] }}
-    >
-      <SiteIcon size={24} title={name()} seed={src().url ?? name()} iconKey={siteOriginKey(src().url)} />
-      <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
-        <If
-          when={renaming()}
-          else={
-            <View style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE[8] }}>
-              <TruncText
-                style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }}
-                class={src().enabled ? "text-foreground" : "text-muted-foreground"}
-              >
-                {name()}
-              </TruncText>
-              <Text style={{ ...TYPE.caption, flexShrink: 0 }} class="text-muted-foreground">
-                {native() ? kind() : t("info.sources.fromPlugin")}
-              </Text>
-            </View>
-          }
-        >
-          <View
-            class={`bg-card border border-primary ${FOCUS_RING}`}
-            style={{ height: CONTROL.sm, borderRadius: RADIUS.sm, paddingHorizontal: SPACE[6], justifyContent: "center" }}
+    <View testID={`info-source-row-${src().id}`}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12], height: 52, paddingHorizontal: SPACE[4] }}>
+        <SiteIcon size={24} title={name()} seed={src().url ?? name()} iconKey={siteOriginKey(src().url)} />
+        <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
+          <If
+            when={renaming()}
+            else={
+              <View style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE[8] }}>
+                <TruncText
+                  style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }}
+                  class={src().enabled ? "text-foreground" : "text-muted-foreground"}
+                >
+                  {name()}
+                </TruncText>
+                <Text style={{ ...TYPE.caption, flexShrink: 0 }} class="text-muted-foreground">
+                  {native() ? kind() : t("info.sources.fromPlugin")}
+                </Text>
+              </View>
+            }
           >
-            <Input
-              testID={`info-source-edit-name-${src().id}`}
-              autoFocus
-              value={draft()}
-              onChange={(e) => draft.set(e.value)}
-              onSubmit={commitRename}
-              onBlur={commitRename}
-              class="bg-transparent text-foreground"
-              style={{ height: CONTROL.sm - 4, fontSize: FONT_SIZE.body }}
+            <View
+              class={`bg-card border border-primary ${FOCUS_RING}`}
+              style={{ height: CONTROL.sm, borderRadius: RADIUS.sm, paddingHorizontal: SPACE[6], justifyContent: "center" }}
+            >
+              <Input
+                testID={`info-source-edit-name-${src().id}`}
+                autoFocus
+                value={draft()}
+                onChange={(e) => draft.set(e.value)}
+                onSubmit={commitRename}
+                onBlur={commitRename}
+                class="bg-transparent text-foreground"
+                style={{ height: CONTROL.sm - 4, fontSize: FONT_SIZE.body }}
+              />
+            </View>
+          </If>
+          <TruncText style={{ ...TYPE.caption, numberOfLines: 1, textOverflow: "ellipsis" }} class={status().error ? "text-destructive" : "text-muted-foreground"}>
+            {status().text}
+          </TruncText>
+        </View>
+
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4], flexShrink: 0 }}>
+          {isFeed() ? (
+            <IconBtn
+              testID={`info-source-filter-${src().id}`}
+              size="sm"
+              icon="slidersHorizontal"
+              tone={hasFilter() || filtering() ? "primary" : "muted-foreground"}
+              tooltip={tip(t("info.sources.filter"))}
+              onPress={toggleFilterEditor}
+            />
+          ) : null}
+          <IconBtn
+            testID={`info-source-sync-${src().id}`}
+            size="sm"
+            icon="refreshCw"
+            tone="muted-foreground"
+            disabled={!src().enabled || props.syncing}
+            tooltip={tip(t("info.sources.syncNow"))}
+            onPress={props.onSync}
+          />
+          <View style={{ width: CONTROL.sm, opacity: native() ? 1 : 0 }}>
+            <AppMenu
+              entries={menu()}
+              align="end"
+              minWidth={140}
+              onSelect={(id) => {
+                if (id === "rename") {
+                  draft.set(name());
+                  renaming.set(true);
+                } else if (id === "remove") {
+                  props.onRemove();
+                }
+              }}
+              trigger={<IconBtn testID={`info-source-more-${src().id}`} size="sm" icon="ellipsis" tone="muted-foreground" disabled={!native()} />}
             />
           </View>
-        </If>
-        <TruncText style={{ ...TYPE.caption, numberOfLines: 1, textOverflow: "ellipsis" }} class={status().error ? "text-destructive" : "text-muted-foreground"}>
-          {status().text}
-        </TruncText>
-      </View>
-
-      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4], flexShrink: 0 }}>
-        <IconBtn
-          testID={`info-source-sync-${src().id}`}
-          size="sm"
-          icon="refreshCw"
-          tone="muted-foreground"
-          disabled={!src().enabled || props.syncing}
-          tooltip={tip(t("info.sources.syncNow"))}
-          onPress={props.onSync}
-        />
-        <View style={{ width: CONTROL.sm, opacity: native() ? 1 : 0 }}>
-          <AppMenu
-            entries={menu()}
-            align="end"
-            minWidth={140}
-            onSelect={(id) => {
-              if (id === "rename") {
-                draft.set(name());
-                renaming.set(true);
-              } else if (id === "remove") {
-                props.onRemove();
-              }
-            }}
-            trigger={<IconBtn testID={`info-source-more-${src().id}`} size="sm" icon="ellipsis" tone="muted-foreground" disabled={!native()} />}
+          <Switch
+            testID={`info-source-toggle-${src().id}`}
+            checked={src().enabled}
+            onChange={(e) => props.onToggle(e.checked)}
+            trackClass="w-8 h-[18px] rounded-full bg-input checked:bg-primary transition-colors duration-[120ms]"
+            thumbClass="size-[14px] m-[2px] rounded-full bg-white shadow-sm checked:translate-x-[14px] transition-transform duration-[120ms]"
           />
         </View>
-        <Switch
-          testID={`info-source-toggle-${src().id}`}
-          checked={src().enabled}
-          onChange={(e) => props.onToggle(e.checked)}
-          trackClass="w-8 h-[18px] rounded-full bg-input checked:bg-primary transition-colors duration-[120ms]"
-          thumbClass="size-[14px] m-[2px] rounded-full bg-white shadow-sm checked:translate-x-[14px] transition-transform duration-[120ms]"
-        />
       </View>
+
+      <If when={filtering() && isFeed()}>
+        <View
+          testID={`info-source-filter-panel-${src().id}`}
+          class="bg-muted/40"
+          style={{
+            marginHorizontal: SPACE[4],
+            marginBottom: SPACE[8],
+            padding: SPACE[12],
+            borderRadius: RADIUS.sm,
+            gap: SPACE[8],
+          }}
+        >
+          <View style={{ gap: SPACE[4] }}>
+            <Text style={TYPE.caption} class="text-secondary-foreground">
+              {t("info.sources.filterExclude")}
+            </Text>
+            <View
+              class={`bg-card border border-border focus-within:border-primary ${FOCUS_RING}`}
+              style={{ height: CONTROL.sm, borderRadius: RADIUS.sm, paddingHorizontal: SPACE[8], justifyContent: "center" }}
+            >
+              <Input
+                testID={`info-source-filter-exclude-${src().id}`}
+                value={excludeDraft()}
+                placeholder={t("info.sources.filterExcludePlaceholder")}
+                onChange={(e) => excludeDraft.set(e.value)}
+                onSubmit={saveFilter}
+                class="bg-transparent text-foreground placeholder:text-muted-foreground"
+                style={{ height: CONTROL.sm - 4, fontSize: FONT_SIZE.caption }}
+              />
+            </View>
+          </View>
+
+          <View style={{ gap: SPACE[4] }}>
+            <Text style={TYPE.caption} class="text-secondary-foreground">
+              {t("info.sources.filterInclude")}
+            </Text>
+            <View
+              class={`bg-card border border-border focus-within:border-primary ${FOCUS_RING}`}
+              style={{ height: CONTROL.sm, borderRadius: RADIUS.sm, paddingHorizontal: SPACE[8], justifyContent: "center" }}
+            >
+              <Input
+                testID={`info-source-filter-include-${src().id}`}
+                value={includeDraft()}
+                placeholder={t("info.sources.filterIncludePlaceholder")}
+                onChange={(e) => includeDraft.set(e.value)}
+                onSubmit={saveFilter}
+                class="bg-transparent text-foreground placeholder:text-muted-foreground"
+                style={{ height: CONTROL.sm - 4, fontSize: FONT_SIZE.caption }}
+              />
+            </View>
+          </View>
+
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8] }}>
+            <Text style={{ fontSize: FONT_SIZE.micro, lineHeight: LINE_HEIGHT.micro, flex: 1 }} class="text-muted-foreground">
+              {t("info.sources.filterHint")}
+            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+              {hasFilter() ? (
+                <Btn size="sm" variant="ghost" label={t("info.sources.filterClear")} onPress={clearFilter} />
+              ) : null}
+              <Btn size="sm" variant="ghost" label={t("common.cancel")} onPress={() => filtering.set(false)} />
+              <Btn
+                testID={`info-source-filter-save-${src().id}`}
+                size="sm"
+                variant="primary"
+                label={t("info.action.save")}
+                onPress={saveFilter}
+              />
+            </View>
+          </View>
+        </View>
+      </If>
     </View>
   );
 }
@@ -233,6 +351,15 @@ export function SourceManagerModal(props: {
     const res = preview.infoUpdateSource(src.id, name, null, null);
     if (!res.ok) {
       showToast({ tone: "issues", text: res.error ?? t("info.sources.rename") });
+      return;
+    }
+    props.onChanged();
+  }
+
+  function handleSaveFilter(src: InfoSource, excludeKeywords: string[], includeKeywords: string[]) {
+    const res = preview.infoSetSourceFilter(src.id, excludeKeywords, includeKeywords);
+    if (!res.ok) {
+      showToast({ tone: "issues", text: res.error ?? t("info.sources.filter") });
       return;
     }
     props.onChanged();
@@ -362,6 +489,7 @@ export function SourceManagerModal(props: {
                     onSync={() => void syncOne(s().id)}
                     onToggle={(next) => handleToggleEnabled(s(), next)}
                     onRename={(name) => handleRename(s(), name)}
+                    onSaveFilter={(exc, inc) => handleSaveFilter(s(), exc, inc)}
                     onRemove={() => handleRemove(s())}
                   />
                 )}

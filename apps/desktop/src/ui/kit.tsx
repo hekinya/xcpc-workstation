@@ -50,29 +50,43 @@ export function Kbd(props: { keys: string; faint?: boolean; onPopover?: boolean 
   );
 }
 
-/** A tooltip (600 ms) with the shortcut's keycap on its right (§9.6). */
+/** A tooltip (600 ms) with optional shortcut keycap on its right (§9.6). Auto-sizes for multi-line labels. */
 export function tip(label: string, keys?: string, side?: TooltipSide): JSX.Element {
+  const multiline = label.includes("\n");
   return (
     <Tooltip
       delay={600}
       placement={side ?? "top"}
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: SPACE[8],
-        paddingLeft: SPACE[8],
-        paddingRight: SPACE[6],
-        height: CONTROL.sm,
-        borderRadius: RADIUS.sm,
-        borderWidth: 1,
-        boxShadow: popoverShadow(),
-      }}
+      style={
+        multiline
+          ? {
+              maxWidth: 360,
+              paddingLeft: SPACE[8],
+              paddingRight: SPACE[8],
+              paddingTop: SPACE[6],
+              paddingBottom: SPACE[6],
+              borderRadius: RADIUS.sm,
+              borderWidth: 1,
+              boxShadow: popoverShadow(),
+            }
+          : {
+              flexDirection: "row",
+              alignItems: "center",
+              gap: SPACE[8],
+              paddingLeft: SPACE[8],
+              paddingRight: SPACE[6],
+              height: CONTROL.sm,
+              borderRadius: RADIUS.sm,
+              borderWidth: 1,
+              boxShadow: popoverShadow(),
+            }
+      }
       class="bg-popover border-border"
     >
       <Text style={{ fontSize: FONT_SIZE.caption }} class="text-foreground">
         {label}
       </Text>
-      {keys && <Kbd keys={keys} onPopover />}
+      {!multiline && keys && <Kbd keys={keys} onPopover />}
     </Tooltip>
   );
 }

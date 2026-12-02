@@ -14,7 +14,7 @@ use crate::fetch::{FetchOptions, FetchOutcome, Fetcher, HttpFetcher};
 use crate::model::{
     CustomNavEntry, CustomNavInput, CustomNavPatch, DEFAULT_RETENTION_LIMIT, DEFAULT_TTL_SECONDS,
     FeedItemInput, FeedQuery, InfoItem, InfoItemSummary, InfoSource, LocalizedText, NavListResult,
-    NavPayloadInput, NavQuery, OpmlImportReport, SourceKind, SyncResult, SyncStatus,
+    NavPayloadInput, NavQuery, OpmlImportReport, SourceFilter, SourceKind, SyncResult, SyncStatus,
 };
 use crate::nav::parse_nav_manifest;
 use crate::opml::{export_opml, parse_opml};
@@ -108,6 +108,7 @@ impl InfoService {
             consecutive_failures: 0,
             next_retry_at: None,
             config_json: None,
+            filter: SourceFilter::default(),
             created_at: now_unix_secs(),
         };
         self.db.upsert_source(&source)?;
@@ -158,6 +159,7 @@ impl InfoService {
             consecutive_failures: 0,
             next_retry_at: None,
             config_json: None,
+            filter: SourceFilter::default(),
             created_at: now_unix_secs(),
         };
         self.db.upsert_source(&source)?;
@@ -192,6 +194,7 @@ impl InfoService {
             consecutive_failures: 0,
             next_retry_at: None,
             config_json: Some(config_json),
+            filter: SourceFilter::default(),
             created_at: now_unix_secs(),
         };
         self.db.upsert_source(&source)?;
@@ -207,6 +210,30 @@ impl InfoService {
         name: impl Into<LocalizedText>,
         ttl_seconds: Option<i64>,
         enabled: bool,
+    ) -> Result<InfoSource> {
+        self.upsert_plugin_source_with_filter(
+            plugin_id,
+            source_id,
+            kind,
+            name,
+            ttl_seconds,
+            enabled,
+            SourceFilter::default(),
+        )
+    }
+
+    /// Register or update a Tier-3 plugin feed/nav source with an optional initial filter
+    /// applied only on first insertion (existing user-configured filters are preserved on update).
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_plugin_source_with_filter(
+        &self,
+        plugin_id: &str,
+        source_id: &str,
+        kind: SourceKind,
+        name: impl Into<LocalizedText>,
+        ttl_seconds: Option<i64>,
+        enabled: bool,
+        initial_filter: SourceFilter,
     ) -> Result<InfoSource> {
         let name = match name.into() {
             LocalizedText::Plain(p) => LocalizedText::Plain(p.trim().to_string()),
@@ -234,10 +261,15 @@ impl InfoService {
             consecutive_failures: 0,
             next_retry_at: None,
             config_json: None,
+            filter: initial_filter.normalized(),
             created_at: now_unix_secs(),
         };
         self.db.upsert_source(&source)?;
         Ok(self.db.get_source(&source.id)?.unwrap_or(source))
+    }
+
+    pub fn set_source_filter(&self, id: &str, filter: &SourceFilter) -> Result<InfoSource> {
+        self.db.set_source_filter(id, filter)
     }
 
     pub fn list_sources(

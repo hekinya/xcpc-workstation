@@ -99,6 +99,21 @@ pub(crate) enum InfoSourcesCommand {
         /// Source ID.
         id: String,
     },
+    /// Configure query-time keyword filters for a dynamic feed source.
+    #[command(name = "set-filter")]
+    SetFilter {
+        /// Source ID.
+        id: String,
+        /// Keywords to exclude (repeatable or comma-separated).
+        #[arg(long = "exclude")]
+        exclude: Vec<String>,
+        /// Keywords to require (repeatable or comma-separated).
+        #[arg(long = "include")]
+        include: Vec<String>,
+        /// Clear all filter keywords for this source.
+        #[arg(long)]
+        clear: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -409,6 +424,49 @@ pub(crate) fn run_info(cli: &Cli, action: &InfoCommand) -> Result<ExitCode, Fata
                     );
                 } else {
                     println!("Removed source {id}");
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            InfoSourcesCommand::SetFilter {
+                id,
+                exclude,
+                include,
+                clear,
+            } => {
+                let _ = xcpc_app::info::sync_plugins_into_info_service(&pm, &mut svc);
+                let split_kws = |raw: &[String]| -> Vec<String> {
+                    raw.iter()
+                        .flat_map(|s| s.split([',', '，', ';', '\n']))
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToOwned::to_owned)
+                        .collect()
+                };
+                let filter = if *clear {
+                    xcpc_info::SourceFilter::default()
+                } else {
+                    xcpc_info::SourceFilter {
+                        exclude_keywords: split_kws(exclude),
+                        include_keywords: split_kws(include),
+                    }
+                };
+                let source = svc.set_source_filter(id, &filter).map_err(info_fatal)?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "ok": true,
+                            "source": source,
+                        }))
+                        .expect("serializable")
+                    );
+                } else {
+                    println!(
+                        "Updated filter for {} (exclude={}, include={})",
+                        source.id,
+                        source.filter.exclude_keywords.len(),
+                        source.filter.include_keywords.len()
+                    );
                 }
                 Ok(ExitCode::SUCCESS)
             }

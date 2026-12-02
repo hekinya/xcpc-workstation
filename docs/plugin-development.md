@@ -620,6 +620,8 @@ domains = ["api.example.org"]
 id = "announcements"
 name = { zh = "赛事公告", en = "Announcements" }
 ttl_seconds = 3600
+# 可选：首次注册源时预填给 Core「管理源」的初始排除词，用户可随时修改或清空
+default_exclude_keywords = ["赞助", "招生"]
 ```
 
 `index.js`：

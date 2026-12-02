@@ -11,6 +11,11 @@ export type SourceKind =
   | "plugin_feed"
   | "plugin_nav";
 
+export interface SourceFilter {
+  exclude_keywords?: string[];
+  include_keywords?: string[];
+}
+
 export interface InfoSource {
   id: string;
   kind: SourceKind;
@@ -28,6 +33,7 @@ export interface InfoSource {
   consecutive_failures: number;
   next_retry_at?: number | null;
   config_json?: string | null;
+  filter?: SourceFilter | null;
   created_at: number;
 }
 

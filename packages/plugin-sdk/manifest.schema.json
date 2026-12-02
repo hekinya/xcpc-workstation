@@ -322,6 +322,11 @@
             "type": "integer",
             "minimum": 1,
             "description": "Optional refresh cooldown in seconds."
+          },
+          "default_exclude_keywords": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Optional initial exclude keywords applied once when the source is first registered; users can freely edit or clear them in Source Manager."
           }
         }
       },

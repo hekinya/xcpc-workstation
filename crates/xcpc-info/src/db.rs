@@ -11,13 +11,15 @@ use crate::model::{
     CustomNavEntry, CustomNavInput, CustomNavPatch, FeedItemInput, FeedQuery, InfoItem,
     InfoItemSummary, InfoSource, LocalizedText, MAX_NAV_COPY_VALUE_CHARS, MAX_NAV_DETAIL_CHARS,
     NavCategoryGroup, NavColumnLabels, NavEntry, NavLayout, NavListResult, NavPayloadInput,
-    NavQuery, SourceKind,
+    NavQuery, SourceFilter, SourceKind,
 };
 use crate::sanitize::{build_summary, sanitize_content};
 use crate::security::{compute_stable_item_key, short_hash, validate_external_url};
 
 pub const DB_FILENAME: &str = "info.db";
-pub const SCHEMA_VERSION: i32 = 4;
+pub const SCHEMA_VERSION: i32 = 5;
+
+const MIGRATION_V5_SQL: &str = "ALTER TABLE info_sources ADD COLUMN filter_json TEXT;";
 
 const MIGRATION_V1_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS info_sources (
@@ -242,6 +244,14 @@ impl InfoDb {
             tx.execute_batch(MIGRATION_V4_SQL)?;
             tx.pragma_update(None, "user_version", 4)?;
             tx.commit()?;
+            version = 4;
+        }
+
+        if version < 5 {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(MIGRATION_V5_SQL)?;
+            tx.pragma_update(None, "user_version", 5)?;
+            tx.commit()?;
         }
 
         Ok(())
@@ -258,13 +268,19 @@ impl InfoDb {
     // -----------------------------------------------------------------------
 
     pub fn upsert_source(&self, source: &InfoSource) -> Result<()> {
+        let normalized_filter = source.filter.normalized();
+        let filter_json = if normalized_filter.is_empty() {
+            None
+        } else {
+            Some(serde_json::to_string(&normalized_filter)?)
+        };
         self.conn.execute(
             r#"
             INSERT INTO info_sources (
                 id, kind, name, url, plugin_id, enabled, ttl_seconds,
                 etag, last_modified, body_hash, last_synced_at, last_error,
-                consecutive_failures, next_retry_at, config_json, created_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+                consecutive_failures, next_retry_at, config_json, filter_json, created_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
             ON CONFLICT(id) DO UPDATE SET
                 kind = excluded.kind,
                 name = excluded.name,
@@ -290,6 +306,7 @@ impl InfoDb {
                 source.consecutive_failures,
                 source.next_retry_at,
                 source.config_json,
+                filter_json,
                 source.created_at,
             ],
         )?;
@@ -303,7 +320,7 @@ impl InfoDb {
                 r#"
                 SELECT id, kind, name, url, plugin_id, enabled, ttl_seconds,
                        etag, last_modified, body_hash, last_synced_at, last_error,
-                       consecutive_failures, next_retry_at, config_json, created_at
+                       consecutive_failures, next_retry_at, config_json, filter_json, created_at
                 FROM info_sources WHERE id = ?1
                 "#,
                 params![id],
@@ -322,7 +339,7 @@ impl InfoDb {
             r#"
             SELECT id, kind, name, url, plugin_id, enabled, ttl_seconds,
                    etag, last_modified, body_hash, last_synced_at, last_error,
-                   consecutive_failures, next_retry_at, config_json, created_at
+                   consecutive_failures, next_retry_at, config_json, filter_json, created_at
             FROM info_sources WHERE 1=1
             "#,
         );
@@ -382,6 +399,24 @@ impl InfoDb {
                 id
             ],
         )?;
+        Ok(src)
+    }
+
+    pub fn set_source_filter(&self, id: &str, filter: &SourceFilter) -> Result<InfoSource> {
+        let mut src = self
+            .get_source(id)?
+            .ok_or_else(|| InfoError::NotFound(format!("source not found: {id}")))?;
+        let normalized = filter.normalized();
+        let filter_json = if normalized.is_empty() {
+            None
+        } else {
+            Some(serde_json::to_string(&normalized)?)
+        };
+        self.conn.execute(
+            "UPDATE info_sources SET filter_json = ?1 WHERE id = ?2",
+            params![filter_json, id],
+        )?;
+        src.filter = normalized;
         Ok(src)
     }
 
@@ -551,8 +586,8 @@ impl InfoDb {
     }
 
     pub fn list_items(&self, query: &FeedQuery) -> Result<Vec<InfoItemSummary>> {
-        let limit = query.limit.unwrap_or(50).clamp(1, 200) as i64;
-        let offset = query.offset.unwrap_or(0) as i64;
+        let limit = query.limit.unwrap_or(50).clamp(1, 200);
+        let offset = query.offset.unwrap_or(0);
 
         let raw_query = query.query.as_deref().unwrap_or("");
         let fts_query = Some(build_fts5_query(raw_query)).filter(|q| !q.is_empty());
@@ -575,7 +610,7 @@ impl InfoDb {
             r#"
             SELECT i.id, i.source_id, s.name, i.external_id, i.title, i.url,
                    i.author, i.published_at, i.fetched_at, i.summary_md,
-                   i.tags_json, i.is_read, i.is_starred
+                   i.tags_json, i.is_read, i.is_starred, s.filter_json
             FROM info_items i
             LEFT JOIN info_sources s ON s.id = i.source_id
             "#,
@@ -610,38 +645,54 @@ impl InfoDb {
             sql.push_str(" AND i.is_starred = 1");
         }
 
-        sql.push_str(
-            " ORDER BY COALESCE(i.published_at, i.fetched_at) DESC, i.rowid DESC LIMIT ? OFFSET ?",
-        );
-        params_vec.push(rusqlite::types::Value::Integer(limit));
-        params_vec.push(rusqlite::types::Value::Integer(offset));
+        sql.push_str(" ORDER BY COALESCE(i.published_at, i.fetched_at) DESC, i.rowid DESC");
 
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(params_vec), |row| {
             let tags_raw: String = row.get(10)?;
             let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
-            Ok(InfoItemSummary {
-                id: row.get(0)?,
-                source_id: row.get(1)?,
-                source_name: row
-                    .get::<_, Option<String>>(2)?
-                    .map(|n| LocalizedText::from_storage_string(&n)),
-                external_id: row.get(3)?,
-                title: row.get(4)?,
-                url: row.get(5)?,
-                author: row.get(6)?,
-                published_at: row.get(7)?,
-                fetched_at: row.get(8)?,
-                summary_md: row.get(9)?,
-                tags,
-                is_read: row.get::<_, i64>(11)? != 0,
-                is_starred: row.get::<_, i64>(12)? != 0,
-            })
+            let filter_raw: Option<String> = row.get(13)?;
+            let filter: SourceFilter = filter_raw
+                .as_deref()
+                .and_then(|raw| serde_json::from_str(raw).ok())
+                .unwrap_or_default();
+            Ok((
+                InfoItemSummary {
+                    id: row.get(0)?,
+                    source_id: row.get(1)?,
+                    source_name: row
+                        .get::<_, Option<String>>(2)?
+                        .map(|n| LocalizedText::from_storage_string(&n)),
+                    external_id: row.get(3)?,
+                    title: row.get(4)?,
+                    url: row.get(5)?,
+                    author: row.get(6)?,
+                    published_at: row.get(7)?,
+                    fetched_at: row.get(8)?,
+                    summary_md: row.get(9)?,
+                    tags,
+                    is_read: row.get::<_, i64>(11)? != 0,
+                    is_starred: row.get::<_, i64>(12)? != 0,
+                },
+                filter,
+            ))
         })?;
 
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(limit);
+        let mut skipped = 0usize;
         for r in rows {
-            out.push(r?);
+            let (item, filter) = r?;
+            if !filter.matches_item(&item.title, &item.summary_md, &item.tags, item.is_starred) {
+                continue;
+            }
+            if skipped < offset {
+                skipped += 1;
+                continue;
+            }
+            out.push(item);
+            if out.len() >= limit {
+                break;
+            }
         }
         Ok(out)
     }
@@ -1531,6 +1582,11 @@ fn row_to_source(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<InfoSource>
         Ok(k) => k,
         Err(e) => return Ok(Err(e)),
     };
+    let filter_raw: Option<String> = row.get(15)?;
+    let filter: SourceFilter = filter_raw
+        .as_deref()
+        .and_then(|raw| serde_json::from_str(raw).ok())
+        .unwrap_or_default();
     Ok(Ok(InfoSource {
         id: row.get(0)?,
         kind,
@@ -1547,7 +1603,8 @@ fn row_to_source(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<InfoSource>
         consecutive_failures: row.get(12)?,
         next_retry_at: row.get(13)?,
         config_json: row.get(14)?,
-        created_at: row.get(15)?,
+        filter,
+        created_at: row.get(16)?,
     }))
 }
 
