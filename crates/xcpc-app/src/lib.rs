@@ -2033,7 +2033,7 @@ impl AppController {
             .info_update_vp_elapsed(&session_id, elapsed_seconds)
     }
 
-    /// Updates a VP session's settings (`apply_freeze`, `rule_set`) via `VpSettingsPatch` JSON.
+    /// Updates a VP session's settings (`apply_freeze`, `rule_set`, `team_name`) via `VpSettingsPatch` JSON.
     pub fn info_update_vp_settings(
         &self,
         session_id: String,

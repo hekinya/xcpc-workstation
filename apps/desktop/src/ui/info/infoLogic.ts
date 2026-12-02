@@ -792,24 +792,7 @@ export interface BoardCategoryBucket {
   count: number;
 }
 
-export interface BoardYearBucket {
-  year: number | null;
-  count: number;
-}
-
-export interface BoardTreeYearGroup {
-  year: number | null;
-  count: number;
-  contests: BoardContestSummary[];
-}
-
-export interface BoardTreeCategoryGroup {
-  category: string;
-  count: number;
-  years: BoardTreeYearGroup[];
-}
-
-/** Builds ordered category buckets (only categories with >= 1 contest) for the Finder cascade column 1. */
+/** Builds ordered category buckets (only categories with >= 1 contest) for the picker's category menu. */
 export function buildBoardCategoryBuckets(contests: readonly BoardContestSummary[]): BoardCategoryBucket[] {
   const counts = new Map<string, number>();
   for (const c of contests) {
@@ -830,53 +813,89 @@ export function buildBoardCategoryBuckets(contests: readonly BoardContestSummary
   return ordered;
 }
 
-/** Builds descending year buckets for the Finder cascade column 2 (optional category filter). */
-export function buildBoardYearBuckets(
-  contests: readonly BoardContestSummary[],
-  categoryKey: string | null,
-): BoardYearBucket[] {
-  const counts = new Map<number | null, number>();
-  for (const c of contests) {
-    if (categoryKey && normalizeBoardCategory(c.category) !== categoryKey) continue;
-    const y = typeof c.year === "number" && Number.isFinite(c.year) ? c.year : null;
-    counts.set(y, (counts.get(y) ?? 0) + 1);
-  }
-  return [...counts.entries()]
-    .sort((a, b) => {
-      if (a[0] === null && b[0] === null) return 0;
-      if (a[0] === null) return 1;
-      if (b[0] === null) return -1;
-      return b[0] - a[0];
-    })
-    .map(([year, count]) => ({ year, count }));
+const FORMAL_SUFFIX = /\s*[-–—]?\s*正式赛\s*$/;
+const WARMUP_SUFFIX = /\s*[-–—]?\s*(热身赛|warm-?up)\s*$/i;
+const WARMUP_KEY = /[-_]warm-?up$/i;
+
+/** The list title of a contest: its title without a trailing 「- 正式赛」 (its warmup is folded under it). */
+export function boardDisplayTitle(title: string): string {
+  const stripped = title.replace(FORMAL_SUFFIX, "").trim();
+  return stripped || title.trim();
 }
 
-/** Builds a collapsible `Category -> Year -> Contests` tree for the Standings mode sidebar. */
-export function buildBoardTree(contests: readonly BoardContestSummary[]): BoardTreeCategoryGroup[] {
-  const cats = buildBoardCategoryBuckets(contests);
-  return cats.map(({ key }) => {
-    const inCat = contests.filter((c) => normalizeBoardCategory(c.category) === key);
-    const byYear = new Map<number | null, BoardContestSummary[]>();
-    for (const c of inCat) {
-      const y = typeof c.year === "number" && Number.isFinite(c.year) ? c.year : null;
-      const list = byYear.get(y);
-      if (list) list.push(c);
-      else byYear.set(y, [c]);
-    }
-    const years: BoardTreeYearGroup[] = [...byYear.entries()]
-      .sort((a, b) => {
-        if (a[0] === null && b[0] === null) return 0;
-        if (a[0] === null) return 1;
-        if (b[0] === null) return -1;
-        return b[0] - a[0];
-      })
-      .map(([year, list]) => ({
-        year,
-        count: list.length,
-        contests: list,
-      }));
-    return { category: key, count: inCat.length, years };
-  });
+/** True when a contest is a warmup (`…-warmup` key or a title ending in 「热身赛」/ "warmup"). */
+export function isWarmupContest(c: Pick<BoardContestSummary, "id" | "title">): boolean {
+  return WARMUP_KEY.test(c.id) || WARMUP_SUFFIX.test(c.title.trim());
+}
+
+function warmupBaseTitle(title: string): string {
+  return title.replace(WARMUP_SUFFIX, "").replace(FORMAL_SUFFIX, "").trim();
+}
+
+/** One row of the contest picker: a contest and the warmup folded under it, if any. */
+export interface BoardListEntry {
+  contest: BoardContestSummary;
+  warmup: BoardContestSummary | null;
+}
+
+/**
+ * Folds each warmup under its formal contest: same source, and the same id without the
+ * `-warmup` suffix or the same title without 「热身赛」/「正式赛」. Warmups without a pair stay
+ * as rows of their own.
+ */
+export function pairBoardWarmups(contests: readonly BoardContestSummary[]): BoardListEntry[] {
+  const formalById = new Map<string, BoardContestSummary>();
+  const formalByTitle = new Map<string, BoardContestSummary>();
+  for (const c of contests) {
+    if (isWarmupContest(c)) continue;
+    formalById.set(c.id, c);
+    formalByTitle.set(`${c.source_id}\u0000${warmupBaseTitle(c.title)}`, c);
+  }
+  const warmupOf = new Map<string, BoardContestSummary>();
+  const standalone = new Set<string>();
+  for (const c of contests) {
+    if (!isWarmupContest(c)) continue;
+    const byId = formalById.get(c.id.replace(WARMUP_KEY, ""));
+    const formal =
+      (byId && byId.source_id === c.source_id ? byId : undefined) ??
+      formalByTitle.get(`${c.source_id}\u0000${warmupBaseTitle(c.title)}`);
+    if (formal && !warmupOf.has(formal.id)) warmupOf.set(formal.id, c);
+    else standalone.add(c.id);
+  }
+  const out: BoardListEntry[] = [];
+  for (const c of contests) {
+    if (isWarmupContest(c) && !standalone.has(c.id)) continue;
+    out.push({ contest: c, warmup: warmupOf.get(c.id) ?? null });
+  }
+  return out;
+}
+
+/** A year section of the picker list (`year == null` for undated contests, last). */
+export interface BoardYearSection {
+  year: number | null;
+  entries: BoardListEntry[];
+}
+
+/** Groups picker rows by year, newest first; rows within a year newest first. */
+export function groupBoardEntriesByYear(entries: readonly BoardListEntry[]): BoardYearSection[] {
+  const byYear = new Map<number | null, BoardListEntry[]>();
+  for (const e of entries) {
+    const y = typeof e.contest.year === "number" && Number.isFinite(e.contest.year) ? e.contest.year : null;
+    const list = byYear.get(y);
+    if (list) list.push(e);
+    else byYear.set(y, [e]);
+  }
+  const startOf = (e: BoardListEntry) => e.contest.start_time ?? -Infinity;
+  return [...byYear.entries()]
+    .sort((a, b) => (a[0] === null ? 1 : b[0] === null ? -1 : b[0] - a[0]))
+    .map(([year, list]) => ({ year, entries: [...list].sort((a, b) => startOf(b) - startOf(a)) }));
+}
+
+/** `MM-DD` of a Unix timestamp (the year is the section header). */
+export function formatContestMonthDay(unixSecs: number | null | undefined): string {
+  if (!unixSecs || unixSecs <= 0) return "";
+  const d = new Date(unixSecs * 1000);
+  return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 export interface VpProgressGeometry {
@@ -944,14 +963,6 @@ export function evaluateTrainingSyncGuard(workspaceRoot: string, readOnly: boole
   if (!workspaceRoot.trim()) return { allowed: false, reason: "no_workspace" };
   if (readOnly) return { allowed: false, reason: "read_only" };
   return { allowed: true };
-}
-
-export type VpStartValidationError = "team_required";
-
-/** Validates inline Start VP form fields before submitting to Core. */
-export function validateVpStartForm(teamName: string): VpStartValidationError | null {
-  if (!teamName.trim()) return "team_required";
-  return null;
 }
 
 /** Generates default problem labels (`A`, `B`, ..., `M`) when metadata labels are absent. */

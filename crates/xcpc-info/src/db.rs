@@ -1969,6 +1969,7 @@ impl InfoDb {
         session_id: &str,
         apply_freeze: Option<bool>,
         rule_set: Option<BoardRuleSet>,
+        team_name: Option<&str>,
     ) -> Result<VpSession> {
         let mut session = self
             .get_vp_session(session_id)?
@@ -1979,12 +1980,22 @@ impl InfoDb {
         if let Some(rs) = rule_set {
             session.rule_set = rs;
         }
+        if let Some(name) = team_name {
+            let name = name.trim();
+            if name.is_empty() {
+                return Err(InfoError::Validation(
+                    "VP team name must not be empty".to_string(),
+                ));
+            }
+            session.team_name = name.to_string();
+        }
         self.conn.execute(
-            "UPDATE vp_sessions SET apply_freeze = ?2, rule_set = ?3 WHERE id = ?1",
+            "UPDATE vp_sessions SET apply_freeze = ?2, rule_set = ?3, team_name = ?4 WHERE id = ?1",
             params![
                 session_id,
                 i32::from(session.apply_freeze),
                 session.rule_set.as_str(),
+                session.team_name,
             ],
         )?;
         Ok(session)

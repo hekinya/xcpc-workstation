@@ -32,9 +32,12 @@ import {
   fitNavTableColumns,
   NAV_PINNED,
   navTableRequiredWidth,
+  boardDisplayTitle,
   buildBoardCategoryBuckets,
-  buildBoardTree,
-  buildBoardYearBuckets,
+  formatContestMonthDay,
+  groupBoardEntriesByYear,
+  isWarmupContest,
+  pairBoardWarmups,
   computeVpProgress,
   evaluateTrainingSyncGuard,
   extractBoardCategories,
@@ -53,10 +56,9 @@ import {
   isVpStandingsSpoilerSafe,
   normalizeBoardCategory,
   resolveProblemLabels,
-  validateVpStartForm,
   vpRemainingSeconds,
 } from "./info/infoLogic";
-import { problemHeaderAccent, standingsCellPalette } from "./info/StandingsTable";
+import { displayRank, medalCutoffIndices, standingsCellPalette } from "./info/StandingsTable";
 import type { BoardContestSummary, BoardRow, InfoSource, NavCategoryGroup, NavEntry } from "./info/types";
 import { shortcutForSpace, spaceName, visibleSpaces } from "./logic";
 import { infoSubTab } from "./store";
@@ -645,7 +647,7 @@ describe("Phase 9B Boards & Local VP logic", () => {
     ).toBe(true);
   });
 
-  test("builds Finder cascade category/year buckets and collapsible standings tree", () => {
+  test("buckets categories, folds warmups under their contest, and groups the picker by year", () => {
     const list = [
       makeBoardContest({ id: "c1", title: "ICPC Nanjing 2025", year: 2025, category: "icpc", is_cached: true }),
       makeBoardContest({ id: "c2", title: "CCPC Harbin 2024", year: 2024, category: "ccpc", is_cached: false }),
@@ -656,22 +658,38 @@ describe("Phase 9B Boards & Local VP logic", () => {
     expect(normalizeBoardCategory("ICPC")).toBe("icpc");
     expect(normalizeBoardCategory("校赛")).toBe("school");
     expect(normalizeBoardCategory("unknown-type")).toBe("custom");
-
     expect(buildBoardCategoryBuckets(list)).toEqual([
       { key: "icpc", count: 1 },
       { key: "ccpc", count: 1 },
       { key: "provincial", count: 1 },
       { key: "school", count: 1 },
     ]);
-    expect(buildBoardYearBuckets(list, null)).toEqual([
-      { year: 2025, count: 3 },
-      { year: 2024, count: 1 },
-    ]);
-    expect(buildBoardYearBuckets(list, "ccpc")).toEqual([{ year: 2024, count: 1 }]);
 
-    const tree = buildBoardTree(list);
-    expect(tree.map((g) => g.category)).toEqual(["icpc", "ccpc", "provincial", "school"]);
-    expect(tree[0].years[0].contests.map((c) => c.id)).toEqual(["c1"]);
+    expect(boardDisplayTitle("第 12 届 CCPC 中国大学生程序设计竞赛厦门站 - 正式赛")).toBe("第 12 届 CCPC 中国大学生程序设计竞赛厦门站");
+    expect(boardDisplayTitle("第十八届四川省大学生程序设计竞赛")).toBe("第十八届四川省大学生程序设计竞赛");
+    expect(isWarmupContest({ id: "x::ccpc/12th/xiamen-warmup", title: "厦门站 - 热身赛" })).toBe(true);
+    expect(isWarmupContest({ id: "x::ccpc/12th/xiamen", title: "厦门站 - 正式赛" })).toBe(false);
+
+    const withWarmups = [
+      makeBoardContest({ id: "s::ccpc/12th/xiamen", title: "CCPC 厦门站 - 正式赛", year: 2026, start_time: 300 }),
+      makeBoardContest({ id: "s::ccpc/12th/xiamen-warmup", title: "CCPC 厦门站 - 热身赛", year: 2026, start_time: 200 }),
+      makeBoardContest({ id: "s::prov/2026/shanghai", title: "2026 上海市赛", year: 2026, start_time: 500 }),
+      makeBoardContest({ id: "s::prov/2026/shanghai-warmup", title: "2026 上海市赛 热身赛", year: 2026, start_time: 400 }),
+      makeBoardContest({ id: "s::lonely-warmup", title: "孤立热身赛", year: 2025, start_time: 100 }),
+      makeBoardContest({ id: "s::undated", title: "Undated Cup", year: null }),
+    ];
+    const paired = pairBoardWarmups(withWarmups);
+    expect(paired.map((e) => [e.contest.id, e.warmup?.id ?? null])).toEqual([
+      ["s::ccpc/12th/xiamen", "s::ccpc/12th/xiamen-warmup"],
+      ["s::prov/2026/shanghai", "s::prov/2026/shanghai-warmup"],
+      ["s::lonely-warmup", null],
+      ["s::undated", null],
+    ]);
+    const sections = groupBoardEntriesByYear(paired);
+    expect(sections.map((sec) => sec.year)).toEqual([2026, 2025, null]);
+    expect(sections[0].entries.map((e) => e.contest.id)).toEqual(["s::prov/2026/shanghai", "s::ccpc/12th/xiamen"]);
+    expect(formatContestMonthDay(null)).toBe("");
+    expect(formatContestMonthDay(1795838400)).toMatch(/^\d{2}-\d{2}$/);
   });
 
   test("formats compact tries/min cells, computes VP progress freeze segment, and filters official rows", () => {
@@ -732,8 +750,6 @@ describe("Phase 9B Boards & Local VP logic", () => {
     expect(formatContestDuration(18000, "en")).toBe("5h");
 
     // OKLCH cell & header palette produce valid hex/rgba strings in both light & dark themes
-    expect(problemHeaderAccent(0, false)).toMatch(/^#[0-9A-F]{6}$/);
-    expect(problemHeaderAccent(0, true)).toMatch(/^#[0-9A-F]{6}$/);
     const fbLight = standingsCellPalette(
       { problem_index: 0, status: "first_blood", attempts: 1, pending_attempts: 0, is_first_blood: true },
       false,
@@ -749,18 +765,33 @@ describe("Phase 9B Boards & Local VP logic", () => {
     ];
     expect(filterStandingsRows(mockRows, false).map((r) => r.team_id)).toEqual(["o1", "u1", "vp"]);
     expect(filterStandingsRows(mockRows, true).map((r) => r.team_id)).toEqual(["o1", "vp"]);
+
+    // One rank column: overall rank, or official rank while 「仅正式队」 is on
+    expect(displayRank(mockRows[1], false)).toBe("2");
+    expect(displayRank(mockRows[2], true)).toBe("2");
+    expect(displayRank({ ...mockRows[0], rank: null, official_rank: null }, false)).toBe("—");
+
+    // Medal cutoff lines go under the last official medalist of each tier
+    const medalRows: BoardRow[] = [
+      { ...mockRows[0], team_id: "g1", medal: "gold" },
+      { ...mockRows[0], team_id: "g2", medal: "gold" },
+      { ...mockRows[1], team_id: "star", medal: "silver" },
+      { ...mockRows[0], team_id: "s1", medal: "silver" },
+      { ...mockRows[0], team_id: "n1", medal: null },
+    ];
+    expect([...medalCutoffIndices(medalRows).entries()]).toEqual([
+      [1, "gold"],
+      [3, "silver"],
+    ]);
   });
 
-  test("validates inline Start VP form (no OJ bindings) and guards training sync", () => {
-    expect(validateVpStartForm("  ")).toBe("team_required");
-    expect(validateVpStartForm("My Team")).toBeNull();
-
+  test("guards training sync", () => {
     expect(evaluateTrainingSyncGuard("", false)).toEqual({ allowed: false, reason: "no_workspace" });
     expect(evaluateTrainingSyncGuard("/tmp/ws", true)).toEqual({ allowed: false, reason: "read_only" });
     expect(evaluateTrainingSyncGuard("/tmp/ws", false)).toEqual({ allowed: true });
   });
 
-  test("renders RankLand #/R#/S# columns, official-only toggle, and reactive <If> VP transition", async () => {
+  test("renders one rank column, star tag, medal line, official-only toggle, and reactive <If> VP transition", async () => {
     const app = await open("./infoBoardTestHarness.tsx", {
       width: 900,
       height: 600,
@@ -768,19 +799,23 @@ describe("Phase 9B Boards & Local VP logic", () => {
     });
 
     await app.waitFor("id:harness-board-root");
-    expect(app.accessibility("id:board-col-official")).not.toBeNull();
-    expect(app.accessibility("id:board-col-overall")).not.toBeNull();
-    expect(app.accessibility("id:board-col-school")).not.toBeNull();
+    expect(app.accessibility("id:board-col-rank")).not.toBeNull();
+    expect(app.accessibility("id:board-medal-line-gold")).not.toBeNull();
 
     const texts = app.texts();
     expect(texts).toContain("#");
-    expect(texts).toContain("R#");
-    expect(texts).toContain("S#");
+    expect(texts).not.toContain("R#");
+    expect(texts).not.toContain("S#");
+    expect(texts).toContain("打星");
     expect(texts).toContain("1/9");
     expect(texts).toContain("2/114");
     expect(texts).toContain("-2");
     expect(texts).toContain("1?");
     expect(app.accessibility("id:board-row-t2")).not.toBeNull();
+
+    // Pressing a team row selects it (opens its timeline in the board view)
+    await app.press("id:board-row-t3");
+    await app.waitUntil(() => app.texts().includes("Picked: t3"));
 
     // Toggle official-only hides unofficial team t2
     await app.press("id:harness-toggle-official");

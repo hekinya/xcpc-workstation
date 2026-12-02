@@ -1845,7 +1845,12 @@ impl State {
             Ok(pair) => pair,
             Err((code, msg)) => return err_json(code, msg),
         };
-        match svc.update_vp_settings(session_id, patch.apply_freeze, rule_set) {
+        match svc.update_vp_settings(
+            session_id,
+            patch.apply_freeze,
+            rule_set,
+            patch.team_name.as_deref(),
+        ) {
             Ok(session) => ok_json(&session),
             Err(e) => err_json(info_err_code(&e), e.to_string()),
         }
@@ -2178,6 +2183,8 @@ pub struct VpSettingsPatch {
     pub apply_freeze: Option<bool>,
     #[serde(default)]
     pub rule_set: Option<String>,
+    #[serde(default)]
+    pub team_name: Option<String>,
 }
 
 /// JSON input DTO for manually adding a VP run.
@@ -3455,6 +3462,30 @@ module.exports = {{ syncSummary, syncSubmissions }};
             serde_json::json!({ "rule_set": "ccpc2026" }).to_string(),
         );
         assert!(upd_set.ok, "{:?}", upd_set.error);
+        let renamed = ctrl.info_update_vp_settings(
+            session_id.clone(),
+            serde_json::json!({ "team_name": "  Renamed Team " }).to_string(),
+        );
+        assert!(renamed.ok, "{:?}", renamed.error);
+        assert!(
+            renamed
+                .report_json
+                .as_deref()
+                .unwrap_or_default()
+                .contains("\"team_name\":\"Renamed Team\"")
+        );
+        let blank = ctrl.info_update_vp_settings(
+            session_id.clone(),
+            serde_json::json!({ "team_name": "   " }).to_string(),
+        );
+        assert!(!blank.ok);
+        assert!(
+            ctrl.info_update_vp_settings(
+                session_id.clone(),
+                serde_json::json!({ "team_name": "DreamTeam" }).to_string(),
+            )
+            .ok
+        );
 
         // 3. Add manual runs (A AC + B WA).
         let add_a = ctrl.info_add_vp_run(

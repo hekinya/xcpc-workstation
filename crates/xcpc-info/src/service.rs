@@ -1281,9 +1281,10 @@ impl InfoService {
         session_id: &str,
         apply_freeze: Option<bool>,
         rule_set: Option<BoardRuleSet>,
+        team_name: Option<&str>,
     ) -> Result<VpSession> {
         self.db
-            .update_vp_settings(session_id, apply_freeze, rule_set)
+            .update_vp_settings(session_id, apply_freeze, rule_set, team_name)
     }
 
     pub fn add_vp_run(

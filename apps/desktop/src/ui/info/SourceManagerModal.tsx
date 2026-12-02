@@ -10,7 +10,7 @@ import { locale, resolveLocalized, t } from "../i18n";
 import { Btn, FOCUS_RING, IconBtn, Segmented, tip, TruncText } from "../kit";
 import { AppMenu, type MenuEntry } from "../Menu";
 import { DialogHeader, Modal } from "../Modal";
-import { preview } from "../store";
+import { boardFocusContestId, preview } from "../store";
 import { showToast } from "../Toast";
 import { colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE, TYPE } from "../tokens";
 import {
@@ -23,7 +23,7 @@ import {
   siteOriginKey,
 } from "./infoLogic";
 import { requestSiteIcons, SiteIcon } from "./SiteIcon";
-import type { BoardCacheClearReport, BoardSourceKindInput, InfoSource, OpmlImportReport } from "./types";
+import type { BoardCacheClearReport, BoardContestSummary, BoardSourceKindInput, InfoSource, OpmlImportReport } from "./types";
 
 export type AddMode = "feed" | "nav" | "board";
 
@@ -360,6 +360,28 @@ export function SourceManagerModal(props: {
     if (added?.id) void syncOne(added.id);
   }
 
+  async function handleImportLocalBoard(pickFolder: boolean) {
+    const res = await preview.infoImportLocalBoardDialog(pickFolder, {
+      title: pickFolder ? t("info.board.dialog.importFolderTitle") : t("info.board.dialog.importFileTitle"),
+      buttonLabel: t("info.board.dialog.importButton"),
+      filterLabel: t("info.board.dialog.importFilter"),
+    });
+    if (!res.ok) {
+      if (res.code !== "cancelled") showToast({ tone: "issues", text: res.error ?? t("info.board.importLocal") });
+      return;
+    }
+    const imported = parseInfoReport<BoardContestSummary | null>(res, null);
+    showToast({ tone: "success", text: t("info.board.imported", { title: imported?.title ?? "" }) });
+    props.onChanged();
+    if (imported?.id) boardFocusContestId.set(imported.id);
+    props.onClose();
+  }
+
+  const importBoardEntries = computed<MenuEntry[]>(() => [
+    { id: "file", label: t("info.board.importFile"), icon: "fileText" },
+    { id: "folder", label: t("info.board.importFolder"), icon: "folderOpen" },
+  ]);
+
   function handleClearBoardCache() {
     const res = preview.infoClearBoardCache();
     if (!res.ok) {
@@ -522,6 +544,14 @@ export function SourceManagerModal(props: {
                 ]}
                 value={boardKind()}
                 onChange={(v) => boardKind.set(v)}
+              />
+              <View style={{ flex: 1 }} />
+              <AppMenu
+                entries={importBoardEntries()}
+                align="end"
+                minWidth={240}
+                onSelect={(id) => void handleImportLocalBoard(id === "folder")}
+                trigger={<Btn testID="info-board-import-local" size="sm" variant="ghost" icon="upload" label={t("info.board.importLocal")} />}
               />
             </View>
           </If>

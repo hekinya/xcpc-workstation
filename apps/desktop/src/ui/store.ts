@@ -580,6 +580,8 @@ export const infoRevision = signal(0);
 export const infoSourceManagerOpen = signal(false);
 export const infoSyncTrigger = signal(0);
 export const activeVpSessionId = signal<string | null>(null);
+/** A board contest the picker should select next (set after a local import). */
+export const boardFocusContestId = signal<string | null>(null);
 
 export function bumpInfoRevision() {
   infoRevision.set(infoRevision() + 1);

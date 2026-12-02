@@ -1,5 +1,5 @@
-// Minimal headless test harness for Phase 9B StandingsTable (# / R# / S#, official-only,
-// tries/min cells) and reactive `<If>` VP session transition.
+// Minimal headless test harness for Phase 9B StandingsTable (one `#` column, 「打星」 tag,
+// medal cutoff lines, official-only, tries/min cells) and reactive `<If>` VP session transition.
 
 import { mount, signal, Text, View } from "nsh";
 import { languagePref } from "./i18n";
@@ -82,12 +82,14 @@ const sampleStandings: BoardStandings = {
     { problem_index: 0, label: "A", solved_count: 3, attempted_teams: 3, total_submissions: 3, solve_rate: 1 },
     { problem_index: 1, label: "B", solved_count: 1, attempted_teams: 3, total_submissions: 5, solve_rate: 0.33 },
   ],
-  medal_lines: {},
+  medal_lines: { gold: { medal: "gold", cutoff_rank: 1, solved: 2, penalty_minutes: 123 } },
 };
 
 export default function InfoBoardTestHarness() {
   const activeVp = signal<string | null>(null);
   const officialOnly = signal(false);
+  const teamQuery = signal("");
+  const pickedTeam = signal<string | null>(null);
 
   return (
     <If
@@ -99,7 +101,7 @@ export default function InfoBoardTestHarness() {
               testID="harness-start-vp"
               size="sm"
               variant="primary"
-              label="立刻开始"
+              label="开始 VP"
               onPress={() => activeVp.set("vp-session-1")}
             />
             <Btn
@@ -110,7 +112,18 @@ export default function InfoBoardTestHarness() {
               onPress={() => officialOnly.set(!officialOnly())}
             />
           </View>
-          <StandingsTable standings={sampleStandings} officialOnly={officialOnly()} />
+          <StandingsTable
+            standings={sampleStandings}
+            officialOnly={officialOnly()}
+            onOfficialOnlyChange={(v) => officialOnly.set(v)}
+            teamQuery={teamQuery()}
+            onTeamQueryChange={(v) => teamQuery.set(v)}
+            selectedTeamId={pickedTeam()}
+            onSelectTeam={(row) => pickedTeam.set(row.team_id)}
+          />
+          <Text style={TYPE.caption} class="text-foreground">
+            {`Picked: ${pickedTeam() ?? ""}`}
+          </Text>
         </View>
       }
     >
