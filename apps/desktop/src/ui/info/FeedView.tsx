@@ -8,7 +8,7 @@
 
 import { Clipboard, computed, effect, keymap, openUrl, Scroll, signal, Text, View, type JSX } from "nsh";
 import { Input } from "nsh/base";
-import { locale, t } from "../i18n";
+import { locale, resolveLocalized, t } from "../i18n";
 import { Icon } from "../Icon";
 import {
   Btn,
@@ -27,6 +27,7 @@ import { MONO } from "../theme";
 import { showToast } from "../Toast";
 import {
   colorTransition,
+  opacityTransition,
   CONTROL,
   FONT_SIZE,
   FONT_WEIGHT,
@@ -36,6 +37,7 @@ import {
   SPACE,
   TYPE,
 } from "../tokens";
+import { requestSiteIcons, SiteIcon } from "./SiteIcon";
 import {
   extractUrlHost,
   formatAbsoluteDateTime,
@@ -46,10 +48,14 @@ import {
   parseInfoReport,
   parseInlineTokens,
   parseMarkdownBlocks,
+  siteOriginKey,
   type MdBlock,
   type MdInlineToken,
 } from "./infoLogic";
 import type { FeedStatusFilter, InfoItem, InfoItemSummary, InfoSource } from "./types";
+
+/** Body line height for long-form reading (one step above the UI's body leading). */
+const READER_LINE_HEIGHT = 22; // token-exempt: reading leading for 13pt body text in the article pane
 
 function openExternalSafe(url: string) {
   if (!isSafeExternalUrl(url)) return;
@@ -137,6 +143,10 @@ function ImagePlaceholder(props: { alt: string; url: string }) {
   );
 }
 
+/**
+ * One paragraph: inline tokens render as spans of a single `<Text>`, so long lines wrap at the
+ * reading measure instead of overflowing (`9a-polish.md` B-9).
+ */
 function InlineRichText(props: { text: string; baseClass?: string }) {
   const tokens = () => parseInlineTokens(props.text);
   const textCls = props.baseClass ?? "text-foreground";
@@ -144,89 +154,28 @@ function InlineRichText(props: { text: string; baseClass?: string }) {
   function renderToken(tok: MdInlineToken): JSX.Element {
     switch (tok.type) {
       case "text":
-        return (
-          <Text
-            style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.strong }}
-            class={textCls}
-          >
-            {tok.value}
-          </Text>
-        );
+        return <Text>{tok.value}</Text>;
       case "bold":
-        return (
-          <Text
-            style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.strong, fontWeight: FONT_WEIGHT.semibold }}
-            class={textCls}
-          >
-            {tok.value}
-          </Text>
-        );
+        return <Text style={{ fontWeight: FONT_WEIGHT.semibold }}>{tok.value}</Text>;
       case "italic":
-        return (
-          <Text
-            style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.strong, fontStyle: "italic" }}
-            class={textCls}
-          >
-            {tok.value}
-          </Text>
-        );
+        return <Text style={{ fontStyle: "italic" }}>{tok.value}</Text>;
       case "code":
-        return (
-          <Text
-            class="bg-muted text-foreground"
-            style={{
-              fontSize: FONT_SIZE.caption,
-              lineHeight: LINE_HEIGHT.strong,
-              fontFamily: MONO,
-              paddingHorizontal: SPACE[4],
-              borderRadius: RADIUS.xs,
-            }}
-          >
-            {tok.value}
-          </Text>
-        );
       case "math":
         return (
-          <Text
-            class="bg-muted/60 text-foreground"
-            style={{
-              fontSize: FONT_SIZE.caption,
-              lineHeight: LINE_HEIGHT.strong,
-              fontFamily: MONO,
-              paddingHorizontal: SPACE[4],
-              borderRadius: RADIUS.xs,
-            }}
-          >
-            {tok.value}
+          <Text class="bg-muted" style={{ fontFamily: MONO, fontSize: FONT_SIZE.caption }}>
+            {` ${tok.value} `}
           </Text>
         );
       case "link":
         return (
-          <Text
-            onPress={() => openExternalSafe(tok.url)}
-            style={{
-              fontSize: FONT_SIZE.body,
-              lineHeight: LINE_HEIGHT.strong,
-              textDecorationLine: "underline",
-            }}
-            class="text-primary"
-          >
+          <Text onPress={() => openExternalSafe(tok.url)} style={{ textDecorationLine: "underline" }} class="text-primary">
             {tok.label}
           </Text>
         );
       case "image": {
         const label = tok.alt.trim() || extractUrlHost(tok.url) || t("info.feed.imageFallback");
         return (
-          <Text
-            onPress={() => openExternalSafe(tok.url)}
-            class="bg-muted text-secondary-foreground"
-            style={{
-              fontSize: FONT_SIZE.caption,
-              lineHeight: LINE_HEIGHT.strong,
-              paddingHorizontal: SPACE[6],
-              borderRadius: RADIUS.xs,
-            }}
-          >
+          <Text onPress={() => openExternalSafe(tok.url)} class="text-secondary-foreground" style={{ textDecorationLine: "underline" }}>
             {t("info.feed.imagePlaceholder", { label })}
           </Text>
         );
@@ -235,38 +184,39 @@ function InlineRichText(props: { text: string; baseClass?: string }) {
   }
 
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline" }}>
+    <Text style={{ fontSize: FONT_SIZE.body, lineHeight: READER_LINE_HEIGHT }} class={textCls}>
       <Each of={tokens()} key={(tok, i) => `${i}:${tok.type}`}>
         {(tok) => renderToken(tok())}
       </Each>
-    </View>
+    </Text>
   );
 }
 
 function MarkdownReaderBody(props: { markdown: string; fallbackUrl: string }) {
   const blocks = computed<MdBlock[]>(() => parseMarkdownBlocks(props.markdown));
 
-  if (!props.markdown.trim()) {
-    return (
-      <View style={{ paddingVertical: SPACE[24], gap: SPACE[12], alignItems: "flex-start" }}>
-        <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body }} class="text-secondary-foreground">
-          {t("info.feed.noContent")}
-        </Text>
-        {isSafeExternalUrl(props.fallbackUrl) && (
-          <Btn
-            size="sm"
-            variant="outline"
-            icon="externalLink"
-            label={t("info.action.openInBrowser")}
-            onPress={() => openExternalSafe(props.fallbackUrl)}
-          />
-        )}
-      </View>
-    );
-  }
-
+  // Reactive: the reader keeps this component while the selected article changes.
   return (
-    <View style={{ gap: SPACE[12] }} testID="info-reader-body">
+    <If
+      when={blocks().length > 0}
+      else={
+        <View testID="info-reader-no-content" style={{ gap: SPACE[12], alignItems: "flex-start" }}>
+          <Text style={TYPE.body} class="text-secondary-foreground">
+            {t("info.feed.noContent")}
+          </Text>
+          {isSafeExternalUrl(props.fallbackUrl) && (
+            <Btn
+              size="sm"
+              variant="outline"
+              icon="externalLink"
+              label={t("info.action.openInBrowser")}
+              onPress={() => openExternalSafe(props.fallbackUrl)}
+            />
+          )}
+        </View>
+      }
+    >
+    <View style={{ gap: SPACE[16] }} testID="info-reader-body">
       <Each of={blocks()} key={(_b, i) => `blk-${i}`}>
         {(b) => {
           const block = b();
@@ -403,6 +353,7 @@ function MarkdownReaderBody(props: { markdown: string; fallbackUrl: string }) {
         }}
       </Each>
     </View>
+    </If>
   );
 }
 
@@ -438,12 +389,16 @@ export function FeedView(props: {
     const res = preview.infoListItems(srcId, unreadOnly, starredOnly, q, 200, 0);
     const list = parseInfoReport<InfoItemSummary[]>(res, []);
     items.set(list);
+    requestSiteIcons(list.map((it) => siteOriginKey(it.url)));
     const curId = selectedId();
     if (curId && list.some((it) => it.id === curId)) {
       const detail = parseInfoReport<InfoItem | null>(preview.infoGetItem(curId), null);
       if (detail) selectedDetail.set(detail);
-    } else if (list.length > 0 && !curId) {
-      selectItem(list[0], false);
+    } else if (curId) {
+      // The selection left the filtered list: nothing is opened implicitly (an article only
+      // counts as read once the reader opens it on purpose).
+      selectedId.set(undefined);
+      selectedDetail.set(undefined);
     } else if (list.length === 0) {
       selectedId.set(undefined);
       selectedDetail.set(undefined);
@@ -580,14 +535,15 @@ export function FeedView(props: {
   );
 
   const sourceMenuEntries = computed<MenuEntry[]>(() => [
-    { id: "__all__", label: t("info.feed.allSources") },
-    ...feedSources().map((s): MenuEntry => ({ id: s.id, label: s.name })),
+    { id: "__all__", label: t("info.feed.allSources"), checked: sourceFilter() === "__all__" },
+    ...feedSources().map((s): MenuEntry => ({ id: s.id, label: resolveLocalized(s.name, locale()), checked: sourceFilter() === s.id })),
   ]);
 
   const currentSourceLabel = computed(() => {
     const cur = sourceFilter();
     if (cur === "__all__") return t("info.feed.allSources");
-    return feedSources().find((s) => s.id === cur)?.name ?? t("info.feed.allSources");
+    const src = feedSources().find((s) => s.id === cur);
+    return src ? resolveLocalized(src.name, locale()) : t("info.feed.allSources");
   });
 
   const hasFilterActive = () => query().trim().length > 0 || sourceFilter() !== "__all__" || statusFilter() !== "all";
@@ -749,40 +705,32 @@ export function FeedView(props: {
                 />
               }
             >
-              <Scroll style={{ flex: 1 }}>
+              <Scroll style={{ flex: 1 }} contentInset={{ top: SPACE[6], bottom: SPACE[6] }}>
                 <Each of={items()} key={(it) => it.id}>
                   {(it) => {
                     const row = () => it();
                     const isSelected = () => selectedId() === row().id;
                     const ts = () => formatRelativeTime(row().published_at ?? row().fetched_at, locale());
+                    const sourceLabel = () => resolveLocalized(row().source_name, locale()) || row().source_id;
+                    const hovered = signal(false);
                     return (
                       <View
                         testID={`info-feed-row-${row().id}`}
                         onPress={() => selectItem(row(), true)}
-                        class={
-                          isSelected()
-                            ? `bg-muted/80 border-border ${FOCUS_RING}`
-                            : `hover:bg-muted/50 active:bg-accent/50 border-border ${FOCUS_RING}`
-                        }
+                        onMouseEnter={() => hovered.set(true)}
+                        onMouseLeave={() => hovered.set(false)}
+                        class={isSelected() ? `bg-muted ${FOCUS_RING}` : `hover:bg-muted/60 active:bg-accent/50 ${FOCUS_RING}`}
                         style={{
-                          paddingHorizontal: SPACE[12],
-                          paddingVertical: SPACE[12],
-                          borderBottomWidth: 1,
-                          gap: SPACE[6],
+                          marginHorizontal: SPACE[6],
+                          paddingLeft: SPACE[12],
+                          paddingRight: SPACE[6],
+                          paddingVertical: SPACE[8],
+                          borderRadius: RADIUS.sm,
+                          gap: SPACE[4],
                           ...colorTransition(),
                         }}
                       >
                         <View style={{ flexDirection: "row", alignItems: "flex-start", gap: SPACE[8] }}>
-                          <View
-                            class={row().is_read ? "bg-transparent" : "bg-primary"}
-                            style={{
-                              width: 6,
-                              height: 6,
-                              borderRadius: RADIUS.full,
-                              marginTop: SPACE[6],
-                              flexShrink: 0,
-                            }}
-                          />
                           <Text
                             style={{
                               flex: 1,
@@ -796,44 +744,33 @@ export function FeedView(props: {
                           >
                             {row().title}
                           </Text>
-                        </View>
-                        <View
-                          style={{
-                            flexDirection: "row",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: SPACE[8],
-                            paddingLeft: SPACE[12],
-                          }}
-                        >
-                          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12], flex: 1, minWidth: 0 }}>
-                            <TruncText
-                              style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption, flexShrink: 1 }}
-                              class="text-muted-foreground"
-                            >
-                              {row().source_name ?? row().source_id}
-                            </TruncText>
-                            {ts() ? (
-                              <Text
-                                style={{
-                                  fontSize: FONT_SIZE.caption,
-                                  lineHeight: LINE_HEIGHT.caption,
-                                  fontVariant: ["tabular-nums"],
-                                  flexShrink: 0,
-                                }}
-                                class="text-muted-foreground"
-                              >
-                                {ts()}
-                              </Text>
-                            ) : null}
-                          </View>
-                          <IconBtn
-                            testID={`info-feed-star-${row().id}`}
-                            icon="star"
-                            tone={row().is_starred ? "chart-4" : "muted-foreground"}
-                            tooltip={tip(row().is_starred ? t("info.feed.unstar") : t("info.feed.star"))}
-                            onPress={() => toggleStar(row())}
+                          {/* Unread dot sits at the trailing edge so titles keep one left edge. */}
+                          <View
+                            class={row().is_read ? "bg-transparent" : "bg-primary"}
+                            style={{ width: 6, height: 6, borderRadius: RADIUS.full, marginTop: SPACE[6], flexShrink: 0 }}
                           />
+                        </View>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], height: CONTROL.sm }}>
+                          <SiteIcon size={14} title={sourceLabel()} seed={extractUrlHost(row().url)} iconKey={siteOriginKey(row().url)} />
+                          <TruncText style={{ ...TYPE.caption, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-muted-foreground">
+                            {sourceLabel()}
+                          </TruncText>
+                          {ts() ? (
+                            <Text style={{ ...TYPE.caption, fontVariant: ["tabular-nums"], flexShrink: 0 }} class="text-muted-foreground">
+                              {ts()}
+                            </Text>
+                          ) : null}
+                          <View style={{ flex: 1 }} />
+                          <View style={{ opacity: row().is_starred || hovered() || isSelected() ? 1 : 0, ...opacityTransition("base") }}>
+                            <IconBtn
+                              testID={`info-feed-star-${row().id}`}
+                              size="sm"
+                              icon="star"
+                              tone={row().is_starred ? "chart-4" : "muted-foreground"}
+                              tooltip={tip(row().is_starred ? t("info.feed.unstar") : t("info.feed.star"))}
+                              onPress={() => toggleStar(row())}
+                            />
+                          </View>
                         </View>
                       </View>
                     );
@@ -909,9 +846,17 @@ export function FeedView(props: {
 
                       {/* Spacing-separated metadata (no dot/pipe dividers) */}
                       <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: SPACE[16] }}>
-                        <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-secondary-foreground">
-                          {item().source_name ?? item().source_id}
-                        </Text>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+                          <SiteIcon
+                            size={16}
+                            title={resolveLocalized(item().source_name, locale()) || item().source_id}
+                            seed={extractUrlHost(item().url)}
+                            iconKey={siteOriginKey(item().url)}
+                          />
+                          <Text style={TYPE.caption} class="text-secondary-foreground">
+                            {resolveLocalized(item().source_name, locale()) || item().source_id}
+                          </Text>
+                        </View>
                         {item().author ? (
                           <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-muted-foreground">
                             {item().author}

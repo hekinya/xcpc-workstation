@@ -385,6 +385,8 @@ export const space = signal<Space>(initialSpace());
 export type SettingsSection = "workspace" | "layout" | "toolchain" | "accounts" | "appearance" | "editor" | "shortcuts" | "about";
 export const settingsSection = signal<SettingsSection>("workspace");
 export const toolsShowCatalog = signal(false);
+/** Narrows the Extensions catalog to one capability (e.g. `info_source` from the Info space); `null` shows all. */
+export const toolsCatalogCapability = signal<string | null>(null);
 export const brandReplayOpen = signal(false);
 export const newWorkspaceModalOpen = signal(false);
 
@@ -523,12 +525,13 @@ export function openToolPlugin(
   savePrefs({ lastSpace: "tools", lastTarget: null, lastId: null, lastLabel: null });
 }
 
-/** Navigates to the Tools space with the Extensions catalog open in the main area (D-3). */
-export function openToolsCatalog() {
+/** Navigates to the Tools space with the Extensions catalog open in the main area (D-3), optionally narrowed to one capability. */
+export function openToolsCatalog(capability: string | null = null) {
   batch(() => {
     studio.set(undefined);
     activeSnippetStudio.set(undefined);
     activeTrdStudio.set(undefined);
+    toolsCatalogCapability.set(capability);
     toolsShowCatalog.set(true);
     space.set("tools");
   });

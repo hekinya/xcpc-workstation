@@ -1,105 +1,223 @@
-// Source Manager Modal for Info Hub (`docs/specs/info/hub.md` §8.4).
-// Manages native RSS/Atom/JSON Feed & Nav manifest sources, OPML import/export,
-// and installed `info_source` plugin sources. No bordered sub-cards inside modal.
+// Source manager for Info Hub (`docs/specs/info/hub.md` §8.4, `9a-polish.md` P-3 / P-4 / P-7).
+// One flat dialog: a single add row (subscription or directory, preselected by where it was
+// opened), then every source — the user's and the plugins' — in one fixed-height list whose rows
+// stay live (sync state, plain-language failure reason). OPML and the plugin catalog sit in a
+// footer menu. The dialog never changes height as sources come and go.
 
 import { computed, effect, Scroll, signal, Text, View } from "nsh";
 import { Input, Switch } from "nsh/base";
-import { locale, t } from "../i18n";
-import { Icon } from "../Icon";
+import { locale, resolveLocalized, t } from "../i18n";
 import { Btn, FOCUS_RING, IconBtn, Segmented, tip, TruncText } from "../kit";
+import { AppMenu, type MenuEntry } from "../Menu";
 import { DialogHeader, Modal } from "../Modal";
 import { preview } from "../store";
 import { showToast } from "../Toast";
+import { colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE, TYPE } from "../tokens";
 import {
-  colorTransition,
-  CONTROL,
-  FONT_SIZE,
-  FONT_WEIGHT,
-  LINE_HEIGHT,
-  RADIUS,
-  SPACE,
-} from "../tokens";
-import {
+  classifySyncError,
   formatRelativeTime,
-  formatTtlMinutes,
+  isFeedSourceKind,
   isNativeSource,
   parseInfoReport,
+  siteOriginKey,
 } from "./infoLogic";
-import type { InfoSource, OpmlImportReport, SourceKind } from "./types";
+import { requestSiteIcons, SiteIcon } from "./SiteIcon";
+import type { InfoSource, OpmlImportReport } from "./types";
 
-type ManagerTab = "native" | "plugins";
-type AddMode = "feed" | "nav";
+export type AddMode = "feed" | "nav";
 
-function kindLabel(kind: SourceKind): string {
-  switch (kind) {
-    case "feed_url":
-      return t("info.sources.kind.feed_url");
-    case "nav_url":
-      return t("info.sources.kind.nav_url");
-    case "declarative_feed":
-      return t("info.sources.kind.declarative_feed");
-    case "plugin_feed":
-      return t("info.sources.kind.plugin_feed");
-    case "plugin_nav":
-      return t("info.sources.kind.plugin_nav");
+/** Height of the source list: the dialog keeps one size however many sources there are. */
+const LIST_HEIGHT = 300;
+
+export function syncFailureText(message: string | null | undefined): string {
+  switch (classifySyncError(message)) {
+    case "not_feed":
+      return t("info.sources.error.notFeed");
+    case "not_found":
+      return t("info.sources.error.notFound");
+    case "timeout":
+      return t("info.sources.error.timeout");
+    case "too_large":
+      return t("info.sources.error.tooLarge");
+    case "unavailable":
+      return t("info.sources.error.unavailable");
+    default:
+      return t("info.sources.error.other");
   }
+}
+
+function SourceRow(props: {
+  source: () => InfoSource;
+  syncing: boolean;
+  onSync: () => void;
+  onToggle: (next: boolean) => void;
+  onRename: (name: string) => void;
+  onRemove: () => void;
+}) {
+  const src = props.source;
+  const renaming = signal(false);
+  const draft = signal("");
+  const name = () => resolveLocalized(src().name, locale());
+  const native = () => isNativeSource(src());
+  const kind = () => (isFeedSourceKind(src().kind) ? t("info.sources.kindFeed") : t("info.sources.kindNav"));
+  const status = () => {
+    const s = src();
+    if (s.last_error && s.consecutive_failures > 0) return { text: syncFailureText(s.last_error), error: true };
+    if (s.last_synced_at) return { text: t("info.sources.lastSynced", { time: formatRelativeTime(s.last_synced_at, locale()) }), error: false };
+    return { text: t("info.sources.neverSynced"), error: false };
+  };
+  const menu = computed<MenuEntry[]>(() => [
+    { id: "rename", label: t("info.sources.rename"), icon: "pencil" },
+    { id: "remove", label: t("common.delete"), icon: "trash", destructive: true },
+  ]);
+
+  function commitRename() {
+    const next = draft().trim();
+    renaming.set(false);
+    if (next && next !== name()) props.onRename(next);
+  }
+
+  return (
+    <View
+      testID={`info-source-row-${src().id}`}
+      style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12], height: 52, paddingHorizontal: SPACE[4] }}
+    >
+      <SiteIcon size={24} title={name()} seed={src().url ?? name()} iconKey={siteOriginKey(src().url)} />
+      <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
+        <If
+          when={renaming()}
+          else={
+            <View style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE[8] }}>
+              <TruncText
+                style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }}
+                class={src().enabled ? "text-foreground" : "text-muted-foreground"}
+              >
+                {name()}
+              </TruncText>
+              <Text style={{ ...TYPE.caption, flexShrink: 0 }} class="text-muted-foreground">
+                {native() ? kind() : t("info.sources.fromPlugin")}
+              </Text>
+            </View>
+          }
+        >
+          <View
+            class={`bg-card border border-primary ${FOCUS_RING}`}
+            style={{ height: CONTROL.sm, borderRadius: RADIUS.sm, paddingHorizontal: SPACE[6], justifyContent: "center" }}
+          >
+            <Input
+              testID={`info-source-edit-name-${src().id}`}
+              autoFocus
+              value={draft()}
+              onChange={(e) => draft.set(e.value)}
+              onSubmit={commitRename}
+              onBlur={commitRename}
+              class="bg-transparent text-foreground"
+              style={{ height: CONTROL.sm - 4, fontSize: FONT_SIZE.body }}
+            />
+          </View>
+        </If>
+        <TruncText style={{ ...TYPE.caption, numberOfLines: 1, textOverflow: "ellipsis" }} class={status().error ? "text-destructive" : "text-muted-foreground"}>
+          {status().text}
+        </TruncText>
+      </View>
+
+      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4], flexShrink: 0 }}>
+        <IconBtn
+          testID={`info-source-sync-${src().id}`}
+          size="sm"
+          icon="refreshCw"
+          tone="muted-foreground"
+          disabled={!src().enabled || props.syncing}
+          tooltip={tip(t("info.sources.syncNow"))}
+          onPress={props.onSync}
+        />
+        <View style={{ width: CONTROL.sm, opacity: native() ? 1 : 0 }}>
+          <AppMenu
+            entries={menu()}
+            align="end"
+            minWidth={140}
+            onSelect={(id) => {
+              if (id === "rename") {
+                draft.set(name());
+                renaming.set(true);
+              } else if (id === "remove") {
+                props.onRemove();
+              }
+            }}
+            trigger={<IconBtn testID={`info-source-more-${src().id}`} size="sm" icon="ellipsis" tone="muted-foreground" disabled={!native()} />}
+          />
+        </View>
+        <Switch
+          testID={`info-source-toggle-${src().id}`}
+          checked={src().enabled}
+          onChange={(e) => props.onToggle(e.checked)}
+          trackClass="w-8 h-[18px] rounded-full bg-input checked:bg-primary transition-colors duration-[120ms]"
+          thumbClass="size-[14px] m-[2px] rounded-full bg-white shadow-sm checked:translate-x-[14px] transition-transform duration-[120ms]"
+        />
+      </View>
+    </View>
+  );
 }
 
 export function SourceManagerModal(props: {
   open: boolean;
+  /** Which kind the add row starts on: the view the dialog was opened from. */
+  initialMode: AddMode;
   onClose: () => void;
   sources: InfoSource[];
   onChanged: () => void;
   onGoToTools: () => void;
 }) {
-  const activeTab = signal<ManagerTab>("native");
-  const addMode = signal<AddMode>("feed");
+  const addMode = signal<AddMode>(props.initialMode);
   const urlInput = signal("");
-  const nameInput = signal("");
-  const ttlMinutesInput = signal("30");
   const formError = signal<string | undefined>(undefined);
-  const busyId = signal<string | undefined>(undefined);
-  const editingId = signal<string | undefined>(undefined);
-  const editName = signal("");
-  const editTtlMinutes = signal("30");
+  const busyIds = signal<ReadonlySet<string>>(new Set());
 
   effect(() => {
-    if (!props.open) {
+    if (props.open) {
+      addMode.set(props.initialMode);
+      requestSiteIcons(props.sources.map((s) => siteOriginKey(s.url)));
+    } else {
       formError.set(undefined);
-      editingId.set(undefined);
+      urlInput.set("");
     }
   });
 
-  const nativeSources = computed(() => props.sources.filter(isNativeSource));
-  const pluginSources = computed(() => props.sources.filter((s) => !isNativeSource(s)));
+  // The user's own sources first, then the plugins'.
+  const ordered = computed(() => [
+    ...props.sources.filter(isNativeSource),
+    ...props.sources.filter((s) => !isNativeSource(s)),
+  ]);
 
-  function handleAddNative() {
+  async function syncOne(id: string) {
+    if (busyIds().has(id)) return;
+    busyIds.set(new Set([...busyIds(), id]));
+    try {
+      await preview.infoSyncAsync(id, true);
+      props.onChanged();
+    } finally {
+      const next = new Set(busyIds());
+      next.delete(id);
+      busyIds.set(next);
+    }
+  }
+
+  function handleAdd() {
     const rawUrl = urlInput().trim();
     if (!rawUrl) {
-      formError.set(t("info.nav.modal.urlInvalid"));
+      formError.set(addMode() === "feed" ? t("info.sources.feedUrlRequired") : t("info.sources.navUrlRequired"));
       return;
     }
-    const mins = Number.parseInt(ttlMinutesInput().trim(), 10);
-    const ttlSeconds = Number.isFinite(mins) && mins > 0 ? mins * 60 : null;
-    const name = nameInput().trim() || null;
     formError.set(undefined);
-
-    const res =
-      addMode() === "feed"
-        ? preview.infoAddFeedSource(rawUrl, name, ttlSeconds)
-        : preview.infoAddNavSource(rawUrl, name, ttlSeconds);
-
+    const res = addMode() === "feed" ? preview.infoAddFeedSource(rawUrl, null, null) : preview.infoAddNavSource(rawUrl, null, null);
     if (!res.ok) {
-      formError.set(res.error ?? t("info.sources.title"));
+      formError.set(res.code === "invalid_url" || res.code === "validation" ? t("info.sources.urlInvalid") : (res.error ?? t("info.sources.urlInvalid")));
       return;
     }
     urlInput.set("");
-    nameInput.set("");
     props.onChanged();
     const added = parseInfoReport<InfoSource | null>(res, null);
-    if (added?.id) {
-      void preview.infoSyncAsync(added.id, true).then(() => props.onChanged());
-    }
+    if (added?.id) void syncOne(added.id);
   }
 
   function handleToggleEnabled(src: InfoSource, next: boolean) {
@@ -111,22 +229,12 @@ export function SourceManagerModal(props: {
     props.onChanged();
   }
 
-  function startEdit(src: InfoSource) {
-    editingId.set(src.id);
-    editName.set(src.name);
-    editTtlMinutes.set(String(Math.max(1, Math.round(src.ttl_seconds / 60))));
-  }
-
-  function saveEdit(src: InfoSource) {
-    const nextName = editName().trim() || null;
-    const mins = Number.parseInt(editTtlMinutes().trim(), 10);
-    const nextTtl = Number.isFinite(mins) && mins > 0 ? mins * 60 : null;
-    const res = preview.infoUpdateSource(src.id, nextName, nextTtl, null);
+  function handleRename(src: InfoSource, name: string) {
+    const res = preview.infoUpdateSource(src.id, name, null, null);
     if (!res.ok) {
-      showToast({ tone: "issues", text: res.error ?? t("info.sources.editSource") });
+      showToast({ tone: "issues", text: res.error ?? t("info.sources.rename") });
       return;
     }
-    editingId.set(undefined);
     props.onChanged();
   }
 
@@ -136,22 +244,7 @@ export function SourceManagerModal(props: {
       showToast({ tone: "issues", text: res.error ?? t("common.delete") });
       return;
     }
-    if (editingId() === src.id) editingId.set(undefined);
     props.onChanged();
-  }
-
-  async function handleSyncOne(src: InfoSource) {
-    if (busyId()) return;
-    busyId.set(src.id);
-    try {
-      const res = await preview.infoSyncAsync(src.id, true);
-      if (!res.ok) {
-        showToast({ tone: "issues", text: res.error ?? t("info.sources.syncNow") });
-      }
-      props.onChanged();
-    } finally {
-      busyId.set(undefined);
-    }
   }
 
   async function handleImportOpml() {
@@ -161,9 +254,7 @@ export function SourceManagerModal(props: {
       filterLabel: t("info.sources.dialog.importOpmlFilter"),
     });
     if (!res.ok) {
-      if (res.code !== "cancelled") {
-        showToast({ tone: "issues", text: res.error ?? t("info.sources.importOpml") });
-      }
+      if (res.code !== "cancelled") showToast({ tone: "issues", text: res.error ?? t("info.sources.importOpml") });
       return;
     }
     const report = parseInfoReport<OpmlImportReport | null>(res, null);
@@ -177,9 +268,7 @@ export function SourceManagerModal(props: {
           : t("info.sources.opmlImported", { added: addedCount }),
     });
     props.onChanged();
-    if (addedCount > 0) {
-      void preview.infoSyncAsync(null, false).then(() => props.onChanged());
-    }
+    if (addedCount > 0) void preview.infoSyncAsync(null, false).then(() => props.onChanged());
   }
 
   async function handleExportOpml() {
@@ -189,417 +278,114 @@ export function SourceManagerModal(props: {
       filterLabel: t("info.sources.dialog.exportOpmlFilter"),
     });
     if (!res.ok) {
-      if (res.code !== "cancelled") {
-        showToast({ tone: "issues", text: res.error ?? t("info.sources.exportOpml") });
-      }
+      if (res.code !== "cancelled") showToast({ tone: "issues", text: res.error ?? t("info.sources.exportOpml") });
       return;
     }
     showToast({ tone: "success", text: t("info.sources.opmlExported") });
   }
 
-  function renderSourceRow(src: InfoSource, isNative: boolean) {
-    const isEditing = () => editingId() === src.id;
-    const isSyncing = () => busyId() === src.id;
-    const syncText = () =>
-      src.last_synced_at
-        ? t("info.sources.lastSynced", { time: formatRelativeTime(src.last_synced_at, locale()) })
-        : t("info.sources.neverSynced");
-
-    return (
-      <View
-        testID={`info-source-row-${src.id}`}
-        class="border-border"
-        style={{
-          paddingVertical: SPACE[12],
-          borderBottomWidth: 1,
-          gap: SPACE[8],
-        }}
-      >
-        <If
-          when={isEditing()}
-          else={
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12] }}>
-              <View style={{ flex: 1, minWidth: 0, gap: SPACE[4] }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
-                  <TruncText
-                    style={{
-                      fontSize: FONT_SIZE.body,
-                      lineHeight: LINE_HEIGHT.body,
-                      fontWeight: FONT_WEIGHT.semibold,
-                      flexShrink: 1,
-                    }}
-                    class={src.enabled ? "text-foreground" : "text-muted-foreground"}
-                  >
-                    {src.name}
-                  </TruncText>
-                  <Text
-                    style={{
-                      fontSize: FONT_SIZE.micro,
-                      lineHeight: LINE_HEIGHT.micro,
-                      flexShrink: 0,
-                    }}
-                    class="text-muted-foreground"
-                  >
-                    {kindLabel(src.kind)}
-                  </Text>
-                </View>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12] }}>
-                  {src.url && (
-                    <TruncText
-                      style={{
-                        fontSize: FONT_SIZE.caption,
-                        lineHeight: LINE_HEIGHT.caption,
-                        flexShrink: 1,
-                      }}
-                      class="text-muted-foreground"
-                    >
-                      {src.url}
-                    </TruncText>
-                  )}
-                  <Text
-                    style={{
-                      fontSize: FONT_SIZE.caption,
-                      lineHeight: LINE_HEIGHT.caption,
-                      fontVariant: ["tabular-nums"],
-                      flexShrink: 0,
-                    }}
-                    class="text-muted-foreground"
-                  >
-                    {syncText()}
-                  </Text>
-                  <Text
-                    style={{
-                      fontSize: FONT_SIZE.caption,
-                      lineHeight: LINE_HEIGHT.caption,
-                      fontVariant: ["tabular-nums"],
-                      flexShrink: 0,
-                    }}
-                    class="text-muted-foreground"
-                  >
-                    {formatTtlMinutes(src.ttl_seconds, locale())}
-                  </Text>
-                </View>
-                {src.last_error && (
-                  <Text
-                    style={{
-                      fontSize: FONT_SIZE.caption,
-                      lineHeight: LINE_HEIGHT.caption,
-                    }}
-                    class="text-destructive"
-                  >
-                    {src.last_error}
-                  </Text>
-                )}
-              </View>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4], flexShrink: 0 }}>
-                <IconBtn
-                  testID={`info-source-sync-${src.id}`}
-                  icon="refreshCw"
-                  tone="secondary-foreground"
-                  disabled={!src.enabled || isSyncing()}
-                  tooltip={tip(t("info.sources.syncNow"))}
-                  onPress={() => void handleSyncOne(src)}
-                />
-                {isNative && (
-                  <IconBtn
-                    testID={`info-source-edit-${src.id}`}
-                    icon="pencil"
-                    tone="secondary-foreground"
-                    tooltip={tip(t("info.sources.editSource"))}
-                    onPress={() => startEdit(src)}
-                  />
-                )}
-                {isNative && (
-                  <IconBtn
-                    testID={`info-source-remove-${src.id}`}
-                    icon="trash"
-                    tone="muted-foreground"
-                    tooltip={tip(t("common.delete"))}
-                    onPress={() => handleRemove(src)}
-                  />
-                )}
-                <Switch
-                  testID={`info-source-toggle-${src.id}`}
-                  checked={src.enabled}
-                  onChange={(e) => handleToggleEnabled(src, e.checked)}
-                  trackClass="w-8 h-[18px] rounded-full bg-input checked:bg-primary transition-colors duration-[120ms]"
-                  thumbClass="size-[14px] m-[2px] rounded-full bg-white shadow-sm checked:translate-x-[14px] transition-transform duration-[120ms]"
-                />
-              </View>
-            </View>
-          }
-        >
-          <View style={{ gap: SPACE[8] }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
-              <View
-                class={`bg-card border border-border focus-within:border-primary ${FOCUS_RING}`}
-                style={{
-                  flex: 1,
-                  height: CONTROL.md,
-                  borderRadius: RADIUS.sm,
-                  paddingHorizontal: SPACE[8],
-                  justifyContent: "center",
-                }}
-              >
-                <Input
-                  testID={`info-source-edit-name-${src.id}`}
-                  value={editName()}
-                  placeholder={t("info.sources.namePlaceholder")}
-                  onChange={(e) => editName.set(e.value)}
-                  class="bg-transparent text-foreground placeholder:text-muted-foreground"
-                  style={{ height: CONTROL.sm, fontSize: FONT_SIZE.body }}
-                />
-              </View>
-              <View
-                class={`bg-card border border-border focus-within:border-primary ${FOCUS_RING}`}
-                style={{
-                  width: 84,
-                  height: CONTROL.md,
-                  borderRadius: RADIUS.sm,
-                  paddingHorizontal: SPACE[8],
-                  justifyContent: "center",
-                }}
-              >
-                <Input
-                  testID={`info-source-edit-ttl-${src.id}`}
-                  value={editTtlMinutes()}
-                  placeholder="30"
-                  onChange={(e) => editTtlMinutes.set(e.value)}
-                  class="bg-transparent text-foreground placeholder:text-muted-foreground"
-                  style={{ height: CONTROL.sm, fontSize: FONT_SIZE.body }}
-                />
-              </View>
-              <Btn
-                testID={`info-source-save-${src.id}`}
-                size="sm"
-                variant="primary"
-                label={t("info.action.save")}
-                onPress={() => saveEdit(src)}
-              />
-              <Btn
-                size="sm"
-                variant="ghost"
-                label={t("common.cancel")}
-                onPress={() => editingId.set(undefined)}
-              />
-            </View>
-          </View>
-        </If>
-      </View>
-    );
-  }
+  const moreEntries = computed<MenuEntry[]>(() => [
+    { id: "import", label: t("info.sources.importOpml"), icon: "upload" },
+    { id: "export", label: t("info.sources.exportOpml"), icon: "download" },
+    { separator: true, id: "sep" },
+    { id: "plugins", label: t("info.action.browsePlugins"), icon: "wrench" },
+  ]);
 
   return (
-    <Modal open={props.open} onClose={props.onClose} width={600} testID="info-source-manager-modal">
-      <View style={{ padding: SPACE[20], gap: SPACE[16], maxHeight: 620 }}>
-        <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: SPACE[12] }}>
+    <Modal open={props.open} onClose={props.onClose} width={560} testID="info-source-manager-modal">
+      <View style={{ padding: SPACE[20], gap: SPACE[16] }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12] }}>
           <View style={{ flex: 1 }}>
-            <DialogHeader
-              icon="slidersHorizontal"
-              title={t("info.sources.title")}
-              description={t("info.sources.desc")}
-            />
+            <DialogHeader icon="slidersHorizontal" title={t("info.sources.title")} />
           </View>
-          <IconBtn icon="x" tone="muted-foreground" onPress={props.onClose} />
+          <IconBtn icon="x" tone="muted-foreground" tooltip={tip(t("common.close"))} onPress={props.onClose} />
         </View>
 
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[12] }}>
-          <Segmented
-            size="sm"
-            autoWidth
-            items={[
-              { value: "native" as const, label: t("info.sources.tab.native"), testID: "info-sources-tab-native" },
-              { value: "plugins" as const, label: t("info.sources.tab.plugins"), testID: "info-sources-tab-plugins" },
-            ]}
-            value={activeTab()}
-            onChange={(v) => activeTab.set(v)}
-          />
-          <If when={activeTab() === "native"}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-              <Btn
-                testID="info-sources-import-opml"
-                size="sm"
-                variant="outline"
-                icon="upload"
-                label={t("info.sources.importOpml")}
-                onPress={() => void handleImportOpml()}
-              />
-              <Btn
-                testID="info-sources-export-opml"
-                size="sm"
-                variant="outline"
-                icon="download"
-                label={t("info.sources.exportOpml")}
-                onPress={() => void handleExportOpml()}
+        <View style={{ gap: SPACE[6] }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
+            <Segmented
+              autoWidth
+              items={[
+                { value: "feed" as const, label: t("info.sources.kindFeed"), testID: "info-add-mode-feed" },
+                { value: "nav" as const, label: t("info.sources.kindNav"), testID: "info-add-mode-nav" },
+              ]}
+              value={addMode()}
+              onChange={(v) => {
+                addMode.set(v);
+                formError.set(undefined);
+              }}
+            />
+            <View
+              class={`bg-card border ${formError() ? "border-destructive" : "border-border"} focus-within:border-primary ${FOCUS_RING}`}
+              style={{ flex: 1, height: CONTROL.md, borderRadius: RADIUS.sm, paddingHorizontal: SPACE[8], justifyContent: "center", ...colorTransition() }}
+            >
+              <Input
+                testID="info-source-url-input"
+                value={urlInput()}
+                placeholder={addMode() === "feed" ? t("info.sources.feedUrlPlaceholder") : t("info.sources.navUrlPlaceholder")}
+                onChange={(e) => {
+                  urlInput.set(e.value);
+                  if (formError()) formError.set(undefined);
+                }}
+                onSubmit={handleAdd}
+                class="bg-transparent text-foreground placeholder:text-muted-foreground"
+                style={{ height: CONTROL.sm, fontSize: FONT_SIZE.body }}
               />
             </View>
+            <Btn testID="info-source-add-submit" variant="primary" label={t("info.sources.add")} onPress={handleAdd} />
+          </View>
+          {/* Fixed slot: an error never pushes the list down. */}
+          <View style={{ height: LINE_HEIGHT.caption }}>
+            <TruncText testID="info-source-form-error" style={{ ...TYPE.caption, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-destructive">
+              {formError() ?? ""}
+            </TruncText>
+          </View>
+        </View>
+
+        <View class="border-border" style={{ height: LIST_HEIGHT, borderTopWidth: 1, borderBottomWidth: 1 }}>
+          <If
+            when={ordered().length > 0}
+            else={
+              <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+                <Text style={TYPE.caption} class="text-muted-foreground">
+                  {t("info.sources.empty")}
+                </Text>
+              </View>
+            }
+          >
+            <Scroll style={{ flex: 1 }}>
+              <Each of={ordered()} key={(s) => s.id}>
+                {(s) => (
+                  <SourceRow
+                    source={s}
+                    syncing={busyIds().has(s().id)}
+                    onSync={() => void syncOne(s().id)}
+                    onToggle={(next) => handleToggleEnabled(s(), next)}
+                    onRename={(name) => handleRename(s(), name)}
+                    onRemove={() => handleRemove(s())}
+                  />
+                )}
+              </Each>
+            </Scroll>
           </If>
         </View>
 
-        <If when={activeTab() === "native"}>
-          <View style={{ gap: SPACE[12] }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
-              <Segmented
-                size="sm"
-                autoWidth
-                items={[
-                  { value: "feed" as const, label: t("info.sources.addFeed"), testID: "info-add-mode-feed" },
-                  { value: "nav" as const, label: t("info.sources.addNav"), testID: "info-add-mode-nav" },
-                ]}
-                value={addMode()}
-                onChange={(v) => {
-                  addMode.set(v);
-                  formError.set(undefined);
-                }}
-              />
-            </View>
-
-            <View style={{ gap: SPACE[8] }}>
-              <View
-                class={`bg-card border border-border focus-within:border-primary ${FOCUS_RING}`}
-                style={{
-                  height: CONTROL.md,
-                  borderRadius: RADIUS.sm,
-                  paddingHorizontal: SPACE[8],
-                  justifyContent: "center",
-                  ...colorTransition(),
-                }}
-              >
-                <Input
-                  testID="info-source-url-input"
-                  value={urlInput()}
-                  placeholder={
-                    addMode() === "feed"
-                      ? t("info.sources.feedUrlPlaceholder")
-                      : t("info.sources.navUrlPlaceholder")
-                  }
-                  onChange={(e) => {
-                    urlInput.set(e.value);
-                    if (formError()) formError.set(undefined);
-                  }}
-                  onSubmit={handleAddNative}
-                  class="bg-transparent text-foreground placeholder:text-muted-foreground"
-                  style={{ height: CONTROL.sm, fontSize: FONT_SIZE.body }}
-                />
-              </View>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
-                <View
-                  class={`bg-card border border-border focus-within:border-primary ${FOCUS_RING}`}
-                  style={{
-                    flex: 1,
-                    height: CONTROL.md,
-                    borderRadius: RADIUS.sm,
-                    paddingHorizontal: SPACE[8],
-                    justifyContent: "center",
-                    ...colorTransition(),
-                  }}
-                >
-                  <Input
-                    testID="info-source-name-input"
-                    value={nameInput()}
-                    placeholder={t("info.sources.namePlaceholder")}
-                    onChange={(e) => nameInput.set(e.value)}
-                    onSubmit={handleAddNative}
-                    class="bg-transparent text-foreground placeholder:text-muted-foreground"
-                    style={{ height: CONTROL.sm, fontSize: FONT_SIZE.body }}
-                  />
-                </View>
-                <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-muted-foreground">
-                  {t("info.sources.ttlLabel")}
-                </Text>
-                <View
-                  class={`bg-card border border-border focus-within:border-primary ${FOCUS_RING}`}
-                  style={{
-                    width: 64,
-                    height: CONTROL.md,
-                    borderRadius: RADIUS.sm,
-                    paddingHorizontal: SPACE[8],
-                    justifyContent: "center",
-                  }}
-                >
-                  <Input
-                    testID="info-source-ttl-input"
-                    value={ttlMinutesInput()}
-                    placeholder="30"
-                    onChange={(e) => ttlMinutesInput.set(e.value)}
-                    onSubmit={handleAddNative}
-                    class="bg-transparent text-foreground placeholder:text-muted-foreground"
-                    style={{ height: CONTROL.sm, fontSize: FONT_SIZE.body }}
-                  />
-                </View>
-                <Btn
-                  testID="info-source-add-submit"
-                  size="sm"
-                  variant="primary"
-                  icon="plus"
-                  label={t("common.create")}
-                  onPress={handleAddNative}
-                />
-              </View>
-              {formError() && (
-                <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-destructive">
-                  {formError()}
-                </Text>
-              )}
-            </View>
-
-            <View class="border-border" style={{ borderTopWidth: 1, maxHeight: 280 }}>
-              <If
-                when={nativeSources().length > 0}
-                else={
-                  <View style={{ paddingVertical: SPACE[24], alignItems: "center" }}>
-                    <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-muted-foreground">
-                      {t("info.sources.emptyNative")}
-                    </Text>
-                  </View>
-                }
-              >
-                <Scroll style={{ maxHeight: 280 }}>
-                  <Each of={nativeSources()} key={(s) => s.id}>
-                    {(s) => renderSourceRow(s(), true)}
-                  </Each>
-                </Scroll>
-              </If>
-            </View>
-          </View>
-        </If>
-
-        <If when={activeTab() === "plugins"}>
-          <View style={{ gap: SPACE[12] }}>
-            <View class="border-border" style={{ borderTopWidth: 1, maxHeight: 320 }}>
-              <If
-                when={pluginSources().length > 0}
-                else={
-                  <View style={{ paddingVertical: SPACE[24], alignItems: "center", gap: SPACE[12] }}>
-                    <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-muted-foreground">
-                      {t("info.sources.emptyPlugins")}
-                    </Text>
-                  </View>
-                }
-              >
-                <Scroll style={{ maxHeight: 320 }}>
-                  <Each of={pluginSources()} key={(s) => s.id}>
-                    {(s) => renderSourceRow(s(), false)}
-                  </Each>
-                </Scroll>
-              </If>
-            </View>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-              <Btn
-                testID="info-sources-go-tools"
-                size="sm"
-                variant="outline"
-                icon="wrench"
-                label={t("info.sources.goToTools")}
-                onPress={() => {
-                  props.onClose();
-                  props.onGoToTools();
-                }}
-              />
-              <Btn size="sm" variant="ghost" label={t("common.close")} onPress={props.onClose} />
-            </View>
-          </View>
-        </If>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <AppMenu
+            entries={moreEntries()}
+            minWidth={180}
+            onSelect={(id) => {
+              if (id === "import") void handleImportOpml();
+              else if (id === "export") void handleExportOpml();
+              else if (id === "plugins") {
+                props.onClose();
+                props.onGoToTools();
+              }
+            }}
+            trigger={<Btn testID="info-sources-more" variant="ghost" icon="ellipsis" label={t("info.sources.more")} />}
+          />
+          <Btn variant="outline" label={t("common.close")} onPress={props.onClose} />
+        </View>
       </View>
     </Modal>
   );

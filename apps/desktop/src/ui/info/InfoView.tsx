@@ -1,15 +1,18 @@
-// Info Hub top-level space (`docs/specs/info/hub.md` §8.1).
-// Top toolbar with `导航 | 动态` segmented control and view-specific actions
-// (`添加条目` on Nav, `刷新` with transient feedback, `管理源`), plus silent background
-// refresh on enter with zero flash.
+// Info Hub top-level space (`docs/specs/info/hub.md` §8.1, `9a-polish.md` P-2 / P-7).
+// Top toolbar: `导航 | 动态` on the left; on the right one fixed set of slots shared by both
+// views (refresh as an icon that spins in place, `添加` acting on the current view, `管理源`).
+// Background refresh on enter is silent; a refresh the user asked for reports failures in one
+// plain-language toast that opens the source manager.
 
 import { computed, effect, signal, View } from "nsh";
 import { t } from "../i18n";
-import { Btn, createTransientFlag, Segmented, tip } from "../kit";
+import { Btn, createTransientFlag, DelayedSpinner, IconBtn, Segmented, tip } from "../kit";
+import { CONTROL } from "../tokens";
 import { Spacer, Toolbar } from "../layout";
 import {
   bumpInfoRevision,
-  goSpace,
+  openToolsCatalog,
+  pluginsRevision,
   infoRevision,
   infoSourceManagerOpen,
   infoSubTab,
@@ -18,15 +21,16 @@ import {
 } from "../store";
 import { showToast } from "../Toast";
 import { FeedView } from "./FeedView";
-import { hasRefreshableNavSources, parseInfoReport } from "./infoLogic";
+import { hasEnabledFeedSources, hasRefreshableNavSources, parseInfoReport } from "./infoLogic";
 import { NavView } from "./NavView";
-import { SourceManagerModal } from "./SourceManagerModal";
+import { SourceManagerModal, type AddMode } from "./SourceManagerModal";
 import type { InfoSource, OpmlImportReport, SyncResult } from "./types";
 
 export function InfoView(props: { active: boolean }) {
   const sources = signal<InfoSource[]>([]);
   const syncing = signal(false);
   const addLinkOpen = signal(false);
+  const managerMode = signal<AddMode>("nav");
   const refreshedFlag = createTransientFlag(1600);
   let silentSyncedOnce = false;
   let lastHandledSyncTrigger = infoSyncTrigger();
@@ -47,13 +51,30 @@ export function InfoView(props: { active: boolean }) {
         if (changed || !silent) {
           bumpInfoRevision();
         }
-        if (!silent) refreshedFlag.trigger();
+        if (!silent) {
+          const failed = results.filter((r) => r.status === "error").length;
+          if (failed > 0) {
+            loadSources();
+            showToast({
+              tone: "issues",
+              text: t("info.sync.failedCount", { count: failed }),
+              action: { label: t("info.sync.view"), run: () => openManager(infoSubTab() === "feed" ? "feed" : "nav") },
+            });
+          } else {
+            refreshedFlag.trigger();
+          }
+        }
       } else if (!silent) {
-        showToast({ tone: "issues", text: res.error ?? t("info.action.refresh") });
+        showToast({ tone: "issues", text: t("info.sync.failed") });
       }
     } finally {
       if (!silent) syncing.set(false);
     }
+  }
+
+  function openManager(mode: AddMode) {
+    managerMode.set(mode);
+    infoSourceManagerOpen.set(true);
   }
 
   async function handleImportOpml() {
@@ -91,12 +112,17 @@ export function InfoView(props: { active: boolean }) {
     loadSources();
   });
 
-  // Silent background refresh on first enter (zero flash, reads local cache immediately).
+  // Silent background refresh on first enter (zero flash, reads local cache immediately), and
+  // again whenever plugins changed since (a newly trusted or enabled info source fills in by itself).
+  let syncedPluginsRevision = -1;
   effect(() => {
     if (!props.active) return;
-    if (!silentSyncedOnce) {
+    const rev = pluginsRevision();
+    if (!silentSyncedOnce || rev !== syncedPluginsRevision) {
+      const pluginsChanged = silentSyncedOnce;
       silentSyncedOnce = true;
-      void runSync(false, true);
+      syncedPluginsRevision = rev;
+      void runSync(pluginsChanged, true);
     }
   });
 
@@ -109,12 +135,7 @@ export function InfoView(props: { active: boolean }) {
     }
   });
 
-  const showNavRefresh = computed(() => hasRefreshableNavSources(sources()));
-  const refreshLabel = () => {
-    if (syncing()) return t("info.action.refreshing");
-    if (refreshedFlag.active()) return t("info.action.refreshed");
-    return t("info.action.refresh");
-  };
+  const canRefresh = computed(() => hasEnabledFeedSources(sources()) || hasRefreshableNavSources(sources()));
 
   return (
     <View style={{ flex: 1, flexDirection: "column", minHeight: 0 }} class="bg-card" testID="info-view">
@@ -129,35 +150,37 @@ export function InfoView(props: { active: boolean }) {
           onChange={(v) => infoSubTab.set(v)}
         />
         <Spacer />
-        <If when={infoSubTab() === "nav"}>
-          <Btn
-            testID="info-toolbar-add-link"
-            size="sm"
-            variant="outline"
-            icon="plus"
-            label={t("info.action.addLink")}
-            onPress={() => addLinkOpen.set(true)}
-          />
-        </If>
-        <If when={infoSubTab() === "feed" || showNavRefresh()}>
-          <Btn
-            testID="info-toolbar-refresh"
-            size="sm"
-            variant="ghost"
-            icon={refreshedFlag.active() ? "check" : "refreshCw"}
-            label={refreshLabel()}
-            disabled={syncing()}
-            tooltip={tip(t("info.action.refresh"), infoSubTab() === "feed" ? "r" : undefined)}
-            onPress={() => void runSync(true, false)}
-          />
+        {/* Refresh is leftmost so appearing never moves the other two. */}
+        <If when={canRefresh()}>
+          <View style={{ width: CONTROL.md, height: CONTROL.md, alignItems: "center", justifyContent: "center" }}>
+            <If
+              when={!syncing()}
+              else={<DelayedSpinner active size={14} />}
+            >
+              <IconBtn
+                testID="info-toolbar-refresh"
+                icon={refreshedFlag.active() ? "check" : "refreshCw"}
+                tone={refreshedFlag.active() ? "primary" : "secondary-foreground"}
+                tooltip={tip(t("info.action.refresh"), infoSubTab() === "feed" ? "r" : undefined)}
+                onPress={() => void runSync(true, false)}
+              />
+            </If>
+          </View>
         </If>
         <Btn
+          testID="info-toolbar-add"
+          variant="outline"
+          icon="plus"
+          label={t("info.action.add")}
+          tooltip={tip(infoSubTab() === "feed" ? t("info.action.addFeed") : t("info.action.addLink"))}
+          onPress={() => (infoSubTab() === "feed" ? openManager("feed") : addLinkOpen.set(true))}
+        />
+        <Btn
           testID="info-toolbar-manage-sources"
-          size="sm"
           variant="outline"
           icon="slidersHorizontal"
           label={t("info.action.manageSources")}
-          onPress={() => infoSourceManagerOpen.set(true)}
+          onPress={() => openManager(infoSubTab() === "feed" ? "feed" : "nav")}
         />
       </Toolbar>
 
@@ -166,7 +189,7 @@ export function InfoView(props: { active: boolean }) {
           <FeedView
             active={props.active && infoSubTab() === "feed"}
             sources={sources()}
-            onOpenSourceManager={() => infoSourceManagerOpen.set(true)}
+            onOpenSourceManager={() => openManager("feed")}
             onImportOpml={() => void handleImportOpml()}
             onRefresh={() => void runSync(true, false)}
           />
@@ -178,21 +201,21 @@ export function InfoView(props: { active: boolean }) {
             addLinkOpen={addLinkOpen()}
             onCloseAddLink={() => addLinkOpen.set(false)}
             onOpenAddLink={() => addLinkOpen.set(true)}
-            onOpenSourceManager={() => infoSourceManagerOpen.set(true)}
-            onBrowsePlugins={() => goSpace("tools")}
+            onBrowsePacks={() => openToolsCatalog("info_source")}
           />
         </If>
       </View>
 
       <SourceManagerModal
         open={infoSourceManagerOpen()}
+        initialMode={managerMode()}
         onClose={() => infoSourceManagerOpen.set(false)}
         sources={sources()}
         onChanged={() => {
           loadSources();
           bumpInfoRevision();
         }}
-        onGoToTools={() => goSpace("tools")}
+        onGoToTools={() => openToolsCatalog("info_source")}
       />
     </View>
   );

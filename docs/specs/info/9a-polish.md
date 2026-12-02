@@ -1,6 +1,6 @@
 # Spec：信息模块精致度审查与精修（Phase 9A-Polish）
 
-> 状态：**审查完成，待逐簇裁决**（2026-12-02 `/grill-me` 对齐范围与方向，同日 linux-cua 实机走查）
+> 状态：**已实施，待用户验收**（2026-12-02 `/grill-me` 对齐范围与方向，同日 linux-cua 实机走查；用户决定「全部直接修」，实施进度见 §9）
 > 证据来源：linux-cua 实机走查（隔离 profile `XDG_DATA_HOME=<scratch>/profile` 从零开始，工作区为 `tests/fixtures/olymp-ref/contest-zh` 副本，窗口约 1000pt 宽，浅色与深色、简体中文与 English 各过一遍）+ 本地对抗源与压测导航清单 + 代码根因排查。截图、走查笔记与 fixture 归档在仓库外 `2026-11-19-statement-handoff/2026-12-02-phase9a-review/`（下文「截图 NN」指其中 `shots/NN-*.png`）。
 > 关联文档：[hub.md](./hub.md)（§2、§5.1、§8）、[design-system.md](../../design-system.md)、[plugin-development.md](../../plugin-development.md)
 
@@ -11,7 +11,7 @@
 ## 1. 范围与走查数据
 
 - **范围**：只审「信息」模块（导航、动态、`SourceManagerModal`、空态与失败态）及其接缝（NavRail 7 槽、`Cmd+5`、`Cmd+K` 信息命令、深浅主题、最小宽度、中英文）。其他空间顺带发现的问题只记录，不在本规格修。
-- **导航数据**：现行官方包 `xcpc-plugin-starter-pack`（id `xcpc-starter-pack`，4 个分类、23 条，全部 `grid`）。
+- **导航数据**：首轮走查用的是 `xcpc-plugin-starter-pack`（id `xcpc-starter-pack`）。2026-12-02 用户决定弃用 starter-pack，改用两个动态 info_source 插件：`xcpc-link`（实时拉取 coolarec/xcpc.link 的分类卡片与动态）与 `acmer-info`（实时拉取 acmerindex/acmer-info 的群组表、入口、资料与资讯，群组为 `table` 布局）。复核以这两个插件为准。
 - **表格与压测**：本地导航清单 fixture（`table` 分类带 `copy_value` / `meta` / `note` / `detail`；64 条压测分类含超长中英混排名称、超长描述、超长 URL），经「管理源 → 添加导航清单」正常路径导入（回环 `http://` 豁免）。
 - **动态与失败路径**：本地对抗源，包括富文本 RSS（实体转义 HTML、代码块、表格、公式、外链图片、`<script>`）、千条源、GBK、Atom、JSON Feed、空源、404、500、返回 HTML、45 秒慢源。
 
@@ -36,7 +36,7 @@
 | B-4 | 插件导航包的分类 `order` 不生效，分类按 id 字母序排列（「赛事与榜单」排在「评测平台」前面），分类胶囊顺序同错 | `crates/xcpc-app/src/info.rs:135,172` 用 `idx` 作 `sort_order`，分类 `order` 落成 0 | 复用 `xcpc-info` 原生清单的排序逻辑（`cat_order * 1000 + idx`），分类带上 `order` | 04 |
 | B-5 | 网格末行只有 2 张卡片时被拉宽成 2 列，列线对不齐（搜索结果同样） | `NavView.tsx:716-719` 用 `flexBasis: 31%` + `flexGrow: 1` | 改为固定列宽：按容器宽度算列数，卡片宽度 = `(W - gap * (n - 1)) / n`，不随行内数量伸缩 | 05、08 |
 | B-6 | 置顶后顶部插入置顶区，整页下移约 190px，刚点的卡片从指针下跑开 | 置顶区插入后没有滚动补偿 | 置顶 / 取消置顶时按插入高度补偿 `scrollTop`，单次原子提交，保证指针下的卡片不动 | 06 |
-| B-7 | 「浏览信息源插件」走到死路：扩展目录里没有任何 info_source 插件 | starter-pack 未上架官方 registry；目录也不按能力定位 | starter-pack 上架 `xcpc-plugins` registry 与 `index.json`；从信息模块进入时定位到信息源插件 | 03 |
+| B-7 | 「浏览信息源插件」走到死路：扩展目录里没有任何 info_source 插件 | 信息源插件未上架官方 registry；目录也不按能力定位 | `xcpc-link` 与 `acmer-info` 上架 `xcpc-plugins` registry（需先发布各自 Release，属对外操作，待用户确认）；从信息模块进入时目录只显示信息源插件 | 03 |
 | B-8 | 「动态」空态「添加订阅源」打开弹窗后停在上次的「添加导航清单」子页 | 弹窗子页状态被记住，入口不传上下文 | 由入口决定初始子页（导航入口 → 导航清单，动态入口 → 订阅源） | 15 |
 | B-9 | 阅读区长行不换行，右侧被裁切 | 正文段落缺少换行约束 | 正文与代码块分别处理：正文强制换行，代码块横向滚动 | 15 |
 
@@ -48,7 +48,7 @@
 
 - **形态**：32px 同心圆角图标槽，内放 20px favicon；右侧是名称（中字重）和单行描述；3 列自适应；静止时无边框，hover 时出 `--bg-elevated` 底色。
 - **来源两级**：
-  1. 清单 `icon` 字段（R-2）。starter-pack 为全部精选条目随包附各站公开 favicon（SVG 或 64px PNG），README 注明图标版权归各站所有。首次安装零网络请求，首屏即有图标。
+  1. 清单 `icon` 字段（R-2）：纯声明式导航包可写包内相对路径（入库时内嵌为 `data:` URI），远程清单与 QuickJS 动态插件只能写 `https://` 图标地址。（原计划由 starter-pack 随包附图标，starter-pack 已弃用，此项取消。）
   2. 运行时直连目标站点抓取：解析 `<link rel=icon>`，回退 `/favicon.ico`；不带 `Referer`；单个上限 256KB；缓存于 `<dataDir>/favicons/`，30 天有效，失败负缓存 1 天。**不使用任何第三方 favicon 服务**，不设开关。
 - **兜底**：首字母徽标，底色由域名哈希出的低饱和 OKLCH 色相（不用品牌浅色衬底）。抓到后静默替换，只做一次 120ms 淡入，零布局位移。
 - 「动态」列表行与阅读头同样使用来源图标。
@@ -113,3 +113,42 @@
 - §4 S-1 属于规格变更，落地时同步更新 hub.md §5.1 B 与 §8.3、`docs/plugin-development.md`、`packages/plugin-sdk`（`manifest.schema.json`、README）、`website/docs/` 与 `website/docs-en/`，并通过 `python3 scripts/check-plugin-docs.py`。
 - 每簇完成后用 linux-cua 在隔离 profile 中重走对应路径，在两个长短不同的对象之间来回切换，确认零位移。
 - 全部验收后，本规格归档到 `docs/archive/specs/`。
+
+---
+
+## 9. 实施进度（2026-12-02）
+
+复核环境：隔离 profile，导航数据改为 `xcpc-link` 与 `acmer-info` 两个动态插件，窗口约 1540pt 宽。
+
+| 项 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| B-1 | 已修，已复核 | 处理 `Event::GeneralRef`；补单测 |
+| B-2 | 已修，已复核 | 解析失败只记到该源；补「混合成功与失败」测试 |
+| B-3 | 未改代码，待复核 | NSH keymap 精确匹配修饰键，单键 `k` 不会吞掉 `Ctrl+K`；走查时是在 Esc 关闭下拉菜单后立刻按下，疑为菜单关闭期间的时序假象 |
+| B-4 | 已修 | 插件导航包不再覆盖 `sort_order` |
+| B-5 | 已修，已复核 | 按容器宽度计算列数与固定列宽 |
+| B-6 | 已修，已复核 | 卡片固定高度，置顶区高度可算，同轮 `scrollTo` 补偿 |
+| B-7 | 应用侧已修；上架待用户确认 | 从信息模块进入目录时只显示信息源插件；`xcpc-link`、`acmer-info` 上架 registry 需先发布各自 Release |
+| B-8 | 已修，已复核 | 弹窗初始表单跟随入口 |
+| B-9 | 已修，已复核 | 段落改为单个 `<Text>` 内的 span |
+| S-1 | 已实施，已复核 | `crates/xcpc-info/src/favicon.rs`；清单 `icon` 字段（数据库 v3） |
+| S-2 / S-3 / S-4 | 已实施，已复核 | 区段标题小号弱色加条目数；单来源不显示来源行；卡片 56pt 等高、单行截断 |
+| P-1 … P-9 | 已实施 | P-3 / P-4 / P-7 已复核；P-9 来源名改为可本地化存储 |
+| D-1 | 部分 | 已做：精确命中前置、Esc 清空、占位文字缩短；未做：命中高亮 |
+| D-2 / D-3 | 已修 | 置顶图标只在悬停时出现；来源下拉带选中勾 |
+| D-4 | 未做 | 公式仍为等宽原文 |
+| D-5 | 不再适用 | starter-pack 已弃用 |
+
+复核中新发现并已修复：
+
+- **N-1** 信任或启用插件后「导航」不会自动出现数据 → 插件变更后进入「信息」时自动静默同步一次。
+- **N-2** 两个插件的分类 `order` 刻度相同，混排后来源交错 → 分类先按来源（添加顺序）分组，再按 `order` 排序。
+- **N-3** 中文子串搜不到（FTS5 `unicode61` 不切分中文） → 改用 trigram 分词（数据库 v4），1 到 2 个字的词回退子串匹配；补测试。
+- **N-4** `TruncText` 默认不限行，网格描述撑破固定高度 → 显式单行截断。
+
+复核中新发现、尚未处理：
+
+- **N-5** 不同分类的表格各自隐藏空列，列位置不一致（P2）。
+- **N-6** 聚合类来源（如「XCPC.link 竞赛动态」）的文章行显示的是文章所在站点的图标（知乎等），与来源名不对应（待讨论）。
+- **N-7** `acmer-info` 的分类名含「·」（如「ACMer.info · 评测平台」），属插件内容，与界面不用「·」的约定冲突。
+- **N-8** 阅读区嵌套列表被拍平；摘要丢失下划线（P2）。

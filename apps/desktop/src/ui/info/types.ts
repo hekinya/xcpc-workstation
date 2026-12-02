@@ -14,7 +14,8 @@ export type SourceKind =
 export interface InfoSource {
   id: string;
   kind: SourceKind;
-  name: string;
+  /** Plain for user-named sources; `{ zh, en }` for bilingual pack / manifest names. */
+  name: LocalizedText;
   url?: string | null;
   plugin_id?: string | null;
   enabled: boolean;
@@ -33,7 +34,7 @@ export interface InfoSource {
 export interface InfoItemSummary {
   id: string;
   source_id: string;
-  source_name?: string | null;
+  source_name?: LocalizedText | null;
   external_id: string;
   title: string;
   url: string;
@@ -61,7 +62,7 @@ export interface NavColumnLabels {
 export interface NavEntry {
   id: string;
   source_id?: string | null;
-  source_name?: string | null;
+  source_name?: LocalizedText | null;
   category: string;
   category_label: LocalizedText;
   title: string;
@@ -76,6 +77,8 @@ export interface NavEntry {
   meta?: LocalizedText | null;
   note?: LocalizedText | null;
   detail?: LocalizedText | null;
+  /** `data:` URI (bundled) or `https://` image URL; absent → the site's favicon. */
+  icon?: string | null;
 }
 
 export interface CustomNavEntry {

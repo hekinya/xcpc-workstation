@@ -3969,6 +3969,38 @@ impl Preview {
         self.app.info_list_nav(category, query, pinned_only).into()
     }
 
+    /// Cached site icons for navigation entries and feed sources, without network access.
+    /// Keys are page URLs, or `img:<url>` for an explicit icon image.
+    pub fn info_icons_cached(&self, keys: Vec<String>) -> JsonReportResultJs {
+        self.app.info_icons_cached(keys).into()
+    }
+
+    /// Fetches missing or stale site icons on a background thread (straight from each site).
+    pub async fn info_icons_resolve_async(
+        this: Instance<Self>,
+        keys: Vec<String>,
+    ) -> JsonReportResultJs {
+        if this.is_disposed() || keys.is_empty() {
+            return JsonReportResultJs {
+                ok: true,
+                report_json: Some("{\"icons\":{}}".to_owned()),
+                markdown: None,
+                error: None,
+                code: None,
+            };
+        }
+        let state = this.with(|p| p.app.state.clone());
+        blocking(move || state.info_icons_resolve(&keys).into())
+            .await
+            .unwrap_or_else(|e| JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some(e.to_string()),
+                code: Some("internal".to_owned()),
+            })
+    }
+
     /// Adds a personal custom navigation link or directory item (`CustomNavInput` JSON).
     pub fn info_add_custom_nav(&self, input_json: String) -> JsonReportResultJs {
         self.app.info_add_custom_nav(input_json).into()

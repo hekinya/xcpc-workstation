@@ -36,6 +36,7 @@ import {
   refreshPluginsOverview,
   setSidebarOpen,
   sidebarOpen,
+  toolsCatalogCapability,
   toolsShowCatalog,
 } from "./store";
 import { MONO } from "./theme";
@@ -269,6 +270,15 @@ export function ToolsView(props: { active?: boolean }) {
     }
 
     return rows;
+  });
+
+  // Rows shown: all extensions, or those with the capability the caller asked for (Info → `info_source`).
+  const visibleRows = computed<UnifiedExtensionRow[]>(() => {
+    const cap = toolsCatalogCapability();
+    if (!cap) return unifiedRows();
+    return unifiedRows().filter(
+      (r) => (r.catalog?.entry.capabilities ?? []).includes(cap) || (r.installed?.capabilities ?? []).includes(cap),
+    );
   });
 
   const setBusyStage = (id: string, stage: string | undefined) => {
@@ -895,7 +905,7 @@ export function ToolsView(props: { active?: boolean }) {
                 </If>
 
                 {/* Inline per-repo fetch error notice */}
-                <If when={!loadingCatalog() && bannerErrors().length > 0 && unifiedRows().length > 0}>
+                <If when={!loadingCatalog() && bannerErrors().length > 0 && visibleRows().length > 0}>
                   <View
                     testID="repo-errors-banner"
                     class="bg-muted/50"
@@ -923,17 +933,19 @@ export function ToolsView(props: { active?: boolean }) {
                   </View>
                 </If>
 
-                <If when={loadingCatalog() && unifiedRows().length === 0}>
+                <If when={loadingCatalog() && visibleRows().length === 0}>
                   <View style={{ minHeight: 240, alignItems: "center", justifyContent: "center" }}>
                     <PageLoading active={true} />
                   </View>
                 </If>
 
-                <If when={!loadingCatalog() && unifiedRows().length === 0}>
+                <If when={!loadingCatalog() && visibleRows().length === 0}>
                   <View style={{ minHeight: 240, alignItems: "center", justifyContent: "center", gap: SPACE[12], padding: SPACE[24] }}>
                     <Icon name="wrench" size="lg" tone="muted-foreground" />
                     <Text style={{ fontSize: FONT_SIZE.caption, textAlign: "center", maxWidth: 380, lineHeight: LINE_HEIGHT.body }} class="text-secondary-foreground">
-                      {repoErrors().length > 0
+                      {toolsCatalogCapability() !== null && unifiedRows().length > 0
+                        ? zhEn("订阅的仓库里暂时没有信息源插件。", "No info source plugins in the subscribed repositories yet.")
+                        : repoErrors().length > 0
                         ? showRepoMgr()
                           ? zhEn(
                               "无法拉取扩展目录，请检查上方仓库源状态后重试。",
@@ -966,10 +978,25 @@ export function ToolsView(props: { active?: boolean }) {
                   </View>
                 </If>
 
+                <If when={toolsCatalogCapability() !== null}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
+                    <Text style={TYPE.caption} class="text-secondary-foreground">
+                      {zhEn("只显示信息源插件", "Showing info source plugins only")}
+                    </Text>
+                    <Btn
+                      testID="tools-catalog-clear-capability"
+                      size="sm"
+                      variant="ghost"
+                      label={zhEn("显示全部", "Show all")}
+                      onPress={() => toolsCatalogCapability.set(null)}
+                    />
+                  </View>
+                </If>
+
                 {/* Single flat group of extension rows — no bordered cards (D-3 & Bug #3) */}
-                <If when={unifiedRows().length > 0}>
+                <If when={visibleRows().length > 0}>
                   <View>
-                    <Each of={unifiedRows()} key={(r) => r.id}>
+                    <Each of={visibleRows()} key={(r) => r.id}>
                       {(row, idx) => {
                         const inst = () => row().installed;
                         const cat = () => row().catalog;

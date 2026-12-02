@@ -1,12 +1,12 @@
-// Resource Navigation View for Info Hub (`docs/specs/info/hub.md` §8.3).
-// Single scrollable inset panel (no outer card borders): instant client-side search + category pills,
-// pinned section (24px gap + single divider when non-empty), grid (`layout = "grid"`) and compact
-// table (`layout = "table"`) sections, one-click copyable values with zero-layout-shift transient
-// confirmation, inline detail expansion, hover Pin + custom Edit/Delete.
+// Resource Navigation View for Info Hub (`docs/specs/info/hub.md` §8.3, `9a-polish.md` §3–§5).
+// One fixed-height utility row (search + scrolling category chips), then sections: a fixed-column
+// grid of equal-height tiles (site icon, name, one-line description) and borderless tables for
+// `layout = "table"` categories. Copy values confirm in place without layout shift; pinning keeps
+// the entry under the pointer still.
 
-import { Clipboard, computed, effect, openUrl, Scroll, signal, Text, View } from "nsh";
+import { Clipboard, computed, effect, openUrl, Scroll, signal, Text, View, type ScrollRef, type ViewStyle } from "nsh";
 import { Input } from "nsh/base";
-import { locale, resolveLocalized, t } from "../i18n";
+import { locale, resolveLocalized, t, type Locale } from "../i18n";
 import { Icon } from "../Icon";
 import {
   Btn,
@@ -24,26 +24,35 @@ import { bumpInfoRevision, infoRevision, preview } from "../store";
 import { MONO } from "../theme";
 import { showToast } from "../Toast";
 import {
+  chevronTransition,
   colorTransition,
   CONTROL,
   FONT_SIZE,
   FONT_WEIGHT,
   GUTTER,
   LINE_HEIGHT,
+  opacityTransition,
   RADIUS,
+  ROW,
   SPACE,
+  TOOLBAR,
   TYPE,
 } from "../tokens";
 import {
+  distinctNavSourceCount,
   extractUrlHost,
-  hasNavDetailContent,
+  hasNavTableDetail,
   isSafeExternalUrl,
   matchesNavQuery,
+  navGridGeometry,
+  navIconKey,
   parseInfoReport,
+  rankNavMatches,
   resolveNavTableColumns,
   validateCustomNavForm,
   type NavTableColumns,
 } from "./infoLogic";
+import { requestSiteIcons, SiteIcon } from "./SiteIcon";
 import type {
   CustomNavInput,
   CustomNavPatch,
@@ -157,159 +166,39 @@ export function CopyPill(props: {
   );
 }
 
-/** Inline detail panel shown when expanding a directory table row or grid tile. */
-function NavDetailPanel(props: {
-  entry: NavEntry;
-  labels?: NavTableColumns["labels"];
-  compact?: boolean;
-}) {
+/**
+ * Inline detail under an expanded entry (`9a-polish.md` P-6): only what the row does not already
+ * show (the long `detail`, and tags), aligned to the name column and set at a comfortable measure.
+ */
+function NavDetailPanel(props: { entry: NavEntry; indent: number }) {
   const loc = () => locale();
-  const desc = () => resolveLocalized(props.entry.description, loc()).trim();
-  const meta = () => resolveLocalized(props.entry.meta, loc()).trim();
-  const note = () => resolveLocalized(props.entry.note, loc()).trim();
   const detail = () => resolveLocalized(props.entry.detail, loc()).trim();
-  const copyLabel = () =>
-    resolveLocalized(props.entry.copy_label, loc()).trim() || props.labels?.copy || "";
-  const metaLabel = () => props.labels?.meta || (loc() === "zh-CN" ? "归属" : "Affiliation");
-  const noteLabel = () => props.labels?.note || (loc() === "zh-CN" ? "备注" : "Note");
-  const hasUrl = () => isSafeExternalUrl(props.entry.url);
-  const copyValue = () => props.entry.copy_value?.trim() || "";
 
   return (
     <View
       testID={`info-nav-detail-${props.entry.id}`}
-      class="bg-muted/30 border-border/70"
       style={{
-        paddingHorizontal: props.compact ? SPACE[12] : SPACE[16],
-        paddingVertical: props.compact ? SPACE[8] : SPACE[12],
+        paddingLeft: props.indent,
+        paddingRight: SPACE[12],
+        paddingTop: SPACE[4],
+        paddingBottom: SPACE[12],
         gap: SPACE[8],
-        borderTopWidth: 1,
-        borderRadius: props.compact ? RADIUS.sm : 0,
       }}
     >
-      {desc() ? (
-        <Text
-          style={{
-            fontSize: FONT_SIZE.caption,
-            lineHeight: LINE_HEIGHT.caption,
-          }}
-          class="text-foreground"
-        >
-          {desc()}
-        </Text>
-      ) : null}
-
-      {(meta() || note()) ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[16] }}>
-          {meta() ? (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-              <Text
-                style={{
-                  fontSize: FONT_SIZE.micro,
-                  lineHeight: LINE_HEIGHT.micro,
-                  fontWeight: FONT_WEIGHT.semibold,
-                }}
-                class="text-muted-foreground"
-              >
-                {metaLabel()}
-              </Text>
-              <Text
-                style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }}
-                class="text-secondary-foreground"
-              >
-                {meta()}
-              </Text>
-            </View>
-          ) : null}
-          {note() ? (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-              <Text
-                style={{
-                  fontSize: FONT_SIZE.micro,
-                  lineHeight: LINE_HEIGHT.micro,
-                  fontWeight: FONT_WEIGHT.semibold,
-                }}
-                class="text-muted-foreground"
-              >
-                {noteLabel()}
-              </Text>
-              <Text
-                style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }}
-                class="text-secondary-foreground"
-              >
-                {note()}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-      ) : null}
-
       {detail() ? (
         <Text
-          style={{
-            fontSize: FONT_SIZE.caption,
-            lineHeight: LINE_HEIGHT.body,
-          }}
+          style={{ ...TYPE.body, maxWidth: READING_MEASURE }}
           class="text-secondary-foreground"
         >
-          {detail()}
+          {detail().replace(/\n{3,}/g, "\n\n")}
         </Text>
       ) : null}
 
       {props.entry.tags.length > 0 ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[6] }}>
           <Each of={props.entry.tags} key={(tag) => tag}>
-            {(tag) => (
-              <View
-                class="bg-card border border-border/70"
-                style={{
-                  borderRadius: RADIUS.sm,
-                  paddingHorizontal: SPACE[6],
-                  paddingVertical: SPACE[2],
-                }}
-              >
-                <Text
-                  style={{ fontSize: FONT_SIZE.micro, lineHeight: LINE_HEIGHT.micro }}
-                  class="text-muted-foreground"
-                >
-                  {`#${tag()}`}
-                </Text>
-              </View>
-            )}
+            {(tag) => <Chip label={tag()} />}
           </Each>
-        </View>
-      ) : null}
-
-      {(copyValue() || hasUrl()) ? (
-        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: SPACE[8], marginTop: SPACE[2] }}>
-          {copyValue() ? (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-              {copyLabel() ? (
-                <Text
-                  style={{ fontSize: FONT_SIZE.micro, lineHeight: LINE_HEIGHT.micro }}
-                  class="text-muted-foreground"
-                >
-                  {copyLabel()}
-                </Text>
-              ) : null}
-              <CopyPill
-                testID={`info-nav-detail-copy-${props.entry.id}`}
-                value={copyValue()}
-                label={copyLabel() || undefined}
-                compact
-              />
-            </View>
-          ) : null}
-          {hasUrl() ? (
-            <Btn
-              testID={`info-nav-detail-open-${props.entry.id}`}
-              size="sm"
-              variant="outline"
-              icon="externalLink"
-              label={t("info.action.openInBrowser")}
-              onPress={() => openExternalSafe(props.entry.url)}
-            />
-          ) : null}
         </View>
       ) : null}
     </View>
@@ -669,39 +558,52 @@ function CustomLinkModal(props: {
   );
 }
 
+
+/** Fixed directory tile height: every row of the grid shares one rhythm (`9a-polish.md` S-4). */
+export const NAV_TILE_HEIGHT = 56;
+const TILE_PAD = 10; // token-exempt: centers the 32pt icon slot in the 56pt tile with SPACE[12] between columns
+const GRID_GAP = SPACE[8];
+const MIN_TILE_WIDTH = 220;
+/** Section header (caption line + gap below) above a grid, for scroll compensation. */
+const SECTION_HEADER = LINE_HEIGHT.caption + SPACE[8];
+const SECTION_GAP = SPACE[24];
+/** Comfortable reading measure for long directory details. */
+const READING_MEASURE = 640;
+
+function entryTooltip(entry: NavEntry, loc: Locale, sourceName: string | null): string {
+  const parts = [entry.title];
+  const desc = resolveLocalized(entry.description, loc).trim();
+  if (desc) parts.push(desc);
+  const note = resolveLocalized(entry.note, loc).trim();
+  if (note) parts.push(note);
+  const tail = [sourceName, entry.url ? extractUrlHost(entry.url) : ""].filter(Boolean).join("  ");
+  if (tail) parts.push(tail);
+  return parts.join("\n");
+}
+
 export function NavTile(props: {
   entry: NavEntry;
+  width: number;
+  /** Shown in the tooltip only when several sources feed the directory. */
+  sourceName: string | null;
   onTogglePin: (entry: NavEntry) => void;
   onEdit: (entry: NavEntry) => void;
   onDelete: (entry: NavEntry) => void;
 }) {
   const hovered = signal(false);
-  const expanded = signal(false);
   const tileCopied = createTransientFlag(1600);
   const loc = () => locale();
-  const desc = () => resolveLocalized(props.entry.description, loc());
-  const meta = () => resolveLocalized(props.entry.meta, loc()).trim();
-  const detailText = () => resolveLocalized(props.entry.detail, loc()).trim();
-  const noteText = () => resolveLocalized(props.entry.note, loc()).trim();
+  const desc = () => resolveLocalized(props.entry.description, loc()).trim();
   const copyValue = () => props.entry.copy_value?.trim() || "";
   const copyLabel = () => resolveLocalized(props.entry.copy_label, loc()).trim();
   const hasUrl = () => isSafeExternalUrl(props.entry.url);
-  const hasExpandableDetail = () => detailText().length > 0 || noteText().length > 0;
-  const sourceCaption = () => {
-    const parts: string[] = [];
-    if (meta()) parts.push(meta());
-    const origin = props.entry.source_name || (props.entry.url ? extractUrlHost(props.entry.url) : "");
-    if (origin && origin !== meta()) parts.push(origin);
-    return parts.join(" · ");
-  };
+  const subtitle = () => desc() || resolveLocalized(props.entry.meta, loc()).trim() || (hasUrl() ? extractUrlHost(props.entry.url!) : "");
 
   function handleTilePress() {
     if (hasUrl()) {
       openExternalSafe(props.entry.url);
     } else if (copyValue()) {
       copyTextToClipboard(copyValue(), () => tileCopied.trigger());
-    } else if (hasExpandableDetail()) {
-      expanded.set(!expanded());
     }
   }
 
@@ -711,138 +613,96 @@ export function NavTile(props: {
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
       onPress={handleTilePress}
-      class={`hover:bg-muted/80 active:bg-accent/60 ${FOCUS_RING}`}
+      tooltip={tip(entryTooltip(props.entry, loc(), props.sourceName))}
+      class={`hover:bg-muted active:bg-accent ${FOCUS_RING}`}
       style={{
-        flexBasis: "31%",
-        minWidth: 230,
-        maxWidth: 420,
-        flexGrow: 1,
+        width: props.width,
+        height: NAV_TILE_HEIGHT,
         borderRadius: RADIUS.md,
-        padding: SPACE[12],
-        gap: SPACE[6],
+        paddingHorizontal: TILE_PAD,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: SPACE[12],
         ...colorTransition(),
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
+      <SiteIcon
+        title={props.entry.title}
+        seed={props.entry.url ? extractUrlHost(props.entry.url) : props.entry.title}
+        iconKey={navIconKey(props.entry)}
+        inline={props.entry.icon?.startsWith("data:") ? props.entry.icon : null}
+        outerRadius={RADIUS.md}
+        outerPadding={TILE_PAD}
+      />
+      <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
         <TruncText
-          style={{
-            flex: 1,
-            fontSize: FONT_SIZE.body,
-            lineHeight: LINE_HEIGHT.body,
-            fontWeight: FONT_WEIGHT.semibold,
-          }}
+          style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1, textOverflow: "ellipsis" }}
           class="text-foreground"
         >
           {props.entry.title}
         </TruncText>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: SPACE[2],
-            opacity: hovered() || props.entry.is_pinned || expanded() ? 1 : 0,
-            flexShrink: 0,
-          }}
-        >
-          {hasExpandableDetail() && (
-            <IconBtn
-              testID={`info-nav-expand-${props.entry.id}`}
-              icon={expanded() ? "chevronDown" : "chevronRight"}
-              tone="muted-foreground"
-              tooltip={tip(expanded() ? t("info.nav.collapseDetail") : t("info.nav.expandDetail"))}
-              onPress={() => expanded.set(!expanded())}
-            />
-          )}
-          <IconBtn
-            testID={`info-nav-pin-${props.entry.id}`}
-            icon={props.entry.is_pinned ? "pinOff" : "pin"}
-            tone={props.entry.is_pinned ? "primary" : "muted-foreground"}
-            tooltip={tip(props.entry.is_pinned ? t("info.nav.unpin") : t("info.nav.pin"))}
-            onPress={() => props.onTogglePin(props.entry)}
-          />
-          {props.entry.is_custom && hovered() && (
-            <IconBtn
-              testID={`info-nav-edit-${props.entry.id}`}
-              icon="pencil"
-              tone="muted-foreground"
-              tooltip={tip(t("common.edit"))}
-              onPress={() => props.onEdit(props.entry)}
-            />
-          )}
-          {props.entry.is_custom && hovered() && (
-            <IconBtn
-              testID={`info-nav-delete-${props.entry.id}`}
-              icon="trash"
-              tone="muted-foreground"
-              tooltip={tip(t("common.delete"))}
-              onPress={() => props.onDelete(props.entry)}
-            />
-          )}
-        </View>
+        <TruncText style={{ ...TYPE.caption, numberOfLines: 1, textOverflow: "ellipsis" }} class={tileCopied.active() ? "text-primary" : "text-muted-foreground"}>
+          {tileCopied.active() ? t("info.nav.copied") : subtitle()}
+        </TruncText>
       </View>
 
-      {desc() ? (
-        <TruncText
-          style={{
-            fontSize: FONT_SIZE.caption,
-            lineHeight: LINE_HEIGHT.caption,
-          }}
-          class="text-secondary-foreground"
-        >
-          {desc()}
-        </TruncText>
+      {copyValue() && hasUrl() ? (
+        <CopyPill testID={`info-nav-copy-${props.entry.id}`} value={copyValue()} label={copyLabel() || undefined} compact />
       ) : null}
 
-      {copyValue() ? (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-          <CopyPill
-            testID={`info-nav-copy-${props.entry.id}`}
-            value={copyValue()}
-            label={copyLabel() || undefined}
-            compact
+      {/* Actions keep their slot (no reflow); only their opacity follows hover. */}
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: SPACE[2],
+          flexShrink: 0,
+          opacity: hovered() ? 1 : 0,
+          ...opacityTransition("base"),
+        }}
+      >
+        <IconBtn
+          testID={`info-nav-pin-${props.entry.id}`}
+          size="sm"
+          icon={props.entry.is_pinned ? "pinOff" : "pin"}
+          tone="muted-foreground"
+          tooltip={tip(props.entry.is_pinned ? t("info.nav.unpin") : t("info.nav.pin"))}
+          onPress={() => props.onTogglePin(props.entry)}
+        />
+        {props.entry.is_custom && (
+          <IconBtn
+            testID={`info-nav-edit-${props.entry.id}`}
+            size="sm"
+            icon="pencil"
+            tone="muted-foreground"
+            tooltip={tip(t("common.edit"))}
+            onPress={() => props.onEdit(props.entry)}
           />
-          {tileCopied.active() && !hasUrl() ? (
-            <Text
-              style={{ fontSize: FONT_SIZE.micro, lineHeight: LINE_HEIGHT.micro }}
-              class="text-primary"
-            >
-              {t("info.nav.copied")}
-            </Text>
-          ) : null}
-        </View>
-      ) : null}
-
-      {(sourceCaption() || hasUrl()) ? (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], marginTop: SPACE[2] }}>
-          {sourceCaption() ? (
-            <TruncText
-              style={{
-                fontSize: FONT_SIZE.micro,
-                lineHeight: LINE_HEIGHT.micro,
-                flexShrink: 1,
-              }}
-              class="text-muted-foreground"
-            >
-              {sourceCaption()}
-            </TruncText>
-          ) : null}
-          {hasUrl() && <Icon name="externalLink" size="sm" tone="muted-foreground" />}
-        </View>
-      ) : null}
-
-      {expanded() && (
-        <View style={{ marginTop: SPACE[4] }}>
-          <NavDetailPanel entry={props.entry} compact />
-        </View>
-      )}
+        )}
+        {props.entry.is_custom && (
+          <IconBtn
+            testID={`info-nav-delete-${props.entry.id}`}
+            size="sm"
+            icon="trash"
+            tone="muted-foreground"
+            tooltip={tip(t("common.delete"))}
+            onPress={() => props.onDelete(props.entry)}
+          />
+        )}
+      </View>
     </View>
   );
 }
 
+/** Table geometry shared by the header and rows so every column lines up. */
+const TABLE_PAD_X = SPACE[12];
+const TABLE_CHEVRON = 16;
+const TABLE_ACTIONS = 76;
+const TABLE_NAME_INDENT = TABLE_PAD_X + TABLE_CHEVRON + SPACE[12];
+
 function NavTableRow(props: {
   entry: NavEntry;
   columns: NavTableColumns;
-  isFirst: boolean;
   onTogglePin: (entry: NavEntry) => void;
   onEdit: (entry: NavEntry) => void;
   onDelete: (entry: NavEntry) => void;
@@ -851,117 +711,82 @@ function NavTableRow(props: {
   const expanded = signal(false);
   const loc = () => locale();
   const copyValue = () => props.entry.copy_value?.trim() || "";
-  const copyLabel = () =>
-    resolveLocalized(props.entry.copy_label, loc()).trim() || props.columns.labels.copy;
+  const copyLabel = () => resolveLocalized(props.entry.copy_label, loc()).trim() || props.columns.labels.copy;
   const meta = () => resolveLocalized(props.entry.meta, loc()).trim();
   const desc = () => resolveLocalized(props.entry.description, loc()).trim();
   const note = () => resolveLocalized(props.entry.note, loc()).trim();
   const hasUrl = () => isSafeExternalUrl(props.entry.url);
-  const canExpand = () => hasNavDetailContent(props.entry, loc()) || Boolean(copyValue()) || hasUrl();
-
-  function toggleExpand() {
-    if (!canExpand()) return;
-    expanded.set(!expanded());
-  }
+  // Only rows with something the row cannot show expand (`9a-polish.md` P-6).
+  const canExpand = () => hasNavTableDetail(props.entry, loc());
 
   return (
-    <View
-      testID={`info-nav-row-wrap-${props.entry.id}`}
-      class="border-border/70"
-      style={{
-        borderTopWidth: props.isFirst ? 0 : 1,
-      }}
-    >
+    <View testID={`info-nav-row-wrap-${props.entry.id}`} class="border-border/70" style={{ borderTopWidth: 1 }}>
       <View
         testID={`info-nav-row-${props.entry.id}`}
         onMouseEnter={() => hovered.set(true)}
         onMouseLeave={() => hovered.set(false)}
-        onPress={toggleExpand}
-        class={`${expanded() ? "bg-muted/40" : "hover:bg-muted/50"} ${FOCUS_RING}`}
+        onPress={canExpand() ? () => expanded.set(!expanded()) : undefined}
+        class={canExpand() ? `hover:bg-muted/60 ${FOCUS_RING}` : undefined}
         style={{
           flexDirection: "row",
           alignItems: "center",
-          minHeight: 38,
-          paddingHorizontal: SPACE[12],
-          paddingVertical: SPACE[6],
+          minHeight: ROW.list,
+          paddingHorizontal: TABLE_PAD_X,
+          paddingVertical: SPACE[8],
           gap: SPACE[12],
+          borderRadius: RADIUS.sm,
           ...colorTransition(),
         }}
       >
-        <View style={{ width: 18, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-          <Icon
-            name={expanded() ? "chevronDown" : "chevronRight"}
-            size="sm"
-            tone="muted-foreground"
-          />
+        <View style={{ width: TABLE_CHEVRON, alignItems: "center", flexShrink: 0 }}>
+          {canExpand() ? (
+            <View style={{ transform: expanded() ? "rotate(90deg)" : "rotate(0deg)", ...chevronTransition() }}>
+              <Icon name="chevronRight" size="sm" tone="muted-foreground" />
+            </View>
+          ) : null}
         </View>
 
         <View style={{ flex: 2, minWidth: 140 }}>
-          <TruncText
-            style={{
-              fontSize: FONT_SIZE.body,
-              lineHeight: LINE_HEIGHT.body,
-              fontWeight: FONT_WEIGHT.semibold,
-            }}
-            class="text-foreground"
-          >
+          <Text style={TYPE.body} class="text-foreground">
             {props.entry.title}
-          </TruncText>
+          </Text>
         </View>
 
         {props.columns.showCopy && (
           <View style={{ flex: 1.4, minWidth: 130, justifyContent: "center" }}>
             {copyValue() ? (
-              <CopyPill
-                testID={`info-nav-copy-${props.entry.id}`}
-                value={copyValue()}
-                label={copyLabel()}
-                compact
-              />
-            ) : (
-              <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
-                —
-              </Text>
-            )}
+              <CopyPill testID={`info-nav-copy-${props.entry.id}`} value={copyValue()} label={copyLabel()} compact />
+            ) : null}
           </View>
         )}
 
         {props.columns.showMeta && (
-          <View style={{ flex: 1.2, minWidth: 110 }}>
-            <TruncText
-              style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }}
-              class={meta() ? "text-secondary-foreground" : "text-muted-foreground"}
-            >
-              {meta() || "—"}
+          <View style={{ flex: 1.1, minWidth: 90 }}>
+            <TruncText style={{ ...TYPE.caption, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-secondary-foreground">
+              {meta()}
             </TruncText>
           </View>
         )}
 
         {props.columns.showDescription && (
           <View style={{ flex: 2.2, minWidth: 160 }}>
-            <TruncText
-              style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }}
-              class={desc() ? "text-secondary-foreground" : "text-muted-foreground"}
-            >
-              {desc() || "—"}
-            </TruncText>
+            <Text style={TYPE.caption} class="text-secondary-foreground">
+              {desc()}
+            </Text>
           </View>
         )}
 
         {props.columns.showNote && (
-          <View style={{ flex: 1.4, minWidth: 110 }}>
-            <TruncText
-              style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }}
-              class={note() ? "text-muted-foreground" : "text-muted-foreground/60"}
-            >
-              {note() || "—"}
-            </TruncText>
+          <View style={{ flex: 1.6, minWidth: 120 }}>
+            <Text style={TYPE.caption} class="text-muted-foreground">
+              {note()}
+            </Text>
           </View>
         )}
 
         <View
           style={{
-            width: 84,
+            width: TABLE_ACTIONS,
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "flex-end",
@@ -969,52 +794,45 @@ function NavTableRow(props: {
             flexShrink: 0,
           }}
         >
-          {hasUrl() && (
-            <IconBtn
-              testID={`info-nav-open-${props.entry.id}`}
-              icon="externalLink"
-              tone="muted-foreground"
-              tooltip={tip(t("info.action.openInBrowser"))}
-              onPress={() => openExternalSafe(props.entry.url)}
-            />
-          )}
-          <View style={{ opacity: hovered() || props.entry.is_pinned ? 1 : 0, flexDirection: "row", gap: SPACE[2] }}>
+          <View style={{ flexDirection: "row", gap: SPACE[2], opacity: hovered() ? 1 : 0, ...opacityTransition("base") }}>
             <IconBtn
               testID={`info-nav-pin-${props.entry.id}`}
+              size="sm"
               icon={props.entry.is_pinned ? "pinOff" : "pin"}
-              tone={props.entry.is_pinned ? "primary" : "muted-foreground"}
+              tone="muted-foreground"
               tooltip={tip(props.entry.is_pinned ? t("info.nav.unpin") : t("info.nav.pin"))}
               onPress={() => props.onTogglePin(props.entry)}
             />
-            {props.entry.is_custom && hovered() && (
+            {props.entry.is_custom && (
               <IconBtn
                 testID={`info-nav-edit-${props.entry.id}`}
+                size="sm"
                 icon="pencil"
                 tone="muted-foreground"
                 tooltip={tip(t("common.edit"))}
                 onPress={() => props.onEdit(props.entry)}
               />
             )}
-            {props.entry.is_custom && hovered() && (
-              <IconBtn
-                testID={`info-nav-delete-${props.entry.id}`}
-                icon="trash"
-                tone="muted-foreground"
-                tooltip={tip(t("common.delete"))}
-                onPress={() => props.onDelete(props.entry)}
-              />
-            )}
           </View>
+          {hasUrl() && (
+            <IconBtn
+              testID={`info-nav-open-${props.entry.id}`}
+              size="sm"
+              icon="externalLink"
+              tone="muted-foreground"
+              tooltip={tip(t("info.action.openInBrowser"))}
+              onPress={() => openExternalSafe(props.entry.url)}
+            />
+          )}
         </View>
       </View>
 
-      {expanded() && (
-        <NavDetailPanel entry={props.entry} labels={props.columns.labels} />
-      )}
+      {expanded() && <NavDetailPanel entry={props.entry} indent={TABLE_NAME_INDENT} />}
     </View>
   );
 }
 
+/** A directory category laid out as a borderless table (`hub.md` §8.3, `9a-polish.md` P-6). */
 export function NavTableSection(props: {
   group: NavCategoryGroup;
   onTogglePin: (entry: NavEntry) => void;
@@ -1022,108 +840,81 @@ export function NavTableSection(props: {
   onDelete: (entry: NavEntry) => void;
 }) {
   const columns = computed(() => resolveNavTableColumns(props.group, locale()));
+  const header = (label: string, style: ViewStyle, testID?: string) => (
+    <View testID={testID} style={style}>
+      <Text style={TYPE.caption} class="text-muted-foreground">
+        {label}
+      </Text>
+    </View>
+  );
 
   return (
-    <View
-      testID={`info-nav-table-${props.group.id}`}
-      class="border border-border bg-card/40"
-      style={{
-        borderRadius: RADIUS.md,
-        overflow: "hidden",
-      }}
-    >
-      {/* Table column headers */}
+    <View testID={`info-nav-table-${props.group.id}`}>
       <View
         testID={`info-nav-table-header-${props.group.id}`}
-        class="bg-muted/40 border-border"
         style={{
           flexDirection: "row",
           alignItems: "center",
           height: CONTROL.md,
-          paddingHorizontal: SPACE[12],
+          paddingHorizontal: TABLE_PAD_X,
           gap: SPACE[12],
-          borderBottomWidth: 1,
         }}
       >
-        <View style={{ width: 18, flexShrink: 0 }} />
-        <View style={{ flex: 2, minWidth: 140 }}>
-          <Text
-            style={{
-              fontSize: FONT_SIZE.micro,
-              lineHeight: LINE_HEIGHT.micro,
-              fontWeight: FONT_WEIGHT.semibold,
-            }}
-            class="text-muted-foreground"
-          >
-            {columns().labels.name}
-          </Text>
-        </View>
-        {columns().showCopy && (
-          <View testID={`info-nav-col-copy-${props.group.id}`} style={{ flex: 1.4, minWidth: 130 }}>
-            <Text
-              style={{
-                fontSize: FONT_SIZE.micro,
-                lineHeight: LINE_HEIGHT.micro,
-                fontWeight: FONT_WEIGHT.semibold,
-              }}
-              class="text-muted-foreground"
-            >
-              {columns().labels.copy}
-            </Text>
-          </View>
-        )}
-        {columns().showMeta && (
-          <View testID={`info-nav-col-meta-${props.group.id}`} style={{ flex: 1.2, minWidth: 110 }}>
-            <Text
-              style={{
-                fontSize: FONT_SIZE.micro,
-                lineHeight: LINE_HEIGHT.micro,
-                fontWeight: FONT_WEIGHT.semibold,
-              }}
-              class="text-muted-foreground"
-            >
-              {columns().labels.meta}
-            </Text>
-          </View>
-        )}
-        {columns().showDescription && (
-          <View testID={`info-nav-col-desc-${props.group.id}`} style={{ flex: 2.2, minWidth: 160 }}>
-            <Text
-              style={{
-                fontSize: FONT_SIZE.micro,
-                lineHeight: LINE_HEIGHT.micro,
-                fontWeight: FONT_WEIGHT.semibold,
-              }}
-              class="text-muted-foreground"
-            >
-              {columns().labels.description}
-            </Text>
-          </View>
-        )}
-        {columns().showNote && (
-          <View testID={`info-nav-col-note-${props.group.id}`} style={{ flex: 1.4, minWidth: 110 }}>
-            <Text
-              style={{
-                fontSize: FONT_SIZE.micro,
-                lineHeight: LINE_HEIGHT.micro,
-                fontWeight: FONT_WEIGHT.semibold,
-              }}
-              class="text-muted-foreground"
-            >
-              {columns().labels.note}
-            </Text>
-          </View>
-        )}
-        <View style={{ width: 84, flexShrink: 0 }} />
+        <View style={{ width: TABLE_CHEVRON, flexShrink: 0 }} />
+        {header(columns().labels.name, { flex: 2, minWidth: 140 })}
+        {columns().showCopy && header(columns().labels.copy, { flex: 1.4, minWidth: 130 }, `info-nav-col-copy-${props.group.id}`)}
+        {columns().showMeta && header(columns().labels.meta, { flex: 1.1, minWidth: 90 }, `info-nav-col-meta-${props.group.id}`)}
+        {columns().showDescription &&
+          header(columns().labels.description, { flex: 2.2, minWidth: 160 }, `info-nav-col-desc-${props.group.id}`)}
+        {columns().showNote && header(columns().labels.note, { flex: 1.6, minWidth: 120 }, `info-nav-col-note-${props.group.id}`)}
+        <View style={{ width: TABLE_ACTIONS, flexShrink: 0 }} />
       </View>
 
-      {/* Table rows */}
       <Each of={props.group.entries} key={(e) => e.id}>
-        {(e, idx) => (
+        {(e) => (
           <NavTableRow
             entry={e()}
             columns={columns()}
-            isFirst={idx() === 0}
+            onTogglePin={props.onTogglePin}
+            onEdit={props.onEdit}
+            onDelete={props.onDelete}
+          />
+        )}
+      </Each>
+    </View>
+  );
+}
+
+function SectionHeader(props: { label: string; count: number }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE[8], paddingLeft: TILE_PAD, height: LINE_HEIGHT.caption }}>
+      <Text style={{ ...TYPE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-muted-foreground">
+        {props.label}
+      </Text>
+      <Text style={{ ...TYPE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground/70">
+        {String(props.count)}
+      </Text>
+    </View>
+  );
+}
+
+function NavGrid(props: {
+  entries: NavEntry[];
+  tileWidth: number;
+  keyPrefix: string;
+  sourceName: (entry: NavEntry) => string | null;
+  onTogglePin: (entry: NavEntry) => void;
+  onEdit: (entry: NavEntry) => void;
+  onDelete: (entry: NavEntry) => void;
+}) {
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GRID_GAP }}>
+      <Each of={props.entries} key={(e) => `${props.keyPrefix}${e.id}`}>
+        {(e) => (
+          <NavTile
+            entry={e()}
+            width={props.tileWidth}
+            sourceName={props.sourceName(e())}
             onTogglePin={props.onTogglePin}
             onEdit={props.onEdit}
             onDelete={props.onDelete}
@@ -1140,17 +931,20 @@ export function NavView(props: {
   addLinkOpen: boolean;
   onCloseAddLink: () => void;
   onOpenAddLink: () => void;
-  onOpenSourceManager: () => void;
-  onBrowsePlugins: () => void;
+  onBrowsePacks: () => void;
 }) {
   const query = signal("");
   const selectedCategory = signal<string>("__all__");
   const allNav = signal<NavListResult>(EMPTY_NAV);
   const editingEntry = signal<NavEntry | undefined>(undefined);
+  const contentWidth = signal(0);
+  const scrollY = signal(0);
+  let scrollRef: ScrollRef | undefined;
 
   function reloadNav() {
     const full = parseInfoReport<NavListResult>(preview.infoListNav(null, null, false), EMPTY_NAV);
     allNav.set(full);
+    requestSiteIcons([...full.pinned, ...full.categories.flatMap((c) => c.entries)].map(navIconKey));
   }
 
   effect(() => {
@@ -1168,32 +962,22 @@ export function NavView(props: {
     const loc = locale();
     if (cat === "__all__" && !q) return full;
 
-    const pinned = full.pinned.filter(
-      (e) => (cat === "__all__" || e.category === cat) && matchesNavQuery(e, q, loc),
-    );
+    const pinned = full.pinned.filter((e) => (cat === "__all__" || e.category === cat) && matchesNavQuery(e, q, loc));
     const categories = full.categories
       .filter((g) => cat === "__all__" || g.id === cat)
-      .map((g) => ({
-        ...g,
-        entries: g.entries.filter((e) => matchesNavQuery(e, q, loc)),
-      }))
+      .map((g) => ({ ...g, entries: rankNavMatches(g.entries.filter((e) => matchesNavQuery(e, q, loc)), q) }))
       .filter((g) => g.entries.length > 0);
     return { pinned, categories };
   });
 
-  const hasAnyEntries = computed(
-    () => allNav().pinned.length > 0 || allNav().categories.some((c) => c.entries.length > 0),
-  );
+  const hasAnyEntries = computed(() => allNav().pinned.length > 0 || allNav().categories.some((c) => c.entries.length > 0));
+  const multiSource = computed(() => distinctNavSourceCount(allNav().categories) > 1);
+  const geometry = computed(() => navGridGeometry(contentWidth(), GRID_GAP, MIN_TILE_WIDTH));
 
   const categoryPills = computed(() => {
-    const groups = allNav().categories;
-    const pills: { id: string; label: string }[] = [
-      { id: "__all__", label: t("info.nav.allCategories") },
-    ];
-    for (const g of groups) {
-      const label =
-        g.id === "custom" ? t("info.nav.customCategory") : resolveLocalized(g.label, locale()) || g.id;
-      pills.push({ id: g.id, label });
+    const pills: { id: string; label: string }[] = [{ id: "__all__", label: t("info.nav.allCategories") }];
+    for (const g of allNav().categories) {
+      pills.push({ id: g.id, label: categoryLabel(g) });
     }
     return pills;
   });
@@ -1202,13 +986,38 @@ export function NavView(props: {
     () => filteredNav().pinned.length > 0 || filteredNav().categories.some((c) => c.entries.length > 0),
   );
 
+  function categoryLabel(g: NavCategoryGroup): string {
+    return g.id === "custom" ? t("info.nav.customCategory") : resolveLocalized(g.label, locale()) || g.id;
+  }
+
+  function sourceNameOf(entry: NavEntry): string | null {
+    if (!multiSource()) return null;
+    if (entry.is_custom) return t("info.nav.customCategory");
+    return resolveLocalized(entry.source_name, locale()).trim() || null;
+  }
+
+  /** Height of the pinned block for `count` tiles (header, rows, trailing section gap). */
+  function pinnedBlockHeight(count: number): number {
+    if (count === 0) return 0;
+    const rows = Math.ceil(count / geometry().cols);
+    return SECTION_HEADER + rows * NAV_TILE_HEIGHT + (rows - 1) * GRID_GAP + SECTION_GAP;
+  }
+
   function handleTogglePin(entry: NavEntry) {
+    const before = pinnedBlockHeight(filteredNav().pinned.length);
     const res = entry.is_pinned ? preview.infoUnpinNav(entry.id) : preview.infoPinNav(entry.id);
     if (!res.ok) {
       showToast({ tone: "issues", text: res.error ?? t("info.nav.pin") });
       return;
     }
     bumpInfoRevision();
+    reloadNav();
+    // The pinned block above grew or shrank: shift the scroll by the same amount in this turn so
+    // the entry under the pointer stays put (`9a-polish.md` B-6).
+    const delta = pinnedBlockHeight(filteredNav().pinned.length) - before;
+    if (delta !== 0 && scrollY() > 0) {
+      scrollRef?.scrollTo({ y: Math.max(0, scrollY() + delta), animated: false });
+    }
   }
 
   function handleDeleteCustom(entry: NavEntry) {
@@ -1220,6 +1029,10 @@ export function NavView(props: {
     bumpInfoRevision();
   }
 
+  const clearFilters = () => {
+    query.set("");
+    selectedCategory.set("__all__");
+  };
   const modalOpen = () => props.addLinkOpen || editingEntry() !== undefined;
   const closeModal = () => {
     editingEntry.set(undefined);
@@ -1236,55 +1049,39 @@ export function NavView(props: {
             title={t("info.nav.empty.title")}
             hint={t("info.nav.empty.desc")}
             action={
-              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], flexWrap: "wrap", justifyContent: "center" }}>
-                <Btn
-                  testID="info-nav-empty-cta"
-                  variant="primary"
-                  icon="plus"
-                  label={t("info.nav.empty.cta")}
-                  onPress={props.onOpenSourceManager}
-                />
-                <Btn
-                  testID="info-nav-empty-add-link"
-                  variant="outline"
-                  icon="globe"
-                  label={t("info.action.addLink")}
-                  onPress={props.onOpenAddLink}
-                />
-                <Btn
-                  testID="info-nav-empty-browse-plugins"
-                  variant="ghost"
-                  icon="wrench"
-                  label={t("info.action.browsePlugins")}
-                  onPress={props.onBrowsePlugins}
-                />
+              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
+                <Btn testID="info-nav-empty-cta" variant="primary" label={t("info.nav.empty.cta")} onPress={props.onBrowsePacks} />
+                <Btn testID="info-nav-empty-add-link" variant="ghost" label={t("info.nav.empty.addLink")} onPress={props.onOpenAddLink} />
               </View>
             }
           />
         }
       >
-        {/* Top utility row: search + category pills */}
+        {/* One fixed-height utility row: search + horizontally scrolling category chips (P-5). */}
         <View
           class="border-border"
           style={{
             flexDirection: "row",
             alignItems: "center",
-            flexWrap: "wrap",
             gap: SPACE[12],
-            paddingHorizontal: GUTTER,
-            paddingVertical: SPACE[12],
+            paddingLeft: GUTTER,
+            height: TOOLBAR,
             borderBottomWidth: 1,
             flexShrink: 0,
           }}
         >
           <View
+            captureKeys={["escape"]}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && query()) query.set("");
+            }}
             class={`bg-card border border-border focus-within:border-primary ${FOCUS_RING}`}
             style={{
-              width: 260,
+              width: 220,
               height: CONTROL.md,
               borderRadius: RADIUS.sm,
               paddingLeft: SPACE[8],
-              paddingRight: SPACE[6],
+              paddingRight: SPACE[4],
               flexDirection: "row",
               alignItems: "center",
               gap: SPACE[6],
@@ -1300,23 +1097,27 @@ export function NavView(props: {
               class="bg-transparent text-foreground placeholder:text-muted-foreground"
               style={{ flex: 1, height: CONTROL.sm, fontSize: FONT_SIZE.body }}
             />
-            {query().length > 0 && (
-              <IconBtn icon="x" tone="muted-foreground" onPress={() => query.set("")} />
-            )}
+            <View style={{ width: CONTROL.sm, opacity: query().length > 0 ? 1 : 0 }}>
+              <IconBtn size="sm" icon="x" tone="muted-foreground" disabled={query().length === 0} onPress={() => query.set("")} />
+            </View>
           </View>
 
-          <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: SPACE[6], flex: 1 }}>
-            <Each of={categoryPills()} key={(p) => p.id}>
-              {(p) => (
-                <Chip
-                  testID={`info-nav-cat-${p().id}`}
-                  label={p().label}
-                  active={selectedCategory() === p().id}
-                  onPress={() => selectedCategory.set(p().id)}
-                />
-              )}
-            </Each>
-          </View>
+          <Scroll horizontal scrollbar={false} style={{ flex: 1, minWidth: 0 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], paddingRight: GUTTER }}>
+              <Each of={categoryPills()} key={(p) => p.id}>
+                {(p) => (
+                  <Chip
+                    testID={`info-nav-cat-${p().id}`}
+                    label={p().label}
+                    maxWidth={180}
+                    tooltip={p().label.length > 14 ? tip(p().label) : undefined}
+                    active={selectedCategory() === p().id}
+                    onPress={() => selectedCategory.set(p().id)}
+                  />
+                )}
+              </Each>
+            </View>
+          </Scroll>
         </View>
 
         <If
@@ -1324,92 +1125,71 @@ export function NavView(props: {
           else={
             <FilterEmpty
               message={t("info.nav.emptyFiltered")}
-              onClear={
-                query().trim() || selectedCategory() !== "__all__"
-                  ? () => {
-                      query.set("");
-                      selectedCategory.set("__all__");
-                    }
-                  : undefined
-              }
+              onClear={query().trim() || selectedCategory() !== "__all__" ? clearFilters : undefined}
             />
           }
         >
-          <Scroll style={{ flex: 1 }}>
-            <View style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE[20], gap: SPACE[24] }}>
-              {/* Pinned section: 24px gap + single divider below when non-empty */}
+          <Scroll
+            ref={(r: ScrollRef) => (scrollRef = r)}
+            onScroll={(e) => scrollY.set(e.offset.y)}
+            style={{ flex: 1 }}
+          >
+            <View
+              onLayout={(e) => {
+                const w = Math.floor(e.bounds.size.width) - 2 * (GUTTER - TILE_PAD);
+                if (w !== contentWidth()) contentWidth.set(w);
+              }}
+              style={{ paddingHorizontal: GUTTER - TILE_PAD, paddingTop: SPACE[20], paddingBottom: SPACE[32], gap: SECTION_GAP }}
+            >
               <If when={filteredNav().pinned.length > 0}>
-                <View testID="info-nav-pinned-section" style={{ gap: SPACE[12] }}>
-                  <Text style={TYPE.strong} class="text-foreground">
-                    {t("info.nav.pinnedSection")}
-                  </Text>
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[8] }}>
-                    <Each of={filteredNav().pinned} key={(e) => `pin:${e.id}`}>
-                      {(e) => (
-                        <NavTile
-                          entry={e()}
-                          onTogglePin={handleTogglePin}
-                          onEdit={(entry) => editingEntry.set(entry)}
-                          onDelete={handleDeleteCustom}
-                        />
-                      )}
-                    </Each>
-                  </View>
-                  <View class="bg-border" style={{ height: 1, marginTop: SPACE[24] }} />
+                <View testID="info-nav-pinned-section" style={{ gap: SPACE[8] }}>
+                  <SectionHeader label={t("info.nav.pinnedSection")} count={filteredNav().pinned.length} />
+                  <NavGrid
+                    entries={filteredNav().pinned}
+                    tileWidth={geometry().tileWidth}
+                    keyPrefix="pin:"
+                    sourceName={sourceNameOf}
+                    onTogglePin={handleTogglePin}
+                    onEdit={(entry) => editingEntry.set(entry)}
+                    onDelete={handleDeleteCustom}
+                  />
                 </View>
               </If>
 
-              {/* Categorized sections: grid or compact table per category.layout */}
               <Each of={filteredNav().categories} key={(g) => g.id}>
-                {(g) => {
-                  const groupLabel = () =>
-                    g().id === "custom"
-                      ? t("info.nav.customCategory")
-                      : resolveLocalized(g().label, locale()) || g().id;
-                  return (
-                    <View testID={`info-nav-group-${g().id}`} style={{ gap: SPACE[12] }}>
-                      <Text style={TYPE.strong} class="text-foreground">
-                        {groupLabel()}
-                      </Text>
-                      <If
-                        when={g().layout === "table"}
-                        else={
-                          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[8] }}>
-                            <Each of={g().entries} key={(e) => e.id}>
-                              {(e) => (
-                                <NavTile
-                                  entry={e()}
-                                  onTogglePin={handleTogglePin}
-                                  onEdit={(entry) => editingEntry.set(entry)}
-                                  onDelete={handleDeleteCustom}
-                                />
-                              )}
-                            </Each>
-                          </View>
-                        }
-                      >
-                        <NavTableSection
-                          group={g()}
+                {(g) => (
+                  <View testID={`info-nav-group-${g().id}`} style={{ gap: SPACE[8] }}>
+                    <SectionHeader label={categoryLabel(g())} count={g().entries.length} />
+                    <If
+                      when={g().layout === "table"}
+                      else={
+                        <NavGrid
+                          entries={g().entries}
+                          tileWidth={geometry().tileWidth}
+                          keyPrefix=""
+                          sourceName={sourceNameOf}
                           onTogglePin={handleTogglePin}
                           onEdit={(entry) => editingEntry.set(entry)}
                           onDelete={handleDeleteCustom}
                         />
-                      </If>
-                    </View>
-                  );
-                }}
+                      }
+                    >
+                      <NavTableSection
+                        group={g()}
+                        onTogglePin={handleTogglePin}
+                        onEdit={(entry) => editingEntry.set(entry)}
+                        onDelete={handleDeleteCustom}
+                      />
+                    </If>
+                  </View>
+                )}
               </Each>
             </View>
           </Scroll>
         </If>
       </If>
 
-      <CustomLinkModal
-        open={modalOpen()}
-        editing={editingEntry()}
-        onClose={closeModal}
-        onSaved={() => bumpInfoRevision()}
-      />
+      <CustomLinkModal open={modalOpen()} editing={editingEntry()} onClose={closeModal} onSaved={() => bumpInfoRevision()} />
     </View>
   );
 }

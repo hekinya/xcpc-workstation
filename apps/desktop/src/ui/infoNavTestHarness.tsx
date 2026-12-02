@@ -74,6 +74,8 @@ export default function InfoNavTestHarness() {
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[8] }}>
             <NavTile
               entry={gridEntry}
+              width={280}
+              sourceName={null}
               onTogglePin={noop}
               onEdit={noop}
               onDelete={noop}

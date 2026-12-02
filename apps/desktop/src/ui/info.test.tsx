@@ -21,6 +21,12 @@ import {
   parseMarkdownBlocks,
   resolveNavTableColumns,
   validateCustomNavForm,
+  classifySyncError,
+  monogramGlyph,
+  monogramHue,
+  navGridGeometry,
+  navIconKey,
+  rankNavMatches,
 } from "./info/infoLogic";
 import type { InfoSource, NavCategoryGroup, NavEntry } from "./info/types";
 import { shortcutForSpace, spaceName, visibleSpaces } from "./logic";
@@ -101,7 +107,9 @@ describe("Phase 9A Info Hub source classification & helpers", () => {
     expect(hasEnabledFeedSources([disabledFeed, pluginNav])).toBe(false);
     expect(hasEnabledFeedSources([disabledFeed, nativeFeed])).toBe(true);
     expect(hasRefreshableNavSources([nativeFeed])).toBe(false);
-    expect(hasRefreshableNavSources([pluginNav])).toBe(true);
+    // Plugin packs are static; only manifests a refresh can change count.
+    expect(hasRefreshableNavSources([pluginNav])).toBe(false);
+    expect(hasRefreshableNavSources([makeSource({ id: "nav:1", kind: "nav_url", name: "List" })])).toBe(true);
   });
 
   test("validates external URLs strictly to http/https", () => {
@@ -241,8 +249,8 @@ describe("Phase 9A Info Hub refinement: default tab, table layout, search & cust
     expect(zhCN["info.tab.feed"]).toBe("动态");
     expect(en["info.tab.nav"]).toBe("Directory");
     expect(en["info.tab.feed"]).toBe("Feed");
-    expect(zhCN["info.feed.emptyNoSources.cta"]).toBe("添加订阅源");
-    expect(en["info.feed.emptyNoSources.cta"]).toBe("Add Feed");
+    expect(zhCN["info.feed.emptyNoSources.cta"]).toBe("添加订阅");
+    expect(en["info.feed.emptyNoSources.cta"]).toBe("Add Subscription");
   });
 
   test("resolves table columns with auto-hiding of empty optional columns and custom column_labels", () => {
@@ -374,17 +382,61 @@ describe("Phase 9A Info Hub refinement: default tab, table layout, search & cust
     await app.waitFor("id:info-nav-detail-qq-group");
     const expandedTexts = app.texts();
     expect(expandedTexts).toContain("赛前通知、补题讨论与赛后题解汇总均在此发布。");
-    expect(expandedTexts).toContain("#icpc");
+    expect(expandedTexts).toContain("icpc");
+    // The detail does not repeat what the row already shows (P-6).
+    expect(expandedTexts.filter((x) => x === "ICPC 社区").length).toBe(1);
 
     // Clicking the row again collapses the inline detail panel
     await app.press("id:info-nav-row-qq-group");
     await app.waitUntil(() => app.accessibility("id:info-nav-detail-qq-group") === null);
 
-    // Grid tile also shows copy pill and expands inline detail on chevron press
+    // Grid tile: fixed height, copy pill beside the name, no inline expansion (S-4).
     expect(app.accessibility("id:info-nav-copy-mirror-tile")).not.toBeNull();
-    expect(app.accessibility("id:info-nav-detail-mirror-tile")).toBeNull();
-    await app.press("id:info-nav-expand-mirror-tile");
-    await app.waitFor("id:info-nav-detail-mirror-tile");
-    expect(app.texts()).toContain("注册时填写邀请码即可免审核通过。");
+    expect(app.accessibility("id:info-nav-expand-mirror-tile")).toBeNull();
+  });
+
+  test("site icon keys, monograms, grid geometry, ranking and sync error reasons", () => {
+    expect(navIconKey({ url: "https://codeforces.com/problemset?x=1", icon: null })).toBe("https://codeforces.com/");
+    expect(navIconKey({ url: "https://a.example/", icon: "https://cdn.example/a.svg" })).toBe("img:https://cdn.example/a.svg");
+    expect(navIconKey({ url: "https://a.example/", icon: "data:image/png;base64,AAAA" })).toBeNull();
+    expect(navIconKey({ url: null, icon: null })).toBeNull();
+    expect(monogramGlyph("  codeforces")).toBe("C");
+    expect(monogramGlyph("（洛谷）")).toBe("洛");
+    expect(monogramHue("qoj.ac")).toBe(monogramHue("qoj.ac"));
+
+    // Short last rows keep the same column width as full rows (B-5).
+    const g = navGridGeometry(1000, 8, 220);
+    expect(g.cols).toBe(4);
+    expect(g.tileWidth * g.cols + 8 * (g.cols - 1)).toBeLessThanOrEqual(1000);
+    expect(navGridGeometry(400, 8, 220).cols).toBe(1);
+
+    const entries = ["Codeforces Gym", "Polygon", "Codeforces", "Codeforces EDU"].map((title) => ({ ...gridEntryFor(title) }));
+    expect(rankNavMatches(entries, "codeforces").map((e) => e.title)).toEqual([
+      "Codeforces",
+      "Codeforces Gym",
+      "Codeforces EDU",
+      "Polygon",
+    ]);
+
+    expect(classifySyncError("XML parse error: unrecognized feed root element <html>")).toBe("not_feed");
+    expect(classifySyncError("HTTP error: HTTP 404 for https://x/")).toBe("not_found");
+    expect(classifySyncError("HTTP error: HTTP 500 for https://x/")).toBe("unavailable");
+    expect(classifySyncError("HTTP error: request failed for https://x/: timed out reading response")).toBe("timeout");
+    expect(classifySyncError(null)).toBe("other");
   });
 });
+
+function gridEntryFor(title: string): NavEntry {
+  return {
+    id: title,
+    category: "oj",
+    category_label: "OJ",
+    title,
+    url: "https://example.com/",
+    description: "",
+    tags: [],
+    sort_order: 0,
+    is_pinned: false,
+    is_custom: false,
+  };
+}

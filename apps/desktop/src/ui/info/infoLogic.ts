@@ -34,8 +34,9 @@ export function hasEnabledFeedSources(sources: readonly InfoSource[]): boolean {
   return sources.some((s) => s.enabled && isFeedSourceKind(s.kind));
 }
 
+/** Directory sources a refresh can change: remote / local manifests (plugin packs are static). */
 export function hasRefreshableNavSources(sources: readonly InfoSource[]): boolean {
-  return sources.some((s) => s.enabled && isNavSourceKind(s.kind));
+  return sources.some((s) => s.enabled && s.kind === "nav_url");
 }
 
 export function isSafeExternalUrl(raw: string | null | undefined): boolean {
@@ -410,4 +411,108 @@ export function validateCustomNavForm(input: {
   if (!url && !copy) return "url_or_copy_required";
   if (url && !isSafeExternalUrl(url)) return "url_invalid";
   return null;
+}
+
+// ── Site Icons, Grid Geometry & Sync Error Classification ────────────────────
+
+/**
+ * Cache key for an entry's icon (`9a-polish.md` S-1): an explicit `https://` icon becomes
+ * `img:<url>`, otherwise the entry URL's origin (icons belong to a site, not a page). `null`
+ * when the icon is already inline (`data:` URI) or the entry has no web URL.
+ */
+export function navIconKey(entry: Pick<NavEntry, "icon" | "url">): string | null {
+  const icon = entry.icon?.trim();
+  if (icon?.startsWith("data:")) return null;
+  if (icon?.startsWith("https://")) return `img:${icon}`;
+  return siteOriginKey(entry.url);
+}
+
+/** `https://host[:port]/` for a web URL, or `null`. */
+export function siteOriginKey(raw: string | null | undefined): string | null {
+  const m = (raw ?? "").trim().match(/^(https?):\/\/([^/?#]+)/i);
+  if (!m) return null;
+  return `${m[1].toLowerCase()}://${m[2].toLowerCase()}/`;
+}
+
+/** The glyph shown when a site has no icon: first letter or CJK character of the title. */
+export function monogramGlyph(title: string): string {
+  for (const ch of title.trim()) {
+    if (/[\p{L}\p{N}]/u.test(ch)) return ch.toUpperCase();
+  }
+  return "#";
+}
+
+/** A stable hue (0–359) for a monogram, hashed from the site host or title. */
+export function monogramHue(seed: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h) % 360;
+}
+
+/**
+ * Column count and exact tile width for the directory grid: tiles never stretch to fill a short
+ * last row (`9a-polish.md` B-5), so every row shares the same column lines.
+ */
+export function navGridGeometry(
+  containerWidth: number,
+  gap: number,
+  minTile: number,
+  maxCols = 4,
+): { cols: number; tileWidth: number } {
+  const w = Math.max(0, containerWidth);
+  const cols = Math.max(1, Math.min(maxCols, Math.floor((w + gap) / (minTile + gap))));
+  const tileWidth = Math.floor((w - gap * (cols - 1)) / cols);
+  return { cols, tileWidth: Math.max(0, tileWidth) };
+}
+
+/** Number of distinct sources contributing directory entries (custom links count as one). */
+export function distinctNavSourceCount(groups: readonly NavCategoryGroup[]): number {
+  const ids = new Set<string>();
+  for (const g of groups) {
+    for (const e of g.entries) ids.add(e.is_custom ? "__custom__" : (e.source_id ?? ""));
+  }
+  return ids.size;
+}
+
+export type SyncErrorKind = "not_feed" | "not_found" | "unavailable" | "timeout" | "too_large" | "other";
+
+/** Maps a Core sync error message onto a plain-language reason (`9a-polish.md` P-7). */
+export function classifySyncError(message: string | null | undefined): SyncErrorKind {
+  const m = (message ?? "").toLowerCase();
+  if (!m) return "other";
+  if (m.includes("timed out") || m.includes("timeout")) return "timeout";
+  if (/http (404|410)\b/.test(m)) return "not_found";
+  if (m.includes("payload exceeds")) return "too_large";
+  if (/http \d{3}\b/.test(m) || m.includes("request failed") || m.includes("dns") || m.includes("connection")) {
+    return "unavailable";
+  }
+  if (m.includes("xml parse") || m.includes("parse error") || m.includes("json error") || m.includes("toml error") || m.includes("unrecognized feed")) {
+    return "not_feed";
+  }
+  return "other";
+}
+
+/** True when a table row has something its columns cannot show: a long `detail` or tags. */
+export function hasNavTableDetail(entry: NavEntry, loc: "zh-CN" | "en"): boolean {
+  return resolveLocalized(entry.detail, loc).trim().length > 0 || entry.tags.length > 0;
+}
+
+/** Stable ranking for search results: exact title, then title prefix, then title substring, then the rest. */
+export function rankNavMatches(entries: readonly NavEntry[], rawQuery: string): NavEntry[] {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return [...entries];
+  const rank = (e: NavEntry) => {
+    const title = e.title.toLowerCase();
+    if (title === q) return 0;
+    if (title.startsWith(q)) return 1;
+    if (title.includes(q)) return 2;
+    return 3;
+  };
+  return entries
+    .map((e, i) => ({ e, i, r: rank(e) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((x) => x.e);
 }

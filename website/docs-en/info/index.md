@@ -12,14 +12,14 @@ All cached data lives in the user-global database `<dataDir>/info.db` (shared ac
 
 ## Directory View (Default)
 
-The **Directory** view aggregates remote or local navigation manifests, plugin navigation packs (such as the pure-declarative `official-xcpc-starter-pack`), and personal entries:
+The **Directory** view aggregates remote or local navigation manifests, directories provided by info source plugins (such as `xcpc-link` and `acmer-info`), and personal entries:
 
 - **Search & Categories**: Instant filtering across title, description, URL, copyable values, metadata, notes, details, and tags, paired with category pills (`All`, each category, and `Personal Links`).
 - **Pinned Section**: Hover any entry to pin it. When pinned entries exist, a dedicated pinned section appears at the top across all sources.
 - **Grid & Table Layouts**:
-  - **Grid layout (`layout = "grid"`, default)**: A 2–3 column borderless responsive grid for websites, judges, and references. Clicking opens the URL in your system browser; entries with `copy_value` also expose a one-click copy pill.
+  - **Grid layout (`layout = "grid"`, default)**: Equal-width, equal-height tiles that adapt to the window, each showing the site icon, name, and a one-line description. Clicking opens the URL in your system browser; entries with `copy_value` also expose a one-click copy pill.
   - **Table layout (`layout = "table"`)**: Designed for structured reference lists such as contest or community groups. Empty optional columns (`copy_value`, `meta`, `note`) hide automatically; rows offer a one-click copy pill (with inline transient confirmation), optional external links, and inline detail expansion for entries with `detail`.
-- **Personal Entries**: Use **Add Link** in the toolbar to save custom URLs or copy-only entries (at least one of `url` or `copy_value` is required), with full editing, deletion, and pinning.
+- **Personal Entries**: In the Directory view, use **Add** in the toolbar to save custom URLs or copy-only entries (at least one of `url` or `copy_value` is required), with full editing, deletion, and pinning.
 
 ---
 
@@ -27,7 +27,7 @@ The **Directory** view aggregates remote or local navigation manifests, plugin n
 
 The **Feed** view is an opt-in reader for competitor blogs, technical columns, and community RSS / Atom / JSON Feed subscriptions, built with a list-detail split layout:
 
-- **Opt-In & Distraction-Free**: Neither the Core nor the official starter pack pre-installs default feeds. When no feed sources are enabled, the view presents focused actions to **Add Source**, **Import OPML**, or **Browse Info Source Plugins**.
+- **Opt-In & Distraction-Free**: No feeds are pre-installed. When no feed sources are enabled, the view offers **Add Subscription** and **Import OPML**.
 - **Filtering & Full-Text Search**: Filter by keyword (FTS5 full-text search), source, or status (`All` / `Unread` / `Starred`), and mark all matching items as read in one action.
 - **Non-Blocking Refresh**: Opening the view silently refreshes enabled sources whose TTL has elapsed (concurrently) while rendering local cache immediately. Native HTTP sources send `If-None-Match` / `If-Modified-Since` conditional requests without a `Referer` header, skip reparsing when the SHA-256 response hash is unchanged, and apply exponential backoff per failing source.
 - **Retention**: Items are merged by a stable deduplication key without overwriting existing read or starred flags. Each source keeps up to 200 unstarred items by default; **starred items are never automatically pruned**.
@@ -121,7 +121,7 @@ Guardrails: single `https://` (loopback exempt) read-only GET request, descripto
 
 When you want to distribute curated navigation packs, declarative extraction descriptors, or dynamic QuickJS API aggregators, install or author an `info_source` plugin:
 
-- **Declarative-Only Plugins** (`[[nav_packs]]` and/or `[[declarative_feeds]]` with no sensitive permissions): Require no `index.js` and activate immediately without a trust prompt. The official `official-xcpc-starter-pack` is a pure declarative resource directory (`[[nav_packs]]` only, zero feeds and zero JS).
+- **Declarative-Only Plugins** (`[[nav_packs]]` and/or `[[declarative_feeds]]` with no sensitive permissions): Require no `index.js` and activate immediately without a trust prompt. 
 - **QuickJS Dynamic Sources** (`[[info_feeds]]` / `nav_dynamic = true`): Declare `[permissions].domains`, require explicit user trust, and run `fetchInfoFeed` / `fetchInfoNav` inside the QuickJS sandbox without filesystem or DOM access.
 
 See [OJ Sources, Info Sources & Extensions](../plugins/oj-and-extensions.md) for manifest fields and SDK contracts.
