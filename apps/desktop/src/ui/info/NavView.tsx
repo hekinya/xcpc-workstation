@@ -331,6 +331,7 @@ function CustomLinkModal(props: {
   const descVal = signal("");
   const noteVal = signal("");
   const detailVal = signal("");
+  const detailHeight = signal(76);
   const tagsVal = signal("");
   const errorMsg = signal<string | undefined>(undefined);
 
@@ -362,6 +363,7 @@ function CustomLinkModal(props: {
       descVal.set("");
       noteVal.set("");
       detailVal.set("");
+      detailHeight.set(76);
       tagsVal.set("");
     }
     errorMsg.set(undefined);
@@ -595,16 +597,29 @@ function CustomLinkModal(props: {
               <FieldLabel label={t("info.nav.modal.detail")} />
               <View
                 class={`bg-card border border-border focus-within:border-primary ${FOCUS_RING}`}
-                style={{ height: CONTROL.md, borderRadius: RADIUS.sm, paddingHorizontal: SPACE[8], justifyContent: "center" }}
+                style={{
+                  minHeight: 88,
+                  borderRadius: RADIUS.sm,
+                  paddingHorizontal: SPACE[8],
+                  paddingVertical: SPACE[6],
+                }}
               >
                 <Input
                   testID="info-custom-detail-input"
+                  multiline
                   value={detailVal()}
                   placeholder={t("info.nav.modal.detailPlaceholder")}
+                  onContentSizeChange={(e) => {
+                    const next = Math.max(76, Math.min(180, Math.ceil(e.size.height) + 8));
+                    if (next !== detailHeight()) detailHeight.set(next);
+                  }}
                   onChange={(e) => detailVal.set(e.value)}
-                  onSubmit={submit}
                   class="bg-transparent text-foreground placeholder:text-muted-foreground"
-                  style={{ height: CONTROL.sm, fontSize: FONT_SIZE.body }}
+                  style={{
+                    height: detailHeight(),
+                    fontSize: FONT_SIZE.body,
+                    lineHeight: LINE_HEIGHT.body,
+                  }}
                 />
               </View>
             </View>
