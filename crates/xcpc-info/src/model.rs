@@ -7,6 +7,8 @@ use crate::error::{InfoError, Result};
 
 pub const DEFAULT_TTL_SECONDS: i64 = 1800;
 pub const DEFAULT_RETENTION_LIMIT: usize = 200;
+pub const MAX_NAV_COPY_VALUE_CHARS: usize = 256;
+pub const MAX_NAV_DETAIL_CHARS: usize = 4096;
 
 /// Kind of information source stored in `info_sources`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -127,6 +129,18 @@ impl LocalizedText {
         }
     }
 
+    /// Maximum character count across all localized variants.
+    pub fn max_char_len(&self) -> usize {
+        match self {
+            Self::Plain(s) => s.trim().chars().count(),
+            Self::Map { zh, en } => {
+                let z = zh.as_deref().map(|s| s.trim().chars().count()).unwrap_or(0);
+                let e = en.as_deref().map(|s| s.trim().chars().count()).unwrap_or(0);
+                z.max(e)
+            }
+        }
+    }
+
     /// Encode into a SQLite TEXT column: plain strings stay plain, bilingual maps serialize as JSON.
     pub fn to_storage_string(&self) -> String {
         match self {
@@ -239,6 +253,63 @@ pub struct FeedQuery {
     pub offset: Option<usize>,
 }
 
+/// Display layout mode for a navigation/directory category.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NavLayout {
+    #[default]
+    Grid,
+    Table,
+}
+
+impl NavLayout {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Grid => "grid",
+            Self::Table => "table",
+        }
+    }
+}
+
+impl fmt::Display for NavLayout {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for NavLayout {
+    type Err = InfoError;
+
+    fn from_str(s: &str) -> Result<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "" | "grid" => Ok(Self::Grid),
+            "table" => Ok(Self::Table),
+            other => Err(InfoError::Validation(format!(
+                "invalid nav layout '{other}': expected 'grid' or 'table'"
+            ))),
+        }
+    }
+}
+
+/// Optional localized column headers for `NavLayout::Table` categories.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NavColumnLabels {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy: Option<LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<LocalizedText>,
+}
+
+impl NavColumnLabels {
+    pub fn is_empty(&self) -> bool {
+        self.copy.as_ref().is_none_or(LocalizedText::is_empty)
+            && self.meta.as_ref().is_none_or(LocalizedText::is_empty)
+            && self.note.as_ref().is_none_or(LocalizedText::is_empty)
+    }
+}
+
 /// Aggregated navigation entry (from remote manifest, plugin nav, or custom nav).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NavEntry {
@@ -248,25 +319,86 @@ pub struct NavEntry {
     pub category: String,
     pub category_label: LocalizedText,
     pub title: String,
-    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
     pub description: LocalizedText,
     pub tags: Vec<String>,
     pub sort_order: i64,
     pub is_pinned: bool,
     pub is_custom: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_label: Option<LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<LocalizedText>,
 }
 
-/// User-created custom navigation link.
+/// User-created custom navigation link or directory item.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CustomNavEntry {
     pub id: String,
     pub category: String,
     pub title: String,
-    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
     pub description: String,
     pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+/// Input payload for creating a custom navigation entry.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomNavInput {
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// Patch payload for updating an existing custom navigation entry.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomNavPatch {
+    pub title: Option<String>,
+    pub url: Option<Option<String>>,
+    pub category: Option<String>,
+    pub description: Option<String>,
+    pub tags: Option<Vec<String>>,
+    pub copy_value: Option<Option<String>>,
+    pub copy_label: Option<Option<String>>,
+    pub meta: Option<Option<String>>,
+    pub note: Option<Option<String>>,
+    pub detail: Option<Option<String>>,
 }
 
 /// Query parameters for listing navigation entries.
@@ -283,6 +415,10 @@ pub struct NavCategoryGroup {
     pub id: String,
     pub label: LocalizedText,
     pub order: i64,
+    #[serde(default)]
+    pub layout: NavLayout,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column_labels: Option<NavColumnLabels>,
     pub entries: Vec<NavEntry>,
 }
 
@@ -338,6 +474,10 @@ pub struct NavCategoryInput {
     pub name: LocalizedText,
     #[serde(default)]
     pub order: i64,
+    #[serde(default)]
+    pub layout: NavLayout,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column_labels: Option<NavColumnLabels>,
 }
 
 /// Input entry for plugin navigation ingestion.
@@ -346,13 +486,24 @@ pub struct NavEntryInput {
     pub id: String,
     pub category: String,
     pub title: String,
-    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
     #[serde(default)]
     pub description: LocalizedText,
     #[serde(default)]
     pub tags: Vec<String>,
     #[serde(default)]
     pub sort_order: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_label: Option<LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<LocalizedText>,
 }
 
 /// Input payload for plugin navigation ingestion.

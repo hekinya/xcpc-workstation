@@ -8,14 +8,16 @@ use url::Url;
 use crate::date::now_unix_secs;
 use crate::error::{InfoError, Result};
 use crate::model::{
-    CustomNavEntry, FeedItemInput, FeedQuery, InfoItem, InfoItemSummary, InfoSource, LocalizedText,
-    NavCategoryGroup, NavEntry, NavListResult, NavPayloadInput, NavQuery, SourceKind,
+    CustomNavEntry, CustomNavInput, CustomNavPatch, FeedItemInput, FeedQuery, InfoItem,
+    InfoItemSummary, InfoSource, LocalizedText, MAX_NAV_COPY_VALUE_CHARS, MAX_NAV_DETAIL_CHARS,
+    NavCategoryGroup, NavColumnLabels, NavEntry, NavLayout, NavListResult, NavPayloadInput,
+    NavQuery, SourceKind,
 };
 use crate::sanitize::{build_summary, sanitize_content};
 use crate::security::{compute_stable_item_key, short_hash, validate_external_url};
 
 pub const DB_FILENAME: &str = "info.db";
-pub const SCHEMA_VERSION: i32 = 1;
+pub const SCHEMA_VERSION: i32 = 2;
 
 const MIGRATION_V1_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS info_sources (
@@ -108,6 +110,62 @@ CREATE TABLE IF NOT EXISTS info_custom_nav (
 );
 "#;
 
+const MIGRATION_V2_SQL: &str = r#"
+CREATE TABLE info_nav_entries_v2 (
+    id                           TEXT PRIMARY KEY,
+    source_id                    TEXT NOT NULL REFERENCES info_sources(id) ON DELETE CASCADE,
+    category                     TEXT NOT NULL,
+    category_label               TEXT NOT NULL,
+    category_layout              TEXT NOT NULL DEFAULT 'grid',
+    category_column_labels_json  TEXT,
+    title                        TEXT NOT NULL,
+    url                          TEXT,
+    description                  TEXT NOT NULL DEFAULT '',
+    tags_json                    TEXT NOT NULL DEFAULT '[]',
+    sort_order                   INTEGER NOT NULL DEFAULT 0,
+    copy_value                   TEXT,
+    copy_label                   TEXT,
+    meta                         TEXT,
+    note                         TEXT,
+    detail                       TEXT
+);
+
+INSERT INTO info_nav_entries_v2 (
+    id, source_id, category, category_label, title, url, description, tags_json, sort_order
+)
+SELECT id, source_id, category, category_label, title, url, description, tags_json, sort_order
+FROM info_nav_entries;
+
+DROP TABLE info_nav_entries;
+ALTER TABLE info_nav_entries_v2 RENAME TO info_nav_entries;
+CREATE INDEX IF NOT EXISTS idx_info_nav_cat ON info_nav_entries(category, sort_order);
+
+CREATE TABLE info_custom_nav_v2 (
+    id              TEXT PRIMARY KEY,
+    category        TEXT NOT NULL DEFAULT 'custom',
+    title           TEXT NOT NULL,
+    url             TEXT,
+    description     TEXT NOT NULL DEFAULT '',
+    tags_json       TEXT NOT NULL DEFAULT '[]',
+    copy_value      TEXT,
+    copy_label      TEXT,
+    meta            TEXT,
+    note            TEXT,
+    detail          TEXT,
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL
+);
+
+INSERT INTO info_custom_nav_v2 (
+    id, category, title, url, description, tags_json, created_at, updated_at
+)
+SELECT id, category, title, url, description, tags_json, created_at, updated_at
+FROM info_custom_nav;
+
+DROP TABLE info_custom_nav;
+ALTER TABLE info_custom_nav_v2 RENAME TO info_custom_nav;
+"#;
+
 /// SQLite persistence layer for `<dataDir>/info.db`.
 pub struct InfoDb {
     conn: Connection,
@@ -137,14 +195,22 @@ impl InfoDb {
             "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
         )?;
 
-        let version: i32 = self
+        let mut version: i32 = self
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))?;
 
-        if version < SCHEMA_VERSION {
+        if version < 1 {
             let tx = self.conn.transaction()?;
             tx.execute_batch(MIGRATION_V1_SQL)?;
-            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            tx.pragma_update(None, "user_version", 1)?;
+            tx.commit()?;
+            version = 1;
+        }
+
+        if version < 2 {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(MIGRATION_V2_SQL)?;
+            tx.pragma_update(None, "user_version", 2)?;
             tx.commit()?;
         }
 
@@ -606,15 +672,10 @@ impl InfoDb {
         source_id: &str,
         payload: &NavPayloadInput,
     ) -> Result<usize> {
-        let cat_labels: HashMap<&str, &LocalizedText> = payload
+        let cat_map: HashMap<&str, &crate::model::NavCategoryInput> = payload
             .categories
             .iter()
-            .map(|c| (c.id.as_str(), &c.name))
-            .collect();
-        let cat_orders: HashMap<&str, i64> = payload
-            .categories
-            .iter()
-            .map(|c| (c.id.as_str(), c.order))
+            .map(|c| (c.id.as_str(), c))
             .collect();
 
         let tx = self.conn.transaction()?;
@@ -628,42 +689,103 @@ impl InfoDb {
             let mut stmt = tx.prepare(
                 r#"
                 INSERT INTO info_nav_entries (
-                    id, source_id, category, category_label, title, url,
-                    description, tags_json, sort_order
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                    id, source_id, category, category_label, category_layout,
+                    category_column_labels_json, title, url, description, tags_json,
+                    sort_order, copy_value, copy_label, meta, note, detail
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
                 "#,
             )?;
 
             for (idx, entry) in payload.entries.iter().enumerate() {
-                let valid_url = match validate_external_url(&entry.url) {
-                    Ok(u) => u,
-                    Err(_) => continue,
+                let valid_url = match entry
+                    .url
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    Some(u) => match validate_external_url(u) {
+                        Ok(parsed) => Some(parsed.to_string()),
+                        Err(_) => continue,
+                    },
+                    None => None,
                 };
+
+                let copy_value = entry
+                    .copy_value
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned);
+
+                if valid_url.is_none() && copy_value.is_none() {
+                    continue;
+                }
+                if let Some(ref cv) = copy_value
+                    && cv.chars().count() > MAX_NAV_COPY_VALUE_CHARS
+                {
+                    continue;
+                }
+                if let Some(ref detail) = entry.detail
+                    && detail.max_char_len() > MAX_NAV_DETAIL_CHARS
+                {
+                    continue;
+                }
+
                 let id = format!("{source_id}::{}", entry.id.trim());
-                let cat_label = cat_labels
-                    .get(entry.category.as_str())
-                    .map(|l| l.to_storage_string())
+                let cat = cat_map.get(entry.category.as_str()).copied();
+                let cat_label = cat
+                    .map(|c| c.name.to_storage_string())
                     .unwrap_or_else(|| entry.category.clone());
+                let cat_layout = cat.map(|c| c.layout).unwrap_or_default().as_str();
+                let cat_col_labels_json = cat
+                    .and_then(|c| c.column_labels.as_ref())
+                    .filter(|cl| !cl.is_empty())
+                    .map(serde_json::to_string)
+                    .transpose()?;
                 let sort_order = entry.sort_order.unwrap_or_else(|| {
-                    let base = cat_orders
-                        .get(entry.category.as_str())
-                        .copied()
-                        .unwrap_or(0);
+                    let base = cat.map(|c| c.order).unwrap_or(0);
                     base * 1000 + idx as i64
                 });
                 let desc = entry.description.to_storage_string();
                 let tags_json = serde_json::to_string(&entry.tags)?;
+                let copy_label = entry
+                    .copy_label
+                    .as_ref()
+                    .filter(|v| !v.is_empty())
+                    .map(LocalizedText::to_storage_string);
+                let meta = entry
+                    .meta
+                    .as_ref()
+                    .filter(|v| !v.is_empty())
+                    .map(LocalizedText::to_storage_string);
+                let note = entry
+                    .note
+                    .as_ref()
+                    .filter(|v| !v.is_empty())
+                    .map(LocalizedText::to_storage_string);
+                let detail = entry
+                    .detail
+                    .as_ref()
+                    .filter(|v| !v.is_empty())
+                    .map(LocalizedText::to_storage_string);
 
                 stmt.execute(params![
                     id,
                     source_id,
                     entry.category.trim(),
                     cat_label,
+                    cat_layout,
+                    cat_col_labels_json,
                     entry.title.trim(),
-                    valid_url.as_str(),
+                    valid_url,
                     desc,
                     tags_json,
                     sort_order,
+                    copy_value,
+                    copy_label,
+                    meta,
+                    note,
+                    detail,
                 ])?;
                 inserted += 1;
             }
@@ -692,14 +814,16 @@ impl InfoDb {
             }
         }
 
-        let mut all_entries: Vec<NavEntry> = Vec::new();
+        let mut all_entries: Vec<(NavEntry, NavLayout, Option<NavColumnLabels>)> = Vec::new();
 
         // 1. Entries from enabled nav sources
         {
             let mut stmt = self.conn.prepare(
                 r#"
                 SELECT e.id, e.source_id, s.name, e.category, e.category_label,
-                       e.title, e.url, e.description, e.tags_json, e.sort_order
+                       e.category_layout, e.category_column_labels_json,
+                       e.title, e.url, e.description, e.tags_json, e.sort_order,
+                       e.copy_value, e.copy_label, e.meta, e.note, e.detail
                 FROM info_nav_entries e
                 INNER JOIN info_sources s ON s.id = e.source_id
                 WHERE s.enabled = 1
@@ -708,24 +832,56 @@ impl InfoDb {
             )?;
             let rows = stmt.query_map([], |row| {
                 let id: String = row.get(0)?;
-                let tags_raw: String = row.get(8)?;
-                let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
                 let cat_label_raw: String = row.get(4)?;
-                let desc_raw: String = row.get(7)?;
-                Ok(NavEntry {
+                let cat_layout_raw: String = row.get(5)?;
+                let cat_col_raw: Option<String> = row.get(6)?;
+                let url_raw: Option<String> = row.get(8)?;
+                let desc_raw: String = row.get(9)?;
+                let tags_raw: String = row.get(10)?;
+                let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
+                let copy_value: Option<String> = row.get(12)?;
+                let copy_label_raw: Option<String> = row.get(13)?;
+                let meta_raw: Option<String> = row.get(14)?;
+                let note_raw: Option<String> = row.get(15)?;
+                let detail_raw: Option<String> = row.get(16)?;
+
+                let layout = NavLayout::from_str(&cat_layout_raw).unwrap_or_default();
+                let col_labels: Option<NavColumnLabels> = cat_col_raw
+                    .as_deref()
+                    .and_then(|s| serde_json::from_str(s).ok());
+
+                let entry = NavEntry {
                     is_pinned: pin_order.contains_key(&id),
                     id,
                     source_id: Some(row.get(1)?),
                     source_name: Some(row.get(2)?),
                     category: row.get(3)?,
                     category_label: LocalizedText::from_storage_string(&cat_label_raw),
-                    title: row.get(5)?,
-                    url: row.get(6)?,
+                    title: row.get(7)?,
+                    url: normalize_opt_str(url_raw),
                     description: LocalizedText::from_storage_string(&desc_raw),
                     tags,
-                    sort_order: row.get(9)?,
+                    sort_order: row.get(11)?,
                     is_custom: false,
-                })
+                    copy_value: normalize_opt_str(copy_value),
+                    copy_label: copy_label_raw
+                        .as_deref()
+                        .filter(|s| !s.trim().is_empty())
+                        .map(LocalizedText::from_storage_string),
+                    meta: meta_raw
+                        .as_deref()
+                        .filter(|s| !s.trim().is_empty())
+                        .map(LocalizedText::from_storage_string),
+                    note: note_raw
+                        .as_deref()
+                        .filter(|s| !s.trim().is_empty())
+                        .map(LocalizedText::from_storage_string),
+                    detail: detail_raw
+                        .as_deref()
+                        .filter(|s| !s.trim().is_empty())
+                        .map(LocalizedText::from_storage_string),
+                };
+                Ok((entry, layout, col_labels))
             })?;
             for r in rows {
                 all_entries.push(r?);
@@ -736,7 +892,8 @@ impl InfoDb {
         {
             let mut stmt = self.conn.prepare(
                 r#"
-                SELECT id, category, title, url, description, tags_json, created_at
+                SELECT id, category, title, url, description, tags_json,
+                       copy_value, copy_label, meta, note, detail, created_at
                 FROM info_custom_nav
                 ORDER BY created_at ASC
                 "#,
@@ -744,11 +901,18 @@ impl InfoDb {
             let rows = stmt.query_map([], |row| {
                 let id: String = row.get(0)?;
                 let category: String = row.get(1)?;
+                let url_raw: Option<String> = row.get(3)?;
+                let desc_raw: String = row.get(4)?;
                 let tags_raw: String = row.get(5)?;
                 let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
-                let desc_raw: String = row.get(4)?;
-                let created_at: i64 = row.get(6)?;
-                Ok(NavEntry {
+                let copy_value: Option<String> = row.get(6)?;
+                let copy_label: Option<String> = row.get(7)?;
+                let meta: Option<String> = row.get(8)?;
+                let note: Option<String> = row.get(9)?;
+                let detail: Option<String> = row.get(10)?;
+                let created_at: i64 = row.get(11)?;
+
+                let entry = NavEntry {
                     is_pinned: pin_order.contains_key(&id),
                     id,
                     source_id: None,
@@ -763,12 +927,18 @@ impl InfoDb {
                     },
                     category,
                     title: row.get(2)?,
-                    url: row.get(3)?,
+                    url: normalize_opt_str(url_raw),
                     description: LocalizedText::Plain(desc_raw),
                     tags,
                     sort_order: created_at,
                     is_custom: true,
-                })
+                    copy_value: normalize_opt_str(copy_value),
+                    copy_label: normalize_opt_str(copy_label).map(LocalizedText::Plain),
+                    meta: normalize_opt_str(meta).map(LocalizedText::Plain),
+                    note: normalize_opt_str(note).map(LocalizedText::Plain),
+                    detail: normalize_opt_str(detail).map(LocalizedText::Plain),
+                };
+                Ok((entry, NavLayout::Grid, None))
             })?;
             for r in rows {
                 all_entries.push(r?);
@@ -782,36 +952,65 @@ impl InfoDb {
             .map(|q| q.trim().to_ascii_lowercase())
             .filter(|q| !q.is_empty());
 
-        let filtered: Vec<NavEntry> = all_entries
-            .into_iter()
-            .filter(|e| {
-                if query.pinned_only && !e.is_pinned {
-                    return false;
-                }
-                if let Some(ref cat) = query.category
-                    && !e.category.eq_ignore_ascii_case(cat)
-                {
-                    return false;
-                }
-                if let Some(ref q) = needle {
-                    let in_title = e.title.to_ascii_lowercase().contains(q);
-                    let in_url = e.url.to_ascii_lowercase().contains(q);
-                    let in_desc = e
-                        .description
-                        .to_storage_string()
-                        .to_ascii_lowercase()
-                        .contains(q);
-                    let in_tags = e.tags.iter().any(|t| t.to_ascii_lowercase().contains(q));
-                    if !(in_title || in_url || in_desc || in_tags) {
+        let filtered: Vec<(NavEntry, NavLayout, Option<NavColumnLabels>)> =
+            all_entries
+                .into_iter()
+                .filter(|(e, _, _)| {
+                    if query.pinned_only && !e.is_pinned {
                         return false;
                     }
-                }
-                true
-            })
-            .collect();
+                    if let Some(ref cat) = query.category
+                        && !e.category.eq_ignore_ascii_case(cat)
+                    {
+                        return false;
+                    }
+                    if let Some(ref q) = needle {
+                        let in_title = e.title.to_ascii_lowercase().contains(q);
+                        let in_url = e
+                            .url
+                            .as_deref()
+                            .is_some_and(|u| u.to_ascii_lowercase().contains(q));
+                        let in_desc = e
+                            .description
+                            .to_storage_string()
+                            .to_ascii_lowercase()
+                            .contains(q);
+                        let in_tags = e.tags.iter().any(|t| t.to_ascii_lowercase().contains(q));
+                        let in_copy = e
+                            .copy_value
+                            .as_deref()
+                            .is_some_and(|v| v.to_ascii_lowercase().contains(q));
+                        let in_meta = e.meta.as_ref().is_some_and(|v| {
+                            v.to_storage_string().to_ascii_lowercase().contains(q)
+                        });
+                        let in_note = e.note.as_ref().is_some_and(|v| {
+                            v.to_storage_string().to_ascii_lowercase().contains(q)
+                        });
+                        let in_detail = e.detail.as_ref().is_some_and(|v| {
+                            v.to_storage_string().to_ascii_lowercase().contains(q)
+                        });
+                        if !(in_title
+                            || in_url
+                            || in_desc
+                            || in_tags
+                            || in_copy
+                            || in_meta
+                            || in_note
+                            || in_detail)
+                        {
+                            return false;
+                        }
+                    }
+                    true
+                })
+                .collect();
 
         // Pinned section
-        let mut pinned: Vec<NavEntry> = filtered.iter().filter(|e| e.is_pinned).cloned().collect();
+        let mut pinned: Vec<NavEntry> = filtered
+            .iter()
+            .filter(|(e, _, _)| e.is_pinned)
+            .map(|(e, _, _)| e.clone())
+            .collect();
         pinned.sort_by_key(|e| {
             pin_order
                 .get(&e.id)
@@ -821,7 +1020,7 @@ impl InfoDb {
 
         // Category grouping
         let mut grouped: BTreeMap<String, NavCategoryGroup> = BTreeMap::new();
-        for entry in filtered {
+        for (entry, layout, col_labels) in filtered {
             let group = grouped
                 .entry(entry.category.clone())
                 .or_insert_with(|| NavCategoryGroup {
@@ -832,8 +1031,16 @@ impl InfoDb {
                     } else {
                         entry.sort_order / 1000
                     },
+                    layout,
+                    column_labels: col_labels.clone(),
                     entries: Vec::new(),
                 });
+            if group.layout == NavLayout::Grid && layout == NavLayout::Table {
+                group.layout = NavLayout::Table;
+            }
+            if group.column_labels.is_none() && col_labels.is_some() {
+                group.column_labels = col_labels;
+            }
             group.entries.push(entry);
         }
 
@@ -843,33 +1050,72 @@ impl InfoDb {
         Ok(NavListResult { pinned, categories })
     }
 
-    pub fn add_custom_nav(
-        &self,
-        title: &str,
-        url: &str,
-        category: Option<&str>,
-        description: Option<&str>,
-        tags: &[String],
-    ) -> Result<CustomNavEntry> {
-        let title = title.trim();
+    pub fn add_custom_nav(&self, input: &CustomNavInput) -> Result<CustomNavEntry> {
+        let title = input.title.trim();
         if title.is_empty() {
             return Err(InfoError::Validation(
                 "custom nav title must not be empty".to_string(),
             ));
         }
-        let valid_url = validate_external_url(url)?.to_string();
-        let category = category
+        let valid_url = match input
+            .url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(u) => Some(validate_external_url(u)?.to_string()),
+            None => None,
+        };
+        let copy_value = normalize_opt_str(input.copy_value.clone());
+        if let Some(ref cv) = copy_value
+            && cv.chars().count() > MAX_NAV_COPY_VALUE_CHARS
+        {
+            return Err(InfoError::Validation(format!(
+                "custom nav copy_value exceeds {MAX_NAV_COPY_VALUE_CHARS} chars"
+            )));
+        }
+        if valid_url.is_none() && copy_value.is_none() {
+            return Err(InfoError::Validation(
+                "custom nav entry must specify at least one of 'url' or 'copy_value'".to_string(),
+            ));
+        }
+
+        let copy_label = normalize_opt_str(input.copy_label.clone());
+        let meta = normalize_opt_str(input.meta.clone());
+        let note = normalize_opt_str(input.note.clone());
+        let detail = normalize_opt_str(input.detail.clone());
+        if let Some(ref d) = detail
+            && d.chars().count() > MAX_NAV_DETAIL_CHARS
+        {
+            return Err(InfoError::Validation(format!(
+                "custom nav detail exceeds {MAX_NAV_DETAIL_CHARS} chars"
+            )));
+        }
+
+        let category = input
+            .category
+            .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .unwrap_or("custom")
             .to_string();
-        let description = description.unwrap_or("").trim().to_string();
+        let description = input
+            .description
+            .as_deref()
+            .unwrap_or("")
+            .trim()
+            .to_string();
         let now = now_unix_secs();
+        let seed_key = valid_url
+            .as_deref()
+            .or(copy_value.as_deref())
+            .unwrap_or(title);
         let id = format!(
             "custom::{}",
-            short_hash(&format!("{valid_url}:{title}:{now}"))
+            short_hash(&format!("{seed_key}:{title}:{now}"))
         );
-        let tags_vec: Vec<String> = tags
+        let tags_vec: Vec<String> = input
+            .tags
             .iter()
             .map(|t| t.trim().to_string())
             .filter(|t| !t.is_empty())
@@ -878,10 +1124,26 @@ impl InfoDb {
 
         self.conn.execute(
             r#"
-            INSERT INTO info_custom_nav (id, category, title, url, description, tags_json, created_at, updated_at)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            INSERT INTO info_custom_nav (
+                id, category, title, url, description, tags_json,
+                copy_value, copy_label, meta, note, detail, created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
             "#,
-            params![id, category, title, valid_url, description, tags_json, now, now],
+            params![
+                id,
+                category,
+                title,
+                valid_url,
+                description,
+                tags_json,
+                copy_value,
+                copy_label,
+                meta,
+                note,
+                detail,
+                now,
+                now
+            ],
         )?;
 
         Ok(CustomNavEntry {
@@ -891,24 +1153,25 @@ impl InfoDb {
             url: valid_url,
             description,
             tags: tags_vec,
+            copy_value,
+            copy_label,
+            meta,
+            note,
+            detail,
             created_at: now,
             updated_at: now,
         })
     }
 
-    pub fn update_custom_nav(
-        &self,
-        id: &str,
-        title: Option<&str>,
-        url: Option<&str>,
-        category: Option<&str>,
-        description: Option<&str>,
-        tags: Option<&[String]>,
-    ) -> Result<CustomNavEntry> {
+    pub fn update_custom_nav(&self, id: &str, patch: &CustomNavPatch) -> Result<CustomNavEntry> {
         let existing: Option<CustomNavEntry> = self
             .conn
             .query_row(
-                "SELECT id, category, title, url, description, tags_json, created_at, updated_at FROM info_custom_nav WHERE id = ?1",
+                r#"
+                SELECT id, category, title, url, description, tags_json,
+                       copy_value, copy_label, meta, note, detail, created_at, updated_at
+                FROM info_custom_nav WHERE id = ?1
+                "#,
                 params![id],
                 |r| {
                     let tags_raw: String = r.get(5)?;
@@ -916,11 +1179,16 @@ impl InfoDb {
                         id: r.get(0)?,
                         category: r.get(1)?,
                         title: r.get(2)?,
-                        url: r.get(3)?,
+                        url: normalize_opt_str(r.get(3)?),
                         description: r.get(4)?,
                         tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
-                        created_at: r.get(6)?,
-                        updated_at: r.get(7)?,
+                        copy_value: normalize_opt_str(r.get(6)?),
+                        copy_label: normalize_opt_str(r.get(7)?),
+                        meta: normalize_opt_str(r.get(8)?),
+                        note: normalize_opt_str(r.get(9)?),
+                        detail: normalize_opt_str(r.get(10)?),
+                        created_at: r.get(11)?,
+                        updated_at: r.get(12)?,
                     })
                 },
             )
@@ -929,7 +1197,7 @@ impl InfoDb {
         let mut entry =
             existing.ok_or_else(|| InfoError::NotFound(format!("custom nav not found: {id}")))?;
 
-        if let Some(t) = title {
+        if let Some(ref t) = patch.title {
             let trimmed = t.trim();
             if trimmed.is_empty() {
                 return Err(InfoError::Validation(
@@ -938,33 +1206,74 @@ impl InfoDb {
             }
             entry.title = trimmed.to_string();
         }
-        if let Some(u) = url {
-            entry.url = validate_external_url(u)?.to_string();
+        if let Some(ref u_opt) = patch.url {
+            entry.url = match u_opt.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(u) => Some(validate_external_url(u)?.to_string()),
+                None => None,
+            };
         }
-        if let Some(c) = category {
+        if let Some(ref c) = patch.category {
             let trimmed = c.trim();
             if !trimmed.is_empty() {
                 entry.category = trimmed.to_string();
             }
         }
-        if let Some(d) = description {
+        if let Some(ref d) = patch.description {
             entry.description = d.trim().to_string();
         }
-        if let Some(ts) = tags {
+        if let Some(ref ts) = patch.tags {
             entry.tags = ts
                 .iter()
                 .map(|t| t.trim().to_string())
                 .filter(|t| !t.is_empty())
                 .collect();
         }
+        if let Some(ref cv) = patch.copy_value {
+            entry.copy_value = normalize_opt_str(cv.clone());
+        }
+        if let Some(ref cl) = patch.copy_label {
+            entry.copy_label = normalize_opt_str(cl.clone());
+        }
+        if let Some(ref m) = patch.meta {
+            entry.meta = normalize_opt_str(m.clone());
+        }
+        if let Some(ref n) = patch.note {
+            entry.note = normalize_opt_str(n.clone());
+        }
+        if let Some(ref d) = patch.detail {
+            entry.detail = normalize_opt_str(d.clone());
+        }
+
+        if let Some(ref cv) = entry.copy_value
+            && cv.chars().count() > MAX_NAV_COPY_VALUE_CHARS
+        {
+            return Err(InfoError::Validation(format!(
+                "custom nav copy_value exceeds {MAX_NAV_COPY_VALUE_CHARS} chars"
+            )));
+        }
+        if let Some(ref d) = entry.detail
+            && d.chars().count() > MAX_NAV_DETAIL_CHARS
+        {
+            return Err(InfoError::Validation(format!(
+                "custom nav detail exceeds {MAX_NAV_DETAIL_CHARS} chars"
+            )));
+        }
+        if entry.url.is_none() && entry.copy_value.is_none() {
+            return Err(InfoError::Validation(
+                "custom nav entry must specify at least one of 'url' or 'copy_value'".to_string(),
+            ));
+        }
+
         entry.updated_at = now_unix_secs();
         let tags_json = serde_json::to_string(&entry.tags)?;
 
         self.conn.execute(
             r#"
             UPDATE info_custom_nav
-            SET category = ?1, title = ?2, url = ?3, description = ?4, tags_json = ?5, updated_at = ?6
-            WHERE id = ?7
+            SET category = ?1, title = ?2, url = ?3, description = ?4, tags_json = ?5,
+                copy_value = ?6, copy_label = ?7, meta = ?8, note = ?9, detail = ?10,
+                updated_at = ?11
+            WHERE id = ?12
             "#,
             params![
                 entry.category,
@@ -972,6 +1281,11 @@ impl InfoDb {
                 entry.url,
                 entry.description,
                 tags_json,
+                entry.copy_value,
+                entry.copy_label,
+                entry.meta,
+                entry.note,
+                entry.detail,
                 entry.updated_at,
                 id
             ],
@@ -1087,6 +1401,17 @@ impl InfoDb {
         tx.commit()?;
         Ok(affected)
     }
+}
+
+fn normalize_opt_str(v: Option<String>) -> Option<String> {
+    v.and_then(|s| {
+        let t = s.trim();
+        if t.is_empty() {
+            None
+        } else {
+            Some(t.to_string())
+        }
+    })
 }
 
 fn row_to_source(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<InfoSource>> {

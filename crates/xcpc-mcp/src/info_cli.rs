@@ -10,15 +10,17 @@ use std::sync::Arc;
 use clap::Subcommand;
 use serde_json::json;
 use xcpc_info::{
-    ContentFormat, DB_FILENAME, DEFAULT_TTL_SECONDS, DeclarativeExtractSpec, DeclarativeFeedSpec,
-    DeclarativeMode, FeedItemInput, FeedQuery, InfoError, InfoService, InfoSource,
-    LocalizedText as InfoLocalizedText, MAX_SYNC_CONCURRENCY, NavCategoryInput, NavEntryInput,
-    NavPayloadInput, NavQuery, SourceKind, SyncResult, SyncStatus,
+    ContentFormat, CustomNavInput, DB_FILENAME, DEFAULT_TTL_SECONDS, DeclarativeExtractSpec,
+    DeclarativeFeedSpec, DeclarativeMode, FeedItemInput, FeedQuery, InfoError, InfoService,
+    InfoSource, LocalizedText as InfoLocalizedText, MAX_SYNC_CONCURRENCY, NavCategoryInput,
+    NavColumnLabels as InfoNavColumnLabels, NavEntry, NavEntryInput, NavLayout, NavPayloadInput,
+    NavQuery, SourceKind, SyncResult, SyncStatus,
 };
 use xcpc_plugin::{
     CredentialStore, DeclarativeFeedMode as PluginDeclarativeMode, HttpClient,
-    InfoFeedFetchContext, InfoFeedItemInput, InfoNavFetchResult, InstalledPlugin, NavPackDocument,
-    PluginCapability, PluginManager, SystemKeyringStore, UreqHttpClient, load_info_pack_from_dir,
+    InfoFeedFetchContext, InfoFeedItemInput, InfoNavFetchResult, InstalledPlugin,
+    NavColumnLabels as PluginNavColumnLabels, NavPackDocument, PluginCapability, PluginManager,
+    SystemKeyringStore, UreqHttpClient, load_info_pack_from_dir,
 };
 
 use crate::{Cli, Fatal, resolve_data_dir};
@@ -169,14 +171,29 @@ pub(crate) enum InfoNavCommand {
         #[arg(long)]
         pinned: bool,
     },
-    /// Add a personal custom navigation link.
+    /// Add a personal custom navigation link or copyable directory entry.
     Add {
         /// Display title.
         #[arg(long)]
         title: String,
-        /// Target URL (`http://` or `https://`).
+        /// Target URL (`http://` or `https://`). At least one of `--url` or `--copy` is required.
         #[arg(long)]
-        url: String,
+        url: Option<String>,
+        /// Copyable text value (e.g., QQ group number, invite code, command).
+        #[arg(long = "copy")]
+        copy_value: Option<String>,
+        /// Optional label for the copyable value (e.g., `QQ 群`).
+        #[arg(long = "copy-label")]
+        copy_label: Option<String>,
+        /// Optional metadata column text (e.g., season / organizer).
+        #[arg(long)]
+        meta: Option<String>,
+        /// Optional short note column text (e.g., verification prompt).
+        #[arg(long)]
+        note: Option<String>,
+        /// Optional expanded detail text.
+        #[arg(long)]
+        detail: Option<String>,
         /// Category ID (defaults to `custom`).
         #[arg(long)]
         category: Option<String>,
@@ -267,6 +284,21 @@ fn default_localized_name(lt: &xcpc_domain::LocalizedText, fallback: &str) -> St
     }
 }
 
+fn convert_column_labels(labels: Option<&PluginNavColumnLabels>) -> Option<InfoNavColumnLabels> {
+    let l = labels?;
+    let converted = InfoNavColumnLabels {
+        copy: l.copy.as_ref().map(convert_localized),
+        meta: l.meta.as_ref().map(convert_localized),
+        note: l.note.as_ref().map(convert_localized),
+    };
+    (!converted.is_empty()).then_some(converted)
+}
+
+fn parse_nav_layout(raw: Option<&str>) -> NavLayout {
+    raw.and_then(|s| NavLayout::from_str(s).ok())
+        .unwrap_or_default()
+}
+
 fn nav_pack_to_payload(doc: &NavPackDocument) -> NavPayloadInput {
     let categories = doc
         .categories
@@ -275,6 +307,8 @@ fn nav_pack_to_payload(doc: &NavPackDocument) -> NavPayloadInput {
             id: c.id.clone(),
             name: convert_localized(&c.name),
             order: c.order,
+            layout: parse_nav_layout(c.layout.as_deref()),
+            column_labels: convert_column_labels(c.column_labels.as_ref()),
         })
         .collect();
     let entries = doc
@@ -289,6 +323,11 @@ fn nav_pack_to_payload(doc: &NavPackDocument) -> NavPayloadInput {
             description: convert_localized(&e.description),
             tags: e.tags.clone(),
             sort_order: Some(idx as i64),
+            copy_value: e.copy_value.clone(),
+            copy_label: e.copy_label.as_ref().map(convert_localized),
+            meta: e.meta.as_ref().map(convert_localized),
+            note: e.note.as_ref().map(convert_localized),
+            detail: e.detail.as_ref().map(convert_localized),
         })
         .collect();
     NavPayloadInput {
@@ -305,6 +344,8 @@ fn dynamic_nav_to_payload(res: &InfoNavFetchResult) -> NavPayloadInput {
             id: c.id.clone(),
             name: convert_localized(&c.name),
             order: c.order,
+            layout: parse_nav_layout(c.layout.as_deref()),
+            column_labels: convert_column_labels(c.column_labels.as_ref()),
         })
         .collect();
     let entries = res
@@ -319,12 +360,48 @@ fn dynamic_nav_to_payload(res: &InfoNavFetchResult) -> NavPayloadInput {
             description: convert_localized(&e.description),
             tags: e.tags.clone(),
             sort_order: Some(idx as i64),
+            copy_value: e.copy_value.clone(),
+            copy_label: e.copy_label.as_ref().map(convert_localized),
+            meta: e.meta.as_ref().map(convert_localized),
+            note: e.note.as_ref().map(convert_localized),
+            detail: e.detail.as_ref().map(convert_localized),
         })
         .collect();
     NavPayloadInput {
         categories,
         entries,
     }
+}
+
+fn format_nav_entry_line(e: &NavEntry) -> String {
+    let mut parts = vec![e.id.clone(), e.title.clone()];
+    if let Some(ref url) = e.url {
+        parts.push(url.clone());
+    }
+    if let Some(ref copy) = e.copy_value {
+        let label = e
+            .copy_label
+            .as_ref()
+            .map(InfoLocalizedText::default_text)
+            .filter(|s| !s.trim().is_empty());
+        match label {
+            Some(l) => parts.push(format!("{l}: {copy}")),
+            None => parts.push(format!("copy={copy}")),
+        }
+    }
+    if let Some(ref meta) = e.meta {
+        let text = meta.default_text();
+        if !text.trim().is_empty() {
+            parts.push(format!("[{text}]"));
+        }
+    }
+    if let Some(ref note) = e.note {
+        let text = note.default_text();
+        if !text.trim().is_empty() {
+            parts.push(text);
+        }
+    }
+    parts.join("\t")
 }
 
 fn plugin_feed_item_to_input(item: &InfoFeedItemInput) -> FeedItemInput {
@@ -1084,13 +1161,13 @@ pub(crate) fn run_info(cli: &Cli, action: &InfoCommand) -> Result<ExitCode, Fata
                     if !nav.pinned.is_empty() {
                         println!("[Pinned]");
                         for e in &nav.pinned {
-                            println!("  {}\t{}\t{}", e.id, e.title, e.url);
+                            println!("  {}", format_nav_entry_line(e));
                         }
                     }
                     for cat in &nav.categories {
                         println!("[{} ({})]", cat.label.default_text(), cat.id);
                         for e in &cat.entries {
-                            println!("  {}\t{}\t{}", e.id, e.title, e.url);
+                            println!("  {}", format_nav_entry_line(e));
                         }
                     }
                 }
@@ -1099,13 +1176,38 @@ pub(crate) fn run_info(cli: &Cli, action: &InfoCommand) -> Result<ExitCode, Fata
             InfoNavCommand::Add {
                 title,
                 url,
+                copy_value,
+                copy_label,
+                meta,
+                note,
+                detail,
                 category,
                 desc,
                 tags,
             } => {
-                let entry = svc
-                    .add_custom_nav(title, url, category.as_deref(), desc.as_deref(), tags)
-                    .map_err(info_fatal)?;
+                let has_url = url.as_deref().is_some_and(|s| !s.trim().is_empty());
+                let has_copy = copy_value.as_deref().is_some_and(|s| !s.trim().is_empty());
+                if !has_url && !has_copy {
+                    return Err(Fatal {
+                        code: "invalid_arguments",
+                        message: "at least one of --url or --copy is required".to_owned(),
+                        human: None,
+                        exit_code: 2,
+                    });
+                }
+                let input = CustomNavInput {
+                    title: title.clone(),
+                    url: url.clone(),
+                    category: category.clone(),
+                    description: desc.clone(),
+                    tags: tags.clone(),
+                    copy_value: copy_value.clone(),
+                    copy_label: copy_label.clone(),
+                    meta: meta.clone(),
+                    note: note.clone(),
+                    detail: detail.clone(),
+                };
+                let entry = svc.add_custom_nav(&input).map_err(info_fatal)?;
                 if cli.json {
                     println!(
                         "{}",

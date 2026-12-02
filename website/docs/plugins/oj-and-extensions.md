@@ -476,7 +476,8 @@ entry = "feeds/announcements.toml"
 ```
 
 - 路径安全：`entry` 仅允许插件目录内的相对 `.toml` / `.json` 路径，拒绝 `..` 路径穿越与符号链接。
-- 清单格式：导航包（`nav/*.toml`）与声明式提取描述符（`feeds/*.toml`）的字段规范与大小护栏详见[信息中心](../info/index.md)。
+- 导航包布局与字段：导航包分类支持 `layout = "grid"`（默认）与 `layout = "table"`（可配 `column_labels = { copy?, meta?, note? }`）；条目支持可选 `url` 与 `copy_value`（至少提供其一，`copy_value` 上限 256 字符），以及 `copy_label`、`meta`、`note` 与可展开的 `detail`（单语言上限 4096 字符）。官方提供的 `official-xcpc-starter-pack` 即为纯声明式资源导航包（仅含 `[[nav_packs]]`，不含动态源与脚本）。
+- 清单格式：导航包（`nav/*.toml`）与声明式提取描述符（`feeds/*.toml`）的完整示例与大小护栏详见[信息中心](../info/index.md)。
 
 ### 形态 B：QuickJS 动态信息源（`[[info_feeds]]` / `nav_dynamic`）
 

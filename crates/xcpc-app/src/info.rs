@@ -10,17 +10,19 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use xcpc_info::{
-    ContentFormat, DB_FILENAME, DEFAULT_TTL_SECONDS, DeclarativeExtractSpec, DeclarativeFeedSpec,
-    DeclarativeMode, FeedItemInput, FeedQuery, InfoError, InfoService, InfoSource,
-    LocalizedText as InfoLocalizedText, MAX_SYNC_CONCURRENCY, NavCategoryInput, NavEntryInput,
+    ContentFormat, CustomNavInput, CustomNavPatch, DB_FILENAME, DEFAULT_TTL_SECONDS,
+    DeclarativeExtractSpec, DeclarativeFeedSpec, DeclarativeMode, FeedItemInput, FeedQuery,
+    InfoError, InfoService, InfoSource, LocalizedText as InfoLocalizedText, MAX_SYNC_CONCURRENCY,
+    NavCategoryInput, NavColumnLabels as InfoNavColumnLabels, NavEntryInput, NavLayout,
     NavPayloadInput, NavQuery, SourceKind, SyncResult, SyncStatus, parse_declarative_descriptor,
 };
 use xcpc_plugin::{
     CredentialStore, DeclarativeFeedMode as PluginDeclarativeMode, HttpClient,
-    InfoFeedFetchContext, InfoFeedItemInput, InfoNavFetchResult, InstalledPlugin, NavPackDocument,
-    PluginCapability, PluginManager, SystemKeyringStore, UreqHttpClient, load_info_pack_from_dir,
+    InfoFeedFetchContext, InfoFeedItemInput, InfoNavFetchResult, InstalledPlugin,
+    NavColumnLabels as PluginNavColumnLabels, NavPackDocument, PluginCapability, PluginManager,
+    SystemKeyringStore, UreqHttpClient, load_info_pack_from_dir,
 };
 
 use crate::state::State;
@@ -92,6 +94,21 @@ fn default_localized_name(lt: &xcpc_domain::LocalizedText, fallback: &str) -> St
     }
 }
 
+fn convert_column_labels(labels: Option<&PluginNavColumnLabels>) -> Option<InfoNavColumnLabels> {
+    let l = labels?;
+    let converted = InfoNavColumnLabels {
+        copy: l.copy.as_ref().map(convert_localized),
+        meta: l.meta.as_ref().map(convert_localized),
+        note: l.note.as_ref().map(convert_localized),
+    };
+    (!converted.is_empty()).then_some(converted)
+}
+
+fn parse_nav_layout(raw: Option<&str>) -> NavLayout {
+    raw.and_then(|s| NavLayout::from_str(s).ok())
+        .unwrap_or_default()
+}
+
 fn nav_pack_to_payload(doc: &NavPackDocument) -> NavPayloadInput {
     let categories = doc
         .categories
@@ -100,6 +117,8 @@ fn nav_pack_to_payload(doc: &NavPackDocument) -> NavPayloadInput {
             id: c.id.clone(),
             name: convert_localized(&c.name),
             order: c.order,
+            layout: parse_nav_layout(c.layout.as_deref()),
+            column_labels: convert_column_labels(c.column_labels.as_ref()),
         })
         .collect();
     let entries = doc
@@ -114,6 +133,11 @@ fn nav_pack_to_payload(doc: &NavPackDocument) -> NavPayloadInput {
             description: convert_localized(&e.description),
             tags: e.tags.clone(),
             sort_order: Some(idx as i64),
+            copy_value: e.copy_value.clone(),
+            copy_label: e.copy_label.as_ref().map(convert_localized),
+            meta: e.meta.as_ref().map(convert_localized),
+            note: e.note.as_ref().map(convert_localized),
+            detail: e.detail.as_ref().map(convert_localized),
         })
         .collect();
     NavPayloadInput {
@@ -130,6 +154,8 @@ fn dynamic_nav_to_payload(res: &InfoNavFetchResult) -> NavPayloadInput {
             id: c.id.clone(),
             name: convert_localized(&c.name),
             order: c.order,
+            layout: parse_nav_layout(c.layout.as_deref()),
+            column_labels: convert_column_labels(c.column_labels.as_ref()),
         })
         .collect();
     let entries = res
@@ -144,6 +170,11 @@ fn dynamic_nav_to_payload(res: &InfoNavFetchResult) -> NavPayloadInput {
             description: convert_localized(&e.description),
             tags: e.tags.clone(),
             sort_order: Some(idx as i64),
+            copy_value: e.copy_value.clone(),
+            copy_label: e.copy_label.as_ref().map(convert_localized),
+            meta: e.meta.as_ref().map(convert_localized),
+            note: e.note.as_ref().map(convert_localized),
+            detail: e.detail.as_ref().map(convert_localized),
         })
         .collect();
     NavPayloadInput {
@@ -649,6 +680,69 @@ fn apply_dynamic_plugin_outcome(
     }
 }
 
+fn parse_nullable_str_field(
+    obj: &serde_json::Map<String, Value>,
+    key: &str,
+) -> Result<Option<Option<String>>, String> {
+    match obj.get(key) {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        Some(Value::String(s)) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                Ok(Some(None))
+            } else {
+                Ok(Some(Some(trimmed.to_owned())))
+            }
+        }
+        Some(_) => Err(format!("'{key}' must be a string or null")),
+    }
+}
+
+fn parse_custom_nav_patch_json(raw: &str) -> Result<CustomNavPatch, String> {
+    let val: Value =
+        serde_json::from_str(raw).map_err(|e| format!("invalid custom nav patch JSON: {e}"))?;
+    let obj = val
+        .as_object()
+        .ok_or_else(|| "custom nav patch must be a JSON object".to_owned())?;
+
+    let opt_string = |key: &str| -> Result<Option<String>, String> {
+        match obj.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) => Ok(Some(s.clone())),
+            Some(_) => Err(format!("'{key}' must be a string")),
+        }
+    };
+
+    let tags = match obj.get("tags") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(arr)) => {
+            let mut out = Vec::with_capacity(arr.len());
+            for item in arr {
+                let s = item
+                    .as_str()
+                    .ok_or_else(|| "'tags' entries must be strings".to_owned())?;
+                out.push(s.to_owned());
+            }
+            Some(out)
+        }
+        Some(_) => return Err("'tags' must be an array of strings".to_owned()),
+    };
+
+    Ok(CustomNavPatch {
+        title: opt_string("title")?,
+        url: parse_nullable_str_field(obj, "url")?,
+        category: opt_string("category")?,
+        description: opt_string("description")?,
+        tags,
+        copy_value: parse_nullable_str_field(obj, "copy_value")?,
+        copy_label: parse_nullable_str_field(obj, "copy_label")?,
+        meta: parse_nullable_str_field(obj, "meta")?,
+        note: parse_nullable_str_field(obj, "note")?,
+        detail: parse_nullable_str_field(obj, "detail")?,
+    })
+}
+
 pub fn open_info_service_in_dir(data_dir: &Path) -> Result<InfoService, InfoError> {
     InfoService::open(data_dir.join(DB_FILENAME))
 }
@@ -969,38 +1063,45 @@ impl State {
         }
     }
 
-    pub fn info_add_custom_nav(
-        &self,
-        title: &str,
-        url: &str,
-        category: Option<&str>,
-        description: Option<&str>,
-        tags: &[String],
-    ) -> JsonReportResultJs {
+    pub fn info_add_custom_nav(&self, input_json: &str) -> JsonReportResultJs {
+        let input: CustomNavInput = match serde_json::from_str(input_json) {
+            Ok(v) => v,
+            Err(e) => {
+                return err_json("invalid_arguments", format!("invalid custom nav JSON: {e}"));
+            }
+        };
+        self.info_add_custom_nav_input(&input)
+    }
+
+    pub fn info_add_custom_nav_input(&self, input: &CustomNavInput) -> JsonReportResultJs {
         let (_, svc) = match self.open_info_service() {
             Ok(pair) => pair,
             Err((code, msg)) => return err_json(code, msg),
         };
-        match svc.add_custom_nav(title, url, category, description, tags) {
+        match svc.add_custom_nav(input) {
             Ok(entry) => ok_json(&entry),
             Err(e) => err_json(info_err_code(&e), e.to_string()),
         }
     }
 
-    pub fn info_update_custom_nav(
+    pub fn info_update_custom_nav(&self, id: &str, patch_json: &str) -> JsonReportResultJs {
+        let patch = match parse_custom_nav_patch_json(patch_json) {
+            Ok(p) => p,
+            Err(msg) => return err_json("invalid_arguments", msg),
+        };
+        self.info_update_custom_nav_patch(id, &patch)
+    }
+
+    pub fn info_update_custom_nav_patch(
         &self,
         id: &str,
-        title: Option<&str>,
-        url: Option<&str>,
-        category: Option<&str>,
-        description: Option<&str>,
-        tags: Option<&[String]>,
+        patch: &CustomNavPatch,
     ) -> JsonReportResultJs {
         let (_, svc) = match self.open_info_service() {
             Ok(pair) => pair,
             Err((code, msg)) => return err_json(code, msg),
         };
-        match svc.update_custom_nav(id, title, url, category, description, tags) {
+        match svc.update_custom_nav(id, patch) {
             Ok(entry) => ok_json(&entry),
             Err(e) => err_json(info_err_code(&e), e.to_string()),
         }
@@ -1437,13 +1538,15 @@ module.exports = { fetchInfoFeed, fetchInfoNav };
 
         // Custom nav & pin/unpin + OPML roundtrip.
         let custom_res = ctrl.info_add_custom_nav(
-            "My Blog".to_owned(),
-            "https://blog.example.com".to_owned(),
-            None,
-            Some("Notes".to_owned()),
-            vec!["blog".to_owned()],
+            serde_json::json!({
+                "title": "My Blog",
+                "url": "https://blog.example.com",
+                "description": "Notes",
+                "tags": ["blog"]
+            })
+            .to_string(),
         );
-        assert!(custom_res.ok);
+        assert!(custom_res.ok, "{:?}", custom_res.error);
         let custom: Value =
             serde_json::from_str(custom_res.report_json.as_deref().unwrap()).unwrap();
         let custom_id = custom["id"].as_str().unwrap().to_owned();
@@ -1456,6 +1559,27 @@ module.exports = { fetchInfoFeed, fetchInfoNav };
         )
         .unwrap();
         assert_eq!(pinned_nav["pinned"].as_array().unwrap().len(), 1);
+
+        // Update custom nav to add copy_value/meta/note/detail and clear url.
+        let updated_res = ctrl.info_update_custom_nav(
+            custom_id.clone(),
+            serde_json::json!({
+                "url": null,
+                "copy_value": "123456789",
+                "copy_label": "QQ 群",
+                "meta": "2026 赛季",
+                "note": "验证：学校+姓名",
+                "detail": "赛前通知群"
+            })
+            .to_string(),
+        );
+        assert!(updated_res.ok, "{:?}", updated_res.error);
+        let updated: Value =
+            serde_json::from_str(updated_res.report_json.as_deref().unwrap()).unwrap();
+        assert!(updated.get("url").is_none());
+        assert_eq!(updated["copy_value"], "123456789");
+        assert_eq!(updated["meta"], "2026 赛季");
+
         assert!(ctrl.info_unpin_nav(custom_id.clone()).ok);
         assert!(ctrl.info_remove_custom_nav(custom_id).ok);
 
@@ -1474,6 +1598,98 @@ module.exports = { fetchInfoFeed, fetchInfoNav };
                 .as_deref()
                 .unwrap()
                 .contains("https://codeforces.com/rss")
+        );
+
+        let _ = std::fs::remove_dir_all(&data_dir);
+        let _ = std::fs::remove_dir_all(&plugin_src);
+    }
+
+    #[test]
+    fn plugin_table_nav_pack_preserves_layout_column_labels_and_copy_fields() {
+        let data_dir = temp_dir("xcpc-app-info-table-data");
+        let plugin_src = temp_dir("xcpc-app-info-table-plugin");
+
+        std::fs::create_dir_all(plugin_src.join("nav")).unwrap();
+        std::fs::write(
+            plugin_src.join("manifest.toml"),
+            r#"
+id = "table-dir-pack"
+name = "Table Directory Pack"
+version = "1.0.0"
+capabilities = ["info_source"]
+
+[[nav_packs]]
+id = "groups"
+name = { zh = "赛事交流群", en = "Contest Groups" }
+entry = "nav/groups.toml"
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            plugin_src.join("nav/groups.toml"),
+            r#"
+schema_version = 1
+name = "Contest Groups"
+
+[[categories]]
+id = "contest-groups"
+name = { zh = "赛事通知群", en = "Contest Groups" }
+order = 1
+layout = "table"
+
+[categories.column_labels]
+copy = { zh = "群号", en = "Group ID" }
+meta = { zh = "赛季", en = "Season" }
+note = { zh = "加群备注", en = "Join Note" }
+
+[[entries]]
+id = "icpc-nanjing-2026"
+category = "contest-groups"
+title = "ICPC 南京站选手群"
+copy_value = "987654321"
+copy_label = { zh = "QQ 群", en = "QQ" }
+meta = { zh = "2026 秋季", en = "2026 Fall" }
+note = { zh = "学校+队名", en = "School + Team" }
+detail = { zh = "用于发布热身赛与正式赛通知", en = "Official contest announcements" }
+tags = ["icpc", "qq"]
+"#,
+        )
+        .unwrap();
+
+        let ctrl = AppController::new(Some(data_dir.display().to_string()));
+        let install = ctrl.state.install_plugin_from_path(&plugin_src, false);
+        assert!(install.ok, "install failed: {:?}", install.error);
+
+        let nav_res = ctrl.info_list_nav(None, Some("987654321".to_owned()), false);
+        assert!(nav_res.ok, "{:?}", nav_res.error);
+        let nav: Value = serde_json::from_str(nav_res.report_json.as_deref().unwrap()).unwrap();
+        let cat = &nav["categories"][0];
+        assert_eq!(cat["layout"], "table");
+        assert_eq!(cat["column_labels"]["copy"]["zh"], "群号");
+        assert_eq!(cat["column_labels"]["meta"]["en"], "Season");
+        let entry = &cat["entries"][0];
+        assert_eq!(entry["title"], "ICPC 南京站选手群");
+        assert!(entry.get("url").is_none());
+        assert_eq!(entry["copy_value"], "987654321");
+        assert_eq!(entry["copy_label"]["zh"], "QQ 群");
+        assert_eq!(entry["meta"]["zh"], "2026 秋季");
+        assert_eq!(entry["note"]["zh"], "学校+队名");
+        assert_eq!(entry["detail"]["zh"], "用于发布热身赛与正式赛通知");
+
+        // Search by meta should also match.
+        let by_meta: Value = serde_json::from_str(
+            ctrl.info_list_nav(None, Some("2026 秋季".to_owned()), false)
+                .report_json
+                .as_deref()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            by_meta["categories"][0]["entries"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
         );
 
         let _ = std::fs::remove_dir_all(&data_dir);

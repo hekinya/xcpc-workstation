@@ -2,7 +2,8 @@
 // safe URL validation, and cleaned Markdown block/inline tokenization for the reader.
 
 import type { JsonReportResultJs } from "xcpc-workstation/native";
-import type { InfoSource, SourceKind } from "./types";
+import { resolveLocalized } from "../i18n";
+import type { InfoSource, NavCategoryGroup, NavEntry, SourceKind } from "./types";
 
 export function parseInfoReport<T>(res: JsonReportResultJs | undefined | null, fallback: T): T {
   if (!res || !res.ok || !res.reportJson) return fallback;
@@ -319,4 +320,94 @@ export function parseInlineTokens(text: string): MdInlineToken[] {
     tokens.push({ type: "text", value: text.slice(lastIndex) });
   }
   return tokens.length > 0 ? tokens : [{ type: "text", value: text }];
+}
+
+// ── Directory Table Layout, Search & Custom Entry Helpers ────────────────────
+
+export interface NavTableColumns {
+  showCopy: boolean;
+  showMeta: boolean;
+  showDescription: boolean;
+  showNote: boolean;
+  labels: {
+    name: string;
+    copy: string;
+    meta: string;
+    description: string;
+    note: string;
+  };
+}
+
+/**
+ * Resolves visible columns and localized headers for a `layout = "table"` directory category.
+ * Optional columns (`copy`, `meta`, `description`, `note`) are automatically hidden when empty
+ * across all rows in the category.
+ */
+export function resolveNavTableColumns(group: NavCategoryGroup, loc: "zh-CN" | "en"): NavTableColumns {
+  const zh = loc === "zh-CN";
+  const entries = group.entries;
+  const showCopy = entries.some((e) => Boolean(e.copy_value && e.copy_value.trim().length > 0));
+  const showMeta = entries.some((e) => resolveLocalized(e.meta, loc).trim().length > 0);
+  const showDescription = entries.some((e) => resolveLocalized(e.description, loc).trim().length > 0);
+  const showNote = entries.some((e) => resolveLocalized(e.note, loc).trim().length > 0);
+
+  const customLabels = group.column_labels;
+  return {
+    showCopy,
+    showMeta,
+    showDescription,
+    showNote,
+    labels: {
+      name: zh ? "名称" : "Name",
+      copy: resolveLocalized(customLabels?.copy, loc).trim() || (zh ? "标识" : "Code"),
+      meta: resolveLocalized(customLabels?.meta, loc).trim() || (zh ? "归属" : "Affiliation"),
+      description: zh ? "描述" : "Description",
+      note: resolveLocalized(customLabels?.note, loc).trim() || (zh ? "备注" : "Note"),
+    },
+  };
+}
+
+/** Client-side instant search matcher covering title, description, URL, tags, copy_value, copy_label, meta, note, detail. */
+export function matchesNavQuery(entry: NavEntry, rawQuery: string, loc: "zh-CN" | "en"): boolean {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return true;
+  const haystacks = [
+    entry.title,
+    entry.url ?? "",
+    entry.copy_value ?? "",
+    resolveLocalized(entry.copy_label, loc),
+    resolveLocalized(entry.description, loc),
+    resolveLocalized(entry.meta, loc),
+    resolveLocalized(entry.note, loc),
+    resolveLocalized(entry.detail, loc),
+    ...entry.tags,
+  ];
+  return haystacks.some((h) => h.toLowerCase().includes(q));
+}
+
+/** True when a directory entry has expandable detail fields beyond its title. */
+export function hasNavDetailContent(entry: NavEntry, loc: "zh-CN" | "en"): boolean {
+  return (
+    resolveLocalized(entry.detail, loc).trim().length > 0 ||
+    resolveLocalized(entry.description, loc).trim().length > 0 ||
+    resolveLocalized(entry.meta, loc).trim().length > 0 ||
+    resolveLocalized(entry.note, loc).trim().length > 0 ||
+    entry.tags.length > 0
+  );
+}
+
+export type CustomNavValidationError = "title_required" | "url_or_copy_required" | "url_invalid";
+
+/** Validates custom directory entry form inputs: requires title and at least one of url or copy_value. */
+export function validateCustomNavForm(input: {
+  title: string;
+  url?: string;
+  copy_value?: string;
+}): CustomNavValidationError | null {
+  if (!input.title.trim()) return "title_required";
+  const url = (input.url ?? "").trim();
+  const copy = (input.copy_value ?? "").trim();
+  if (!url && !copy) return "url_or_copy_required";
+  if (url && !isSafeExternalUrl(url)) return "url_invalid";
+  return null;
 }

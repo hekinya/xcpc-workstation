@@ -4,13 +4,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::encoding::decode_bytes;
 use crate::error::{InfoError, Result};
-use crate::model::{LocalizedText, NavCategoryInput, NavEntryInput, NavPayloadInput};
+use crate::model::{
+    LocalizedText, MAX_NAV_COPY_VALUE_CHARS, MAX_NAV_DETAIL_CHARS, NavCategoryInput,
+    NavColumnLabels, NavEntryInput, NavLayout, NavPayloadInput,
+};
 use crate::security::{MAX_NAV_BYTES, check_payload_size, validate_external_url};
 
 pub const MAX_NAV_CATEGORIES: usize = 64;
 pub const MAX_NAV_ENTRIES: usize = 1000;
 
-/// Raw TOML/JSON navigation manifest schema (§5.1 B).
+/// Raw TOML/JSON navigation manifest schema (§5.1 B + structured directory extension).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NavManifest {
     pub schema_version: u32,
@@ -27,6 +30,10 @@ pub struct NavManifestCategory {
     pub name: LocalizedText,
     #[serde(default)]
     pub order: i64,
+    #[serde(default)]
+    pub layout: NavLayout,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column_labels: Option<NavColumnLabels>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -34,11 +41,22 @@ pub struct NavManifestEntry {
     pub id: String,
     pub category: String,
     pub title: String,
-    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
     #[serde(default)]
     pub description: LocalizedText,
     #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_label: Option<LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<LocalizedText>,
 }
 
 /// Validated navigation manifest with structured warnings for skipped invalid URLs.
@@ -54,7 +72,9 @@ pub struct ParsedNavManifest {
 /// - `schema_version == 1`
 /// - `<= 64` categories, `<= 1000` entries
 /// - Duplicate category/entry `id` rejected
-/// - Invalid entry URLs skipped with structured warnings (only `http://`/`https://` allowed).
+/// - Every entry must provide at least one non-empty `url` or `copy_value`
+/// - When `url` is present, only `http://`/`https://` allowed (invalid URLs skipped with warning)
+/// - `copy_value` <= 256 chars, `detail` <= 4096 chars.
 pub fn parse_nav_manifest(bytes: &[u8], hint_ext: Option<&str>) -> Result<ParsedNavManifest> {
     check_payload_size(bytes.len(), MAX_NAV_BYTES)?;
 
@@ -114,11 +134,14 @@ pub fn validate_nav_manifest(raw: NavManifest) -> Result<ParsedNavManifest> {
                 "duplicate navigation category id: '{id}'"
             )));
         }
+        let column_labels = cat.column_labels.filter(|cl| !cl.is_empty());
         cat_orders.insert(id.clone(), cat.order);
         categories.push(NavCategoryInput {
             id,
             name: cat.name,
             order: cat.order,
+            layout: cat.layout,
+            column_labels,
         });
     }
 
@@ -139,16 +162,54 @@ pub fn validate_nav_manifest(raw: NavManifest) -> Result<ParsedNavManifest> {
             )));
         }
 
-        let valid_url = match validate_external_url(&entry.url) {
-            Ok(u) => u.to_string(),
-            Err(err) => {
-                warnings.push(format!(
-                    "nav entry '{id}' skipped due to invalid URL '{}': {err}",
-                    entry.url
-                ));
-                continue;
-            }
+        let copy_value = entry
+            .copy_value
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
+
+        if let Some(ref cv) = copy_value
+            && cv.chars().count() > MAX_NAV_COPY_VALUE_CHARS
+        {
+            return Err(InfoError::Validation(format!(
+                "nav entry '{id}' copy_value exceeds {MAX_NAV_COPY_VALUE_CHARS} chars"
+            )));
+        }
+
+        let detail = entry.detail.filter(|d| !d.is_empty());
+        if let Some(ref d) = detail
+            && d.max_char_len() > MAX_NAV_DETAIL_CHARS
+        {
+            return Err(InfoError::Validation(format!(
+                "nav entry '{id}' detail exceeds {MAX_NAV_DETAIL_CHARS} chars"
+            )));
+        }
+
+        let raw_url = entry
+            .url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
+        let valid_url = match raw_url {
+            Some(u) => match validate_external_url(u) {
+                Ok(parsed) => Some(parsed.to_string()),
+                Err(err) => {
+                    warnings.push(format!(
+                        "nav entry '{id}' skipped due to invalid URL '{u}': {err}"
+                    ));
+                    continue;
+                }
+            },
+            None => None,
         };
+
+        if valid_url.is_none() && copy_value.is_none() {
+            return Err(InfoError::Validation(format!(
+                "nav entry '{id}' must specify at least one of 'url' or 'copy_value'"
+            )));
+        }
 
         let category = entry.category.trim().to_string();
         if category.is_empty() {
@@ -175,6 +236,11 @@ pub fn validate_nav_manifest(raw: NavManifest) -> Result<ParsedNavManifest> {
                 .filter(|t| !t.is_empty())
                 .collect(),
             sort_order: Some(cat_base_order * 1000 + idx as i64),
+            copy_value,
+            copy_label: entry.copy_label.filter(|v| !v.is_empty()),
+            meta: entry.meta.filter(|v| !v.is_empty()),
+            note: entry.note.filter(|v| !v.is_empty()),
+            detail,
         });
     }
 

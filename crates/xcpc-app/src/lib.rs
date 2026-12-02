@@ -1864,42 +1864,15 @@ impl AppController {
             .info_list_nav(category.as_deref(), query.as_deref(), pinned_only)
     }
 
-    /// Adds a personal custom navigation link.
-    pub fn info_add_custom_nav(
-        &self,
-        title: String,
-        url: String,
-        category: Option<String>,
-        description: Option<String>,
-        tags: Vec<String>,
-    ) -> JsonReportResultJs {
-        self.state.info_add_custom_nav(
-            &title,
-            &url,
-            category.as_deref(),
-            description.as_deref(),
-            &tags,
-        )
+    /// Adds a personal custom navigation link or directory item (`CustomNavInput` JSON).
+    pub fn info_add_custom_nav(&self, input_json: String) -> JsonReportResultJs {
+        self.state.info_add_custom_nav(&input_json)
     }
 
-    /// Updates a personal custom navigation link.
-    pub fn info_update_custom_nav(
-        &self,
-        id: String,
-        title: Option<String>,
-        url: Option<String>,
-        category: Option<String>,
-        description: Option<String>,
-        tags: Option<Vec<String>>,
-    ) -> JsonReportResultJs {
-        self.state.info_update_custom_nav(
-            &id,
-            title.as_deref(),
-            url.as_deref(),
-            category.as_deref(),
-            description.as_deref(),
-            tags.as_deref(),
-        )
+    /// Updates a personal custom navigation link or directory item (`CustomNavPatch` JSON;
+    /// `null` clears optional fields `url`/`copy_value`/`copy_label`/`meta`/`note`/`detail`).
+    pub fn info_update_custom_nav(&self, id: String, patch_json: String) -> JsonReportResultJs {
+        self.state.info_update_custom_nav(&id, &patch_json)
     }
 
     /// Removes a personal custom navigation link.

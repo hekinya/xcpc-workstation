@@ -476,6 +476,7 @@ entry = "feeds/announcements.toml"
 ```
 
 - Path guardrails: `entry` must be a relative `.toml` or `.json` file inside the plugin directory; `..` traversal and symlinks are rejected.
+- Navigation pack layouts & fields: Categories support `layout = "grid"` (default) and `layout = "table"` (with optional `column_labels = { copy?, meta?, note? }`). Entries accept optional `url` and `copy_value` (at least one required; `copy_value ≤ 256` chars), plus optional `copy_label`, `meta`, `note`, and expandable `detail` (`≤ 4096` chars per locale). The official `official-xcpc-starter-pack` is a pure declarative resource directory (`[[nav_packs]]` only, zero feeds and zero JS).
 - Manifest schemas and size limits for navigation packs (`nav/*.toml`) and declarative feed descriptors (`feeds/*.toml`) are documented in [Info Hub](../info/index.md).
 
 ### Mode B: QuickJS Dynamic Info Sources (`[[info_feeds]]` / `nav_dynamic`)

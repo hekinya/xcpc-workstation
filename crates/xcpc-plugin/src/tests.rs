@@ -4777,3 +4777,190 @@ fn info_source_scaffold_plain_and_vite() {
     assert!(vite_manifest.requires_script_entry());
     assert!(vite_manifest.requires_trust());
 }
+
+#[test]
+fn info_source_nav_table_layout_column_labels_and_copy_entries() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let plugin_dir = tmp.path().join("nav-table-plugin");
+    std::fs::create_dir_all(plugin_dir.join("nav")).unwrap();
+
+    // Valid table layout + column_labels + copy-only + url+copy entries.
+    std::fs::write(
+        plugin_dir.join("nav/directory.toml"),
+        r#"schema_version = 1
+name = { zh = "赛事目录", en = "Directory" }
+
+[[categories]]
+id = "groups"
+name = { zh = "交流群组", en = "Community Groups" }
+order = 10
+layout = "table"
+
+[categories.column_labels]
+copy = { zh = "群号", en = "Group ID" }
+meta = { zh = "维护方", en = "Maintainer" }
+note = { zh = "说明", en = "Note" }
+
+[[entries]]
+id = "copy-only"
+category = "groups"
+title = "Regional Contest Group"
+copy_value = "123456789"
+copy_label = { zh = "复制群号", en = "Copy ID" }
+meta = { zh = "社区维护", en = "Community" }
+note = { zh = "需备注学校", en = "School required" }
+detail = { zh = "面向参赛选手的赛前通知群。", en = "Pre-contest announcements." }
+tags = ["group"]
+
+[[entries]]
+id = "url-and-copy"
+category = "groups"
+title = "Portal + Code"
+url = "https://example.com/portal"
+copy_value = "INVITE-2026"
+tags = ["portal"]
+"#,
+    )
+    .unwrap();
+
+    let (doc, _) = crate::load_nav_pack_file(&plugin_dir, "nav/directory.toml").unwrap();
+    assert_eq!(doc.categories.len(), 1);
+    assert_eq!(doc.categories[0].layout.as_deref(), Some("table"));
+    let labels = doc.categories[0].column_labels.as_ref().unwrap();
+    assert_eq!(labels.copy.as_ref().unwrap().resolve("en"), "Group ID");
+    assert_eq!(labels.meta.as_ref().unwrap().resolve("en"), "Maintainer");
+    assert_eq!(labels.note.as_ref().unwrap().resolve("en"), "Note");
+
+    assert_eq!(doc.entries.len(), 2);
+    assert!(doc.entries[0].url.is_none());
+    assert_eq!(doc.entries[0].copy_value.as_deref(), Some("123456789"));
+    assert_eq!(
+        doc.entries[0].copy_label.as_ref().unwrap().resolve("zh"),
+        "复制群号"
+    );
+    assert_eq!(
+        doc.entries[0].detail.as_ref().unwrap().resolve("en"),
+        "Pre-contest announcements."
+    );
+    assert_eq!(
+        doc.entries[1].url.as_deref(),
+        Some("https://example.com/portal")
+    );
+    assert_eq!(doc.entries[1].copy_value.as_deref(), Some("INVITE-2026"));
+
+    // Invalid layout rejected.
+    std::fs::write(
+        plugin_dir.join("nav/bad_layout.toml"),
+        r#"schema_version = 1
+[[categories]]
+id = "c1"
+name = "Cat"
+layout = "carousel"
+"#,
+    )
+    .unwrap();
+    let err = crate::load_nav_pack_file(&plugin_dir, "nav/bad_layout.toml").unwrap_err();
+    assert_eq!(err.code(), "INVALID_PACKAGE");
+    assert!(err.to_string().contains("layout"));
+
+    // Entry missing both url and copy_value rejected.
+    std::fs::write(
+        plugin_dir.join("nav/no_target.toml"),
+        r#"schema_version = 1
+[[entries]]
+id = "empty"
+category = "c1"
+title = "Nowhere"
+"#,
+    )
+    .unwrap();
+    let err = crate::load_nav_pack_file(&plugin_dir, "nav/no_target.toml").unwrap_err();
+    assert_eq!(err.code(), "INVALID_PACKAGE");
+
+    // copy_value > 256 chars rejected.
+    std::fs::write(
+        plugin_dir.join("nav/long_copy.toml"),
+        format!(
+            "schema_version = 1\n[[entries]]\nid = \"e\"\ncategory = \"c\"\ntitle = \"T\"\ncopy_value = \"{}\"\n",
+            "x".repeat(crate::MAX_NAV_COPY_VALUE_CHARS + 1)
+        ),
+    )
+    .unwrap();
+    let err = crate::load_nav_pack_file(&plugin_dir, "nav/long_copy.toml").unwrap_err();
+    assert_eq!(err.code(), "INVALID_PACKAGE");
+
+    // detail > 4096 chars rejected.
+    std::fs::write(
+        plugin_dir.join("nav/long_detail.toml"),
+        format!(
+            "schema_version = 1\n[[entries]]\nid = \"e\"\ncategory = \"c\"\ntitle = \"T\"\ncopy_value = \"ok\"\ndetail = \"{}\"\n",
+            "d".repeat(crate::MAX_NAV_DETAIL_CHARS + 1)
+        ),
+    )
+    .unwrap();
+    let err = crate::load_nav_pack_file(&plugin_dir, "nav/long_detail.toml").unwrap_err();
+    assert_eq!(err.code(), "INVALID_PACKAGE");
+
+    // QuickJS fetchInfoNav also enforces layout and url/copy_value validation.
+    let manifest = PluginManifest::from_toml_str(
+        r#"id = "dyn-nav-check"
+name = "Dyn Nav Check"
+version = "0.1.0"
+entry = "index.js"
+capabilities = ["info_source"]
+nav_dynamic = true
+"#,
+    )
+    .unwrap();
+    let host_ctx = HostContext {
+        manifest,
+        http_client: Arc::new(MockHttpClient::new(|_| unreachable!())),
+        credentials: Arc::new(MemoryCredentialStore::new()),
+        kv: Arc::new(KvStore::in_memory()),
+        workspace: None,
+        workspace_writer: None,
+        limits: SandboxLimits::default(),
+    };
+
+    let valid_js = r#"
+function fetchInfoNav() {
+  return {
+    categories: [{ id: "t", name: "Table", layout: "table", column_labels: { copy: "Code" } }],
+    entries: [{ id: "e1", category: "t", title: "Copy Item", copy_value: "ABC-123" }]
+  };
+}
+module.exports = { fetchInfoNav };
+"#;
+    let client = crate::InfoPluginClient::new(valid_js, &host_ctx);
+    let res = client.fetch_info_nav().unwrap();
+    assert_eq!(res.categories[0].layout.as_deref(), Some("table"));
+    assert_eq!(res.entries[0].copy_value.as_deref(), Some("ABC-123"));
+
+    let bad_layout_js = r#"
+function fetchInfoNav() {
+  return {
+    categories: [{ id: "t", name: "Bad", layout: "kanban" }],
+    entries: []
+  };
+}
+module.exports = { fetchInfoNav };
+"#;
+    let err = crate::InfoPluginClient::new(bad_layout_js, &host_ctx)
+        .fetch_info_nav()
+        .unwrap_err();
+    assert_eq!(err.code(), "INVALID_PACKAGE");
+
+    let missing_target_js = r#"
+function fetchInfoNav() {
+  return {
+    categories: [],
+    entries: [{ id: "e1", category: "t", title: "Missing Target" }]
+  };
+}
+module.exports = { fetchInfoNav };
+"#;
+    let err = crate::InfoPluginClient::new(missing_target_js, &host_ctx)
+        .fetch_info_nav()
+        .unwrap_err();
+    assert_eq!(err.code(), "INVALID_PACKAGE");
+}

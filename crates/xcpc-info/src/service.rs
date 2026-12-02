@@ -12,9 +12,9 @@ use crate::error::{InfoError, Result};
 use crate::feed::parse_feed;
 use crate::fetch::{FetchOptions, FetchOutcome, Fetcher, HttpFetcher};
 use crate::model::{
-    CustomNavEntry, DEFAULT_RETENTION_LIMIT, DEFAULT_TTL_SECONDS, FeedItemInput, FeedQuery,
-    InfoItem, InfoItemSummary, InfoSource, NavListResult, NavPayloadInput, NavQuery,
-    OpmlImportReport, SourceKind, SyncResult, SyncStatus,
+    CustomNavEntry, CustomNavInput, CustomNavPatch, DEFAULT_RETENTION_LIMIT, DEFAULT_TTL_SECONDS,
+    FeedItemInput, FeedQuery, InfoItem, InfoItemSummary, InfoSource, NavListResult,
+    NavPayloadInput, NavQuery, OpmlImportReport, SourceKind, SyncResult, SyncStatus,
 };
 use crate::nav::parse_nav_manifest;
 use crate::opml::{export_opml, parse_opml};
@@ -641,29 +641,12 @@ impl InfoService {
         self.db.list_nav(query)
     }
 
-    pub fn add_custom_nav(
-        &self,
-        title: &str,
-        url: &str,
-        category: Option<&str>,
-        description: Option<&str>,
-        tags: &[String],
-    ) -> Result<CustomNavEntry> {
-        self.db
-            .add_custom_nav(title, url, category, description, tags)
+    pub fn add_custom_nav(&self, input: &CustomNavInput) -> Result<CustomNavEntry> {
+        self.db.add_custom_nav(input)
     }
 
-    pub fn update_custom_nav(
-        &self,
-        id: &str,
-        title: Option<&str>,
-        url: Option<&str>,
-        category: Option<&str>,
-        description: Option<&str>,
-        tags: Option<&[String]>,
-    ) -> Result<CustomNavEntry> {
-        self.db
-            .update_custom_nav(id, title, url, category, description, tags)
+    pub fn update_custom_nav(&self, id: &str, patch: &CustomNavPatch) -> Result<CustomNavEntry> {
+        self.db.update_custom_nav(id, patch)
     }
 
     pub fn remove_custom_nav(&self, id: &str) -> Result<bool> {

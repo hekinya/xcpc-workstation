@@ -508,17 +508,17 @@
 
 2026-12-02 `/grill-me` 对齐确认并正式排期，聚焦「信息（Info）」模块完整三期，详细规格见 [specs/info/prd.md](./specs/info/prd.md)、[specs/info/hub.md](./specs/info/hub.md)、[specs/info/board-vp.md](./specs/info/board-vp.md) 与 [specs/info/wiki.md](./specs/info/wiki.md)。按 **9A → 9B → 9C** 顺序推进，不穿插待定远期项；每个子阶段发 beta 前直接完成该模块的 **linux-cua 实机走查与 UI 精修**、双语文档站同步及全量本地门禁（不单设 9D），9C 验收通过后统一收口发布 **`v0.9.0`** 正式版与 `@xcpc-workstation/plugin-sdk` **`v0.5.0`**。
 
-### Phase 9A：动态资讯流与资源导航（目标：`v0.9.0-beta.1`）
+### Phase 9A：资源导航与动态资讯流（目标：`v0.9.0-beta.1`）
 
 1. **Core 引擎与三层信息源（`crates/xcpc-info`、`crates/xcpc-plugin`）**：
    - 建立用户全局 `<dataDir>/info.db`（SQLite + FTS5 + `PRAGMA user_version` 迁移），实现三层增量刷新（HTTP 304 → SHA-256 → 全量解析 + 指数退避）、三级兜底去重、HTML 安全清洗 → Markdown（外链图片降级占位、XSS 剥离、不发 `Referer`、GBK/GB18030 探测）与收藏永不淘汰策略；
-   - 首发完整落地**三层信息源**：Tier-1 原生标准 RSS 2.0 / Atom 1.0 / JSON Feed 1.1、OPML 2.0 导入导出与远程/本地导航清单（TOML/JSON）；Tier-2 非图灵完备纯声明式 CSS/JSON 提取描述符（`[[declarative_feeds]]`，单次 HTTPS GET、零脚本免信任弹窗）；Tier-3 `PluginCapability::InfoSource`（`[[nav_packs]]` / `[[info_feeds]]`、QuickJS `fetchInfoFeed` / `fetchInfoNav` 与 `xcpc plugin init --kind info-source`）。
+   - 首发完整落地**三层信息源**：Tier-1 原生标准 RSS 2.0 / Atom 1.0 / JSON Feed 1.1、OPML 2.0 导入导出与远程/本地导航清单（TOML/JSON，支持 `grid` / `table` 双布局与可复制/可展开条目字段）；Tier-2 非图灵完备纯声明式 CSS/JSON 提取描述符（`[[declarative_feeds]]`，单次 HTTPS GET、零脚本免信任弹窗）；Tier-3 `PluginCapability::InfoSource`（`[[nav_packs]]` / `[[info_feeds]]`、QuickJS `fetchInfoFeed` / `fetchInfoNav` 与 `xcpc plugin init --kind info-source`）。
 2. **App / CLI / 只读 MCP（`crates/xcpc-app`、`crates/xcpc-mcp`）**：
    - `AppState` 聚合原生源与插件源并支持后台并发刷新；落地 `xcpc info` 源管理、同步、动态流、导航与 OPML 全套子命令（`--json`）及 4 个只读 MCP 工具（`info_list_sources`、`info_list_items`、`info_get_item`、`info_list_nav`）。
 3. **桌面端 UI（`apps/desktop`）**：
-   - 左侧导航升级为 7 槽位（新增「信息」`compass` / `Cmd+5`，支持 `workspace.toml` `info = false` 隐藏并顺延后续快捷键）；落地 `动态 | 导航` 双视图、纯净阅读器（`j/k/m/s/o/r` 键盘流）与 `SourceManagerModal`，遵循全站空态单口径与零导航红点原则。
+   - 左侧导航升级为 7 槽位（新增「信息」`compass` / `Cmd+5`，支持 `workspace.toml` `info = false` 隐藏并顺延后续快捷键）；落地 **`导航 | 动态`** 双视图（默认进入「导航」，支持网格与表格布局、一键复制与行内详情展开；「动态」为用户按需订阅的纯净阅读器，支持 `j/k/m/s/o/r` 键盘流）与 `SourceManagerModal`，遵循全站空态单口径与零导航红点原则。
 4. **官方配套插件与验收（`../xcpc-plugins`）**：
-   - 同步在 `../xcpc-plugins` 落地 `official-xcpc-starter-pack`（纯声明式启航包）与 `official-xcpc-core-feeds`（窄白名单 QuickJS 动态源）并完成端到端联调；完成 9A 的 linux-cua 实机走查、UI 精修、文档与双语 `website/` 同步，通过全量本地门禁后切出 **`v0.9.0-beta.1`**。
+   - 同步在 `../xcpc-plugins` 落地 `official-xcpc-starter-pack`（纯声明式资源导航包，仅含 `[[nav_packs]]`，零动态源、零 JS、免信任弹窗）并完成端到端联调；完成 9A 的 linux-cua 实机走查、UI 精修、文档与双语 `website/` 同步，通过全量本地门禁后切出 **`v0.9.0-beta.1`**。
 
 ### Phase 9B：离线看榜与本地 VP 模拟赛（目标：`v0.9.0-beta.2`）
 
@@ -529,7 +529,7 @@
    - 毫秒级内存榜单重算引擎（支持跟随原比赛 / ICPC / 传统 CCPC / CCPC 2026 赛制、可选 1h 封榜、暂停与复盘倍速回放）；
    - 同时落地顶栏快捷手动记分（`+AC` / `+WA`）与 **1–3 人 `oj_source` 账号自动同步**（按 `external_run_id` 去重合并为一支虚拟队）；赛后自动揭榜、生成建议补题顺序与复盘笔记，支持一键同步写入当前工作区 `training/logs.jsonl`。
 3. **CLI / MCP / UI**：
-   - 扩展 `xcpc info board` / `xcpc info vp` 子命令与 3 个只读 MCP 工具（`info_list_boards`、`info_get_board_summary`、`info_list_vp_sessions`）；「信息」顶部分段扩展为 `动态 | 导航 | 榜单`（赛站浏览态 + VP 沉浸专注态 + 赛后复盘态）。
+   - 扩展 `xcpc info board` / `xcpc info vp` 子命令与 3 个只读 MCP 工具（`info_list_boards`、`info_get_board_summary`、`info_list_vp_sessions`）；「信息」顶部分段扩展为 `导航 | 动态 | 榜单`（赛站浏览态 + VP 沉浸专注态 + 赛后复盘态）。
 4. **官方配套插件与验收（`../xcpc-plugins`）**：
    - 同步在 `../xcpc-plugins` 落地 `official-rankland-xcpcio-index`（目录发现插件，严禁打包 AGPL-3.0 的 `srk-collection` 数据）并完成端到端联调；`rank.iccpc.cn`/CSGOJ、CF Gym、QOJ、牛客等非标准外榜插件留待 9B 后按需扩展；完成 9B 的 linux-cua 实机走查、UI 精修与文档同步，通过全量本地门禁后切出 **`v0.9.0-beta.2`**。
 
@@ -542,7 +542,7 @@
    - `<dataDir>/info.db` 维护 `doc_uid` + `pack_redirects` 传递闭包，支撑抗重构个人批注（`wiki_notes`）、技能树双向跳转与代码块一键「存为板子草稿」落 `snippets/drafts/`（附回链与 CC BY-SA 4.0 署名）。
 3. **`.kpack.tar.zst` 知识包引擎、渐进式只读 MCP 与桌面端 UI**：
    - 落地纯声明式 `.kpack.tar.zst` 导入与 `xcpc info wiki pack-build` 打包/校验 CLI（强制 `64 MiB` 媒体拆分门禁与 CC BY-SA 4.0 TASL 署名校验，严禁混编 CC BY-NC-SA 4.0）；官方预编译知识包自动打包 CI 留待 9C 完成后按需挂载；
-   - 上线 5 个渐进式只读 MCP 工具（`wiki_search`、`wiki_get_toc`、`wiki_get_section`、`wiki_get_notes`、`wiki_resolve_skill`）；「信息」顶部分段扩展为 `动态 | 导航 | 榜单 | 百科`（左侧树状目录 + 右侧阅读区 + 个人笔记/联动侧栏 + 多标签 + `Cmd+K` `oi:`/`cp:`/`note:`/`skill:` 前缀直达）。
+   - 上线 5 个渐进式只读 MCP 工具（`wiki_search`、`wiki_get_toc`、`wiki_get_section`、`wiki_get_notes`、`wiki_resolve_skill`）；「信息」顶部分段扩展为 `导航 | 动态 | 榜单 | 百科`（左侧树状目录 + 右侧阅读区 + 个人笔记/联动侧栏 + 多标签 + `Cmd+K` `oi:`/`cp:`/`note:`/`skill:` 前缀直达）。
 4. **最终验收与 `v0.9.0` 发布**：
    - 完成 9C 的 linux-cua 实机走查与 UI 精修；同步收口 `@xcpc-workstation/plugin-sdk` **`v0.5.0`**（含 `xcpc-plugins/xcpc-plugin-sdk.tgz`）、`docs/` 与中英双语 `website/` 文档站；跑通全量本地门禁后切出 `v0.9.0-beta.3` 并正式发布 **`v0.9.0`**。
 

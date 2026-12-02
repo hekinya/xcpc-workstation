@@ -411,7 +411,6 @@ export function FeedView(props: {
   sources: InfoSource[];
   onOpenSourceManager: () => void;
   onImportOpml: () => void;
-  onBrowsePlugins: () => void;
   onRefresh: () => void;
 }) {
   const query = signal("");
@@ -617,13 +616,6 @@ export function FeedView(props: {
                   icon="upload"
                   label={t("info.feed.emptyNoSources.importOpml")}
                   onPress={props.onImportOpml}
-                />
-                <Btn
-                  testID="info-feed-empty-plugins"
-                  variant="ghost"
-                  icon="wrench"
-                  label={t("info.action.browsePlugins")}
-                  onPress={props.onBrowsePlugins}
                 />
               </View>
             }

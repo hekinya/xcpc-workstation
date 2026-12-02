@@ -17,8 +17,8 @@ use crate::error::InfoError;
 use crate::feed::parse_feed;
 use crate::fetch::{FetchOptions, FetchOutcome, Fetcher, HttpFetcher};
 use crate::model::{
-    ContentFormat, FeedItemInput, FeedQuery, LocalizedText, NavCategoryInput, NavEntryInput,
-    NavPayloadInput, NavQuery, SourceKind, SyncStatus,
+    ContentFormat, CustomNavInput, CustomNavPatch, FeedItemInput, FeedQuery, LocalizedText,
+    NavCategoryInput, NavEntryInput, NavLayout, NavPayloadInput, NavQuery, SourceKind, SyncStatus,
 };
 use crate::nav::{MAX_NAV_CATEGORIES, MAX_NAV_ENTRIES, parse_nav_manifest};
 use crate::opml::{export_opml, parse_opml};
@@ -843,7 +843,7 @@ fn sync_304_hash_skip_backoff_and_force_bypass() {
 #[test]
 fn retention_preserves_starred_items_and_upsert_preserves_state_and_fts5() {
     let db = InfoDb::open_in_memory().unwrap();
-    assert_eq!(db.schema_version().unwrap(), 1);
+    assert_eq!(db.schema_version().unwrap(), 2);
     let mut svc =
         InfoService::with_fetcher(db, Arc::new(HttpFetcher::new())).with_retention_limit(5);
 
@@ -950,28 +950,35 @@ fn nav_aggregation_pins_custom_nav_and_plugin_nav_uninstall() {
                     en: Some("Online Judges".to_string()),
                 },
                 order: 1,
+                layout: NavLayout::Grid,
+                column_labels: None,
             }],
             entries: vec![NavEntryInput {
                 id: "cf".to_string(),
                 category: "oj".to_string(),
                 title: "Codeforces".to_string(),
-                url: "https://codeforces.com".to_string(),
+                url: Some("https://codeforces.com".to_string()),
                 description: LocalizedText::plain("Contests"),
                 tags: vec!["rating".to_string()],
                 sort_order: None,
+                copy_value: None,
+                copy_label: None,
+                meta: None,
+                note: None,
+                detail: None,
             }],
         },
     )
     .unwrap();
 
     let custom = svc
-        .add_custom_nav(
-            "My Team Sheet",
-            "https://docs.example.com/team",
-            None,
-            Some("Training links"),
-            &["team".to_string()],
-        )
+        .add_custom_nav(&CustomNavInput {
+            title: "My Team Sheet".to_string(),
+            url: Some("https://docs.example.com/team".to_string()),
+            description: Some("Training links".to_string()),
+            tags: vec!["team".to_string()],
+            ..Default::default()
+        })
         .unwrap();
 
     let cf_entry_id = format!("{}::cf", src.id);
@@ -994,7 +1001,13 @@ fn nav_aggregation_pins_custom_nav_and_plugin_nav_uninstall() {
 
     // Update custom nav
     let updated = svc
-        .update_custom_nav(&custom.id, Some("Team Sheet v2"), None, None, None, None)
+        .update_custom_nav(
+            &custom.id,
+            &CustomNavPatch {
+                title: Some("Team Sheet v2".to_string()),
+                ..Default::default()
+            },
+        )
         .unwrap();
     assert_eq!(updated.title, "Team Sheet v2");
 
@@ -1004,4 +1017,267 @@ fn nav_aggregation_pins_custom_nav_and_plugin_nav_uninstall() {
     assert_eq!(after.pinned.len(), 1);
     assert_eq!(after.pinned[0].id, custom.id);
     assert_eq!(after.categories.len(), 1);
+}
+
+#[test]
+fn nav_table_layout_copy_only_url_plus_copy_validation_and_search() {
+    let manifest_toml = r#"
+schema_version = 1
+name = { zh = "赛事群组目录", en = "Contest Groups Directory" }
+
+[[categories]]
+id = "groups"
+name = { zh = "赛事交流群", en = "Contest Groups" }
+order = 1
+layout = "table"
+[categories.column_labels]
+copy = { zh = "QQ 群号", en = "QQ Group" }
+meta = { zh = "承办方", en = "Host" }
+note = { zh = "赛期/备注", en = "Schedule / Note" }
+
+[[entries]]
+id = "icpc-shanghai"
+category = "groups"
+title = "ICPC 上海站"
+copy_value = "987654321"
+copy_label = { zh = "复制群号", en = "Copy ID" }
+meta = { zh = "上海大学", en = "Shanghai University" }
+note = { zh = "11 月中旬", en = "Mid-November" }
+detail = { zh = "加群请备注学校+队伍名", en = "Include school + team name" }
+tags = ["icpc", "regional"]
+
+[[entries]]
+id = "ccpc-harbin"
+category = "groups"
+title = "CCPC 哈尔滨站"
+url = "https://ccpc.io/harbin"
+copy_value = "123456789"
+meta = "HIT"
+note = "2026-10"
+"#;
+
+    let parsed = parse_nav_manifest(manifest_toml.as_bytes(), Some("toml")).unwrap();
+    assert_eq!(parsed.payload.categories.len(), 1);
+    assert_eq!(parsed.payload.categories[0].layout, NavLayout::Table);
+    let col_labels = parsed.payload.categories[0].column_labels.as_ref().unwrap();
+    assert_eq!(col_labels.copy.as_ref().unwrap().resolve("zh"), "QQ 群号");
+    assert_eq!(col_labels.meta.as_ref().unwrap().resolve("en"), "Host");
+
+    assert_eq!(parsed.payload.entries.len(), 2);
+    assert!(parsed.payload.entries[0].url.is_none());
+    assert_eq!(
+        parsed.payload.entries[0].copy_value.as_deref(),
+        Some("987654321")
+    );
+    assert_eq!(
+        parsed.payload.entries[1].url.as_deref(),
+        Some("https://ccpc.io/harbin")
+    );
+    assert_eq!(
+        parsed.payload.entries[1].copy_value.as_deref(),
+        Some("123456789")
+    );
+
+    // Persist into InfoService and verify layout, column_labels, and search across new fields
+    let mut svc = InfoService::open_in_memory().unwrap();
+    let src = svc
+        .upsert_plugin_source(
+            "groups-pack",
+            "dir",
+            SourceKind::PluginNav,
+            "Groups",
+            None,
+            true,
+        )
+        .unwrap();
+    svc.ingest_plugin_nav(&src.id, &parsed.payload).unwrap();
+
+    // Add a copy-only custom nav entry
+    let custom_copy = svc
+        .add_custom_nav(&CustomNavInput {
+            title: "Team Training Group".to_string(),
+            copy_value: Some("555666777".to_string()),
+            copy_label: Some("QQ".to_string()),
+            meta: Some("Coach Zhang".to_string()),
+            note: Some("Weekly VP".to_string()),
+            detail: Some("Password: acm".to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(custom_copy.url.is_none());
+    assert_eq!(custom_copy.copy_value.as_deref(), Some("555666777"));
+
+    let full = svc.list_nav(&NavQuery::default()).unwrap();
+    let groups_cat = full
+        .categories
+        .iter()
+        .find(|c| c.id == "groups")
+        .expect("groups category");
+    assert_eq!(groups_cat.layout, NavLayout::Table);
+    assert!(groups_cat.column_labels.is_some());
+    assert_eq!(groups_cat.entries.len(), 2);
+
+    // Search hits copy_value, meta, note, detail
+    for q in ["987654321", "Shanghai University", "Mid-November", "队伍名"] {
+        let res = svc
+            .list_nav(&NavQuery {
+                query: Some(q.to_string()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(res.categories.len(), 1, "query '{q}' should match");
+        assert_eq!(res.categories[0].entries[0].title, "ICPC 上海站");
+    }
+    let res_custom = svc
+        .list_nav(&NavQuery {
+            query: Some("Coach Zhang".to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(res_custom.categories.len(), 1);
+    assert_eq!(res_custom.categories[0].entries[0].id, custom_copy.id);
+
+    // Reject manifest entry missing both url and copy_value
+    let missing_both = r#"
+schema_version = 1
+name = "Invalid"
+[[entries]]
+id = "empty"
+category = "groups"
+title = "Neither URL nor Copy"
+"#;
+    assert!(matches!(
+        parse_nav_manifest(missing_both.as_bytes(), Some("toml")),
+        Err(InfoError::Validation(_))
+    ));
+
+    // Reject custom nav missing both url and copy_value
+    assert!(matches!(
+        svc.add_custom_nav(&CustomNavInput {
+            title: "Invalid Custom".to_string(),
+            ..Default::default()
+        }),
+        Err(InfoError::Validation(_))
+    ));
+
+    // Reject updating custom nav to clear its only copy_value without setting url
+    assert!(matches!(
+        svc.update_custom_nav(
+            &custom_copy.id,
+            &CustomNavPatch {
+                copy_value: Some(None),
+                ..Default::default()
+            }
+        ),
+        Err(InfoError::Validation(_))
+    ));
+}
+
+#[test]
+fn sqlite_v1_to_v2_migration_preserves_existing_rows_and_allows_null_url() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("info.db");
+
+    // Create a legacy v1 database directly via rusqlite
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            r#"
+            PRAGMA foreign_keys = ON;
+            CREATE TABLE info_sources (
+                id                   TEXT PRIMARY KEY,
+                kind                 TEXT NOT NULL,
+                name                 TEXT NOT NULL,
+                url                  TEXT,
+                plugin_id            TEXT,
+                enabled              INTEGER NOT NULL DEFAULT 1,
+                ttl_seconds          INTEGER NOT NULL DEFAULT 1800,
+                etag                 TEXT,
+                last_modified        TEXT,
+                body_hash            TEXT,
+                last_synced_at       INTEGER,
+                last_error           TEXT,
+                consecutive_failures INTEGER NOT NULL DEFAULT 0,
+                next_retry_at        INTEGER,
+                config_json          TEXT,
+                created_at           INTEGER NOT NULL
+            );
+            CREATE TABLE info_items (
+                id              TEXT PRIMARY KEY,
+                source_id       TEXT NOT NULL REFERENCES info_sources(id) ON DELETE CASCADE,
+                external_id     TEXT NOT NULL,
+                title           TEXT NOT NULL,
+                url             TEXT NOT NULL,
+                author          TEXT,
+                published_at    INTEGER,
+                fetched_at      INTEGER NOT NULL,
+                summary_md      TEXT NOT NULL DEFAULT '',
+                content_md      TEXT NOT NULL DEFAULT '',
+                tags_json       TEXT NOT NULL DEFAULT '[]',
+                is_read         INTEGER NOT NULL DEFAULT 0,
+                is_starred      INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE VIRTUAL TABLE info_items_fts USING fts5(
+                title, summary_md, content_md, tags_json,
+                content='info_items', content_rowid='rowid'
+            );
+            CREATE TABLE info_nav_entries (
+                id              TEXT PRIMARY KEY,
+                source_id       TEXT NOT NULL REFERENCES info_sources(id) ON DELETE CASCADE,
+                category        TEXT NOT NULL,
+                category_label  TEXT NOT NULL,
+                title           TEXT NOT NULL,
+                url             TEXT NOT NULL,
+                description     TEXT NOT NULL DEFAULT '',
+                tags_json       TEXT NOT NULL DEFAULT '[]',
+                sort_order      INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE info_nav_pins (
+                entry_id        TEXT PRIMARY KEY,
+                pinned_at       INTEGER NOT NULL,
+                sort_order      INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE info_custom_nav (
+                id              TEXT PRIMARY KEY,
+                category        TEXT NOT NULL DEFAULT 'custom',
+                title           TEXT NOT NULL,
+                url             TEXT NOT NULL,
+                description     TEXT NOT NULL DEFAULT '',
+                tags_json       TEXT NOT NULL DEFAULT '[]',
+                created_at      INTEGER NOT NULL,
+                updated_at      INTEGER NOT NULL
+            );
+            INSERT INTO info_sources (id, kind, name, enabled, ttl_seconds, created_at)
+            VALUES ('plugin:p/nav', 'plugin_nav', 'Legacy Nav', 1, 1800, 1700000000);
+            INSERT INTO info_nav_entries (id, source_id, category, category_label, title, url, description, tags_json, sort_order)
+            VALUES ('plugin:p/nav::cf', 'plugin:p/nav', 'oj', 'OJ', 'Codeforces', 'https://codeforces.com', 'CF', '[]', 1);
+            INSERT INTO info_custom_nav (id, category, title, url, description, tags_json, created_at, updated_at)
+            VALUES ('custom::old', 'custom', 'Old Link', 'https://example.com', 'Old', '[]', 1700000000, 1700000000);
+            PRAGMA user_version = 1;
+            "#,
+        )
+        .unwrap();
+    }
+
+    // Re-open via InfoService -> triggers v1 -> v2 migration
+    let svc = InfoService::open(&db_path).unwrap();
+    assert_eq!(svc.db().schema_version().unwrap(), 2);
+
+    // Existing v1 rows preserved with default grid layout
+    let nav = svc.list_nav(&NavQuery::default()).unwrap();
+    assert_eq!(nav.categories.len(), 2);
+    let oj = nav.categories.iter().find(|c| c.id == "oj").unwrap();
+    assert_eq!(oj.layout, NavLayout::Grid);
+    assert_eq!(oj.entries[0].url.as_deref(), Some("https://codeforces.com"));
+
+    // New copy-only custom nav with NULL url succeeds on migrated DB
+    let copy_only = svc
+        .add_custom_nav(&CustomNavInput {
+            title: "Migrated Copy Item".to_string(),
+            copy_value: Some("246813579".to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(copy_only.url.is_none());
+    assert_eq!(copy_only.copy_value.as_deref(), Some("246813579"));
 }

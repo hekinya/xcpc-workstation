@@ -20,8 +20,22 @@ pub const MAX_DECLARATIVE_FEED_BYTES: usize = 256 * 1024;
 pub const MAX_NAV_PACK_CATEGORIES: usize = 64;
 /// Maximum number of entries allowed in a single nav pack.
 pub const MAX_NAV_PACK_ENTRIES: usize = 1000;
+/// Maximum character length of a navigation entry's `copy_value`.
+pub const MAX_NAV_COPY_VALUE_CHARS: usize = 256;
+/// Maximum character length of a navigation entry's `detail` (per locale).
+pub const MAX_NAV_DETAIL_CHARS: usize = 4096;
 
 // ---- Static Declarative Nav Pack DTOs (§5.1 B) ----
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NavColumnLabels {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy: Option<xcpc_domain::LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<xcpc_domain::LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<xcpc_domain::LocalizedText>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NavPackCategory {
@@ -29,6 +43,10 @@ pub struct NavPackCategory {
     pub name: xcpc_domain::LocalizedText,
     #[serde(default)]
     pub order: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column_labels: Option<NavColumnLabels>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,11 +54,22 @@ pub struct NavPackEntry {
     pub id: String,
     pub category: String,
     pub title: String,
-    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
     #[serde(default)]
     pub description: xcpc_domain::LocalizedText,
     #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_label: Option<xcpc_domain::LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<xcpc_domain::LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<xcpc_domain::LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<xcpc_domain::LocalizedText>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,6 +204,10 @@ pub struct InfoNavCategoryInput {
     pub name: xcpc_domain::LocalizedText,
     #[serde(default)]
     pub order: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column_labels: Option<NavColumnLabels>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,11 +215,22 @@ pub struct InfoNavEntryInput {
     pub id: String,
     pub category: String,
     pub title: String,
-    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
     #[serde(default)]
     pub description: xcpc_domain::LocalizedText,
     #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_label: Option<xcpc_domain::LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<xcpc_domain::LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<xcpc_domain::LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<xcpc_domain::LocalizedText>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -243,7 +287,79 @@ fn validate_https_or_loopback_url(raw: &str, context: &str) -> Result<()> {
     }
 }
 
-/// Validates a parsed [`NavPackDocument`] against schema version, count, uniqueness, and URL rules.
+fn validate_nav_layout(layout: Option<&str>, context: &str) -> Result<()> {
+    if let Some(raw) = layout
+        && raw != "grid"
+        && raw != "table"
+    {
+        return Err(PluginError::InvalidPackage(format!(
+            "{context} layout '{raw}' must be 'grid' or 'table'"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_localized_max_chars(
+    text: &xcpc_domain::LocalizedText,
+    max_chars: usize,
+    context: &str,
+) -> Result<()> {
+    match text {
+        xcpc_domain::LocalizedText::Plain(s) => {
+            if s.chars().count() > max_chars {
+                return Err(PluginError::InvalidPackage(format!(
+                    "{context} exceeds {max_chars} characters"
+                )));
+            }
+        }
+        xcpc_domain::LocalizedText::Map(map) => {
+            for (locale, s) in map {
+                if s.chars().count() > max_chars {
+                    return Err(PluginError::InvalidPackage(format!(
+                        "{context} ({locale}) exceeds {max_chars} characters"
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_nav_entry_fields(
+    url: Option<&str>,
+    copy_value: Option<&str>,
+    detail: Option<&xcpc_domain::LocalizedText>,
+    context: &str,
+) -> Result<()> {
+    let url_trimmed = url.map(str::trim).filter(|s| !s.is_empty());
+    let copy_trimmed = copy_value.map(str::trim).filter(|s| !s.is_empty());
+
+    if url_trimmed.is_none() && copy_trimmed.is_none() {
+        return Err(PluginError::InvalidPackage(format!(
+            "{context} must provide at least one non-empty 'url' or 'copy_value'"
+        )));
+    }
+    if let Some(u) = url_trimmed {
+        validate_http_or_https_url(u, context)?;
+    }
+    if let Some(copy) = copy_value
+        && copy.chars().count() > MAX_NAV_COPY_VALUE_CHARS
+    {
+        return Err(PluginError::InvalidPackage(format!(
+            "{context} copy_value exceeds {MAX_NAV_COPY_VALUE_CHARS} characters"
+        )));
+    }
+    if let Some(detail_text) = detail {
+        validate_localized_max_chars(
+            detail_text,
+            MAX_NAV_DETAIL_CHARS,
+            &format!("{context} detail"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Validates a parsed [`NavPackDocument`] against schema version, count, uniqueness, layout, and URL/copy rules.
 pub fn validate_nav_pack_document(doc: &NavPackDocument) -> Result<()> {
     if doc.schema_version != 1 {
         return Err(PluginError::InvalidPackage(format!(
@@ -282,6 +398,7 @@ pub fn validate_nav_pack_document(doc: &NavPackDocument) -> Result<()> {
                 "nav_pack category '{id}' name cannot be empty"
             )));
         }
+        validate_nav_layout(cat.layout.as_deref(), &format!("nav_pack category '{id}'"))?;
     }
 
     let mut seen_entries = HashSet::new();
@@ -307,7 +424,80 @@ pub fn validate_nav_pack_document(doc: &NavPackDocument) -> Result<()> {
                 "nav_pack entry '{id}' title cannot be empty"
             )));
         }
-        validate_http_or_https_url(&entry.url, &format!("nav_pack entry '{id}'"))?;
+        validate_nav_entry_fields(
+            entry.url.as_deref(),
+            entry.copy_value.as_deref(),
+            entry.detail.as_ref(),
+            &format!("nav_pack entry '{id}'"),
+        )?;
+    }
+
+    Ok(())
+}
+
+/// Validates a dynamic [`InfoNavFetchResult`] returned by QuickJS `fetchInfoNav()`.
+pub fn validate_info_nav_result(result: &InfoNavFetchResult) -> Result<()> {
+    if result.categories.len() > MAX_NAV_PACK_CATEGORIES {
+        return Err(PluginError::InvalidPackage(format!(
+            "fetchInfoNav returned {} categories, exceeding limit of {MAX_NAV_PACK_CATEGORIES}",
+            result.categories.len()
+        )));
+    }
+    if result.entries.len() > MAX_NAV_PACK_ENTRIES {
+        return Err(PluginError::InvalidPackage(format!(
+            "fetchInfoNav returned {} entries, exceeding limit of {MAX_NAV_PACK_ENTRIES}",
+            result.entries.len()
+        )));
+    }
+
+    let mut seen_categories = HashSet::new();
+    for (idx, cat) in result.categories.iter().enumerate() {
+        let id = cat.id.trim();
+        if id.is_empty() {
+            return Err(PluginError::InvalidPackage(format!(
+                "fetchInfoNav categories[{idx}].id cannot be empty"
+            )));
+        }
+        if !seen_categories.insert(id) {
+            return Err(PluginError::InvalidPackage(format!(
+                "fetchInfoNav has duplicate category id '{id}'"
+            )));
+        }
+        validate_nav_layout(
+            cat.layout.as_deref(),
+            &format!("fetchInfoNav category '{id}'"),
+        )?;
+    }
+
+    let mut seen_entries = HashSet::new();
+    for (idx, entry) in result.entries.iter().enumerate() {
+        let id = entry.id.trim();
+        if id.is_empty() {
+            return Err(PluginError::InvalidPackage(format!(
+                "fetchInfoNav entries[{idx}].id cannot be empty"
+            )));
+        }
+        if !seen_entries.insert(id) {
+            return Err(PluginError::InvalidPackage(format!(
+                "fetchInfoNav has duplicate entry id '{id}'"
+            )));
+        }
+        if entry.category.trim().is_empty() {
+            return Err(PluginError::InvalidPackage(format!(
+                "fetchInfoNav entry '{id}' category cannot be empty"
+            )));
+        }
+        if entry.title.trim().is_empty() {
+            return Err(PluginError::InvalidPackage(format!(
+                "fetchInfoNav entry '{id}' title cannot be empty"
+            )));
+        }
+        validate_nav_entry_fields(
+            entry.url.as_deref(),
+            entry.copy_value.as_deref(),
+            entry.detail.as_ref(),
+            &format!("fetchInfoNav entry '{id}'"),
+        )?;
     }
 
     Ok(())
@@ -567,7 +757,9 @@ impl<'a> InfoPluginClient<'a> {
 
     pub fn fetch_info_nav(&self) -> Result<InfoNavFetchResult> {
         let res = PluginRuntime::call_function(self.source, "fetchInfoNav", &[], self.host_ctx)?;
-        Ok(serde_json::from_value(res.value)?)
+        let parsed: InfoNavFetchResult = serde_json::from_value(res.value)?;
+        validate_info_nav_result(&parsed)?;
+        Ok(parsed)
     }
 }
 

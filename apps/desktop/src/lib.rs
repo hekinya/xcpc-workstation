@@ -3969,33 +3969,14 @@ impl Preview {
         self.app.info_list_nav(category, query, pinned_only).into()
     }
 
-    /// Adds a personal custom navigation link.
-    pub fn info_add_custom_nav(
-        &self,
-        title: String,
-        url: String,
-        category: Option<String>,
-        description: Option<String>,
-        tags: Vec<String>,
-    ) -> JsonReportResultJs {
-        self.app
-            .info_add_custom_nav(title, url, category, description, tags)
-            .into()
+    /// Adds a personal custom navigation link or directory item (`CustomNavInput` JSON).
+    pub fn info_add_custom_nav(&self, input_json: String) -> JsonReportResultJs {
+        self.app.info_add_custom_nav(input_json).into()
     }
 
-    /// Updates a personal custom navigation link.
-    pub fn info_update_custom_nav(
-        &self,
-        id: String,
-        title: Option<String>,
-        url: Option<String>,
-        category: Option<String>,
-        description: Option<String>,
-        tags: Option<Vec<String>>,
-    ) -> JsonReportResultJs {
-        self.app
-            .info_update_custom_nav(id, title, url, category, description, tags)
-            .into()
+    /// Updates a personal custom navigation link or directory item (`CustomNavPatch` JSON).
+    pub fn info_update_custom_nav(&self, id: String, patch_json: String) -> JsonReportResultJs {
+        self.app.info_update_custom_nav(id, patch_json).into()
     }
 
     /// Removes a personal custom navigation link.

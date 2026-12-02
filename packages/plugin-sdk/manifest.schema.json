@@ -254,11 +254,11 @@
             "type": "string",
             "minLength": 1,
             "pattern": "\\.(toml|json)$",
-            "description": "Relative path to the UTF-8 TOML or JSON navigation pack file inside the plugin directory."
+            "description": "Relative path to the UTF-8 TOML or JSON navigation pack file inside the plugin directory (supports grid/table category layouts, column_labels, HTTP(S) url, and/or copy_value entries)."
           }
         }
       },
-      "description": "Declarative navigation resource packs provided by an info_source plugin (zero JavaScript, no trust prompt)."
+      "description": "Declarative navigation / resource directory packs provided by an info_source plugin (zero JavaScript, no trust prompt)."
     },
     "declarative_feeds": {
       "type": "array",

@@ -178,7 +178,7 @@ All Info Hub tools are strictly read-only: they query the local `<dataDir>/info.
 | `info_list_sources` | Yes | List configured native and plugin information sources (name, kind, enabled status, last sync time; optional `kind: "feed_url" \| "nav_url" \| "declarative_feed" \| "plugin_feed" \| "plugin_nav"`, `enabled_only`) |
 | `info_list_items` | Yes | List cached dynamic feed item summaries (omits full Markdown body to keep context compact; optional `source_id`, `unread_only`, `starred_only`, `query` for FTS5 search, `limit` default 20, max 100) |
 | `info_get_item` | Yes | Look up a single feed item by `id` (`<source_id>::<stable_item_key>`), returning full metadata and sanitized Markdown `content_md` |
-| `info_list_nav` | Yes | Return aggregated navigation categories, entries, personal links, and pinned markers (optional `category`, `query`, `pinned_only`) |
+| `info_list_nav` | Yes | Return aggregated directory categories (including `layout`, `column_labels`), entries (including `url`, `copy_value`, `copy_label`, `meta`, `note`, `detail`), personal entries, and pinned markers (optional `category`, `query`, `pinned_only`) |
 
 ---
 

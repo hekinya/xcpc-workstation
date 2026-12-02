@@ -572,7 +572,7 @@ export function goSpace(next: Space) {
 
 // ── Phase 9A: Info Hub navigation state ──────────────────────────────────────
 
-export const infoSubTab = signal<"feed" | "nav">("feed");
+export const infoSubTab = signal<"feed" | "nav">("nav");
 export const infoRevision = signal(0);
 export const infoSourceManagerOpen = signal(false);
 export const infoSyncTrigger = signal(0);

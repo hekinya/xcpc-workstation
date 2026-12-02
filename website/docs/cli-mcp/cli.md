@@ -133,7 +133,7 @@ title: 命令行手册（CLI）
 | `xcpc info sources <list\|add-feed\|add-nav\|enable\|disable\|remove>` | 管理原生订阅源与插件信息源：`list` 支持 `--kind <TYPE>`、`--enabled-only`；`add-feed <url>` 与 `add-nav <url-or-path>` 支持 `--name <NAME>`、`--ttl <SECONDS>`；`enable`/`disable`/`remove <id>` 控制源生命周期 |
 | `xcpc info sync [--source <id>] [--force]` | 同步单个或全部已启用且受信任的信息源（原生 Feed、导航清单、声明式源与 `info_source` 插件）；`--force` 忽略 TTL 冷却与退避窗口强制同步 |
 | `xcpc info feed <list\|read\|mark-read\|star>` | 浏览与管理动态流：`list` 支持 `--source`、`--unread`、`--starred`、`--query`（FTS5 全文检索）、`--limit`；`read <item-id>` 查看完整元数据与清洗后 Markdown；`mark-read <item-id> \| --all [--source <id>]`；`star <item-id> [--off]` |
-| `xcpc info nav <list\|add\|remove\|pin\|unpin>` | 浏览与管理聚合导航及个人链接：`list` 支持 `--category`、`--query`、`--pinned`；`add --title <T> --url <U> [--category <C>] [--desc <D>] [--tag <TAG>]`；`remove <custom-id>`；`pin`/`unpin <entry-id>` |
+| `xcpc info nav <list\|add\|remove\|pin\|unpin>` | 浏览与管理聚合导航及个人条目：`list` 支持 `--category`、`--query`、`--pinned`；`add --title <T> [--url <U>] [--copy <V>] [--copy-label <L>] [--meta <M>] [--note <N>] [--detail <D>] [--category <C>] [--desc <D>] [--tag <TAG>]`（`--url` 与 `--copy` 至少提供其一）；`remove <custom-id>`；`pin`/`unpin <entry-id>` |
 | `xcpc info opml <import\|export> <file>` | 通过标准 OPML 2.0 XML 批量导入原生 Feed 订阅源，或导出原生 `feed_url` 源，详见[信息中心](../info/index.md) |
 | `xcpc plugin <list\|install\|uninstall\|enable\|disable\|trust\|export>` | 插件全生命周期管理，参见[插件生态与开发](../plugins/index.md) |
 | `xcpc plugin <init\|link\|unlink\|check\|pack\|test>` | 插件开发、热重载联调、静态/沙箱检查与打包（`init --kind` 支持 `tool`、`oj-source`、`template`、`training-pack`、`info-source` 等），参见[插件开发指南](../plugins/development.md) |

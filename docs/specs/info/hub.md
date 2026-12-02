@@ -2,7 +2,7 @@
 
 2026-12-02 基于产品对齐与现状架构审计（`crates/xcpc-plugin`、`crates/xcpc-sync`、`crates/xcpc-app`、`crates/xcpc-mcp`、`apps/desktop`）整理。
 
-本规格为 XCPC Workstation 新增独立一级空间 **「信息」（Info）**，以「动态资讯流 + 精选资源导航」双视图汇聚 XCPC 选手日常所需的赛事公告、博客文章、榜单/OJ/资料入口，并通过「原生订阅源 + Tier-2 纯声明式提取 + 插件 `info_source` 能力」三层机制实现开放可扩展（三期统一需求见 [info-prd.md](./prd.md)，Phase 2「榜单 + 本地 VP」见 [info-board-vp.md](./board-vp.md)，Phase 3「离线百科」见 [info-wiki.md](./wiki.md)，生态调研见 [info-hub-ecosystem-research.md](../../research/info-hub-ecosystem-research.md)）。落地后同步更新 [design-system.md](../../design-system.md)、[plugin-development.md](../../plugin-development.md)、`packages/plugin-sdk/` 以及中英双语文档站（`website/docs/`、`website/docs-en/`）。
+本规格为 XCPC Workstation 新增独立一级空间 **「信息」（Info）**，以「精选资源导航 + 动态资讯流」双视图（默认进入「导航」）汇聚 XCPC 选手日常所需的榜单/OJ/资料/交流群入口以及自主订阅的博客与社区动态，并通过「原生订阅源 + Tier-2 纯声明式提取 + 插件 `info_source` 能力」三层机制实现开放可扩展（三期统一需求见 [info-prd.md](./prd.md)，Phase 2「榜单 + 本地 VP」见 [info-board-vp.md](./board-vp.md)，Phase 3「离线百科」见 [info-wiki.md](./wiki.md)，生态调研见 [info-hub-ecosystem-research.md](../../research/info-hub-ecosystem-research.md)）。落地后同步更新 [design-system.md](../../design-system.md)、[plugin-development.md](../../plugin-development.md)、`packages/plugin-sdk/` 以及中英双语文档站（`website/docs/`、`website/docs-en/`）。
 
 ---
 
@@ -10,14 +10,14 @@
 
 ### 1.1 目标
 
-1. **双视图互补**：在「训练 → 比赛日历」之外，提供一个面向 XCPC 生态的信息入口：
-   - **`动态`**：时间线文章流（赛事公告、选手博客、社区动态、RSS/Atom/JSON Feed 与插件抓取流），内置纯净阅读器。
-   - **`导航`**：结构化资源目录（OJ、榜单、赛程官网、算法资料/Wiki、工具与社区入口），支持分类检索、高频置顶与个人常用链接。
+1. **双视图互补**：在「训练 → 比赛日历」之外，提供一个面向 XCPC 生态的信息入口（默认进入 **`导航`**，**`动态`** 为用户按需订阅的 Opt-in 视图）：
+   - **`导航`**：结构化资源目录（OJ、榜单、赛程官网、算法资料/Wiki、工具与赛事交流群等），支持网格卡片与结构化表格双布局、分类检索、一键复制、行内详情展开、高频置顶与个人常用链接。
+   - **`动态`**：时间线文章流（选手博客、技术专栏、社区 RSS/Atom/JSON Feed 与插件抓取流），内置纯净阅读器。
 2. **三层开放扩展**：
    - **Tier-1 原生标准订阅源（免插件）**：直接支持标准 RSS 2.0 / Atom 1.0 / JSON Feed 1.1、OPML 2.0 导入导出，以及远程/本地导航清单（JSON / TOML）。
-   - **Tier-2 纯声明式提取描述符（非图灵完备、免信任弹窗）**：针对无标准 RSS 但页面结构规整的官方公告源（如 `ccpc.io`、`icpc.pku.edu.cn`、`qoj.ac`、`xcpc.link/home-news.json`），支持仅含单次 HTTPS 只读 GET + 受限 CSS 选择器或 JSON 路径映射的纯 TOML/JSON 描述符，零代码执行、免 `pending_trust` 信任弹窗。
+   - **Tier-2 纯声明式提取描述符（非图灵完备、免信任弹窗）**：针对无标准 RSS 但页面结构规整的官方公告源或公开 JSON 接口，支持仅含单次 HTTPS 只读 GET + 受限 CSS 选择器或 JSON 路径映射的纯 TOML/JSON 描述符，零代码执行、免 `pending_trust` 信任弹窗。
    - **Tier-3 QuickJS 插件扩展（`info_source` 能力）**：复用现有 `xcpc-plugin` 体系，支持纯声明式导航包（免信任弹窗）与 QuickJS 动态抓取源（复用域名白名单、沙箱、信任门与插件仓库），用于需要 API 聚合或复杂解析的场景。
-3. **Phase 1-Lite 极简收口与零 Core 硬编码**：Phase 1 主动保持轻量化（聚焦高信噪比底座，避免与专业 RSS 阅读器拼功能广度而拖慢 Phase 2 榜单/本地 VP 落地）；Core 与桌面端**不内置**任何硬编码的第三方导航精选集或默认 RSS 列表，首批冷启动内容以 2 个官方插件形态独立分发（`official-xcpc-starter-pack` 纯声明式启航包 + `official-xcpc-core-feeds` 窄白名单 QuickJS 动态源），用户可自由启用、禁用、更新或移除。
+3. **Phase 1-Lite 极简收口与零 Core 硬编码**：Phase 1 主动保持轻量化（聚焦高信噪比底座，避免与专业 RSS 阅读器拼功能广度而拖慢 Phase 2 榜单/本地 VP 落地）；Core 与桌面端**不内置**任何硬编码的第三方导航精选集或默认 RSS 列表，官方配套插件以纯声明式资源导航包 `official-xcpc-starter-pack`（仅含 `[[nav_packs]]`，零动态源、零 JS、免信任弹窗）独立分发，动态流完全由用户按需添加 RSS/OPML 或社区插件。
 4. **全端单一 Core**：桌面端、CLI（`xcpc info`）与只读 MCP 工具共用同一套 Rust Core（`crates/xcpc-info`），存储为跨工作区共享的用户全局数据（`<dataDir>/info.db`）。
 
 ### 1.2 明确不做
@@ -44,13 +44,13 @@
 | 2 | 比赛 | Contests | `trophy` | `Cmd+2` | — | — |
 | 3 | 算法库 | Snippets | `code-xml` | `Cmd+3` | `算法库 \| 模板册` | `workspace.toml`: `snippets = false` |
 | 4 | 训练 | Training | `activity` | `Cmd+4` | `总览 \| 成长 \| 比赛日历 \| 提交 \| 题解` | `workspace.toml`: `training = false` |
-| 5 | **信息** | **Info** | **`compass`** | **`Cmd+5`** | **`动态 \| 导航`** | **`workspace.toml`: `info = false`** |
+| 5 | **信息** | **Info** | **`compass`** | **`Cmd+5`** | **`导航 \| 动态`**（默认 `导航`） | **`workspace.toml`: `info = false`** |
 | 6 | 工具 | Tools | `wrench` | `Cmd+6` | — | — |
 | 7 | 设置 | Settings | `settings` | `Cmd+7` | — | — |
 
-- 图标选用 `compass`（一义一形，与现有 6 个图标不重复，同时覆盖「动态探索」与「资源导航」语义）。
+- 图标选用 `compass`（一义一形，与现有 6 个图标不重复，同时覆盖「资源导航」与「动态探索」语义）。
 - `workspace.toml` 的 `[workspace]` 或顶层特性开关新增可选字段 `info: Option<bool>`（默认 `true`）；设为 `false` 时隐藏左侧「信息」槽位，后续槽位快捷键顺延。
-- 全局命令面板（`Cmd+K`）同步注册跳转项：「切换到信息 / 动态」、「切换到信息 / 导航」、「刷新信息源」、「管理信息源」。
+- 全局命令面板（`Cmd+K`）同步注册跳转项：「切换到信息 / 导航」、「切换到信息 / 动态」、「刷新信息源」、「管理信息源」。
 
 ---
 
@@ -192,17 +192,25 @@ CREATE TABLE info_custom_nav (
 
 #### B. 远程 / 本地导航清单（JSON / TOML）
 
-面向社区维护的轻量静态导航文件（如 GitHub Pages / Raw 托管的 TOML 或 JSON，类似 `xcpc.link` 数据源），格式如下：
+面向社区维护的轻量静态导航文件（如 GitHub Pages / Raw 托管的 TOML 或 JSON，类似 `xcpc.link` 数据源），支持**网格卡片（`grid`，默认）**与**结构化表格（`table`，适合赛事交流群、比赛账号/口令等高密度对照条目）**两种分类布局：
 
 ```toml
 schema_version = 1
 name = "XCPC Resource Directory"
-# name 与 description 均支持 string 或 { zh = "...", en = "..." }
+# name、description、column_labels.*、copy_label、meta、note、detail 均支持 string 或 { zh = "...", en = "..." }
 
 [[categories]]
 id = "oj"
 name = { zh = "评测平台", en = "Online Judges" }
 order = 10
+layout = "grid" # 可选："grid"（默认）| "table"
+
+[[categories]]
+id = "groups"
+name = { zh = "赛事与交流群", en = "Contest & Community Groups" }
+order = 20
+layout = "table"
+column_labels = { copy = { zh = "群号", en = "Group ID" }, meta = { zh = "平台", en = "Platform" }, note = { zh = "备注", en = "Note" } }
 
 [[entries]]
 id = "codeforces"
@@ -211,8 +219,22 @@ title = "Codeforces"
 url = "https://codeforces.com"
 description = { zh = "高频算法竞赛与题库平台", en = "Competitive programming contests and problemset" }
 tags = ["contest", "rating"]
+
+[[entries]]
+id = "icpc-east-asia-qq"
+category = "groups"
+title = { zh = "ICPC 东亚交流群", en = "ICPC East Asia Group" }
+copy_value = "123456789"                                    # 无需外链时可省略 url，但 url 与 copy_value 至少须提供一个
+copy_label = { zh = "复制群号", en = "Copy ID" }            # 可选：自定义复制按钮提示
+meta = "QQ"                                                 # 可选：结构化元信息列（如平台/赛区）
+note = { zh = "需备注学校与姓名", en = "Include school & name" } # 可选：短备注列
+detail = { zh = "入群规则与管理员说明……", en = "Group rules..." } # 可选：展开查看的长说明（<= 4096 字符）
+tags = ["icpc", "qq"]
 ```
 
+- **字段约束与校验**：
+  - `[[categories]]` 可选 `layout`（仅允许 `"grid"` 或 `"table"`，省略默认 `"grid"`）与 `column_labels`（`{ copy?, meta?, note? }`，表格表头标签）。
+  - `[[entries]]` 的 `url`（`http://` / `https://`）与 `copy_value`（非空，上限 **256 字符**）均为可选，但**至少须提供其一**；可选 `copy_label`、`meta`、`note` 与 `detail`（单语言上限 **4096 字符**）。
 - 同构 JSON 格式字段名完全一致，通过扩展名与内容嗅探自动解析。
 - 静态护栏：单文件上限 **2 MiB**，最多 **64 个分类**、**1000 条导航项**；重复 `id` 拒绝；非法 URL 跳过并记录结构化 warning。
 
@@ -308,18 +330,32 @@ export interface InfoFeedFetchResult {
   items: InfoFeedItemInput[];
 }
 
+export interface InfoNavColumnLabels {
+  copy?: string | { zh?: string; en?: string };
+  meta?: string | { zh?: string; en?: string };
+  note?: string | { zh?: string; en?: string };
+}
+
 export interface InfoNavCategoryInput {
   id: string;
   name: string | { zh?: string; en?: string };
   order?: number;
+  layout?: "grid" | "table";
+  column_labels?: InfoNavColumnLabels;
 }
 
 export interface InfoNavEntryInput {
   id: string;
   category: string;
   title: string;
-  url: string;
+  /** 可选，但 url 与 copy_value 至少须提供一个 */
+  url?: string;
   description?: string | { zh?: string; en?: string };
+  copy_value?: string;
+  copy_label?: string | { zh?: string; en?: string };
+  meta?: string | { zh?: string; en?: string };
+  note?: string | { zh?: string; en?: string };
+  detail?: string | { zh?: string; en?: string };
   tags?: string[];
 }
 
@@ -376,15 +412,15 @@ export interface InfoSourcePlugin {
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ [ 动态 | 导航 ]                                    [刷新]  [添加]  [管理源]  │
+│ [ 导航 | 动态 ]                                    [添加]  [刷新]  [管理源]  │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- 左侧为顶部分段控件 `动态 | 导航`；右侧仅保留当前视图直接相关操作：
+- 左侧为顶部分段控件 **`导航 | 动态`**（默认进入 **`导航`**）；右侧仅保留当前视图直接相关操作：
+  - `导航`：`添加链接`（个人常用链接 / 可复制条目）、`刷新`（仅存在远程清单/动态插件导航时显示）、`管理源`。
   - `动态`：`刷新`（带轻量瞬态反馈）、`管理源`（添加 RSS/OPML、启停源、跳转扩展目录）。
-  - `导航`：`添加链接`（个人常用链接）、`刷新`（仅存在远程清单/动态插件导航时显示）、`管理源`。
 
-### 8.2 「动态」视图
+### 8.2 「动态」视图（用户按需订阅）
 
 - **布局**：与「题库」一致的「列表-详情」共享内嵌面板（中间 `1px --border-subtle` 竖线分隔，详情区不套卡片）。
 - **左侧列表栏**：
@@ -394,14 +430,16 @@ export interface InfoSourcePlugin {
   - 固定阅读头：文章标题、来源 / 作者 / 发布时间（间距分隔，不用 `·` / `|`）、操作按钮（`标为未读/已读`、`收藏`、`在浏览器中打开`）。
   - 正文滚动区：居中舒适行宽（`max-width: 720px`），原生 NSH 渲染清洗后的 Markdown（标题、段落、列表、表格、等宽代码块带复制按钮、数学公式、外链图片占位块）。
 - **键盘导航**：`j` / `k`（或上下方向键）切换条目、`m` 切换已读/未读、`s` 切换收藏、`o` 在系统浏览器打开原文、`r` 刷新。
-- **空态**：当尚无任何已启用动态源时，隐藏空白侧栏与筛选条，在主内容区光学居中展示唯一 `EmptyState`（主 CTA「添加订阅源」，次要操作「导入 OPML」「浏览信息源插件」）。
+- **空态**：动态视图默认面向用户自主订阅选手博客、技术专栏与社区 RSS/Atom/JSON Feed；当尚无任何已启用动态源时，隐藏空白侧栏与筛选条，在主内容区光学居中展示唯一 `EmptyState`（主 CTA「添加订阅源」，次要操作「导入 OPML」「浏览信息源插件」）。
 
-### 8.3 「导航」视图
+### 8.3 「导航」视图（默认视图）
 
 - **布局**：单幅滚动内容区（内嵌面板内无卡片外框）。
-- **顶部工具行**：即时搜索框（按标题、描述、URL、标签过滤）+ 分类胶囊条（`全部` + 各分类 + `个人链接`）。
+- **顶部工具行**：即时搜索框（跨标题、描述、URL、`copy_value`、`meta`、`note`、`detail` 与标签过滤）+ 分类胶囊条（`全部` + 各分类 + `个人链接`）。
 - **置顶区**：存在已置顶条目时显示在最上方（带简洁区段标题，下方用 `24px` 留白 + 单条跨语义细线与分类区隔开）；无置顶项时不渲染该区。
-- **分类列表**：按分类分组展示（每组标题 + 2–3 列自适应紧凑平铺网格，无边框、Hover 显 `--bg-elevated` 底色）；每项展示站点名称、单行简介、来源弱化标注，Hover 显现 `置顶` 按钮（个人链接额外显现 `编辑/删除`）；点击条目直接用系统浏览器打开。
+- **分类展示（双布局）**：
+  - **网格布局（`layout = "grid"`，默认）**：每组标题 + 2–3 列自适应紧凑平铺网格，无边框、Hover 显 `--bg-elevated` 底色；每项展示名称、单行简介、来源弱化标注，支持外链点击与可选一键复制胶囊，Hover 显现 `置顶` 按钮（个人条目额外显现 `编辑/删除`）。
+  - **表格布局（`layout = "table"`）**：适合赛事交流群、比赛口令等结构化对照列表；采用紧凑无边框表格行（行间 `1px --border-subtle`），自动根据该分类数据隐藏全空列（`copy_value` / `meta` / `note`）；提供一键复制胶囊（原位瞬态确认反馈）与可选外链跳转；带有 `detail` 的行支持点击展开/收起行内详情区，不弹窗打断浏览。
 - **空态**：当尚无任何导航源且无个人链接时，全幅光学居中呈现 `EmptyState`（主 CTA「添加导航源或链接」，次要操作「浏览信息源插件」）。
 
 ### 8.4 源管理弹窗（`SourceManagerModal`）
@@ -435,7 +473,7 @@ xcpc info feed star <item-id> [--off]
 
 # 导航
 xcpc info nav list [--category <cat>] [--query <q>] [--pinned]
-xcpc info nav add --title <title> --url <url> [--category <cat>] [--desc <desc>]
+xcpc info nav add --title <title> [--url <url>] [--copy <value>] [--copy-label <label>] [--meta <meta>] [--note <note>] [--detail <detail>] [--category <cat>] [--desc <desc>] [--tag <tag>]
 xcpc info nav remove <custom-id>
 xcpc info nav pin <entry-id>
 xcpc info nav unpin <entry-id>

@@ -1,19 +1,33 @@
 ---
-title: Info Hub (Feed & Directory)
+title: Info Hub (Directory & Feed)
 ---
 
-# Info Hub (Feed & Directory)
+# Info Hub (Directory & Feed)
 
-The **Info** space (`Ctrl+5`, or `⌘+5` on macOS) provides a unified information hub for competitive programmers with two views: **Feed** for contest announcements, technical blogs, and community updates, and **Directory** for curated online judges, standings boards, official schedules, algorithm references, and personal bookmarks.
+The **Info** space (`Ctrl+5`, or `⌘+5` on macOS) provides a unified information hub for competitive programmers with two views in the top segmented bar — **Directory | Feed** (defaulting to **Directory**): **Directory** aggregates curated online judges, standings boards, official schedules, algorithm references, community groups, and personal entries, while **Feed** is an opt-in reader for blogs, technical columns, and community subscriptions.
 
 All cached data lives in the user-global database `<dataDir>/info.db` (shared across workspaces and completely isolated from problem repositories), accessed through the same Rust Core by the desktop app, the `xcpc info` CLI, and read-only MCP tools. The left navigation rail never displays unread red dots or numeric badges.
 
 ---
 
-## Feed View
+## Directory View (Default)
 
-The **Feed** view uses a list-detail split layout with a built-in distraction-free reader:
+The **Directory** view aggregates remote or local navigation manifests, plugin navigation packs (such as the pure-declarative `official-xcpc-starter-pack`), and personal entries:
 
+- **Search & Categories**: Instant filtering across title, description, URL, copyable values, metadata, notes, details, and tags, paired with category pills (`All`, each category, and `Personal Links`).
+- **Pinned Section**: Hover any entry to pin it. When pinned entries exist, a dedicated pinned section appears at the top across all sources.
+- **Grid & Table Layouts**:
+  - **Grid layout (`layout = "grid"`, default)**: A 2–3 column borderless responsive grid for websites, judges, and references. Clicking opens the URL in your system browser; entries with `copy_value` also expose a one-click copy pill.
+  - **Table layout (`layout = "table"`)**: Designed for structured reference lists such as contest or community groups. Empty optional columns (`copy_value`, `meta`, `note`) hide automatically; rows offer a one-click copy pill (with inline transient confirmation), optional external links, and inline detail expansion for entries with `detail`.
+- **Personal Entries**: Use **Add Link** in the toolbar to save custom URLs or copy-only entries (at least one of `url` or `copy_value` is required), with full editing, deletion, and pinning.
+
+---
+
+## Feed View (Opt-In)
+
+The **Feed** view is an opt-in reader for competitor blogs, technical columns, and community RSS / Atom / JSON Feed subscriptions, built with a list-detail split layout:
+
+- **Opt-In & Distraction-Free**: Neither the Core nor the official starter pack pre-installs default feeds. When no feed sources are enabled, the view presents focused actions to **Add Source**, **Import OPML**, or **Browse Info Source Plugins**.
 - **Filtering & Full-Text Search**: Filter by keyword (FTS5 full-text search), source, or status (`All` / `Unread` / `Starred`), and mark all matching items as read in one action.
 - **Non-Blocking Refresh**: Opening the view silently refreshes enabled sources whose TTL has elapsed (concurrently) while rendering local cache immediately. Native HTTP sources send `If-None-Match` / `If-Modified-Since` conditional requests without a `Referer` header, skip reparsing when the SHA-256 response hash is unchanged, and apply exponential backoff per failing source.
 - **Retention**: Items are merged by a stable deduplication key without overwriting existing read or starred flags. Each source keeps up to 200 unstarred items by default; **starred items are never automatically pruned**.
@@ -34,16 +48,6 @@ When no text input is focused, you can navigate the feed entirely from the keybo
 
 ---
 
-## Directory View
-
-The **Directory** view aggregates remote or local navigation manifests, plugin navigation packs, and personal links:
-
-- **Search & Categories**: Instant filtering across title, description, URL, and tags, paired with category pills (`All`, each category, and `Personal Links`).
-- **Pinned Section**: Hover any entry to pin it. When pinned entries exist, a dedicated pinned section appears at the top across all sources.
-- **Personal Links**: Use **Add Link** in the toolbar to save custom URLs with editing, deletion, and pinning. Clicking any entry opens it directly in your system browser.
-
----
-
 ## Three-Tier Extensible Sources
 
 The Core ships with no hardcoded third-party directory or default RSS list. Through the **Manage Sources** modal, `xcpc info` CLI, or plugin repositories, you can combine three source tiers:
@@ -52,7 +56,7 @@ The Core ships with no hardcoded third-party directory or default RSS list. Thro
 
 - **Standard Feeds**: Subscribe directly to **RSS 2.0**, **Atom 1.0**, and **JSON Feed 1.1** URLs (with automatic UTF-8 / GBK / GB18030 encoding detection and relative-URL resolution).
 - **OPML 2.0 Import & Export**: Bulk-import standard feeds from `.opml` files (with automatic deduplication and HTTPS validation), or export your native `feed_url` sources back to OPML 2.0.
-- **Remote / Local Navigation Manifests (TOML / JSON)**: Subscribe to an HTTPS static manifest or load a local TOML/JSON file (up to 2 MiB, 64 categories, and 1,000 entries):
+- **Remote / Local Navigation Manifests (TOML / JSON)**: Subscribe to an HTTPS static manifest or load a local TOML/JSON file (up to 2 MiB, 64 categories, and 1,000 entries), supporting both `grid` and `table` category layouts and structured copy/detail fields:
 
 ```toml
 schema_version = 1
@@ -62,6 +66,14 @@ name = { zh = "XCPC 常用资源", en = "XCPC Resource Directory" }
 id = "oj"
 name = { zh = "评测平台", en = "Online Judges" }
 order = 10
+layout = "grid" # default "grid", optional "table"
+
+[[categories]]
+id = "groups"
+name = { zh = "赛事与交流群", en = "Contest & Community Groups" }
+order = 20
+layout = "table"
+column_labels = { copy = { zh = "群号", en = "Group ID" }, meta = { zh = "平台", en = "Platform" }, note = { zh = "备注", en = "Note" } }
 
 [[entries]]
 id = "codeforces"
@@ -70,6 +82,17 @@ title = "Codeforces"
 url = "https://codeforces.com"
 description = { zh = "高频算法竞赛与题库平台", en = "Competitive programming contests and problemset" }
 tags = ["contest", "rating"]
+
+[[entries]]
+id = "icpc-east-asia-qq"
+category = "groups"
+title = { zh = "ICPC 东亚交流群", en = "ICPC East Asia Group" }
+copy_value = "123456789"                                    # at least one of url or copy_value is required (copy_value <= 256 chars)
+copy_label = { zh = "复制群号", en = "Copy ID" }            # optional
+meta = "QQ"                                                 # optional
+note = { zh = "需备注学校与姓名", en = "Include school & name" } # optional
+detail = { zh = "入群规则与管理员说明……", en = "Group rules..." } # optional (<= 4096 chars), expands inline in table rows
+tags = ["icpc", "qq"]
 ```
 
 ### 2. Pure Declarative Feed Descriptors (No Trust Prompt)
@@ -98,7 +121,7 @@ Guardrails: single `https://` (loopback exempt) read-only GET request, descripto
 
 When you want to distribute curated navigation packs, declarative extraction descriptors, or dynamic QuickJS API aggregators, install or author an `info_source` plugin:
 
-- **Declarative-Only Plugins** (`[[nav_packs]]` and/or `[[declarative_feeds]]` with no sensitive permissions): Require no `index.js` and activate immediately without a trust prompt.
+- **Declarative-Only Plugins** (`[[nav_packs]]` and/or `[[declarative_feeds]]` with no sensitive permissions): Require no `index.js` and activate immediately without a trust prompt. The official `official-xcpc-starter-pack` is a pure declarative resource directory (`[[nav_packs]]` only, zero feeds and zero JS).
 - **QuickJS Dynamic Sources** (`[[info_feeds]]` / `nav_dynamic = true`): Declare `[permissions].domains`, require explicit user trust, and run `fetchInfoFeed` / `fetchInfoNav` inside the QuickJS sandbox without filesystem or DOM access.
 
 See [OJ Sources, Info Sources & Extensions](../plugins/oj-and-extensions.md) for manifest fields and SDK contracts.

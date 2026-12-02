@@ -1,6 +1,6 @@
 // Unit & logic tests for Phase 9A Info Hub (`apps/desktop/src/ui/info/**` & 7-slot NavRail).
 
-import { describe, expect, test } from "nsh/test";
+import { describe, expect, open, test } from "nsh/test";
 import { en, languagePref, zhCN } from "./i18n";
 import {
   extractUrlHost,
@@ -8,18 +8,23 @@ import {
   formatRelativeTime,
   formatTtlMinutes,
   hasEnabledFeedSources,
+  hasNavDetailContent,
   hasRefreshableNavSources,
   isFeedSourceKind,
   isNativeSource,
   isNavSourceKind,
   isPluginSourceKind,
   isSafeExternalUrl,
+  matchesNavQuery,
   parseInfoReport,
   parseInlineTokens,
   parseMarkdownBlocks,
+  resolveNavTableColumns,
+  validateCustomNavForm,
 } from "./info/infoLogic";
-import type { InfoSource } from "./info/types";
+import type { InfoSource, NavCategoryGroup, NavEntry } from "./info/types";
 import { shortcutForSpace, spaceName, visibleSpaces } from "./logic";
+import { infoSubTab } from "./store";
 
 function makeSource(partial: Partial<InfoSource> & Pick<InfoSource, "id" | "kind" | "name">): InfoSource {
   return {
@@ -213,5 +218,173 @@ describe("Phase 9A Info Hub i18n coverage", () => {
       expect(zhCN[k as keyof typeof zhCN]).toBeTruthy();
       expect(en[k as keyof typeof en]).toBeTruthy();
     }
+  });
+});
+
+function makeNavEntry(partial: Partial<NavEntry> & Pick<NavEntry, "id" | "title">): NavEntry {
+  return {
+    category: "groups",
+    category_label: { zh: "交流群", en: "Groups" },
+    description: "",
+    tags: [],
+    sort_order: 0,
+    is_pinned: false,
+    is_custom: false,
+    ...partial,
+  };
+}
+
+describe("Phase 9A Info Hub refinement: default tab, table layout, search & custom entry", () => {
+  test("defaults Info Hub sub-tab to Directory (nav) first", () => {
+    expect(infoSubTab()).toBe("nav");
+    expect(zhCN["info.tab.nav"]).toBe("导航");
+    expect(zhCN["info.tab.feed"]).toBe("动态");
+    expect(en["info.tab.nav"]).toBe("Directory");
+    expect(en["info.tab.feed"]).toBe("Feed");
+    expect(zhCN["info.feed.emptyNoSources.cta"]).toBe("添加订阅源");
+    expect(en["info.feed.emptyNoSources.cta"]).toBe("Add Feed");
+  });
+
+  test("resolves table columns with auto-hiding of empty optional columns and custom column_labels", () => {
+    const group: NavCategoryGroup = {
+      id: "groups",
+      label: { zh: "交流群", en: "Groups" },
+      order: 1,
+      layout: "table",
+      column_labels: {
+        copy: { zh: "群号", en: "Group ID" },
+        meta: { zh: "主办方", en: "Organizer" },
+      },
+      entries: [
+        makeNavEntry({
+          id: "g1",
+          title: "区域赛选手群",
+          copy_value: "123456789",
+          meta: { zh: "ICPC 社区", en: "ICPC Community" },
+        }),
+      ],
+    };
+
+    const zhCols = resolveNavTableColumns(group, "zh-CN");
+    expect(zhCols.showCopy).toBe(true);
+    expect(zhCols.showMeta).toBe(true);
+    expect(zhCols.showDescription).toBe(false);
+    expect(zhCols.showNote).toBe(false);
+    expect(zhCols.labels).toEqual({
+      name: "名称",
+      copy: "群号",
+      meta: "主办方",
+      description: "描述",
+      note: "备注",
+    });
+
+    const enCols = resolveNavTableColumns(group, "en");
+    expect(enCols.labels).toEqual({
+      name: "Name",
+      copy: "Group ID",
+      meta: "Organizer",
+      description: "Description",
+      note: "Note",
+    });
+
+    // Built-in defaults when column_labels is omitted
+    const defaultGroup: NavCategoryGroup = {
+      id: "plain",
+      label: "Plain",
+      order: 2,
+      layout: "table",
+      entries: [
+        makeNavEntry({
+          id: "p1",
+          title: "Entry",
+          copy_value: "ABC-123",
+          note: { zh: "仅限校内", en: "Campus only" },
+        }),
+      ],
+    };
+    const defaultZh = resolveNavTableColumns(defaultGroup, "zh-CN");
+    expect(defaultZh.showCopy).toBe(true);
+    expect(defaultZh.showMeta).toBe(false);
+    expect(defaultZh.showDescription).toBe(false);
+    expect(defaultZh.showNote).toBe(true);
+    expect(defaultZh.labels.copy).toBe("标识");
+    expect(defaultZh.labels.meta).toBe("归属");
+    expect(defaultZh.labels.note).toBe("备注");
+  });
+
+  test("client-side instant search matches copy_value, meta, note, and detail", () => {
+    const entry = makeNavEntry({
+      id: "qq-1",
+      title: "区域赛选手交流群",
+      url: null,
+      copy_value: "987654321",
+      copy_label: { zh: "QQ 群号", en: "QQ Group" },
+      meta: { zh: "华东赛区", en: "East China" },
+      note: { zh: "需实名验证", en: "Verification required" },
+      detail: { zh: "提供赛后补题与直播回放链接", en: "Includes upsolving and VOD links" },
+      tags: ["icpc"],
+    });
+
+    expect(matchesNavQuery(entry, "987654", "zh-CN")).toBe(true);
+    expect(matchesNavQuery(entry, "华东赛区", "zh-CN")).toBe(true);
+    expect(matchesNavQuery(entry, "实名验证", "zh-CN")).toBe(true);
+    expect(matchesNavQuery(entry, "直播回放", "zh-CN")).toBe(true);
+    expect(matchesNavQuery(entry, "upsolving", "en")).toBe(true);
+    expect(matchesNavQuery(entry, "nonexistent-token", "zh-CN")).toBe(false);
+    expect(hasNavDetailContent(entry, "zh-CN")).toBe(true);
+  });
+
+  test("validates custom entry form requiring title and at least one of url or copy_value", () => {
+    expect(validateCustomNavForm({ title: "  ", url: "https://qoj.ac" })).toBe("title_required");
+    expect(validateCustomNavForm({ title: "Group", url: "", copy_value: "" })).toBe("url_or_copy_required");
+    expect(validateCustomNavForm({ title: "Group", url: "", copy_value: "123456789" })).toBeNull();
+    expect(validateCustomNavForm({ title: "QOJ", url: "https://qoj.ac", copy_value: "" })).toBeNull();
+    expect(validateCustomNavForm({ title: "Both", url: "https://qoj.ac", copy_value: "INV-2026" })).toBeNull();
+    expect(validateCustomNavForm({ title: "Bad", url: "javascript:alert(1)", copy_value: "123" })).toBe("url_invalid");
+  });
+
+  test("renders table layout with custom headers, hides empty columns, handles copy-only row and inline detail expansion", async () => {
+    const app = await open("./infoNavTestHarness.tsx", {
+      width: 900,
+      height: 640,
+      platform: "linux",
+    });
+
+    await app.waitFor("id:info-nav-table-groups");
+
+    // Custom column labels rendered; empty description column auto-hidden
+    expect(app.accessibility("id:info-nav-col-copy-groups")).not.toBeNull();
+    expect(app.accessibility("id:info-nav-col-meta-groups")).not.toBeNull();
+    expect(app.accessibility("id:info-nav-col-note-groups")).not.toBeNull();
+    expect(app.accessibility("id:info-nav-col-desc-groups")).toBeNull();
+
+    const texts = app.texts();
+    expect(texts).toContain("群号");
+    expect(texts).toContain("主办方");
+    expect(texts).toContain("入群备注");
+    expect(texts).toContain("123456789");
+
+    // Copy-only row has copy pill and no external link icon button
+    expect(app.accessibility("id:info-nav-copy-qq-group")).not.toBeNull();
+    expect(app.accessibility("id:info-nav-open-qq-group")).toBeNull();
+    expect(app.accessibility("id:info-nav-detail-qq-group")).toBeNull();
+
+    // Clicking the row expands inline detail panel right below the row
+    await app.press("id:info-nav-row-qq-group");
+    await app.waitFor("id:info-nav-detail-qq-group");
+    const expandedTexts = app.texts();
+    expect(expandedTexts).toContain("赛前通知、补题讨论与赛后题解汇总均在此发布。");
+    expect(expandedTexts).toContain("#icpc");
+
+    // Clicking the row again collapses the inline detail panel
+    await app.press("id:info-nav-row-qq-group");
+    await app.waitUntil(() => app.accessibility("id:info-nav-detail-qq-group") === null);
+
+    // Grid tile also shows copy pill and expands inline detail on chevron press
+    expect(app.accessibility("id:info-nav-copy-mirror-tile")).not.toBeNull();
+    expect(app.accessibility("id:info-nav-detail-mirror-tile")).toBeNull();
+    await app.press("id:info-nav-expand-mirror-tile");
+    await app.waitFor("id:info-nav-detail-mirror-tile");
+    expect(app.texts()).toContain("注册时填写邀请码即可免审核通过。");
   });
 });

@@ -1,6 +1,6 @@
 // Info Hub top-level space (`docs/specs/info/hub.md` §8.1).
-// Top toolbar with `动态 | 导航` segmented control and view-specific actions
-// (`刷新` with transient feedback, `添加链接` on Nav, `管理源`), plus silent background
+// Top toolbar with `导航 | 动态` segmented control and view-specific actions
+// (`添加条目` on Nav, `刷新` with transient feedback, `管理源`), plus silent background
 // refresh on enter with zero flash.
 
 import { computed, effect, signal, View } from "nsh";
@@ -122,8 +122,8 @@ export function InfoView(props: { active: boolean }) {
         <Segmented
           autoWidth
           items={[
-            { value: "feed" as const, label: t("info.tab.feed"), testID: "info-tab-feed" },
             { value: "nav" as const, label: t("info.tab.nav"), testID: "info-tab-nav" },
+            { value: "feed" as const, label: t("info.tab.feed"), testID: "info-tab-feed" },
           ]}
           value={infoSubTab()}
           onChange={(v) => infoSubTab.set(v)}
@@ -168,7 +168,6 @@ export function InfoView(props: { active: boolean }) {
             sources={sources()}
             onOpenSourceManager={() => infoSourceManagerOpen.set(true)}
             onImportOpml={() => void handleImportOpml()}
-            onBrowsePlugins={() => goSpace("tools")}
             onRefresh={() => void runSync(true, false)}
           />
         </If>

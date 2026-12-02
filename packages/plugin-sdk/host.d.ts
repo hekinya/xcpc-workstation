@@ -579,19 +579,40 @@ export interface InfoFeedFetchResult {
   items: InfoFeedItemInput[];
 }
 
+export interface InfoNavColumnLabels {
+  copy?: LocalizedText;
+  meta?: LocalizedText;
+  note?: LocalizedText;
+}
+
 export interface InfoNavCategoryInput {
   id: string;
-  name: string | { zh?: string; en?: string };
+  name: LocalizedText;
   order?: number;
+  /** Rendering layout for this category (`"grid"` by default, or `"table"` for structured directories). */
+  layout?: "grid" | "table";
+  /** Optional localized column headers used when `layout === "table"`. */
+  column_labels?: InfoNavColumnLabels;
 }
 
 export interface InfoNavEntryInput {
   id: string;
   category: string;
   title: string;
-  url: string;
-  description?: string | { zh?: string; en?: string };
+  /** External HTTP(S) URL. Optional when `copy_value` is provided. */
+  url?: string;
+  description?: LocalizedText;
   tags?: string[];
+  /** Copyable identifier/value (e.g. group ID, invite code, command), max 256 chars. */
+  copy_value?: string;
+  /** Optional localized label for the copy action button. */
+  copy_label?: LocalizedText;
+  /** Optional concise metadata column text (e.g. maintainer, region, update cadence). */
+  meta?: LocalizedText;
+  /** Optional short note column text (e.g. verification requirement). */
+  note?: LocalizedText;
+  /** Optional expanded detail text (max 4096 chars per locale). */
+  detail?: LocalizedText;
 }
 
 export interface InfoNavFetchResult {

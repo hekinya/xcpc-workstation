@@ -259,7 +259,7 @@ pub(crate) fn info_tools() -> Value {
         {
             "name": "info_list_nav",
             "title": "List Info Hub navigation entries",
-            "description": "Read-only aggregated view of cached navigation categories, entries, custom links, and pinned markers from `<dataDir>/info.db`.",
+            "description": "Read-only aggregated view of cached directory categories (including `layout` and `column_labels`), entries (`url`, `copy_value`, `copy_label`, `meta`, `note`, `detail`), custom links, and pinned markers from `<dataDir>/info.db`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -269,7 +269,7 @@ pub(crate) fn info_tools() -> Value {
                     },
                     "query": {
                         "type": "string",
-                        "description": "Optional keyword filter across title, description, URL, and tags."
+                        "description": "Optional keyword filter across title, description, URL, copy_value, meta, note, detail, and tags."
                     },
                     "pinned_only": {
                         "type": "boolean",

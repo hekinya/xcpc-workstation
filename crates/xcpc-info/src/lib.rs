@@ -32,10 +32,11 @@ pub use error::{InfoError, Result};
 pub use feed::{ParsedFeed, parse_feed};
 pub use fetch::{FetchOptions, FetchOutcome, Fetcher, HttpFetcher};
 pub use model::{
-    ContentFormat, CustomNavEntry, DEFAULT_RETENTION_LIMIT, DEFAULT_TTL_SECONDS, FeedItemInput,
-    FeedQuery, InfoItem, InfoItemSummary, InfoSource, LocalizedText, NavCategoryGroup,
-    NavCategoryInput, NavEntry, NavEntryInput, NavListResult, NavPayloadInput, NavQuery,
-    OpmlImportReport, SourceKind, SyncResult, SyncStatus,
+    ContentFormat, CustomNavEntry, CustomNavInput, CustomNavPatch, DEFAULT_RETENTION_LIMIT,
+    DEFAULT_TTL_SECONDS, FeedItemInput, FeedQuery, InfoItem, InfoItemSummary, InfoSource,
+    LocalizedText, MAX_NAV_COPY_VALUE_CHARS, MAX_NAV_DETAIL_CHARS, NavCategoryGroup,
+    NavCategoryInput, NavColumnLabels, NavEntry, NavEntryInput, NavLayout, NavListResult,
+    NavPayloadInput, NavQuery, OpmlImportReport, SourceKind, SyncResult, SyncStatus,
 };
 pub use nav::{
     MAX_NAV_CATEGORIES, MAX_NAV_ENTRIES, NavManifest, NavManifestCategory, NavManifestEntry,

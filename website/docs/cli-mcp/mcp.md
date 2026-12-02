@@ -178,7 +178,7 @@ title: MCP 服务接入
 | `info_list_sources` | 是 | 列出已配置的原生源与插件信息源（含名称、类型、启用状态、上次同步时间；可选 `kind: "feed_url" \| "nav_url" \| "declarative_feed" \| "plugin_feed" \| "plugin_nav"`、`enabled_only`） |
 | `info_list_items` | 是 | 列出缓存的动态条目摘要（不含完整正文以控制上下文体积；可选 `source_id`、`unread_only`、`starred_only`、`query` FTS5 全文检索、`limit` 默认 20、上限 100） |
 | `info_get_item` | 是 | 按条目 `id`（`<source_id>::<stable_item_key>`）读取单条动态的完整元数据与清洗后的安全 Markdown 正文（`content_md`） |
-| `info_list_nav` | 是 | 读取聚合后的导航分类、条目、个人链接与置顶标记（可选 `category`、`query`、`pinned_only`） |
+| `info_list_nav` | 是 | 读取聚合后的导航分类（含 `layout`、`column_labels`）、条目（含 `url`、`copy_value`、`copy_label`、`meta`、`note`、`detail`）、个人条目与置顶标记（可选 `category`、`query`、`pinned_only`） |
 
 ---
 

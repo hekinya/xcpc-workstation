@@ -50,6 +50,14 @@ export interface InfoItem extends InfoItemSummary {
   content_md: string;
 }
 
+export type NavLayout = "grid" | "table";
+
+export interface NavColumnLabels {
+  copy?: LocalizedText | null;
+  meta?: LocalizedText | null;
+  note?: LocalizedText | null;
+}
+
 export interface NavEntry {
   id: string;
   source_id?: string | null;
@@ -57,18 +65,67 @@ export interface NavEntry {
   category: string;
   category_label: LocalizedText;
   title: string;
-  url: string;
+  url?: string | null;
   description: LocalizedText;
   tags: string[];
   sort_order: number;
   is_pinned: boolean;
   is_custom: boolean;
+  copy_value?: string | null;
+  copy_label?: LocalizedText | null;
+  meta?: LocalizedText | null;
+  note?: LocalizedText | null;
+  detail?: LocalizedText | null;
+}
+
+export interface CustomNavEntry {
+  id: string;
+  category: string;
+  title: string;
+  url?: string | null;
+  description: string;
+  tags: string[];
+  copy_value?: string | null;
+  copy_label?: string | null;
+  meta?: string | null;
+  note?: string | null;
+  detail?: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface CustomNavInput {
+  title: string;
+  url?: string | null;
+  category?: string | null;
+  description?: string | null;
+  tags?: string[];
+  copy_value?: string | null;
+  copy_label?: string | null;
+  meta?: string | null;
+  note?: string | null;
+  detail?: string | null;
+}
+
+export interface CustomNavPatch {
+  title?: string;
+  url?: string | null;
+  category?: string;
+  description?: string;
+  tags?: string[];
+  copy_value?: string | null;
+  copy_label?: string | null;
+  meta?: string | null;
+  note?: string | null;
+  detail?: string | null;
 }
 
 export interface NavCategoryGroup {
   id: string;
   label: LocalizedText;
   order: number;
+  layout?: NavLayout;
+  column_labels?: NavColumnLabels | null;
   entries: NavEntry[];
 }
 
