@@ -938,6 +938,29 @@ export function FeedView(props: {
                           </Text>
                         ) : null}
                       </View>
+                      {item().tags.length > 0 ? (
+                        <View testID="info-reader-tags" style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[6] }}>
+                          <Each of={item().tags} key={(tag) => tag}>
+                            {(tag) => (
+                              <View
+                                class="bg-muted"
+                                style={{
+                                  paddingHorizontal: SPACE[6],
+                                  paddingVertical: SPACE[2],
+                                  borderRadius: RADIUS.xs,
+                                }}
+                              >
+                                <Text
+                                  style={{ fontSize: FONT_SIZE.micro, lineHeight: LINE_HEIGHT.micro }}
+                                  class="text-muted-foreground"
+                                >
+                                  {tag()}
+                                </Text>
+                              </View>
+                            )}
+                          </Each>
+                        </View>
+                      ) : null}
                     </View>
 
                     {/* Scrollable Markdown body (max-width: 720px) */}

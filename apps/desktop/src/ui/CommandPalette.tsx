@@ -630,6 +630,9 @@ function PaletteBody(props: { anchored: boolean; width: number }) {
   });
 
   function select(id: string) {
+    // Capture action / jump BEFORE close() sets paletteOpen(false), which clears allActions/actionById.
+    const action = id.startsWith("a:") ? actionById().get(id) : undefined;
+    const hit = !id.startsWith("s:") && !id.startsWith("t:") && !id.startsWith("a:") ? jumpById().get(id) : undefined;
     close();
     if (id.startsWith("s:")) {
       openSnippetStudio(id.slice(2));
@@ -640,11 +643,9 @@ function PaletteBody(props: { anchored: boolean; width: number }) {
       return;
     }
     if (id.startsWith("a:")) {
-      const a = actionById().get(id);
-      setTimeout(() => a?.run(), 0);
+      setTimeout(() => action?.run(), 0);
       return;
     }
-    const hit = jumpById().get(id);
     if (!hit) return;
     if (hit.kind === "problem") openStudio({ target: "problem", id: hit.id });
     else if (hit.kind === "contest") {

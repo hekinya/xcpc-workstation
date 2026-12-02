@@ -4038,8 +4038,14 @@ impl Preview {
             };
         }
         const MAX_OPML_BYTES: u64 = 2 * 1024 * 1024;
-        let title = label_or(labels.as_ref().and_then(|l| l.title.as_deref()), "导入 OPML");
-        let button = label_or(labels.as_ref().and_then(|l| l.button_label.as_deref()), "导入");
+        let title = label_or(
+            labels.as_ref().and_then(|l| l.title.as_deref()),
+            "导入 OPML",
+        );
+        let button = label_or(
+            labels.as_ref().and_then(|l| l.button_label.as_deref()),
+            "导入",
+        );
         let filter_label = label_or(
             labels.as_ref().and_then(|l| l.filter_label.as_deref()),
             "OPML 订阅文件",
@@ -4132,11 +4138,19 @@ impl Preview {
         let Some(opml) = exported.markdown.filter(|_| exported.ok) else {
             return ActionResult::err(
                 exported.code.unwrap_or_else(|| "export".to_owned()),
-                exported.error.unwrap_or_else(|| "failed to export OPML".to_owned()),
+                exported
+                    .error
+                    .unwrap_or_else(|| "failed to export OPML".to_owned()),
             );
         };
-        let dialog_title = label_or(labels.as_ref().and_then(|l| l.title.as_deref()), "导出 OPML");
-        let button = label_or(labels.as_ref().and_then(|l| l.button_label.as_deref()), "导出");
+        let dialog_title = label_or(
+            labels.as_ref().and_then(|l| l.title.as_deref()),
+            "导出 OPML",
+        );
+        let button = label_or(
+            labels.as_ref().and_then(|l| l.button_label.as_deref()),
+            "导出",
+        );
         let filter_label = label_or(
             labels.as_ref().and_then(|l| l.filter_label.as_deref()),
             "OPML 订阅文件",
