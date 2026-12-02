@@ -371,7 +371,7 @@ export function resolveNavTableColumns(group: NavCategoryGroup, loc: "zh-CN" | "
 }
 
 /** Minimum column widths of a directory table, shared by the layout and `fitNavTableColumns`. */
-export const NAV_TABLE_MIN = { name: 140, copy: 130, meta: 90, description: 160, note: 120 } as const;
+export const NAV_TABLE_MIN = { name: 140, copy: 156, meta: 90, description: 160, note: 120 } as const;
 /** Fixed parts of a table row: horizontal padding, chevron slot, actions slot, column gap. */
 export const NAV_TABLE_FIXED = { padX: 12, chevron: 16, actions: 76, gap: 12 } as const;
 

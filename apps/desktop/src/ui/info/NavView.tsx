@@ -127,18 +127,20 @@ export function CopyPill(props: {
           maxWidth: "100%",
         }}
       >
-        <TruncText
+        <Text
           style={{
             fontFamily: MONO,
             fontSize: props.compact ? FONT_SIZE.micro : FONT_SIZE.caption,
             lineHeight: props.compact ? LINE_HEIGHT.micro : LINE_HEIGHT.caption,
             fontVariant: ["tabular-nums"],
             flexShrink: 1,
+            numberOfLines: 1,
+            textOverflow: "ellipsis",
           }}
           class="text-foreground"
         >
           {props.value}
-        </TruncText>
+        </Text>
         <Icon name="copy" size="sm" tone="muted-foreground" />
       </View>
 

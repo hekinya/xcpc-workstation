@@ -652,7 +652,13 @@ export function FeedView(props: {
                       }}
                     >
                       <TruncText
-                        style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption, flexShrink: 1 }}
+                        style={{
+                          fontSize: FONT_SIZE.caption,
+                          lineHeight: LINE_HEIGHT.caption,
+                          flexShrink: 1,
+                          numberOfLines: 1,
+                          textOverflow: "ellipsis",
+                        }}
                         class="text-secondary-foreground"
                       >
                         {currentSourceLabel()}
