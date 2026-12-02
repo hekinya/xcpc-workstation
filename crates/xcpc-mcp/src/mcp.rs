@@ -189,6 +189,10 @@ impl Server {
             "write_snippet" => self.tool_write_snippet(obj),
             "compose_trd" => self.tool_compose_trd(obj),
             "freeze_trd" => self.tool_freeze_trd(obj),
+            "info_list_sources" => self.tool_info_list_sources(obj),
+            "info_list_items" => self.tool_info_list_items(obj),
+            "info_get_item" => self.tool_info_get_item(obj),
+            "info_list_nav" => self.tool_info_list_nav(obj),
             _ => Err(None),
         }
     }
@@ -2245,6 +2249,10 @@ fn is_known_tool(name: &str) -> bool {
             | "write_snippet"
             | "compose_trd"
             | "freeze_trd"
+            | "info_list_sources"
+            | "info_list_items"
+            | "info_get_item"
+            | "info_list_nav"
     )
 }
 
@@ -2900,6 +2908,9 @@ fn tools() -> Value {
     if let Some(trd) = crate::trd_mcp::trd_tools().as_array() {
         all.extend(trd.iter().cloned());
     }
+    if let Some(info) = crate::info_mcp::info_tools().as_array() {
+        all.extend(info.iter().cloned());
+    }
     Value::Array(all)
 }
 
@@ -3462,6 +3473,10 @@ mod tests {
                 "write_snippet",
                 "compose_trd",
                 "freeze_trd",
+                "info_list_sources",
+                "info_list_items",
+                "info_get_item",
+                "info_list_nav",
             ]
         );
         assert!(

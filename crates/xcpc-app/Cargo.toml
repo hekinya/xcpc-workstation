@@ -16,6 +16,7 @@ xcpc-lint.workspace = true
 xcpc-packages.workspace = true
 xcpc-plugin.workspace = true
 xcpc-sync.workspace = true
+xcpc-info.workspace = true
 png.workspace = true
 base64.workspace = true
 serde.workspace = true

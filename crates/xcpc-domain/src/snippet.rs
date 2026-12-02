@@ -23,6 +23,9 @@ pub struct WorkspaceMeta {
     /// Whether the Snippets / TRD workspace module is enabled (default `true` when omitted).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snippets: Option<bool>,
+    /// Whether the Info Hub workspace module is enabled (default `true` when omitted).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub info: Option<bool>,
     /// Workspace-level default template options (`[template-options.<tpl>]`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub template_options: TemplateOptionsMap,
@@ -37,6 +40,11 @@ impl WorkspaceMeta {
     /// Returns `true` unless `snippets = false` is explicitly set.
     pub fn snippets_enabled(&self) -> bool {
         self.snippets.unwrap_or(true)
+    }
+
+    /// Returns `true` unless `info = false` is explicitly set.
+    pub fn info_enabled(&self) -> bool {
+        self.info.unwrap_or(true)
     }
 }
 
@@ -493,14 +501,18 @@ mod tests {
     fn workspace_meta_defaults_snippets_to_true() {
         let empty: WorkspaceMeta = toml::from_str("").unwrap();
         assert_eq!(empty.snippets, None);
+        assert_eq!(empty.info, None);
         assert!(empty.snippets_enabled());
         assert!(empty.training_enabled());
+        assert!(empty.info_enabled());
 
         let disabled: WorkspaceMeta =
-            toml::from_str("snippets = false\ntraining = false\n").unwrap();
+            toml::from_str("snippets = false\ntraining = false\ninfo = false\n").unwrap();
         assert_eq!(disabled.snippets, Some(false));
+        assert_eq!(disabled.info, Some(false));
         assert!(!disabled.snippets_enabled());
         assert!(!disabled.training_enabled());
+        assert!(!disabled.info_enabled());
     }
 
     #[test]

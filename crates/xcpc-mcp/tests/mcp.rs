@@ -179,7 +179,7 @@ fn tools_list_has_all_ten_tools_and_no_unfreeze() {
 
     let list = client.request("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 52);
+    assert_eq!(tools.len(), 56);
 
     let mut read_only_map = std::collections::BTreeMap::new();
     for tool in tools {
@@ -215,6 +215,10 @@ fn tools_list_has_all_ten_tools_and_no_unfreeze() {
         "get_trd",
         "bundle_code",
         "verify_snippet",
+        "info_list_sources",
+        "info_list_items",
+        "info_get_item",
+        "info_list_nav",
     ] {
         assert_eq!(
             read_only_map.get(read_tool),

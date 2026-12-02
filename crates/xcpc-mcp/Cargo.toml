@@ -19,6 +19,7 @@ xcpc-judge.workspace = true
 xcpc-packages.workspace = true
 xcpc-plugin.workspace = true
 xcpc-sync.workspace = true
+xcpc-info.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 serde.workspace = true

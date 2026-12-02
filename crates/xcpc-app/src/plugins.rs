@@ -64,6 +64,7 @@ fn capability_str(cap: PluginCapability) -> &'static str {
         PluginCapability::Credentials => "credentials",
         PluginCapability::Template => "template",
         PluginCapability::TrainingPack => "training_pack",
+        PluginCapability::InfoSource => "info_source",
     }
 }
 
@@ -569,6 +570,7 @@ impl State {
         match pm.set_enabled(id, enabled) {
             Ok(()) => {
                 self.sync_engine_plugin_mounts();
+                self.handle_info_plugin_enabled(id, enabled);
                 ActionResult::ok()
             }
             Err(e) => ActionResult::err(e.code(), e.to_string()),
@@ -608,6 +610,7 @@ impl State {
         match pm.trust_plugin(id) {
             Ok(()) => {
                 self.sync_engine_plugin_mounts();
+                self.handle_info_plugin_trusted(id);
                 ActionResult::ok()
             }
             Err(e) => ActionResult::err(e.code(), e.to_string()),
@@ -666,6 +669,7 @@ impl State {
             Ok(p) => {
                 self.refresh_plugin_watcher();
                 self.sync_engine_plugin_mounts();
+                self.sync_plugin_info_sources();
                 InstallPluginResultJs {
                     ok: true,
                     cancelled: false,
@@ -886,6 +890,7 @@ impl State {
             Ok(installed) => {
                 self.refresh_plugin_watcher();
                 self.sync_engine_plugin_mounts();
+                self.sync_plugin_info_sources();
                 InstallPluginResultJs {
                     ok: true,
                     cancelled: false,
@@ -3530,6 +3535,7 @@ impl State {
             Ok(true) => {
                 self.refresh_plugin_watcher();
                 self.sync_engine_plugin_mounts();
+                self.handle_info_plugin_uninstalled(id.trim());
                 InstallPluginResultJs {
                     ok: true,
                     cancelled: false,

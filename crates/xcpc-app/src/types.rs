@@ -210,6 +210,8 @@ pub struct WorkspaceInfo {
     pub training_enabled: bool,
     /// True when `workspace.toml` enables snippets / TRD features (defaults to `true` when open).
     pub snippets_enabled: bool,
+    /// True when `workspace.toml` enables Info Hub features (defaults to `true` when open).
+    pub info_enabled: bool,
     /// True when startup tried to reopen the last remembered workspace (`prefs.json` or
     /// legacy `last-workspace`) and its directory no longer exists or lacks `workspace.toml`.
     /// False on a fresh launch with no history or once any workspace is opened/initialized.

@@ -650,6 +650,7 @@ impl State {
             read_only: ws.is_read_only(),
             training_enabled: core.index.training_enabled(),
             snippets_enabled: core.index.snippets_enabled(),
+            info_enabled: core.index.info_enabled(),
             last_workspace_missing: false,
             ..Default::default()
         };

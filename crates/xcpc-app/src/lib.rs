@@ -6,6 +6,7 @@
 
 pub mod cache;
 pub mod clipboard;
+pub mod info;
 mod plugins;
 pub mod prefs;
 pub mod snapshot;
@@ -1739,6 +1740,191 @@ impl AppController {
     /// Lists TRD templates (`TemplateKind::Trd`), TRD presets, and loaded font families.
     pub fn list_trd_templates_json(&self) -> String {
         self.state.list_trd_templates_json()
+    }
+
+    // ---- Phase 9A: Info Hub ------------------------------------------------------------
+
+    /// Lists configured native and plugin info sources from `<dataDir>/info.db`.
+    pub fn info_list_sources(
+        &self,
+        kind: Option<String>,
+        enabled_only: bool,
+    ) -> JsonReportResultJs {
+        self.state.info_list_sources(kind, enabled_only)
+    }
+
+    /// Adds a native RSS/Atom/JSON feed source (`feed_url`).
+    pub fn info_add_feed_source(
+        &self,
+        url: String,
+        name: Option<String>,
+        ttl_seconds: Option<i64>,
+    ) -> JsonReportResultJs {
+        self.state
+            .info_add_feed_source(&url, name.as_deref(), ttl_seconds)
+    }
+
+    /// Adds a native remote HTTPS or local file navigation manifest source (`nav_url`).
+    pub fn info_add_nav_source(
+        &self,
+        url_or_path: String,
+        name: Option<String>,
+        ttl_seconds: Option<i64>,
+    ) -> JsonReportResultJs {
+        self.state
+            .info_add_nav_source(&url_or_path, name.as_deref(), ttl_seconds)
+    }
+
+    /// Adds a Tier-2 declarative feed source from raw TOML/JSON descriptor text.
+    pub fn info_add_declarative_feed_source(
+        &self,
+        descriptor_raw: String,
+        hint_ext: Option<String>,
+    ) -> JsonReportResultJs {
+        self.state
+            .info_add_declarative_feed_source(&descriptor_raw, hint_ext.as_deref())
+    }
+
+    /// Updates a source's display name, TTL, and/or enabled flag.
+    pub fn info_update_source(
+        &self,
+        id: String,
+        name: Option<String>,
+        ttl_seconds: Option<i64>,
+        enabled: Option<bool>,
+    ) -> JsonReportResultJs {
+        self.state
+            .info_update_source(&id, name.as_deref(), ttl_seconds, enabled)
+    }
+
+    /// Removes a source from `<dataDir>/info.db`.
+    pub fn info_remove_source(&self, id: String) -> ActionResult {
+        self.state.info_remove_source(&id)
+    }
+
+    /// Syncs one or all info sources (native feeds, nav URLs, declarative feeds, and
+    /// enabled/trusted QuickJS plugin sources) with bounded concurrency.
+    pub fn info_sync(&self, source_id: Option<String>, force: bool) -> JsonReportResultJs {
+        self.state.info_sync(source_id.as_deref(), force)
+    }
+
+    /// Lists dynamic feed item summaries with optional source, read/star, FTS5 query, and pagination.
+    pub fn info_list_items(
+        &self,
+        source_id: Option<String>,
+        unread_only: bool,
+        starred_only: bool,
+        query: Option<String>,
+        limit: Option<u32>,
+        offset: Option<u32>,
+    ) -> JsonReportResultJs {
+        self.state.info_list_items(
+            source_id.as_deref(),
+            unread_only,
+            starred_only,
+            query.as_deref(),
+            limit,
+            offset,
+        )
+    }
+
+    /// Fetches a single dynamic feed item with full sanitized Markdown content.
+    pub fn info_get_item(&self, id: String) -> JsonReportResultJs {
+        self.state.info_get_item(&id)
+    }
+
+    /// Marks a single dynamic feed item as read or unread.
+    pub fn info_mark_item_read(&self, id: String, is_read: bool) -> ActionResult {
+        self.state.info_mark_item_read(&id, is_read)
+    }
+
+    /// Marks all dynamic feed items (or all items of one source) as read.
+    pub fn info_mark_all_read(&self, source_id: Option<String>) -> JsonReportResultJs {
+        self.state.info_mark_all_read(source_id.as_deref())
+    }
+
+    /// Toggles the starred state of a dynamic feed item and returns `{ id, is_starred }`.
+    pub fn info_toggle_item_star(&self, id: String) -> JsonReportResultJs {
+        self.state.info_toggle_item_star(&id)
+    }
+
+    /// Sets the starred state of a dynamic feed item explicitly.
+    pub fn info_set_item_star(&self, id: String, is_starred: bool) -> ActionResult {
+        self.state.info_set_item_star(&id, is_starred)
+    }
+
+    /// Lists aggregated navigation categories, entries, and pinned items.
+    pub fn info_list_nav(
+        &self,
+        category: Option<String>,
+        query: Option<String>,
+        pinned_only: bool,
+    ) -> JsonReportResultJs {
+        self.state
+            .info_list_nav(category.as_deref(), query.as_deref(), pinned_only)
+    }
+
+    /// Adds a personal custom navigation link.
+    pub fn info_add_custom_nav(
+        &self,
+        title: String,
+        url: String,
+        category: Option<String>,
+        description: Option<String>,
+        tags: Vec<String>,
+    ) -> JsonReportResultJs {
+        self.state.info_add_custom_nav(
+            &title,
+            &url,
+            category.as_deref(),
+            description.as_deref(),
+            &tags,
+        )
+    }
+
+    /// Updates a personal custom navigation link.
+    pub fn info_update_custom_nav(
+        &self,
+        id: String,
+        title: Option<String>,
+        url: Option<String>,
+        category: Option<String>,
+        description: Option<String>,
+        tags: Option<Vec<String>>,
+    ) -> JsonReportResultJs {
+        self.state.info_update_custom_nav(
+            &id,
+            title.as_deref(),
+            url.as_deref(),
+            category.as_deref(),
+            description.as_deref(),
+            tags.as_deref(),
+        )
+    }
+
+    /// Removes a personal custom navigation link.
+    pub fn info_remove_custom_nav(&self, id: String) -> ActionResult {
+        self.state.info_remove_custom_nav(&id)
+    }
+
+    /// Pins a navigation entry (from any source or custom link).
+    pub fn info_pin_nav(&self, entry_id: String) -> ActionResult {
+        self.state.info_pin_nav(&entry_id)
+    }
+
+    /// Unpins a navigation entry.
+    pub fn info_unpin_nav(&self, entry_id: String) -> ActionResult {
+        self.state.info_unpin_nav(&entry_id)
+    }
+
+    /// Imports RSS/Atom feed sources from OPML 2.0 XML text.
+    pub fn info_import_opml(&self, opml_content: String) -> JsonReportResultJs {
+        self.state.info_import_opml(&opml_content)
+    }
+
+    /// Exports native `feed_url` sources to OPML 2.0 XML text.
+    pub fn info_export_opml(&self, title: Option<String>) -> JsonReportResultJs {
+        self.state.info_export_opml(title.as_deref())
     }
 
     /// Makes `ws` the active workspace: cancels in-flight renders, swaps watcher outside

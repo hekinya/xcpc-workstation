@@ -61,6 +61,7 @@ pub struct WorkspaceIndex {
     declared_groups: Vec<String>,
     training_enabled: bool,
     snippets_enabled: bool,
+    info_enabled: bool,
     frecency: HashMap<(FuzzyMatchKind, String), FrecencyEntry>,
 }
 
@@ -74,6 +75,7 @@ impl WorkspaceIndex {
             declared_groups: ws.workspace_groups(),
             training_enabled: ws.training_enabled(),
             snippets_enabled: ws.snippets_enabled(),
+            info_enabled: ws.info_enabled(),
             ..Self::default()
         };
         for id in ws.list_problems()? {
@@ -94,6 +96,7 @@ impl WorkspaceIndex {
         self.declared_groups = ws.workspace_groups();
         self.training_enabled = ws.training_enabled();
         self.snippets_enabled = ws.snippets_enabled();
+        self.info_enabled = ws.info_enabled();
     }
 
     /// Incrementally refreshes one problem from disk (or removes it if deleted).
@@ -206,6 +209,11 @@ impl WorkspaceIndex {
     /// Cached `workspace.toml` `[snippets].enabled` flag.
     pub fn snippets_enabled(&self) -> bool {
         self.snippets_enabled
+    }
+
+    /// Cached `workspace.toml` `info` flag.
+    pub fn info_enabled(&self) -> bool {
+        self.info_enabled
     }
 
     /// All indexed contests as `(id, &ContestMeta)`, sorted by ID.

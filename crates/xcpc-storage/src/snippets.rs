@@ -86,6 +86,37 @@ impl Workspace {
         self.write(WORKSPACE_FILE, rendered.as_bytes())
     }
 
+    /// Reads the optional `info = <bool>` setting from `workspace.toml`, defaulting
+    /// to `true` when absent.
+    pub fn info_enabled(&self) -> bool {
+        let Ok(raw) = fs::read_to_string(self.root.join(WORKSPACE_FILE)) else {
+            return true;
+        };
+        let Ok(table) = toml::from_str::<toml::Table>(&raw) else {
+            return true;
+        };
+        table
+            .get("info")
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(true)
+    }
+
+    /// Updates `info = <bool>` in `workspace.toml` via `toml_edit`, preserving comments,
+    /// key order, and unknown fields.
+    pub fn set_info_enabled(&self, enabled: bool) -> Result<()> {
+        self.check_writable(WORKSPACE_FILE)?;
+        let raw = match self.read_text(WORKSPACE_FILE) {
+            Ok(s) => s,
+            Err(Error::NotFound(_)) => String::new(),
+            Err(e) => return Err(e),
+        };
+        let mut doc = parse_doc(WORKSPACE_FILE, &raw)?;
+        set_scalar(doc.as_table_mut(), "info", Value::from(enabled));
+        let rendered = doc.to_string();
+        let _: toml::Table = parse_toml(WORKSPACE_FILE, &rendered)?;
+        self.write(WORKSPACE_FILE, rendered.as_bytes())
+    }
+
     // ---- Snippets CRUD -----------------------------------------------------------------
 
     /// Lists all snippet slugs (`snippets/<slug>/snippet.toml`), sorted.

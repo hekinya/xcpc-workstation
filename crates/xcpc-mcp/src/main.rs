@@ -32,6 +32,8 @@ use xcpc_domain::{
 use xcpc_engine::{Engine, FontOptions};
 use xcpc_storage::{CreateProblemOptions, Workspace, WorkspaceIndex};
 
+mod info_cli;
+mod info_mcp;
 mod mcp;
 mod trd_cli;
 mod trd_mcp;
@@ -266,6 +268,11 @@ enum Command {
     Training {
         #[command(subcommand)]
         action: TrainingCommand,
+    },
+    /// Manage Info Hub sources, dynamic feeds, navigation links, and OPML.
+    Info {
+        #[command(subcommand)]
+        action: info_cli::InfoCommand,
     },
     /// List the workspace's problems and contests.
     List,
@@ -664,6 +671,7 @@ enum PluginScaffoldKind {
     Tool,
     Template,
     TrainingPack,
+    InfoSource,
 }
 
 impl PluginScaffoldKind {
@@ -673,6 +681,7 @@ impl PluginScaffoldKind {
             PluginScaffoldKind::Tool => "tool",
             PluginScaffoldKind::Template => "template",
             PluginScaffoldKind::TrainingPack => "training-pack",
+            PluginScaffoldKind::InfoSource => "info-source",
         }
     }
 
@@ -682,6 +691,7 @@ impl PluginScaffoldKind {
             PluginScaffoldKind::Tool => xcpc_plugin::ScaffoldKind::Tool,
             PluginScaffoldKind::Template => xcpc_plugin::ScaffoldKind::Template,
             PluginScaffoldKind::TrainingPack => xcpc_plugin::ScaffoldKind::TrainingPack,
+            PluginScaffoldKind::InfoSource => xcpc_plugin::ScaffoldKind::InfoSource,
         }
     }
 }
@@ -1858,6 +1868,7 @@ fn run(cli: &Cli) -> Result<ExitCode, Fatal> {
         ),
         Command::Trd { action } => trd_cli::run_trd(cli, action),
         Command::Training { action } => run_training(cli, action),
+        Command::Info { action } => info_cli::run_info(cli, action),
     }
 }
 
@@ -4151,6 +4162,7 @@ fn format_plugin_capability(cap: xcpc_plugin::PluginCapability) -> &'static str 
         xcpc_plugin::PluginCapability::Credentials => "credentials",
         xcpc_plugin::PluginCapability::Template => "template",
         xcpc_plugin::PluginCapability::TrainingPack => "training_pack",
+        xcpc_plugin::PluginCapability::InfoSource => "info_source",
     }
 }
 
@@ -4389,6 +4401,14 @@ fn run_plugin(cli: &Cli, action: &PluginCommand) -> Result<ExitCode, Fatal> {
                         "src/main.ts",
                         "src/style.css",
                     ],
+                    PluginScaffoldKind::InfoSource => vec![
+                        "package.json",
+                        "vite.config.ts",
+                        "tsconfig.json",
+                        ".gitignore",
+                        "manifest.toml",
+                        "src/index.ts",
+                    ],
                     PluginScaffoldKind::Template | PluginScaffoldKind::TrainingPack => {
                         unreachable!()
                     }
@@ -4406,6 +4426,9 @@ fn run_plugin(cli: &Cli, action: &PluginCommand) -> Result<ExitCode, Fatal> {
                         "trees/starter.toml",
                         "achievements/starter.toml",
                     ],
+                    PluginScaffoldKind::InfoSource => {
+                        vec!["manifest.toml", "nav/starter.toml", "README.md"]
+                    }
                 }
             };
             if cli.json {
