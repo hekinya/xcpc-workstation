@@ -30,10 +30,12 @@ export type AddMode = "feed" | "nav" | "board";
 /** Height of the source list: the dialog keeps one size however many sources there are. */
 const LIST_HEIGHT = 300;
 
-export function syncFailureText(message: string | null | undefined): string {
+export function syncFailureText(message: string | null | undefined, kind?: InfoSource["kind"]): string {
   switch (classifySyncError(message)) {
     case "not_feed":
-      return t("info.sources.error.notFeed");
+      return kind && isBoardSourceKind(kind)
+        ? t("info.sources.error.notBoard")
+        : t("info.sources.error.notFeed");
     case "not_found":
       return t("info.sources.error.notFound");
     case "timeout":
@@ -85,7 +87,7 @@ function SourceRow(props: {
   };
   const status = () => {
     const s = src();
-    if (s.last_error && s.consecutive_failures > 0) return { text: syncFailureText(s.last_error), error: true };
+    if (s.last_error && s.consecutive_failures > 0) return { text: syncFailureText(s.last_error, s.kind), error: true };
     if (s.last_synced_at) return { text: t("info.sources.lastSynced", { time: formatRelativeTime(s.last_synced_at, locale()) }), error: false };
     return { text: t("info.sources.neverSynced"), error: false };
   };

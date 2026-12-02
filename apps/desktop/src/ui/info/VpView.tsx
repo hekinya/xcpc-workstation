@@ -1,22 +1,24 @@
-// Local Virtual Participation (VP) focus workspace & post-contest review (`docs/specs/info/board-vp.md` §5).
-// - Active VP (`ended_at == null`): strict anti-spoiler mode; monotonic countdown timer with pause/resume,
-//   replay speed (1x/2x/5x/10x), manual +/-5m time offset, pinned virtual rank & medal delta,
-//   OJ auto-sync (60s interval + manual refresh), quick A-M scoring bar (+AC/+WA/other + edit/delete runs).
+// Local Virtual Participation (VP) focus workspace & post-contest review (`docs/specs/info/board-vp.md`).
+// - Active VP (`ended_at == null`): strict anti-spoiler mode; top control bar + classic VP progress bar
+//   with freeze-window indicator; monotonic timer with pause/resume, replay speed (1x/2x/5x/10x),
+//   manual +/-5m offset, official-only toggle, pinned virtual rank & medal delta, and quick A-M scoring bar.
 // - Post-VP Review (`ended_at != null`): auto-unfrozen final rank/medal, recommended upsolve order,
 //   editable Markdown review notes, and one-click sync to active workspace `training/logs.jsonl`.
 
-import { cleanup, computed, effect, Scroll, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { cleanup, colorScheme, computed, effect, Scroll, signal, Text, View } from "nsh";
+import { Input, Switch } from "nsh/base";
 import { t } from "../i18n";
 import { Icon } from "../Icon";
 import { Btn, createTransientFlag, DelayedSpinner, FOCUS_RING, IconBtn, tip, TruncText } from "../kit";
 import { AppMenu, type MenuEntry } from "../Menu";
 import { DialogHeader, Modal } from "../Modal";
+import { oklchToHex, withAlpha } from "../oklch";
 import { bumpInfoRevision, info, preview, refresh } from "../store";
 import { MONO } from "../theme";
 import { showToast } from "../Toast";
 import { CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE, TYPE } from "../tokens";
 import {
+  computeVpProgress,
   evaluateTrainingSyncGuard,
   formatClockHms,
   formatRunTimestamp,
@@ -32,7 +34,6 @@ import type {
   BoardRunStatus,
   BoardStandings,
   VpFinishSummary,
-  VpOjSyncReport,
   VpRun,
   VpSession,
   VpTrainingSyncReport,
@@ -64,10 +65,10 @@ export function VpView(props: {
 
   // Standings filters
   const teamQuery = signal("");
+  const officialOnly = signal(false);
   const groupFilter = signal<string | null>(null);
 
-  // OJ sync & Finish confirmation
-  const syncingOj = signal(false);
+  // Finish confirmation
   const finishConfirmOpen = signal(false);
   const finishing = signal(false);
 
@@ -79,7 +80,11 @@ export function VpView(props: {
 
   const finished = computed(() => isVpFinished(session()));
   const durationSeconds = computed(() => standings()?.duration_seconds ?? 18000);
+  const frozenSeconds = computed(() => standings()?.frozen_seconds ?? 3600);
   const remaining = computed(() => vpRemainingSeconds(elapsed(), durationSeconds()));
+  const progress = computed(() =>
+    computeVpProgress(elapsed(), durationSeconds(), frozenSeconds(), session()?.apply_freeze ?? true),
+  );
   const problemLabels = computed(() => {
     const st = standings();
     if (st && st.problem_stats.length > 0) {
@@ -94,6 +99,7 @@ export function VpView(props: {
   let lastPersistedElapsed = 0;
 
   function loadSessionAndRuns() {
+    if (!props.sessionId) return;
     const sRes = preview.infoGetVpSession(props.sessionId);
     const loaded = parseInfoReport<VpSession | null>(sRes, null);
     if (loaded) {
@@ -109,6 +115,7 @@ export function VpView(props: {
   }
 
   async function recomputeStandings() {
+    if (!props.sessionId) return;
     const seq = ++standingsRequestSeq;
     loadingStandings.set(true);
     standingsError.set(null);
@@ -132,7 +139,7 @@ export function VpView(props: {
   function persistElapsed(nextSec: number, refreshBoard = false) {
     const clamped = Math.max(0, Math.min(durationSeconds(), Math.floor(nextSec)));
     elapsed.set(clamped);
-    if (clamped !== lastPersistedElapsed) {
+    if (clamped !== lastPersistedElapsed && props.sessionId) {
       const res = preview.infoUpdateVpElapsed(props.sessionId, clamped);
       if (res.ok) {
         const updated = parseInfoReport<VpSession | null>(res, null);
@@ -160,7 +167,7 @@ export function VpView(props: {
   }
 
   function recordRun(problemIndex: number, status: BoardRunStatus) {
-    if (finished()) return;
+    if (finished() || !props.sessionId) return;
     persistElapsed(elapsed(), false);
     const payload = {
       problem_index: problemIndex,
@@ -192,6 +199,7 @@ export function VpView(props: {
   }
 
   function deleteRun(run: VpRun) {
+    if (!props.sessionId) return;
     const res = preview.infoDeleteVpRun(props.sessionId, run.id);
     if (!res.ok) {
       showToast({ tone: "issues", text: res.error ?? t("info.vp.deleteRun") });
@@ -201,35 +209,8 @@ export function VpView(props: {
     void recomputeStandings();
   }
 
-  async function syncOjRuns(silent = false) {
-    const cur = session();
-    if (!cur || cur.oj_bindings.length === 0 || syncingOj()) return;
-    if (!silent) syncingOj.set(true);
-    try {
-      const res = await preview.infoSyncVpOjAsync(props.sessionId);
-      if (!res.ok) {
-        if (!silent) showToast({ tone: "issues", text: res.error ?? t("info.vp.syncOj") });
-        return;
-      }
-      const report = parseInfoReport<VpOjSyncReport | null>(res, null);
-      const inserted = report?.inserted ?? 0;
-      if (inserted > 0) {
-        loadSessionAndRuns();
-        void recomputeStandings();
-      }
-      if (!silent) {
-        showToast({
-          tone: "success",
-          text: inserted > 0 ? t("info.vp.syncOjDone", { inserted }) : t("info.vp.syncOjNoNew"),
-        });
-      }
-    } finally {
-      if (!silent) syncingOj.set(false);
-    }
-  }
-
   async function confirmFinishVp() {
-    if (finishing()) return;
+    if (finishing() || !props.sessionId) return;
     finishing.set(true);
     try {
       const res = await preview.infoFinishVpAsync(props.sessionId, elapsed());
@@ -257,6 +238,7 @@ export function VpView(props: {
   }
 
   function saveNotes() {
+    if (!props.sessionId) return;
     const res = preview.infoUpdateVpNotes(props.sessionId, notesDraft());
     if (!res.ok) {
       showToast({ tone: "issues", text: res.error ?? t("info.vp.review.saveNotes") });
@@ -270,7 +252,7 @@ export function VpView(props: {
 
   function handleSyncTraining() {
     const guard = trainingGuard();
-    if (!guard.allowed || syncingTraining()) return;
+    if (!guard.allowed || syncingTraining() || !props.sessionId) return;
     syncingTraining.set(true);
     try {
       const res = preview.infoSyncVpToTraining(props.sessionId);
@@ -293,7 +275,7 @@ export function VpView(props: {
 
   // Initial load on sessionId change
   effect(() => {
-    void props.sessionId;
+    if (!props.sessionId) return;
     loadSessionAndRuns();
     void recomputeStandings();
   });
@@ -309,7 +291,7 @@ export function VpView(props: {
     }, 120);
   });
 
-  // Monotonic countdown timer while running
+  // Monotonic timer while running
   effect(() => {
     if (finished() || paused()) return;
     let lastTickMs = Date.now();
@@ -330,19 +312,9 @@ export function VpView(props: {
     cleanup(() => clearInterval(id));
   });
 
-  // OJ auto-sync every 60s when bindings exist and VP is active
-  effect(() => {
-    const cur = session();
-    if (!cur || isVpFinished(cur) || cur.oj_bindings.length === 0) return;
-    const id = setInterval(() => {
-      void syncOjRuns(true);
-    }, 60_000);
-    cleanup(() => clearInterval(id));
-  });
-
   cleanup(() => {
     if (filterTimer) clearTimeout(filterTimer);
-    if (!finished() && elapsed() !== lastPersistedElapsed) {
+    if (!finished() && props.sessionId && elapsed() !== lastPersistedElapsed) {
       preview.infoUpdateVpElapsed(props.sessionId, elapsed());
     }
   });
@@ -359,7 +331,7 @@ export function VpView(props: {
     const st = standings();
     const s = session();
     if (!st || !s) return null;
-    return isVpStandingsSpoilerSafe(s, st) ? st : null;
+    return isVpStandingsSpoilerSafe(s, st, st.frozen_seconds ?? 3600) ? st : null;
   });
 
   const trainingDisabledReason = computed(() => {
@@ -373,18 +345,50 @@ export function VpView(props: {
   const virtualRow = computed(() => safeStandings()?.virtual_row ?? null);
   const nextMedal = computed(() => safeStandings()?.virtual_next_medal ?? null);
 
+  const statusPill = computed(() => {
+    if (finished()) {
+      return { label: t("info.vp.status.finished"), tone: "muted" as const };
+    }
+    if (paused()) {
+      return { label: t("info.vp.status.paused"), tone: "muted" as const };
+    }
+    if (progress().inFreezeWindow) {
+      return { label: t("info.vp.status.frozen"), tone: "frozen" as const };
+    }
+    return { label: t("info.vp.status.running"), tone: "running" as const };
+  });
+
+  const freezeSegmentBg = () => {
+    const dark = colorScheme() === "dark";
+    const base = oklchToHex({ l: dark ? 0.64 : 0.58, c: 0.08, h: 235 });
+    return withAlpha(base, dark ? 0.32 : 0.24);
+  };
+
+  const acSoftBg = () => {
+    const dark = colorScheme() === "dark";
+    const base = oklchToHex({ l: dark ? 0.64 : 0.56, c: 0.09, h: 155 });
+    return withAlpha(base, dark ? 0.22 : 0.16);
+  };
+
+  const waSoftBg = () => {
+    const dark = colorScheme() === "dark";
+    const base = oklchToHex({ l: dark ? 0.62 : 0.58, c: 0.11, h: 18 });
+    return withAlpha(base, dark ? 0.20 : 0.14);
+  };
+
   return (
     <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }} class="bg-card" testID="vp-view">
-      {/* Fixed Top Bar */}
+      {/* Top Control Row */}
       <View
         class="border-b border-border bg-card"
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: SPACE[12],
-          paddingHorizontal: SPACE[16],
+          gap: SPACE[8],
+          paddingHorizontal: SPACE[12],
           paddingVertical: SPACE[8],
           flexShrink: 0,
+          flexWrap: "wrap",
         }}
       >
         <Btn
@@ -399,29 +403,172 @@ export function VpView(props: {
           }}
         />
 
-        <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
-            <TruncText
-              style={{
-                fontSize: FONT_SIZE.body,
-                lineHeight: LINE_HEIGHT.body,
-                fontWeight: FONT_WEIGHT.semibold,
-                flexShrink: 1,
-                numberOfLines: 1,
-                textOverflow: "ellipsis",
+        <TruncText
+          style={{
+            fontSize: FONT_SIZE.body,
+            lineHeight: LINE_HEIGHT.body,
+            fontWeight: FONT_WEIGHT.semibold,
+            flex: 1,
+            minWidth: 140,
+            numberOfLines: 1,
+            textOverflow: "ellipsis",
+          }}
+          class="text-foreground"
+        >
+          {session()?.contest_title ?? ""}
+        </TruncText>
+
+        {/* Active playback controls */}
+        <If when={!finished()}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], flexShrink: 0 }}>
+            <IconBtn
+              testID="vp-pause-toggle"
+              size="sm"
+              icon={paused() ? "play" : "pause"}
+              tone="foreground"
+              tooltip={tip(paused() ? t("info.vp.resume") : t("info.vp.pause"))}
+              onPress={togglePause}
+            />
+
+            <AppMenu
+              entries={speedMenuEntries()}
+              minWidth={96}
+              onSelect={(id) => {
+                const next = Number.parseInt(id, 10);
+                if (Number.isFinite(next) && next > 0) speed.set(next);
               }}
-              class="text-foreground"
-            >
-              {session()?.contest_title ?? ""}
-            </TruncText>
+              trigger={
+                <Btn
+                  testID="vp-speed-trigger"
+                  size="sm"
+                  variant="outline"
+                  label={`${speed()}×`}
+                  tooltip={tip(t("info.vp.speed"))}
+                />
+              }
+            />
+
+            <Btn
+              testID="vp-minus-5m"
+              size="sm"
+              variant="ghost"
+              label="-5m"
+              tooltip={tip(t("info.vp.minusFiveMin"))}
+              onPress={() => adjustTime(-300)}
+            />
+            <Btn
+              testID="vp-plus-5m"
+              size="sm"
+              variant="ghost"
+              label="+5m"
+              tooltip={tip(t("info.vp.plusFiveMin"))}
+              onPress={() => adjustTime(300)}
+            />
+          </View>
+        </If>
+
+        {/* Official-only switch & Team/org search */}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], flexShrink: 0 }}>
+          <Text style={TYPE.caption} class="text-secondary-foreground">
+            {t("info.board.officialOnly")}
+          </Text>
+          <Switch
+            testID="vp-official-only-toggle"
+            checked={officialOnly()}
+            onChange={(e) => officialOnly.set(e.checked)}
+            trackClass="w-8 h-[18px] rounded-full bg-input checked:bg-primary transition-colors duration-[120ms]"
+            thumbClass="size-[14px] m-[2px] rounded-full bg-white shadow-sm checked:translate-x-[14px] transition-transform duration-[120ms]"
+          />
+        </View>
+
+        <View
+          class={`bg-card border border-border focus-within:border-primary ${FOCUS_RING}`}
+          style={{
+            width: 176,
+            height: CONTROL.sm,
+            borderRadius: RADIUS.sm,
+            paddingHorizontal: SPACE[8],
+            flexDirection: "row",
+            alignItems: "center",
+            gap: SPACE[6],
+          }}
+        >
+          <Icon name="search" size="sm" tone="muted-foreground" />
+          <Input
+            testID="vp-team-search"
+            value={teamQuery()}
+            placeholder={t("info.board.teamSearchPlaceholder")}
+            onChange={(e) => teamQuery.set(e.value)}
+            class="bg-transparent text-foreground placeholder:text-muted-foreground"
+            style={{ flex: 1, height: CONTROL.sm - 4, fontSize: FONT_SIZE.caption }}
+          />
+        </View>
+
+        <If when={loadingStandings()}>
+          <DelayedSpinner active size={14} />
+        </If>
+
+        <If when={!finished()}>
+          <Btn
+            testID="vp-finish-btn"
+            size="sm"
+            variant="primary"
+            icon="flag"
+            label={t("info.vp.finish")}
+            onPress={() => finishConfirmOpen.set(true)}
+          />
+        </If>
+      </View>
+
+      {/* Classic VP Progress Bar Row (Active VP) */}
+      <If when={!finished()}>
+        <View
+          testID="vp-progress-section"
+          class="border-b border-border bg-muted/20"
+          style={{
+            paddingHorizontal: SPACE[16],
+            paddingVertical: SPACE[8],
+            gap: SPACE[6],
+            flexShrink: 0,
+          }}
+        >
+          {/* Elapsed | Status Pill | Remaining */}
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[12] }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+              <Text style={TYPE.caption} class="text-muted-foreground">
+                {t("info.vp.elapsed")}
+              </Text>
+              <Text
+                testID="vp-elapsed-clock"
+                style={{
+                  fontSize: FONT_SIZE.body,
+                  fontWeight: FONT_WEIGHT.semibold,
+                  fontFamily: MONO,
+                  fontVariant: ["tabular-nums"],
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
+                }}
+                class="text-foreground"
+              >
+                {formatClockHms(elapsed())}
+              </Text>
+            </View>
+
             <View
-              class={finished() ? "bg-muted" : "bg-primary/12"}
+              testID="vp-status-pill"
+              class={
+                statusPill().tone === "running"
+                  ? "bg-primary/12"
+                  : statusPill().tone === "frozen"
+                    ? "bg-accent"
+                    : "bg-muted"
+              }
               style={{
                 paddingVertical: SPACE[2],
-                paddingHorizontal: SPACE[6],
+                paddingHorizontal: SPACE[8],
                 borderRadius: RADIUS.xs,
+                alignItems: "center",
                 justifyContent: "center",
-                flexShrink: 0,
               }}
             >
               <Text
@@ -431,23 +578,110 @@ export function VpView(props: {
                   numberOfLines: 1,
                   textOverflow: "ellipsis",
                 }}
-                class={finished() ? "text-secondary-foreground" : "text-primary"}
+                class={
+                  statusPill().tone === "running"
+                    ? "text-primary"
+                    : statusPill().tone === "frozen"
+                      ? "text-foreground"
+                      : "text-muted-foreground"
+                }
               >
-                {finished() ? t("info.vp.status.finished") : t("info.vp.antiSpoilerBadge")}
+                {statusPill().label}
+              </Text>
+            </View>
+
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+              <Text style={TYPE.caption} class="text-muted-foreground">
+                {t("info.vp.remaining")}
+              </Text>
+              <Text
+                testID="vp-countdown-clock"
+                style={{
+                  fontSize: FONT_SIZE.body,
+                  fontWeight: FONT_WEIGHT.semibold,
+                  fontFamily: MONO,
+                  fontVariant: ["tabular-nums"],
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
+                }}
+                class={paused() ? "text-muted-foreground" : "text-foreground"}
+              >
+                {formatClockHms(remaining())}
               </Text>
             </View>
           </View>
 
-          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12] }}>
-            <Text style={{ ...TYPE.caption, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-muted-foreground">
+          {/* Horizontal Progress Track with Freeze Window Segment */}
+          <View
+            testID="vp-progress-bar"
+            class="bg-muted"
+            style={{
+              height: 6,
+              borderRadius: RADIUS.xs,
+              overflow: "hidden",
+              position: "relative",
+              flexDirection: "row",
+            }}
+          >
+            {/* Freeze window indicator segment (flex overlay on the right end of track) */}
+            {progress().freezeWidthRatio > 0 ? (
+              <View
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  right: 0,
+                  bottom: 0,
+                  left: 0,
+                  flexDirection: "row",
+                }}
+              >
+                <View style={{ flex: progress().freezeStartRatio }} />
+                <View
+                  testID="vp-progress-freeze-segment"
+                  style={{
+                    flex: progress().freezeWidthRatio,
+                    backgroundColor: freezeSegmentBg(),
+                  }}
+                />
+              </View>
+            ) : null}
+            {/* Elapsed fill */}
+            <View
+              testID="vp-progress-fill"
+              class="bg-primary"
+              style={{
+                height: 6,
+                flex: progress().elapsedRatio,
+                borderRadius: RADIUS.xs,
+              }}
+            />
+            <View style={{ flex: Math.max(0, 1 - progress().elapsedRatio) }} />
+          </View>
+        </View>
+      </If>
+
+      {/* Active VP: Compact Quick Scoring Bar + Virtual Team Rank/Medal Strip */}
+      <If when={!finished()}>
+        <View
+          class="border-b border-border bg-muted/30"
+          style={{
+            paddingHorizontal: SPACE[16],
+            paddingVertical: SPACE[8],
+            gap: SPACE[8],
+            flexShrink: 0,
+          }}
+        >
+          {/* Virtual team rank & next medal delta strip */}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12], flexWrap: "wrap" }}>
+            <Text style={{ ...TYPE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
               {session()?.team_name ?? ""}
             </Text>
             {virtualRow() ? (
               <Text
                 style={{ ...TYPE.caption, fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis" }}
-                class="text-foreground"
+                class="text-secondary-foreground"
               >
-                {`${t("info.vp.virtualRank")} #${virtualRow()!.rank ?? "—"}`}
+                {`${t("info.vp.virtualRank")} #${virtualRow()!.official_rank ?? virtualRow()!.rank ?? "—"}`}
               </Text>
             ) : null}
             {nextMedal() ? (
@@ -471,116 +705,7 @@ export function VpView(props: {
               </Text>
             ) : null}
           </View>
-        </View>
 
-        {/* Active Timer & Controls */}
-        <If when={!finished()}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], flexShrink: 0 }}>
-            <View
-              testID="vp-countdown-clock"
-              class="bg-muted border border-border"
-              style={{
-                height: CONTROL.md,
-                paddingHorizontal: SPACE[12],
-                borderRadius: RADIUS.sm,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: FONT_SIZE.title,
-                  fontWeight: FONT_WEIGHT.semibold,
-                  fontFamily: MONO,
-                  fontVariant: ["tabular-nums"],
-                  numberOfLines: 1,
-                  textOverflow: "ellipsis",
-                }}
-                class={paused() ? "text-muted-foreground" : "text-foreground"}
-              >
-                {formatClockHms(remaining())}
-              </Text>
-            </View>
-
-            <IconBtn
-              testID="vp-pause-toggle"
-              size="sm"
-              icon={paused() ? "play" : "pause"}
-              tone="foreground"
-              tooltip={tip(paused() ? t("info.vp.resume") : t("info.vp.pause"))}
-              onPress={togglePause}
-            />
-
-            <Btn
-              testID="vp-minus-5m"
-              size="sm"
-              variant="ghost"
-              label="-5m"
-              tooltip={tip(t("info.vp.minusFiveMin"))}
-              onPress={() => adjustTime(-300)}
-            />
-            <Btn
-              testID="vp-plus-5m"
-              size="sm"
-              variant="ghost"
-              label="+5m"
-              tooltip={tip(t("info.vp.plusFiveMin"))}
-              onPress={() => adjustTime(300)}
-            />
-
-            <AppMenu
-              entries={speedMenuEntries()}
-              minWidth={96}
-              onSelect={(id) => {
-                const next = Number.parseInt(id, 10);
-                if (Number.isFinite(next) && next > 0) speed.set(next);
-              }}
-              trigger={
-                <Btn
-                  testID="vp-speed-trigger"
-                  size="sm"
-                  variant="outline"
-                  label={`${speed()}×`}
-                  tooltip={tip(t("info.vp.speed"))}
-                />
-              }
-            />
-
-            {(session()?.oj_bindings.length ?? 0) > 0 ? (
-              <IconBtn
-                testID="vp-sync-oj-btn"
-                size="sm"
-                icon="refreshCw"
-                tone="secondary-foreground"
-                disabled={syncingOj()}
-                tooltip={tip(t("info.vp.syncOj"))}
-                onPress={() => void syncOjRuns(false)}
-              />
-            ) : null}
-
-            <Btn
-              testID="vp-finish-btn"
-              size="sm"
-              variant="primary"
-              icon="flag"
-              label={t("info.vp.finish")}
-              onPress={() => finishConfirmOpen.set(true)}
-            />
-          </View>
-        </If>
-      </View>
-
-      {/* Active VP: Quick Scoring Bar + Collapsible My Runs */}
-      <If when={!finished()}>
-        <View
-          class="border-b border-border bg-muted/30"
-          style={{
-            paddingHorizontal: SPACE[16],
-            paddingVertical: SPACE[8],
-            gap: SPACE[8],
-            flexShrink: 0,
-          }}
-        >
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], flexWrap: "wrap" }}>
             <Text style={{ ...TYPE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-secondary-foreground">
               {t("info.vp.quickScore")}
@@ -599,9 +724,9 @@ export function VpView(props: {
                     label={label}
                     style={
                       !selected && isAc
-                        ? { backgroundColor: "rgba(34, 197, 94, 0.14)" }
+                        ? { backgroundColor: acSoftBg() }
                         : !selected && isWa
-                          ? { backgroundColor: "rgba(239, 68, 68, 0.10)" }
+                          ? { backgroundColor: waSoftBg() }
                           : undefined
                     }
                     onPress={() => activeProblemIdx.set(selected ? null : idx)}
@@ -723,9 +848,7 @@ export function VpView(props: {
                               />
                             </View>
                           </If>
-                          <Text style={{ ...TYPE.caption, flex: 1, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-muted-foreground">
-                            {r.source}
-                          </Text>
+                          <View style={{ flex: 1 }} />
                           <IconBtn
                             size="sm"
                             icon="trash"
@@ -943,37 +1066,6 @@ export function VpView(props: {
         </View>
       </If>
 
-      {/* Standings Filter Row */}
-      <View
-        class="border-b border-border"
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: SPACE[8],
-          paddingHorizontal: SPACE[16],
-          paddingVertical: SPACE[8],
-          flexShrink: 0,
-        }}
-      >
-        <View
-          class={`bg-card border border-border focus-within:border-primary ${FOCUS_RING}`}
-          style={{ width: 220, height: CONTROL.sm, borderRadius: RADIUS.sm, paddingHorizontal: SPACE[8], flexDirection: "row", alignItems: "center", gap: SPACE[6] }}
-        >
-          <Icon name="search" size="sm" tone="muted-foreground" />
-          <Input
-            testID="vp-team-search"
-            value={teamQuery()}
-            placeholder={t("info.board.teamSearchPlaceholder")}
-            onChange={(e) => teamQuery.set(e.value)}
-            class="bg-transparent text-foreground placeholder:text-muted-foreground"
-            style={{ flex: 1, height: CONTROL.sm - 4, fontSize: FONT_SIZE.caption }}
-          />
-        </View>
-        <If when={loadingStandings()}>
-          <DelayedSpinner active size={14} />
-        </If>
-      </View>
-
       {/* Standings Body */}
       <View style={{ flex: 1, minHeight: 0 }}>
         <If
@@ -995,7 +1087,11 @@ export function VpView(props: {
             </View>
           }
         >
-          <StandingsTable standings={safeStandings()!} pinnedVirtualRow={virtualRow()} />
+          <StandingsTable
+            standings={safeStandings()!}
+            officialOnly={officialOnly()}
+            pinnedVirtualRow={virtualRow()}
+          />
         </If>
       </View>
 

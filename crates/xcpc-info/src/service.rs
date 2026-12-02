@@ -9,11 +9,11 @@ use crate::board_cache::{BOARD_CACHE_DIRNAME, BoardCache};
 use crate::board_engine::{StandingsOptions, compute_standings, team_timeline};
 use crate::board_model::{
     BoardContestData, BoardContestMeta, BoardContestQuery, BoardContestSummary, BoardRuleSet,
-    BoardRunStatus, BoardStandings, MAX_VP_OJ_BINDINGS, TeamTimelineEntry, VpFinishSummary,
-    VpOjBinding, VpRun, VpRunInput, VpSession,
+    BoardRunStatus, BoardStandings, TeamTimelineEntry, VpFinishSummary, VpRun, VpSession,
 };
 use crate::board_parsers::{
-    fetch_clics_contest_remote, fetch_xcpcio_contest_remote, import_local_board_from_path,
+    XcpcioHtmlTarget, extract_xcpcio_html_config, fetch_clics_contest_remote,
+    fetch_xcpcio_contest_remote, import_local_board_from_path, is_xcpcio_single_contest_config,
     parse_clics_contests_list, parse_srk_bytes, parse_xcpcio_contest_list,
 };
 use crate::date::now_unix_secs;
@@ -578,9 +578,86 @@ impl InfoService {
                         }
                         SourceKind::XcpcioBoard => {
                             let base_url = final_url.as_deref().or(source.url.as_deref());
-                            let contests = parse_xcpcio_contest_list(&body, &source.id, base_url)?;
-                            let count = self.db.upsert_board_contests_batch(&contests)?;
-                            Ok((count, 0, Vec::new(), None))
+                            if let Some(page_url) = base_url
+                                && let Ok(html) = std::str::from_utf8(&body)
+                                && let Some(target) = extract_xcpcio_html_config(html, page_url)
+                            {
+                                match target {
+                                    XcpcioHtmlTarget::SingleContest {
+                                        contest_key,
+                                        data_base_url,
+                                    } => {
+                                        let mut data = fetch_xcpcio_contest_remote(
+                                            self.fetcher.as_ref(),
+                                            &data_base_url,
+                                            &source.id,
+                                            &contest_key,
+                                        )?;
+                                        data.meta.data_url = Some(data_base_url);
+                                        self.store_board_contest_data(&data, now)?;
+                                        Ok((
+                                            1,
+                                            0,
+                                            Vec::new(),
+                                            Some(LocalizedText::Plain(data.meta.title)),
+                                        ))
+                                    }
+                                    XcpcioHtmlTarget::Index { index_url } => {
+                                        validate_source_url(&index_url)?;
+                                        let idx_body = match self.fetcher.fetch(
+                                            &index_url,
+                                            &FetchOptions {
+                                                etag: None,
+                                                last_modified: None,
+                                                max_bytes: MAX_BOARD_BYTES,
+                                            },
+                                        )? {
+                                            FetchOutcome::Ok { body, .. } => body,
+                                            FetchOutcome::NotModified { .. } => Vec::new(),
+                                        };
+                                        let contests = parse_xcpcio_contest_list(
+                                            &idx_body,
+                                            &source.id,
+                                            Some(&index_url),
+                                        )?;
+                                        let count =
+                                            self.db.upsert_board_contests_batch(&contests)?;
+                                        Ok((count, 0, Vec::new(), None))
+                                    }
+                                }
+                            } else if is_xcpcio_single_contest_config(&body)
+                                && let Some(cfg_url) = base_url
+                            {
+                                let data_base_url = cfg_url
+                                    .trim_end_matches('/')
+                                    .strip_suffix("/config.json")
+                                    .unwrap_or(cfg_url.trim_end_matches('/'))
+                                    .to_string();
+                                let contest_key = Url::parse(&data_base_url)
+                                    .ok()
+                                    .map(|u| u.path().trim_matches('/').to_string())
+                                    .filter(|s| !s.is_empty())
+                                    .unwrap_or_else(|| default_source_name(&data_base_url));
+                                let mut data = fetch_xcpcio_contest_remote(
+                                    self.fetcher.as_ref(),
+                                    &data_base_url,
+                                    &source.id,
+                                    &contest_key,
+                                )?;
+                                data.meta.data_url = Some(data_base_url);
+                                self.store_board_contest_data(&data, now)?;
+                                Ok((
+                                    1,
+                                    0,
+                                    Vec::new(),
+                                    Some(LocalizedText::Plain(data.meta.title)),
+                                ))
+                            } else {
+                                let contests =
+                                    parse_xcpcio_contest_list(&body, &source.id, base_url)?;
+                                let count = self.db.upsert_board_contests_batch(&contests)?;
+                                Ok((count, 0, Vec::new(), None))
+                            }
                         }
                         SourceKind::ClicsBoard => {
                             let api_base =
@@ -1138,18 +1215,12 @@ impl InfoService {
         team_name: &str,
         apply_freeze: bool,
         rule_set: BoardRuleSet,
-        oj_bindings: Vec<VpOjBinding>,
     ) -> Result<VpSession> {
         let trimmed_team = team_name.trim();
         if trimmed_team.is_empty() {
             return Err(InfoError::Validation(
                 "VP team_name must not be empty".to_string(),
             ));
-        }
-        if oj_bindings.len() > MAX_VP_OJ_BINDINGS {
-            return Err(InfoError::Validation(format!(
-                "VP session supports at most {MAX_VP_OJ_BINDINGS} OJ bindings"
-            )));
         }
 
         let (summary, _) = self
@@ -1174,7 +1245,6 @@ impl InfoService {
             elapsed_seconds: 0,
             apply_freeze,
             rule_set,
-            oj_bindings,
             final_rank: None,
             final_medal: None,
             solved_count: 0,
@@ -1211,10 +1281,9 @@ impl InfoService {
         session_id: &str,
         apply_freeze: Option<bool>,
         rule_set: Option<BoardRuleSet>,
-        oj_bindings: Option<&[VpOjBinding]>,
     ) -> Result<VpSession> {
         self.db
-            .update_vp_settings(session_id, apply_freeze, rule_set, oj_bindings)
+            .update_vp_settings(session_id, apply_freeze, rule_set)
     }
 
     pub fn add_vp_run(
@@ -1264,14 +1333,6 @@ impl InfoService {
 
     pub fn delete_vp_run(&self, run_id: &str) -> Result<bool> {
         self.db.delete_vp_run(run_id)
-    }
-
-    pub fn merge_vp_oj_runs(
-        &mut self,
-        session_id: &str,
-        runs: &[VpRunInput],
-    ) -> Result<(usize, usize)> {
-        self.db.merge_vp_oj_runs(session_id, runs)
     }
 
     /// Recompute live (or finished) standings for a VP session with the virtual team injected.

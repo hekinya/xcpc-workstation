@@ -9,7 +9,6 @@ use std::path::Path;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -21,19 +20,18 @@ use xcpc_info::{
     DEFAULT_BOARD_PENALTY_MINUTES, DEFAULT_TTL_SECONDS, DeclarativeExtractSpec,
     DeclarativeFeedSpec, DeclarativeMode, FeedItemInput, FeedQuery, FetchOptions, FetchOutcome,
     Fetcher, HttpFetcher, InfoError, InfoService, InfoSource, LocalizedText as InfoLocalizedText,
-    MAX_BOARD_BYTES, MAX_SYNC_CONCURRENCY, MAX_VP_OJ_BINDINGS, NavCategoryInput,
+    MAX_BOARD_BYTES, MAX_SYNC_CONCURRENCY, NavCategoryInput,
     NavColumnLabels as InfoNavColumnLabels, NavEntryInput, NavLayout, NavPayloadInput, NavQuery,
-    SourceKind, StandingsOptions, SyncResult, SyncStatus, VpOjBinding, VpRunInput,
-    compute_standings, default_problem_label, fetch_clics_contest_remote,
-    fetch_xcpcio_contest_remote, parse_declarative_descriptor, parse_srk_bytes, team_timeline,
+    SourceKind, StandingsOptions, SyncResult, SyncStatus, compute_standings, default_problem_label,
+    fetch_clics_contest_remote, fetch_xcpcio_contest_remote, parse_declarative_descriptor,
+    parse_srk_bytes, team_timeline,
 };
 use xcpc_plugin::{
-    CredentialStore, DeclarativeFeedMode as PluginDeclarativeMode, HostContext, HttpClient,
+    CredentialStore, DeclarativeFeedMode as PluginDeclarativeMode, HttpClient,
     InfoFeedFetchContext, InfoFeedItemInput, InfoNavFetchResult, InstalledPlugin,
-    NavColumnLabels as PluginNavColumnLabels, NavPackDocument, OjContext, OjPluginClient,
-    PluginBoardContestContext, PluginBoardContestData, PluginBoardIndexContext,
-    PluginBoardIndexEntry, PluginBoardMedals, PluginCapability, PluginManager, SandboxLimits,
-    SystemKeyringStore, UreqHttpClient, load_info_pack_from_dir,
+    NavColumnLabels as PluginNavColumnLabels, NavPackDocument, PluginBoardContestContext,
+    PluginBoardContestData, PluginBoardIndexContext, PluginBoardIndexEntry, PluginBoardMedals,
+    PluginCapability, PluginManager, SystemKeyringStore, UreqHttpClient, load_info_pack_from_dir,
 };
 use xcpc_storage::Workspace;
 use xcpc_sync::now_rfc3339_utc;
@@ -1749,7 +1747,6 @@ impl State {
             &input.team_name,
             input.apply_freeze,
             rule_set,
-            input.oj_bindings.clone(),
         ) {
             Ok(session) => ok_json(&session),
             Err(e) => err_json(info_err_code(&e), e.to_string()),
@@ -1848,12 +1845,7 @@ impl State {
             Ok(pair) => pair,
             Err((code, msg)) => return err_json(code, msg),
         };
-        match svc.update_vp_settings(
-            session_id,
-            patch.apply_freeze,
-            rule_set,
-            patch.oj_bindings.as_deref(),
-        ) {
+        match svc.update_vp_settings(session_id, patch.apply_freeze, rule_set) {
             Ok(session) => ok_json(&session),
             Err(e) => err_json(info_err_code(&e), e.to_string()),
         }
@@ -2139,31 +2131,6 @@ impl State {
         }
     }
 
-    pub fn info_sync_vp_oj(&self, session_id: &str) -> JsonReportResultJs {
-        self.info_sync_vp_oj_with_host(
-            session_id,
-            Arc::new(UreqHttpClient::new()),
-            Arc::clone(&self.credentials),
-        )
-    }
-
-    pub fn info_sync_vp_oj_with_host(
-        &self,
-        session_id: &str,
-        http_client: Arc<dyn HttpClient>,
-        credentials: Arc<dyn CredentialStore>,
-    ) -> JsonReportResultJs {
-        let (dir, mut svc) = match self.open_info_service() {
-            Ok(pair) => pair,
-            Err((code, msg)) => return err_json(code, msg),
-        };
-        let pm = PluginManager::new(dir);
-        match sync_vp_oj_with_host(&pm, &mut svc, session_id, http_client, credentials) {
-            Ok(report) => ok_json(&report),
-            Err(e) => err_json(info_err_code(&e), e.to_string()),
-        }
-    }
-
     pub fn info_sync_vp_to_training(&self, session_id: &str) -> JsonReportResultJs {
         let ws = {
             let core = self.core.lock().unwrap();
@@ -2202,8 +2169,6 @@ pub struct VpStartInput {
     pub apply_freeze: bool,
     #[serde(default)]
     pub rule_set: Option<String>,
-    #[serde(default)]
-    pub oj_bindings: Vec<VpOjBinding>,
 }
 
 /// JSON patch DTO for updating VP session settings.
@@ -2213,8 +2178,6 @@ pub struct VpSettingsPatch {
     pub apply_freeze: Option<bool>,
     #[serde(default)]
     pub rule_set: Option<String>,
-    #[serde(default)]
-    pub oj_bindings: Option<Vec<VpOjBinding>>,
 }
 
 /// JSON input DTO for manually adding a VP run.
@@ -2241,16 +2204,6 @@ pub struct VpUpdateRunPatch {
     pub timestamp_seconds: Option<u64>,
     #[serde(default)]
     pub status: Option<String>,
-}
-
-/// Report returned by `info_sync_vp_oj`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct VpOjSyncReport {
-    pub session_id: String,
-    pub fetched: usize,
-    pub inserted: usize,
-    pub skipped: usize,
-    pub warnings: Vec<String>,
 }
 
 /// Report returned by `info_sync_vp_to_training`.
@@ -2371,198 +2324,6 @@ pub fn ensure_board_contest_data_loaded_with_host(
         plugin_board_contest_to_data(&source.id, &summary.id, Some(&summary.meta), &plugin_data);
     svc.ingest_plugin_board_data(&data)?;
     Ok(data)
-}
-
-/// Fetches submissions from 1–3 bound `oj_source` plugins for a VP session, filters by
-/// `external_contest_id` and VP time window, maps problem labels & verdicts, and merges with dedup.
-pub fn sync_vp_oj_with_host(
-    pm: &PluginManager,
-    svc: &mut InfoService,
-    session_id: &str,
-    http_client: Arc<dyn HttpClient>,
-    credentials: Arc<dyn CredentialStore>,
-) -> Result<VpOjSyncReport, InfoError> {
-    let session = svc
-        .get_vp_session(session_id)?
-        .ok_or_else(|| InfoError::NotFound(format!("VP session not found: {session_id}")))?;
-    let summary = svc
-        .get_board_contest_meta(&session.contest_id)?
-        .ok_or_else(|| {
-            InfoError::NotFound(format!("board contest not found: {}", session.contest_id))
-        })?;
-    let mut meta = summary.meta;
-    meta.ensure_problem_labels();
-
-    if session.oj_bindings.is_empty() {
-        return Ok(VpOjSyncReport {
-            session_id: session.id,
-            fetched: 0,
-            inserted: 0,
-            skipped: 0,
-            warnings: vec!["no OJ bindings configured for this VP session".to_owned()],
-        });
-    }
-
-    let mut fetched = 0usize;
-    let mut all_inputs: Vec<VpRunInput> = Vec::new();
-    let mut warnings: Vec<String> = Vec::new();
-
-    for binding in session.oj_bindings.iter().take(MAX_VP_OJ_BINDINGS) {
-        let platform = binding.platform.trim();
-        let handle = binding.handle.trim();
-        let ext_cid = binding.external_contest_id.trim();
-        if platform.is_empty() || handle.is_empty() || ext_cid.is_empty() {
-            warnings.push(format!(
-                "skipped incomplete OJ binding (platform='{platform}', handle='{handle}', contest='{ext_cid}')"
-            ));
-            continue;
-        }
-
-        let loaded = match pm.load_plugin(platform) {
-            Ok(l) => l,
-            Err(e) => {
-                warnings.push(format!("{platform}/{handle}: {e}"));
-                continue;
-            }
-        };
-        if !loaded
-            .info
-            .manifest
-            .has_capability(PluginCapability::OjSource)
-        {
-            warnings.push(format!(
-                "{platform}/{handle}: plugin does not declare oj_source capability"
-            ));
-            continue;
-        }
-        let kv = match pm.kv_store(platform) {
-            Ok(store) => Arc::new(store),
-            Err(e) => {
-                warnings.push(format!("{platform}/{handle}: kv store error: {e}"));
-                continue;
-            }
-        };
-        let host_ctx = HostContext {
-            manifest: loaded.info.manifest.clone(),
-            http_client: Arc::clone(&http_client),
-            credentials: Arc::clone(&credentials),
-            kv,
-            workspace: None,
-            workspace_writer: None,
-            limits: SandboxLimits {
-                timeout: Duration::from_secs(60),
-                ..SandboxLimits::default()
-            },
-        };
-        let client = OjPluginClient::new(&loaded.entry_source, &host_ctx);
-        match client.supports("syncSubmissions") {
-            Ok(true) => {}
-            Ok(false) => {
-                warnings.push(format!(
-                    "{platform}/{handle}: plugin does not export syncSubmissions"
-                ));
-                continue;
-            }
-            Err(e) => {
-                warnings.push(format!("{platform}/{handle}: {e}"));
-                continue;
-            }
-        }
-
-        let oj_ctx = OjContext {
-            handle: handle.to_owned(),
-        };
-        let batch = match client.sync_submissions(&oj_ctx, None) {
-            Ok(b) => b,
-            Err(e) => {
-                warnings.push(format!("{platform}/{handle}: syncSubmissions failed: {e}"));
-                continue;
-            }
-        };
-        if batch.needs_login {
-            let reason = batch.status_reason.as_deref().unwrap_or("login_required");
-            warnings.push(format!("{platform}/{handle}: {reason}"));
-        }
-
-        let ext_cid_lower = ext_cid.to_ascii_lowercase();
-        let source_tag = format!("oj:{platform}:{handle}");
-
-        for sub in &batch.submissions {
-            // 1. Match external_contest_id
-            let matches_contest = match sub.contest_id.as_deref().map(str::trim) {
-                Some(cid) if !cid.is_empty() => cid.eq_ignore_ascii_case(ext_cid),
-                _ => sub
-                    .problem_key
-                    .trim()
-                    .to_ascii_lowercase()
-                    .starts_with(&ext_cid_lower),
-            };
-            if !matches_contest {
-                continue;
-            }
-
-            // 2. Filter by VP time window
-            if sub.submitted_at < session.started_at {
-                continue;
-            }
-            if let Some(ended_at) = session.ended_at
-                && sub.submitted_at > ended_at
-            {
-                continue;
-            }
-
-            // 3. Map problem label/index to contest meta.problem_labels
-            let problem_index = sub
-                .problem_index
-                .as_deref()
-                .and_then(|lbl| meta.resolve_problem_index(lbl))
-                .or_else(|| {
-                    let key_trimmed = sub.problem_key.trim();
-                    let lower_key = key_trimmed.to_ascii_lowercase();
-                    if lower_key.starts_with(&ext_cid_lower) {
-                        let suffix = key_trimmed[ext_cid.len()..]
-                            .trim_start_matches(['-', '_', '/', ':', ' ']);
-                        meta.resolve_problem_index(suffix)
-                    } else {
-                        None
-                    }
-                })
-                .or_else(|| meta.resolve_problem_index(&sub.problem_key));
-
-            let Some(problem_index) = problem_index else {
-                warnings.push(format!(
-                    "{platform}/{handle}: could not map problem '{}' (index={:?}) to contest labels",
-                    sub.problem_key, sub.problem_index
-                ));
-                continue;
-            };
-
-            fetched += 1;
-            let timestamp_seconds = (sub.submitted_at - session.started_at) as u64;
-            let status = BoardRunStatus::parse_lenient(&sub.verdict);
-            all_inputs.push(VpRunInput {
-                problem_index,
-                timestamp_seconds,
-                status,
-                source: source_tag.clone(),
-                external_run_id: Some(sub.submission_id.clone()),
-            });
-        }
-    }
-
-    let (inserted, skipped) = if all_inputs.is_empty() {
-        (0, 0)
-    } else {
-        svc.merge_vp_oj_runs(session_id, &all_inputs)?
-    };
-
-    Ok(VpOjSyncReport {
-        session_id: session.id,
-        fetched,
-        inserted,
-        skipped,
-        warnings,
-    })
 }
 
 /// Atomically appends a VP session's AC, attempted, and top recommended upsolve problems to the
@@ -3647,17 +3408,13 @@ module.exports = {{ syncSummary, syncSubmissions }};
             .unwrap()
             .to_owned();
 
-        // 1. Start VP with 2 team members bound to mock-oj.
+        // 1. Start VP session.
         let start_res = ctrl.info_start_vp(
             serde_json::json!({
                 "contest_id": contest_id,
                 "team_name": "DreamTeam",
                 "apply_freeze": true,
-                "rule_set": "icpc",
-                "oj_bindings": [
-                    { "platform": "mock-oj", "handle": "alice", "external_contest_id": "1999" },
-                    { "platform": "mock-oj", "handle": "bob", "external_contest_id": "1999" }
-                ]
+                "rule_set": "icpc"
             })
             .to_string(),
         );
@@ -3699,36 +3456,27 @@ module.exports = {{ syncSummary, syncSubmissions }};
         );
         assert!(upd_set.ok, "{:?}", upd_set.error);
 
-        // 3. OJ auto-sync merges 2 runs (alice A AC + bob B WA) and deduplicates on re-sync.
-        let oj_sync1 = ctrl.state.info_sync_vp_oj_with_host(
-            &session_id,
-            Arc::new(MockHttpClient::new(|_| {
-                Err(xcpc_plugin::PluginError::InvalidArgument(
-                    "no network".to_owned(),
-                ))
-            })),
-            Arc::new(MemoryCredentialStore::default()),
+        // 3. Add manual runs (A AC + B WA).
+        let add_a = ctrl.info_add_vp_run(
+            session_id.clone(),
+            serde_json::json!({
+                "problem_label": "A",
+                "timestamp_seconds": 900,
+                "status": "AC"
+            })
+            .to_string(),
         );
-        assert!(oj_sync1.ok, "{:?}", oj_sync1.error);
-        let r1: Value = serde_json::from_str(oj_sync1.report_json.as_deref().unwrap()).unwrap();
-        assert_eq!(r1["fetched"], 2);
-        assert_eq!(r1["inserted"], 2);
-        assert_eq!(r1["skipped"], 0);
-
-        let oj_sync2 = ctrl.state.info_sync_vp_oj_with_host(
-            &session_id,
-            Arc::new(MockHttpClient::new(|_| {
-                Err(xcpc_plugin::PluginError::InvalidArgument(
-                    "no network".to_owned(),
-                ))
-            })),
-            Arc::new(MemoryCredentialStore::default()),
+        assert!(add_a.ok, "{:?}", add_a.error);
+        let add_b = ctrl.info_add_vp_run(
+            session_id.clone(),
+            serde_json::json!({
+                "problem_label": "B",
+                "timestamp_seconds": 1500,
+                "status": "WA"
+            })
+            .to_string(),
         );
-        assert!(oj_sync2.ok, "{:?}", oj_sync2.error);
-        let r2: Value = serde_json::from_str(oj_sync2.report_json.as_deref().unwrap()).unwrap();
-        assert_eq!(r2["fetched"], 2);
-        assert_eq!(r2["inserted"], 0);
-        assert_eq!(r2["skipped"], 2);
+        assert!(add_b.ok, "{:?}", add_b.error);
 
         // 4. Live VP standings & finish & notes.
         let vp_st = ctrl.info_compute_vp_standings(session_id.clone(), None, None, None);

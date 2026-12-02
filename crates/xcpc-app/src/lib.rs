@@ -2033,7 +2033,7 @@ impl AppController {
             .info_update_vp_elapsed(&session_id, elapsed_seconds)
     }
 
-    /// Updates a VP session's settings (`apply_freeze`, `rule_set`, `oj_bindings`) via `VpSettingsPatch` JSON.
+    /// Updates a VP session's settings (`apply_freeze`, `rule_set`) via `VpSettingsPatch` JSON.
     pub fn info_update_vp_settings(
         &self,
         session_id: String,
@@ -2090,11 +2090,6 @@ impl AppController {
     /// Deletes a VP session and its runs.
     pub fn info_delete_vp_session(&self, session_id: String) -> ActionResult {
         self.state.info_delete_vp_session(&session_id)
-    }
-
-    /// Fetches submissions from 1–3 bound `oj_source` plugins and merges them into the VP session.
-    pub fn info_sync_vp_oj(&self, session_id: String) -> JsonReportResultJs {
-        self.state.info_sync_vp_oj(&session_id)
     }
 
     /// Syncs a VP session's AC / attempted / recommended upsolve problems to the active workspace's

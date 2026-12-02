@@ -38,8 +38,8 @@ pub use board_model::{
     BoardMedalConfig, BoardMedalLine, BoardMedalLines, BoardProblemCell, BoardProblemCellStatus,
     BoardProblemStat, BoardRow, BoardRuleSet, BoardRun, BoardRunStatus, BoardStandings, BoardTeam,
     DEFAULT_BOARD_DURATION_SECONDS, DEFAULT_BOARD_FROZEN_SECONDS, DEFAULT_BOARD_PENALTY_MINUTES,
-    MAX_VP_OJ_BINDINGS, TeamTimelineEntry, UpsolveRecommendation, VirtualMedalDelta,
-    VpFinishSummary, VpOjBinding, VpRun, VpRunInput, VpSession, default_problem_label,
+    TeamTimelineEntry, UpsolveRecommendation, VirtualMedalDelta, VpFinishSummary, VpRun, VpSession,
+    default_problem_label,
 };
 pub use board_parsers::{
     fetch_clics_contest_remote, fetch_xcpcio_contest_remote, import_local_board_from_path,

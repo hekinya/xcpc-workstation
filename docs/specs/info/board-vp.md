@@ -12,8 +12,8 @@
 ### 1.1 目标
 
 1. **离线优先的高性能看榜**：基于通用榜单模型与 XCPCIO 开放数据协议，本地缓存赛站数据后毫秒级过滤学校/队伍、查看逐题过题率、一血（First Blood）、奖牌线（金/银/铜）与单队提交时间轴。
-2. **防剧透本地 VP 模拟赛**：任选一场历史赛站开启 5 小时倒计时模拟赛，按当前经过时间动态重算真实赛场实时排名与各题过题数（可选还原最后 1 小时封榜），还原真实跟榜体感。
-3. **灵活记分 + 团队支持**：支持零依赖手动快捷记分（一键 `+AC` / `+WA`），并可选绑定已安装 `oj_source` 插件账号（支持 1–3 个队员 handle 合并为一支虚拟队）自动拉取提交记录。
+2. **防剧透本地 VP 模拟赛**：提供独立的防剧透选赛入口，任选一场历史赛站开启 5 小时倒计时模拟赛，按当前经过时间动态重算真实赛场实时排名与各题过题数（可选还原最后 1 小时封榜），配备经典封榜窗口进度条，还原真实跟榜体感。
+3. **零依赖手动快捷记分**：顶栏按题号提供一键 `+AC` / `+WA` 快捷记分，支持行内微调时间与删除误触（按「做减法」原则移除外部 OJ 自动同步，保持轻量离线闭环）。
 4. **开放源扩展、零 Core 硬编码**：Core 原生内置三套国际/社区开放榜单协议解析器——**RankLand（`.srk.json` v0.3.14，MIT）**、**XCPCIO 静态协议**（`contest_list.json` + `config.json`/`team.json`/`run.json`）与 **CLICS Contest API**（DOMjudge `/api/v4` 及本地 Contest Package）；非标准外榜（如 `rank.iccpc.cn`/CSGOJ、Codeforces Gym、QOJ、牛客）统一隔离在 QuickJS `info_source` 插件层。官方榜单目录索引（如 `official-rankland-xcpcio-index`）以插件形式按需在线拉取，**严禁将 AGPL-3.0 的 `srk-collection` 仓库数据打包进主程序本体**。
 5. **与「训练」无感衔接**：VP 成绩、逐题时间轴与复盘笔记自动保存在用户全局历史中，支持一键同步写入当前工作区的 `training/logs.jsonl`，避免误污染非训练工作区。
 6. **VP 赛制与封榜灵活度**：支持切换赛制规则（「跟随原比赛」「ICPC / 传统 CCPC」「CCPC 2026」）、可选还原最后 1 小时封榜（`usesFreeze`）与复盘倍速回放。
@@ -30,10 +30,10 @@
 
 在 [info-hub.md](./hub.md) 的「信息」空间中扩展第三个顶部分段：
 
-- 顶部分段控件：`动态 | 导航 | 榜单`
-- 「榜单」子视图采用两种状态：
-  1. **赛站目录与终榜浏览态**：搜索/按年份与赛事类型筛选赛站，进入单场赛站查看完整终榜、奖牌线、队伍详情与提交时间轴，顶栏提供主操作 **「开始 VP」**。
-  2. **VP 进行中（沉浸式/专注态）**：启动 VP 后隐藏终榜剧透信息，顶栏固定展示倒计时（支持暂停/继续/倍速回放用于复盘）、虚拟队当前排名与奖牌区间、快捷记分栏（`A`–`M` 题号按钮）与「结束 / 复盘」入口。
+- 顶部分段控件：`导航 | 动态 | 榜单`
+- 「榜单」子视图显式拆分为两种模式，物理隔离防剧透模拟赛与终榜查阅：
+  1. **「模拟赛 (VP)」模式（防剧透优先）**：采用 Finder 风格级联选择器（按年份 / 赛事类型 / 赛站层级挑选），发起前不展示终榜与各题通过率；填写虚拟队名、计分赛制（`original` / `icpc` / `ccpc2026`）与封榜开关后直接进入 **VP 专注态**——顶部配备经典进度条（含封榜窗口段指示）、计时与倍速/偏移控制、虚拟队置顶排名与奖牌差、快捷记分栏（`A`–`M` 题号一键 `+AC` / `+WA`）与「结束并复盘」入口。
+  2. **「终榜浏览」模式**：配备可折叠赛站侧栏与高密度终榜表格（支持 `#` 总排名 / `R#` 正式队排名 / `S#` 学校排名三列、学校/队伍/正式队筛选、一血、奖牌线与单队提交时间轴），顶栏同样提供「开始 VP」入口。
 
 ---
 
@@ -112,7 +112,7 @@ CREATE TABLE vp_sessions (
     ended_at          INTEGER,                 -- NULL 表示进行中
     elapsed_seconds   INTEGER NOT NULL DEFAULT 0, -- 累计有效计时（支持暂停）
     apply_freeze      INTEGER NOT NULL DEFAULT 1, -- 是否模拟最后 1h 封榜
-    oj_bindings_json  TEXT NOT NULL DEFAULT '[]', -- [{ platform, handle, external_contest_id }]（最多 3 人）
+    rule_set          TEXT NOT NULL DEFAULT 'original', -- original | icpc | ccpc2026
     final_rank        INTEGER,
     final_medal       TEXT,                    -- gold | silver | bronze | honorable | null
     solved_count      INTEGER NOT NULL DEFAULT 0,
@@ -121,15 +121,14 @@ CREATE TABLE vp_sessions (
     synced_workspace  TEXT                     -- 已同步到的工作区标识（可重复显式同步）
 );
 
--- 3. VP 虚拟队提交记录（手动录入与 OJ 自动拉取统一落表）
+-- 3. VP 虚拟队提交记录（手动快捷记分落表）
 CREATE TABLE vp_runs (
     id                TEXT PRIMARY KEY,
     session_id        TEXT NOT NULL REFERENCES vp_sessions(id) ON DELETE CASCADE,
     problem_index     INTEGER NOT NULL,
     timestamp_seconds INTEGER NOT NULL,        -- 距 VP 开赛秒数
     status            TEXT NOT NULL,           -- AC | WA | TLE | MLE | RE | CE
-    source            TEXT NOT NULL,           -- manual | oj:<platform>:<handle>
-    external_run_id   TEXT                     -- OJ 同步去重键
+    source            TEXT NOT NULL            -- manual
 );
 CREATE INDEX idx_vp_runs_session ON vp_runs(session_id, timestamp_seconds);
 ```
@@ -142,12 +141,11 @@ CREATE INDEX idx_vp_runs_session ON vp_runs(session_id, timestamp_seconds);
 
 ### 5.1 VP 生命周期
 
-1. **发起 VP**：选中任意赛站（点击「开始 VP」前默认不剧透各题通过率，也可从终榜页发起），填写虚拟队名、选择是否模拟封榜、可选绑定 1–3 个已安装 `oj_source` 平台的 `(handle, external_contest_id)`。
+1. **发起 VP**：在「模拟赛 (VP)」模式下通过防剧透 Finder 级联选择器挑中任意赛站（发起前不展示终榜与各题通过率，也可从「终榜浏览」页发起），填写虚拟队名、选择计分赛制（`original` / `icpc` / `ccpc2026`）与是否模拟封榜。
 2. **赛中跟榜**：
-   - 计时器以本地单调时钟推进（支持暂停、手动调整偏移、或仅做赛后快速复盘录入）；
-   - 榜单仅纳入 `timestamp_seconds <= elapsed_seconds` 的历史提交，虚拟队置顶高亮（或固定悬浮条显示当前名次与距下一奖牌线题数/罚时差）；
-   - **手动记分**：顶栏快捷题号按钮一键记 `+AC` / `+WA`（默认填入当前经过时间，可点开微调或删除误触）；
-   - **OJ 自动同步**：如已绑定外部 OJ 比赛，后台按固定间隔（如 60 秒）或手动点刷新调用对应 `oj_source` 插件拉取指定队员提交，过滤出赛段内记录按 `external_run_id` 去重写入 `vp_runs`。
+   - 计时器以本地单调时钟推进，顶部展示经典进度条（含 `Elapsed` / 状态胶囊 / `Remaining` 与末段封榜窗口着色提示），支持暂停/继续、倍速（`1× / 2× / 5× / 10×`）与 `-5m / +5m` 偏移调整；
+   - 榜单仅纳入 `timestamp_seconds <= elapsed_seconds` 的历史提交，虚拟队置顶高亮并实时显示当前名次与距下一奖牌线题数/罚时差；
+   - **手动快捷记分**：顶栏快捷题号按钮（`A`–`M`）一键记 `+AC` / `+WA`（默认填入当前经过时间，可点开微调时间或删除误触）。
 3. **赛后复盘与写入训练**：
    - 5 小时结束或点击「提前交卷」后，自动揭榜（解除封榜、锁定最终虚拟排名与对应奖牌档位），展示逐题赛时表现与未过题按真实赛场过题率排序的「建议补题顺序」；
    - 用户可撰写简短复盘笔记；
@@ -167,11 +165,11 @@ xcpc info board show <contest-id> [--at <minutes>] [--team <q>] [--org <q>] [--j
 xcpc info board import-local <dir-or-zip>
 
 # 本地 VP
-xcpc info vp start <contest-id> [--team <name>] [--no-freeze]
+xcpc info vp start <contest-id> [--team <name>] [--no-freeze] [--rule-set <original|icpc|ccpc2026>]
 xcpc info vp submit <session-id> <problem-label> <AC|WA|TLE|MLE|RE|CE> [--at <minutes>]
-xcpc info vp sync-oj <session-id>
 xcpc info vp finish <session-id>
 xcpc info vp list [--json]
+xcpc info vp sync-training <session-id>
 ```
 
 ### 6.2 只读 MCP 工具增量
@@ -186,4 +184,4 @@ xcpc info vp list [--json]
 
 - XCPCIO 远程目录与赛站数据拉取同样强制 `https://`（仅豁免本地回环地址），单场赛站数据包上限 `16 MiB`、连接超时 10s / 读取超时 30s；
 - 本地 ZIP 导入强制防 Zip Slip 路径穿越与解压体积上限；
-- 非 XCPCIO 榜单插件与 OJ 提交同步完全复用现有 `xcpc-plugin` 沙箱、`[permissions].domains` 白名单与 `pending_trust` 信任门。
+- 非标准榜单插件完全复用现有 `xcpc-plugin` 沙箱、`[permissions].domains` 白名单与 `pending_trust` 信任门。

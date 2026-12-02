@@ -6,12 +6,12 @@ import { resolveLocalized, type Locale } from "../i18n";
 import type {
   BoardContestSummary,
   BoardProblemCell,
+  BoardRow,
   BoardStandings,
   InfoSource,
   NavCategoryGroup,
   NavEntry,
   SourceKind,
-  VpOjBinding,
   VpSession,
 } from "./types";
 
@@ -747,6 +747,194 @@ export function formatBoardCellPrimary(cell: BoardProblemCell): string {
   return "";
 }
 
+/** Formats a scoreboard problem cell in compact `tries/min` form (`1/9`, `2/114`, `-2`, `2?`, `""`). */
+export function formatBoardCellCompact(cell: BoardProblemCell): string {
+  if (cell.status === "accepted" || cell.status === "first_blood") {
+    const tries = Math.max(1, cell.attempts);
+    const mins = cell.ac_time_minutes != null ? Math.max(0, Math.floor(cell.ac_time_minutes)) : 0;
+    return `${tries}/${mins}`;
+  }
+  if (cell.status === "frozen") {
+    const total = cell.pending_attempts + cell.attempts;
+    return total > 0 ? `${total}?` : "?";
+  }
+  if (cell.status === "attempted") {
+    return cell.attempts > 0 ? `-${cell.attempts}` : "-";
+  }
+  return "";
+}
+
+/** Filters standings rows when "Official Teams Only" is toggled, always keeping the virtual team row. */
+export function filterStandingsRows(rows: readonly BoardRow[], officialOnly: boolean): BoardRow[] {
+  if (!officialOnly) return rows as BoardRow[];
+  return rows.filter((r) => !r.is_unofficial || r.is_virtual);
+}
+
+export const BOARD_CATEGORY_ORDER = ["icpc", "ccpc", "provincial", "invitational", "school", "custom"] as const;
+
+/** Normalizes a contest's category string into a canonical key (`icpc | ccpc | provincial | invitational | school | custom`). */
+export function normalizeBoardCategory(raw: string | null | undefined): string {
+  const norm = (raw ?? "").trim().toLowerCase();
+  if (!norm) return "custom";
+  if (norm === "icpc" || norm === "ccpc" || norm === "provincial" || norm === "invitational" || norm === "school" || norm === "custom") {
+    return norm;
+  }
+  if (norm.includes("icpc")) return "icpc";
+  if (norm.includes("ccpc")) return "ccpc";
+  if (norm.includes("prov") || norm.includes("省")) return "provincial";
+  if (norm.includes("invit") || norm.includes("邀请")) return "invitational";
+  if (norm.includes("school") || norm.includes("campus") || norm.includes("校")) return "school";
+  return "custom";
+}
+
+export interface BoardCategoryBucket {
+  key: string;
+  count: number;
+}
+
+export interface BoardYearBucket {
+  year: number | null;
+  count: number;
+}
+
+export interface BoardTreeYearGroup {
+  year: number | null;
+  count: number;
+  contests: BoardContestSummary[];
+}
+
+export interface BoardTreeCategoryGroup {
+  category: string;
+  count: number;
+  years: BoardTreeYearGroup[];
+}
+
+/** Builds ordered category buckets (only categories with >= 1 contest) for the Finder cascade column 1. */
+export function buildBoardCategoryBuckets(contests: readonly BoardContestSummary[]): BoardCategoryBucket[] {
+  const counts = new Map<string, number>();
+  for (const c of contests) {
+    const key = normalizeBoardCategory(c.category);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const ordered: BoardCategoryBucket[] = [];
+  for (const key of BOARD_CATEGORY_ORDER) {
+    const n = counts.get(key);
+    if (n && n > 0) {
+      ordered.push({ key, count: n });
+      counts.delete(key);
+    }
+  }
+  for (const [key, count] of [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    ordered.push({ key, count });
+  }
+  return ordered;
+}
+
+/** Builds descending year buckets for the Finder cascade column 2 (optional category filter). */
+export function buildBoardYearBuckets(
+  contests: readonly BoardContestSummary[],
+  categoryKey: string | null,
+): BoardYearBucket[] {
+  const counts = new Map<number | null, number>();
+  for (const c of contests) {
+    if (categoryKey && normalizeBoardCategory(c.category) !== categoryKey) continue;
+    const y = typeof c.year === "number" && Number.isFinite(c.year) ? c.year : null;
+    counts.set(y, (counts.get(y) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((a, b) => {
+      if (a[0] === null && b[0] === null) return 0;
+      if (a[0] === null) return 1;
+      if (b[0] === null) return -1;
+      return b[0] - a[0];
+    })
+    .map(([year, count]) => ({ year, count }));
+}
+
+/** Builds a collapsible `Category -> Year -> Contests` tree for the Standings mode sidebar. */
+export function buildBoardTree(contests: readonly BoardContestSummary[]): BoardTreeCategoryGroup[] {
+  const cats = buildBoardCategoryBuckets(contests);
+  return cats.map(({ key }) => {
+    const inCat = contests.filter((c) => normalizeBoardCategory(c.category) === key);
+    const byYear = new Map<number | null, BoardContestSummary[]>();
+    for (const c of inCat) {
+      const y = typeof c.year === "number" && Number.isFinite(c.year) ? c.year : null;
+      const list = byYear.get(y);
+      if (list) list.push(c);
+      else byYear.set(y, [c]);
+    }
+    const years: BoardTreeYearGroup[] = [...byYear.entries()]
+      .sort((a, b) => {
+        if (a[0] === null && b[0] === null) return 0;
+        if (a[0] === null) return 1;
+        if (b[0] === null) return -1;
+        return b[0] - a[0];
+      })
+      .map(([year, list]) => ({
+        year,
+        count: list.length,
+        contests: list,
+      }));
+    return { category: key, count: inCat.length, years };
+  });
+}
+
+export interface VpProgressGeometry {
+  /** `[0, 1]` fraction of contest duration elapsed. */
+  elapsedRatio: number;
+  /** `[0, 1]` fraction where the freeze window starts. */
+  freezeStartRatio: number;
+  /** `[0, 1]` width fraction of the freeze window segment. */
+  freezeWidthRatio: number;
+  /** True when freeze is enabled and elapsed time is inside the freeze window. */
+  inFreezeWindow: boolean;
+}
+
+/** Computes progress bar geometry & freeze window segment ratios for a live VP session. */
+export function computeVpProgress(
+  elapsedSeconds: number,
+  durationSeconds: number,
+  frozenSeconds: number,
+  applyFreeze: boolean,
+): VpProgressGeometry {
+  const dur = Math.max(1, Math.floor(Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : 18000));
+  const el = Math.max(0, Math.min(dur, Math.floor(Number.isFinite(elapsedSeconds) ? elapsedSeconds : 0)));
+  const frz = applyFreeze
+    ? Math.max(0, Math.min(dur, Math.floor(Number.isFinite(frozenSeconds) ? frozenSeconds : 0)))
+    : 0;
+  const elapsedRatio = el / dur;
+  const freezeWidthRatio = frz / dur;
+  const freezeStartRatio = Math.max(0, 1 - freezeWidthRatio);
+  const inFreezeWindow = applyFreeze && frz > 0 && el >= dur - frz;
+  return { elapsedRatio, freezeStartRatio, freezeWidthRatio, inFreezeWindow };
+}
+
+/** Formats contest duration in seconds as a concise localized duration string (e.g. `5 小时` / `5h`). */
+export function formatContestDuration(durationSeconds: number, loc: "zh-CN" | "en"): string {
+  const secs = Math.max(0, Math.floor(Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : 18000));
+  const mins = Math.round(secs / 60);
+  const hours = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  if (loc === "zh-CN") {
+    if (hours > 0 && remMins === 0) return `${hours} 小时`;
+    if (hours > 0) return `${hours} 小时 ${remMins} 分钟`;
+    return `${mins} 分钟`;
+  }
+  if (hours > 0 && remMins === 0) return `${hours}h`;
+  if (hours > 0) return `${hours}h ${remMins}m`;
+  return `${mins}m`;
+}
+
+/** Formats a Unix timestamp (seconds) as `YYYY-MM-DD` (spoiler-free date). */
+export function formatContestDate(unixSecs: number | null | undefined): string {
+  if (!unixSecs || unixSecs <= 0) return "";
+  const d = new Date(unixSecs * 1000);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 export type TrainingSyncGuard =
   | { allowed: true }
   | { allowed: false; reason: "no_workspace" | "read_only" };
@@ -758,33 +946,11 @@ export function evaluateTrainingSyncGuard(workspaceRoot: string, readOnly: boole
   return { allowed: true };
 }
 
-/** Cleans up OJ binding rows from the Start VP form: drops blank rows and caps at 3. */
-export function normalizeVpOjBindings(bindings: readonly VpOjBinding[]): VpOjBinding[] {
-  const out: VpOjBinding[] = [];
-  for (const b of bindings) {
-    const platform = b.platform.trim();
-    const handle = b.handle.trim();
-    const external_contest_id = b.external_contest_id.trim();
-    if (!platform && !handle && !external_contest_id) continue;
-    out.push({ platform, handle, external_contest_id });
-    if (out.length >= 3) break;
-  }
-  return out;
-}
+export type VpStartValidationError = "team_required";
 
-export type VpStartValidationError = "team_required" | "binding_incomplete";
-
-/** Validates Start VP form fields before submitting to Core. */
-export function validateVpStartForm(teamName: string, bindings: readonly VpOjBinding[]): VpStartValidationError | null {
+/** Validates inline Start VP form fields before submitting to Core. */
+export function validateVpStartForm(teamName: string): VpStartValidationError | null {
   if (!teamName.trim()) return "team_required";
-  for (const b of bindings) {
-    const p = b.platform.trim();
-    const h = b.handle.trim();
-    const c = b.external_contest_id.trim();
-    const anyFilled = Boolean(p || h || c);
-    const allFilled = Boolean(p && h && c);
-    if (anyFilled && !allFilled) return "binding_incomplete";
-  }
   return null;
 }
 

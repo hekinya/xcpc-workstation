@@ -352,12 +352,6 @@ pub(crate) enum InfoVpCommand {
         #[arg(long)]
         at: Option<u64>,
     },
-    /// Fetch and merge submissions from bound `oj_source` plugins for a VP session.
-    #[command(name = "sync-oj")]
-    SyncOj {
-        /// VP session ID.
-        session_id: String,
-    },
     /// Finish a VP session, locking final rank/medal and returning upsolve recommendations.
     Finish {
         /// VP session ID.
@@ -1207,7 +1201,7 @@ pub(crate) fn run_info(cli: &Cli, action: &InfoCommand) -> Result<ExitCode, Fata
                     None => BoardRuleSet::Original,
                 };
                 let session = svc
-                    .start_vp(contest_id, team, !*no_freeze, parsed_rule, Vec::new())
+                    .start_vp(contest_id, team, !*no_freeze, parsed_rule)
                     .map_err(info_fatal)?;
                 if cli.json {
                     println!(
@@ -1294,35 +1288,6 @@ pub(crate) fn run_info(cli: &Cli, action: &InfoCommand) -> Result<ExitCode, Fata
                         run.status,
                         run.timestamp_seconds / 60
                     );
-                }
-                Ok(ExitCode::SUCCESS)
-            }
-            InfoVpCommand::SyncOj { session_id } => {
-                let report = xcpc_app::info::sync_vp_oj_with_host(
-                    &pm,
-                    &mut svc,
-                    session_id,
-                    Arc::new(UreqHttpClient::new()),
-                    Arc::new(SystemKeyringStore::new()),
-                )
-                .map_err(info_fatal)?;
-                if cli.json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&json!({
-                            "ok": true,
-                            "report": report,
-                        }))
-                        .expect("serializable")
-                    );
-                } else {
-                    println!(
-                        "Synced OJ runs for {}: fetched={}, inserted={}, skipped={}",
-                        report.session_id, report.fetched, report.inserted, report.skipped
-                    );
-                    for w in &report.warnings {
-                        eprintln!("warning: {w}");
-                    }
                 }
                 Ok(ExitCode::SUCCESS)
             }

@@ -7,7 +7,7 @@ use url::Url;
 
 use crate::board_model::{
     BoardContestMeta, BoardContestQuery, BoardContestSummary, BoardMedal, BoardRuleSet,
-    BoardRunStatus, MAX_VP_OJ_BINDINGS, VpOjBinding, VpRun, VpRunInput, VpSession,
+    BoardRunStatus, VpRun, VpSession,
 };
 use crate::date::now_unix_secs;
 use crate::error::{InfoError, Result};
@@ -1855,12 +1855,6 @@ impl InfoDb {
     // -----------------------------------------------------------------------
 
     pub fn insert_vp_session(&self, session: &VpSession) -> Result<()> {
-        if session.oj_bindings.len() > MAX_VP_OJ_BINDINGS {
-            return Err(InfoError::Validation(format!(
-                "VP session supports at most {MAX_VP_OJ_BINDINGS} OJ bindings"
-            )));
-        }
-        let bindings_json = serde_json::to_string(&session.oj_bindings)?;
         self.conn.execute(
             r#"
             INSERT INTO vp_sessions (
@@ -1868,7 +1862,7 @@ impl InfoDb {
                 elapsed_seconds, apply_freeze, rule_set, oj_bindings_json,
                 final_rank, final_medal, solved_count, penalty_minutes,
                 notes_md, synced_workspace
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, '[]', ?10, ?11, ?12, ?13, ?14, ?15)
             "#,
             params![
                 session.id,
@@ -1880,7 +1874,6 @@ impl InfoDb {
                 session.elapsed_seconds as i64,
                 i32::from(session.apply_freeze),
                 session.rule_set.as_str(),
-                bindings_json,
                 session.final_rank.map(|r| r as i64),
                 session.final_medal.map(BoardMedal::as_str),
                 i64::from(session.solved_count),
@@ -1976,7 +1969,6 @@ impl InfoDb {
         session_id: &str,
         apply_freeze: Option<bool>,
         rule_set: Option<BoardRuleSet>,
-        oj_bindings: Option<&[VpOjBinding]>,
     ) -> Result<VpSession> {
         let mut session = self
             .get_vp_session(session_id)?
@@ -1987,22 +1979,12 @@ impl InfoDb {
         if let Some(rs) = rule_set {
             session.rule_set = rs;
         }
-        if let Some(bindings) = oj_bindings {
-            if bindings.len() > MAX_VP_OJ_BINDINGS {
-                return Err(InfoError::Validation(format!(
-                    "VP session supports at most {MAX_VP_OJ_BINDINGS} OJ bindings"
-                )));
-            }
-            session.oj_bindings = bindings.to_vec();
-        }
-        let bindings_json = serde_json::to_string(&session.oj_bindings)?;
         self.conn.execute(
-            "UPDATE vp_sessions SET apply_freeze = ?2, rule_set = ?3, oj_bindings_json = ?4 WHERE id = ?1",
+            "UPDATE vp_sessions SET apply_freeze = ?2, rule_set = ?3 WHERE id = ?1",
             params![
                 session_id,
                 i32::from(session.apply_freeze),
                 session.rule_set.as_str(),
-                bindings_json,
             ],
         )?;
         Ok(session)
@@ -2171,71 +2153,6 @@ impl InfoDb {
             .execute("DELETE FROM vp_runs WHERE id = ?1", params![run_id])?;
         Ok(rows > 0)
     }
-
-    /// Merge OJ-fetched runs into a VP session, deduplicating by `external_run_id`.
-    /// Returns `(inserted_count, skipped_duplicates)`.
-    pub fn merge_vp_oj_runs(
-        &mut self,
-        session_id: &str,
-        runs: &[VpRunInput],
-    ) -> Result<(usize, usize)> {
-        if self.get_vp_session(session_id)?.is_none() {
-            return Err(InfoError::NotFound(format!(
-                "VP session not found: {session_id}"
-            )));
-        }
-
-        let tx = self.conn.transaction()?;
-        let mut existing_ext: HashSet<String> = {
-            let mut stmt = tx.prepare(
-                "SELECT external_run_id FROM vp_runs WHERE session_id = ?1 AND external_run_id IS NOT NULL",
-            )?;
-            stmt.query_map(params![session_id], |row| row.get::<_, String>(0))?
-                .collect::<std::result::Result<HashSet<_>, _>>()?
-        };
-
-        let mut inserted = 0usize;
-        let mut skipped = 0usize;
-        {
-            let mut stmt = tx.prepare(
-                r#"
-                INSERT INTO vp_runs (
-                    id, session_id, problem_index, timestamp_seconds, status, source, external_run_id
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                "#,
-            )?;
-            for (idx, run) in runs.iter().enumerate() {
-                if let Some(ref ext_id) = run.external_run_id {
-                    let trimmed = ext_id.trim();
-                    if !trimmed.is_empty() && !existing_ext.insert(trimmed.to_string()) {
-                        skipped += 1;
-                        continue;
-                    }
-                }
-                let seed = format!(
-                    "{session_id}:{}:{}:{}:{}:{}:{idx}",
-                    run.source,
-                    run.external_run_id.as_deref().unwrap_or(""),
-                    run.problem_index,
-                    run.timestamp_seconds,
-                    now_unix_secs()
-                );
-                let run_id = format!("vprun:{}", short_hash(&seed));
-                stmt.execute(params![
-                    run_id,
-                    session_id,
-                    run.problem_index as i64,
-                    run.timestamp_seconds as i64,
-                    run.status.as_str(),
-                    run.source,
-                    run.external_run_id,
-                ])?;
-                inserted += 1;
-            }
-        }
-        tx.commit()?;
-        Ok((inserted, skipped))
-    }
 }
 
 fn row_to_board_contest(
@@ -2279,8 +2196,6 @@ fn row_to_board_contest(
 fn row_to_vp_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<VpSession>> {
     let rule_raw: String = row.get(8)?;
     let rule_set = BoardRuleSet::from_str(&rule_raw).unwrap_or_default();
-    let bindings_raw: String = row.get(9)?;
-    let oj_bindings: Vec<VpOjBinding> = serde_json::from_str(&bindings_raw).unwrap_or_default();
     let final_rank: Option<i64> = row.get(10)?;
     let final_medal_raw: Option<String> = row.get(11)?;
     let final_medal = final_medal_raw
@@ -2297,7 +2212,6 @@ fn row_to_vp_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<VpSessi
         elapsed_seconds: row.get::<_, i64>(6)?.max(0) as u64,
         apply_freeze: row.get::<_, i64>(7)? != 0,
         rule_set,
-        oj_bindings,
         final_rank: final_rank.map(|r| r.max(0) as usize),
         final_medal,
         solved_count: row.get::<_, i64>(12)?.max(0) as u32,

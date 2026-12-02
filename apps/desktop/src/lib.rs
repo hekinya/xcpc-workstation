@@ -4611,37 +4611,6 @@ impl Preview {
         self.app.info_delete_vp_session(session_id).into()
     }
 
-    /// Fetches submissions from bound `oj_source` plugins synchronously.
-    pub fn info_sync_vp_oj(&self, session_id: String) -> JsonReportResultJs {
-        self.app.info_sync_vp_oj(session_id).into()
-    }
-
-    /// Fetches submissions from bound `oj_source` plugins on a background thread.
-    pub async fn info_sync_vp_oj_async(
-        this: Instance<Self>,
-        session_id: String,
-    ) -> JsonReportResultJs {
-        if this.is_disposed() {
-            return JsonReportResultJs {
-                ok: false,
-                report_json: None,
-                markdown: None,
-                error: Some("disposed".to_owned()),
-                code: Some("disposed".to_owned()),
-            };
-        }
-        let state = this.with(|p| p.app.state.clone());
-        blocking(move || state.info_sync_vp_oj(&session_id).into())
-            .await
-            .unwrap_or_else(|e| JsonReportResultJs {
-                ok: false,
-                report_json: None,
-                markdown: None,
-                error: Some(e.to_string()),
-                code: Some("internal".to_owned()),
-            })
-    }
-
     /// Syncs a VP session to the active workspace's `training/logs.jsonl`.
     pub fn info_sync_vp_to_training(&self, session_id: String) -> JsonReportResultJs {
         self.app.info_sync_vp_to_training(session_id).into()

@@ -12,8 +12,7 @@ use crate::board_cache::BOARD_CACHE_DIRNAME;
 use crate::board_engine::{StandingsOptions, VIRTUAL_TEAM_ID, compute_standings, team_timeline};
 use crate::board_model::{
     BoardContestData, BoardContestMeta, BoardContestQuery, BoardMedal, BoardMedalConfig,
-    BoardProblemCellStatus, BoardRuleSet, BoardRun, BoardRunStatus, BoardTeam, VpOjBinding, VpRun,
-    VpRunInput,
+    BoardProblemCellStatus, BoardRuleSet, BoardRun, BoardRunStatus, BoardTeam, VpRun,
 };
 use crate::board_parsers::{
     import_local_board_from_path, normalize_run_timestamp_seconds, parse_clics_event_feed,
@@ -748,52 +747,9 @@ fn sqlite_migration_v5_to_v6_cache_clear_and_full_vp_lifecycle() {
     let cache_dir = tmp.path().join(BOARD_CACHE_DIRNAME);
     assert!(cache_dir.is_dir());
 
-    // Start VP session (reject > 3 bindings first)
-    let too_many = vec![
-        VpOjBinding {
-            platform: "cf".into(),
-            handle: "a".into(),
-            external_contest_id: "1".into(),
-        },
-        VpOjBinding {
-            platform: "cf".into(),
-            handle: "b".into(),
-            external_contest_id: "1".into(),
-        },
-        VpOjBinding {
-            platform: "cf".into(),
-            handle: "c".into(),
-            external_contest_id: "1".into(),
-        },
-        VpOjBinding {
-            platform: "cf".into(),
-            handle: "d".into(),
-            external_contest_id: "1".into(),
-        },
-    ];
-    assert!(
-        svc.start_vp(
-            &cached_summary.id,
-            "MyTeam",
-            true,
-            BoardRuleSet::Ccpc2026,
-            too_many
-        )
-        .is_err()
-    );
-
+    // Start VP session
     let session = svc
-        .start_vp(
-            &cached_summary.id,
-            "MyTeam",
-            true,
-            BoardRuleSet::Icpc,
-            vec![VpOjBinding {
-                platform: "codeforces".into(),
-                handle: "tourist".into(),
-                external_contest_id: "105000".into(),
-            }],
-        )
+        .start_vp(&cached_summary.id, "MyTeam", true, BoardRuleSet::Icpc)
         .expect("start vp");
     assert!(session.ended_at.is_none());
     assert_eq!(session.rule_set, BoardRuleSet::Icpc);
@@ -815,29 +771,9 @@ fn sqlite_migration_v5_to_v6_cache_clear_and_full_vp_lifecycle() {
         .unwrap();
     assert!(svc.delete_vp_run(&r_temp.id).unwrap());
 
-    // Merge OJ runs with dedup by external_run_id
-    let (ins1, skip1) = svc
-        .merge_vp_oj_runs(
-            &session.id,
-            &[
-                VpRunInput {
-                    problem_index: 1,
-                    timestamp_seconds: 5_000,
-                    status: BoardRunStatus::Ac,
-                    source: "oj:codeforces:tourist".into(),
-                    external_run_id: Some("cf-999".into()),
-                },
-                VpRunInput {
-                    problem_index: 1,
-                    timestamp_seconds: 5_000,
-                    status: BoardRunStatus::Ac,
-                    source: "oj:codeforces:tourist".into(),
-                    external_run_id: Some("cf-999".into()),
-                },
-            ],
-        )
+    // Add another manual AC on problem 1
+    svc.add_vp_run(&session.id, 1, 5_000, BoardRunStatus::Ac, None, None)
         .unwrap();
-    assert_eq!((ins1, skip1), (1, 1));
     assert_eq!(svc.list_vp_runs(&session.id).unwrap().len(), 3);
     assert_eq!(r1.problem_index, 0);
 
@@ -887,4 +823,114 @@ fn sqlite_migration_v5_to_v6_cache_clear_and_full_vp_lifecycle() {
     assert!(svc.delete_vp_session(&session.id).unwrap());
     assert!(svc.list_vp_sessions(None, None).unwrap().is_empty());
     assert!(svc.list_vp_runs(&session.id).unwrap().is_empty());
+}
+
+#[test]
+fn xcpcio_html_spa_discovery_and_2026_localized_team_format() {
+    use crate::board_parsers::{XcpcioHtmlTarget, extract_xcpcio_html_config};
+
+    // 1. xcpcio.com single-contest web page URL
+    let xcpcio_html = r#"<script>try{let _="/board";window.BASE_URL=_}catch(_){}try{let _="/board/data/";_=normalizePath(_),window.DATA_HOST=_}catch(_){window.DATA_HOST="/data/"}</script>"#;
+    let target =
+        extract_xcpcio_html_config(xcpcio_html, "https://xcpcio.com/board/ccpc/12th/vocational")
+            .expect("should discover single contest target");
+    assert_eq!(
+        target,
+        XcpcioHtmlTarget::SingleContest {
+            contest_key: "ccpc/12th/vocational".to_string(),
+            data_base_url: "https://xcpcio.com/board/data/ccpc/12th/vocational".to_string(),
+        }
+    );
+
+    // 2. board.xcpcio.com root page URL -> cross-host DATA_HOST index
+    let board_root_html = r#"<script>try{let _=__BASE_URL__;window.BASE_URL=_}catch(_){}try{let _="https://board-data.xcpcio.com/data/";_=normalizePath(_),window.DATA_HOST=_}catch(_){window.DATA_HOST="/data/"}</script>"#;
+    let root_target = extract_xcpcio_html_config(board_root_html, "https://board.xcpcio.com/")
+        .expect("should discover root index target");
+    assert_eq!(
+        root_target,
+        XcpcioHtmlTarget::Index {
+            index_url: "https://board-data.xcpcio.com/data/index/contest_list.json".to_string(),
+        }
+    );
+
+    // 3. End-to-end sync_source with XCPCIO 2026 localized team.name + problems[] + ms timestamps
+    let config_json = r#"{
+        "contest_name": "第 12 届 CCPC 高职专场",
+        "start_time": 1795838400000,
+        "end_time": 1795856400000,
+        "penalty": 1200,
+        "frozen_time": 3600,
+        "problem_quantity": 2,
+        "problems": [
+            {"id": "0", "label": "A"},
+            {"id": "1", "label": "B"}
+        ]
+    }"#;
+    let team_json = r#"[
+        {
+            "id": "A01",
+            "name": {
+                "fallback_lang": "zh-CN",
+                "texts": { "zh-CN": "队名怎么说", "en": "unknown-casual" }
+            },
+            "organization": "湖州学院",
+            "group": ["unofficial"],
+            "members": ["林宇俊", "应俊辉"]
+        }
+    ]"#;
+    let run_json = r#"[
+        {"id": "1126", "team_id": "A01", "problem_id": "1", "timestamp": 184000, "status": "ACCEPTED"}
+    ]"#;
+
+    let mut routes = HashMap::new();
+    routes.insert(
+        "https://xcpcio.com/board/ccpc/12th/vocational".to_string(),
+        xcpcio_html.as_bytes().to_vec(),
+    );
+    routes.insert(
+        "https://xcpcio.com/board/data/ccpc/12th/vocational/config.json".to_string(),
+        config_json.as_bytes().to_vec(),
+    );
+    routes.insert(
+        "https://xcpcio.com/board/data/ccpc/12th/vocational/team.json".to_string(),
+        team_json.as_bytes().to_vec(),
+    );
+    routes.insert(
+        "https://xcpcio.com/board/data/ccpc/12th/vocational/run.json".to_string(),
+        run_json.as_bytes().to_vec(),
+    );
+
+    let fetcher = Arc::new(MockFetcher { routes });
+    let mut svc = InfoService::with_fetcher(InfoDb::open_in_memory().unwrap(), fetcher);
+    let src = svc
+        .add_board_source(
+            SourceKind::XcpcioBoard,
+            "https://xcpcio.com/board/ccpc/12th/vocational",
+            None,
+            None,
+        )
+        .unwrap();
+    let sync_res = svc.sync_source(&src.id, true).unwrap();
+    assert_eq!(sync_res.items_upserted, 1);
+
+    let contests = svc
+        .list_board_contests(&BoardContestQuery::default())
+        .unwrap();
+    assert_eq!(contests.len(), 1);
+    assert_eq!(contests[0].title, "第 12 届 CCPC 高职专场");
+    assert!(contests[0].is_cached);
+
+    let standings = svc
+        .compute_board_standings(&contests[0].id, &StandingsOptions::default())
+        .unwrap();
+    assert_eq!(standings.rows.len(), 1);
+    assert_eq!(standings.rows[0].team_name, "队名怎么说");
+    assert_eq!(standings.rows[0].organization.as_deref(), Some("湖州学院"));
+    assert_eq!(standings.rows[0].solved, 1);
+    let labels: Vec<&str> = standings
+        .problem_stats
+        .iter()
+        .map(|p| p.label.as_str())
+        .collect();
+    assert_eq!(labels, vec!["A", "B"]);
 }

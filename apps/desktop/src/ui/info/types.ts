@@ -227,7 +227,13 @@ export interface BoardProblemCell {
 }
 
 export interface BoardRow {
+  /** Overall competition rank (`R#`) among all teams in the active filter. */
   rank?: number | null;
+  /** Official competition rank (`#`), excluding unofficial/star teams (`null` renders as `*`). */
+  official_rank?: number | null;
+  /** School rank (`S#`) among official teams (`null` for unofficial or non-top teams of same school). */
+  school_rank?: number | null;
+  is_unofficial?: boolean;
   team_id: string;
   team_name: string;
   organization?: string | null;
@@ -292,21 +298,19 @@ export interface BoardStandings {
   title: string;
   cutoff_seconds: number;
   duration_seconds: number;
+  frozen_seconds?: number;
   is_frozen: boolean;
   rule_set: BoardRuleSet;
   total_teams: number;
+  official_teams?: number;
+  unofficial_teams?: number;
+  organization_count?: number;
   rows: BoardRow[];
   virtual_row?: BoardRow | null;
   virtual_next_medal?: VirtualMedalDelta | null;
   problem_stats: BoardProblemStat[];
   medal_lines: BoardMedalLines;
   upsolve_recommendations?: UpsolveRecommendation[];
-}
-
-export interface VpOjBinding {
-  platform: string;
-  handle: string;
-  external_contest_id: string;
 }
 
 export interface VpSession {
@@ -319,7 +323,6 @@ export interface VpSession {
   elapsed_seconds: number;
   apply_freeze: boolean;
   rule_set: BoardRuleSet;
-  oj_bindings: VpOjBinding[];
   final_rank?: number | null;
   final_medal?: BoardMedal | null;
   solved_count: number;
@@ -342,14 +345,6 @@ export interface VpFinishSummary {
   session: VpSession;
   standings: BoardStandings;
   upsolve_recommendations: UpsolveRecommendation[];
-}
-
-export interface VpOjSyncReport {
-  session_id: string;
-  fetched: number;
-  inserted: number;
-  skipped: number;
-  warnings: string[];
 }
 
 export interface VpTrainingSyncReport {

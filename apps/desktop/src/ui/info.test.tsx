@@ -32,24 +32,32 @@ import {
   fitNavTableColumns,
   NAV_PINNED,
   navTableRequiredWidth,
+  buildBoardCategoryBuckets,
+  buildBoardTree,
+  buildBoardYearBuckets,
+  computeVpProgress,
   evaluateTrainingSyncGuard,
   extractBoardCategories,
   extractBoardYears,
   filterBoardContests,
+  filterStandingsRows,
+  formatBoardCellCompact,
   formatBoardCellPrimary,
   formatClockHms,
+  formatContestDuration,
   formatRunTimestamp,
   formatSolveRate,
   hasRefreshableBoardSources,
   isBoardSourceKind,
   isVpFinished,
   isVpStandingsSpoilerSafe,
-  normalizeVpOjBindings,
+  normalizeBoardCategory,
   resolveProblemLabels,
   validateVpStartForm,
   vpRemainingSeconds,
 } from "./info/infoLogic";
-import type { BoardContestSummary, InfoSource, NavCategoryGroup, NavEntry } from "./info/types";
+import { problemHeaderAccent, standingsCellPalette } from "./info/StandingsTable";
+import type { BoardContestSummary, BoardRow, InfoSource, NavCategoryGroup, NavEntry } from "./info/types";
 import { shortcutForSpace, spaceName, visibleSpaces } from "./logic";
 import { infoSubTab } from "./store";
 
@@ -637,28 +645,156 @@ describe("Phase 9B Boards & Local VP logic", () => {
     ).toBe(true);
   });
 
-  test("validates Start VP form, normalizes OJ bindings, and guards training sync", () => {
-    expect(validateVpStartForm("  ", [])).toBe("team_required");
-    expect(
-      validateVpStartForm("Alpha", [{ platform: "cf", handle: "tourist", external_contest_id: "" }]),
-    ).toBe("binding_incomplete");
-    expect(
-      validateVpStartForm("Alpha", [{ platform: "cf", handle: "tourist", external_contest_id: "104002" }]),
-    ).toBeNull();
+  test("builds Finder cascade category/year buckets and collapsible standings tree", () => {
+    const list = [
+      makeBoardContest({ id: "c1", title: "ICPC Nanjing 2025", year: 2025, category: "icpc", is_cached: true }),
+      makeBoardContest({ id: "c2", title: "CCPC Harbin 2024", year: 2024, category: "ccpc", is_cached: false }),
+      makeBoardContest({ id: "c3", title: "Zhejiang Provincial 2025", year: 2025, category: "provincial", is_cached: true }),
+      makeBoardContest({ id: "c4", title: "Campus Spring 2025", year: 2025, category: "school", is_cached: false }),
+    ];
 
+    expect(normalizeBoardCategory("ICPC")).toBe("icpc");
+    expect(normalizeBoardCategory("校赛")).toBe("school");
+    expect(normalizeBoardCategory("unknown-type")).toBe("custom");
+
+    expect(buildBoardCategoryBuckets(list)).toEqual([
+      { key: "icpc", count: 1 },
+      { key: "ccpc", count: 1 },
+      { key: "provincial", count: 1 },
+      { key: "school", count: 1 },
+    ]);
+    expect(buildBoardYearBuckets(list, null)).toEqual([
+      { year: 2025, count: 3 },
+      { year: 2024, count: 1 },
+    ]);
+    expect(buildBoardYearBuckets(list, "ccpc")).toEqual([{ year: 2024, count: 1 }]);
+
+    const tree = buildBoardTree(list);
+    expect(tree.map((g) => g.category)).toEqual(["icpc", "ccpc", "provincial", "school"]);
+    expect(tree[0].years[0].contests.map((c) => c.id)).toEqual(["c1"]);
+  });
+
+  test("formats compact tries/min cells, computes VP progress freeze segment, and filters official rows", () => {
     expect(
-      normalizeVpOjBindings([
-        { platform: " ", handle: "", external_contest_id: "" },
-        { platform: " cf ", handle: " alice ", external_contest_id: " 123 " },
-        { platform: "cf", handle: "bob", external_contest_id: "123" },
-        { platform: "cf", handle: "carol", external_contest_id: "123" },
-        { platform: "cf", handle: "dave", external_contest_id: "123" },
-      ]),
-    ).toHaveLength(3);
+      formatBoardCellCompact({
+        problem_index: 0,
+        status: "first_blood",
+        attempts: 1,
+        pending_attempts: 0,
+        ac_time_minutes: 9,
+        is_first_blood: true,
+      }),
+    ).toBe("1/9");
+    expect(
+      formatBoardCellCompact({
+        problem_index: 1,
+        status: "accepted",
+        attempts: 2,
+        pending_attempts: 0,
+        ac_time_minutes: 114,
+        is_first_blood: false,
+      }),
+    ).toBe("2/114");
+    expect(
+      formatBoardCellCompact({
+        problem_index: 2,
+        status: "attempted",
+        attempts: 3,
+        pending_attempts: 0,
+        is_first_blood: false,
+      }),
+    ).toBe("-3");
+    expect(
+      formatBoardCellCompact({
+        problem_index: 3,
+        status: "frozen",
+        attempts: 1,
+        pending_attempts: 1,
+        is_first_blood: false,
+      }),
+    ).toBe("2?");
+
+    // Progress bar with 1h freeze on 5h contest (last 20%)
+    const beforeFreeze = computeVpProgress(7200, 18000, 3600, true);
+    expect(Math.abs(beforeFreeze.elapsedRatio - 0.4) < 1e-6).toBe(true);
+    expect(Math.abs(beforeFreeze.freezeStartRatio - 0.8) < 1e-6).toBe(true);
+    expect(Math.abs(beforeFreeze.freezeWidthRatio - 0.2) < 1e-6).toBe(true);
+    expect(beforeFreeze.inFreezeWindow).toBe(false);
+
+    const insideFreeze = computeVpProgress(15000, 18000, 3600, true);
+    expect(insideFreeze.inFreezeWindow).toBe(true);
+
+    const freezeDisabled = computeVpProgress(15000, 18000, 3600, false);
+    expect(freezeDisabled.freezeWidthRatio).toBe(0);
+    expect(freezeDisabled.inFreezeWindow).toBe(false);
+
+    expect(formatContestDuration(18000, "zh-CN")).toBe("5 小时");
+    expect(formatContestDuration(18000, "en")).toBe("5h");
+
+    // OKLCH cell & header palette produce valid hex/rgba strings in both light & dark themes
+    expect(problemHeaderAccent(0, false)).toMatch(/^#[0-9A-F]{6}$/);
+    expect(problemHeaderAccent(0, true)).toMatch(/^#[0-9A-F]{6}$/);
+    const fbLight = standingsCellPalette(
+      { problem_index: 0, status: "first_blood", attempts: 1, pending_attempts: 0, is_first_blood: true },
+      false,
+    );
+    expect(fbLight.bg).toMatch(/^#[0-9A-F]{6}$/);
+    expect(fbLight.fg).toMatch(/^#[0-9A-F]{6}$/);
+
+    // Official-only filter excludes unofficial real teams but always preserves virtual rows
+    const mockRows: BoardRow[] = [
+      { rank: 1, official_rank: 1, school_rank: 1, is_unofficial: false, team_id: "o1", team_name: "Official", is_virtual: false, solved: 5, penalty_minutes: 300, last_ac_seconds: 5000, cells: [] },
+      { rank: 2, official_rank: null, school_rank: null, is_unofficial: true, team_id: "u1", team_name: "Star", is_virtual: false, solved: 4, penalty_minutes: 200, last_ac_seconds: 4000, cells: [] },
+      { rank: 3, official_rank: 2, school_rank: null, is_unofficial: true, team_id: "vp", team_name: "My Team", is_virtual: true, solved: 3, penalty_minutes: 150, last_ac_seconds: 3000, cells: [] },
+    ];
+    expect(filterStandingsRows(mockRows, false).map((r) => r.team_id)).toEqual(["o1", "u1", "vp"]);
+    expect(filterStandingsRows(mockRows, true).map((r) => r.team_id)).toEqual(["o1", "vp"]);
+  });
+
+  test("validates inline Start VP form (no OJ bindings) and guards training sync", () => {
+    expect(validateVpStartForm("  ")).toBe("team_required");
+    expect(validateVpStartForm("My Team")).toBeNull();
 
     expect(evaluateTrainingSyncGuard("", false)).toEqual({ allowed: false, reason: "no_workspace" });
     expect(evaluateTrainingSyncGuard("/tmp/ws", true)).toEqual({ allowed: false, reason: "read_only" });
     expect(evaluateTrainingSyncGuard("/tmp/ws", false)).toEqual({ allowed: true });
+  });
+
+  test("renders RankLand #/R#/S# columns, official-only toggle, and reactive <If> VP transition", async () => {
+    const app = await open("./infoBoardTestHarness.tsx", {
+      width: 900,
+      height: 600,
+      platform: "linux",
+    });
+
+    await app.waitFor("id:harness-board-root");
+    expect(app.accessibility("id:board-col-official")).not.toBeNull();
+    expect(app.accessibility("id:board-col-overall")).not.toBeNull();
+    expect(app.accessibility("id:board-col-school")).not.toBeNull();
+
+    const texts = app.texts();
+    expect(texts).toContain("#");
+    expect(texts).toContain("R#");
+    expect(texts).toContain("S#");
+    expect(texts).toContain("1/9");
+    expect(texts).toContain("2/114");
+    expect(texts).toContain("-2");
+    expect(texts).toContain("1?");
+    expect(app.accessibility("id:board-row-t2")).not.toBeNull();
+
+    // Toggle official-only hides unofficial team t2
+    await app.press("id:harness-toggle-official");
+    await app.waitUntil(() => app.accessibility("id:board-row-t2") === null);
+    expect(app.accessibility("id:board-row-t1")).not.toBeNull();
+    expect(app.accessibility("id:board-row-t3")).not.toBeNull();
+
+    // Reactive <If> VP transition immediately mounts VP view and returns on back
+    await app.press("id:harness-start-vp");
+    await app.waitFor("id:harness-vp-mounted");
+    expect(app.texts()).toContain("VP Active: vp-session-1");
+
+    await app.press("id:harness-vp-back");
+    await app.waitFor("id:harness-board-root");
   });
 
   test("has complete zh-CN and en i18n coverage for Phase 9B board & VP keys", () => {
@@ -674,6 +810,8 @@ describe("Phase 9B Boards & Local VP logic", () => {
       // Anti-pattern guard: no `·` or `|` separators in UI strings
       expect(zhVal.includes("·")).toBe(false);
       expect(enVal.includes("·")).toBe(false);
+      expect(zhVal.includes("|")).toBe(false);
+      expect(enVal.includes("|")).toBe(false);
     }
   });
 });

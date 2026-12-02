@@ -253,8 +253,36 @@ pub fn compute_standings(data: &BoardContestData, opts: &StandingsOptions<'_>) -
             ))
     });
 
-    // Assign standard competition ranks (1, 2, 2, 4...) to real teams.
+    // Assign standard competition ranks:
+    // - `real_ranks` (`R#`): overall rank among all active teams
+    // - `official_ranks` (`#`): rank among official teams only (`None` for unofficial/star teams)
+    // - `school_ranks` (`S#`): unique-organization rank among official teams
+    let is_unofficial_team = |groups: &[String]| -> bool {
+        let has_unofficial = groups.iter().any(|g| {
+            let l = g.trim().to_ascii_lowercase();
+            l == "unofficial" || l == "star" || l == "observer" || l == "打星" || l == "打星队伍"
+        });
+        let has_official = groups.iter().any(|g| {
+            let l = g.trim().to_ascii_lowercase();
+            l == "official" || l == "正式" || l == "正式队伍"
+        });
+        has_unofficial && !has_official
+    };
+
     let mut real_ranks: Vec<usize> = vec![0; real_scores.len()];
+    let mut official_ranks: Vec<Option<usize>> = vec![None; real_scores.len()];
+    let mut school_ranks: Vec<Option<usize>> = vec![None; real_scores.len()];
+    let mut team_unofficial: Vec<bool> = vec![false; real_scores.len()];
+
+    let mut official_seen = 0usize;
+    let mut last_official_idx: Option<usize> = None;
+    let mut last_official_rank = 0usize;
+    let mut seen_orgs: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut all_orgs: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut school_rank_counter = 0usize;
+    let mut official_teams = 0usize;
+    let mut unofficial_teams = 0usize;
+
     for i in 0..real_scores.len() {
         if i == 0 {
             real_ranks[i] = 1;
@@ -270,14 +298,66 @@ pub fn compute_standings(data: &BoardContestData, opts: &StandingsOptions<'_>) -
                 real_ranks[i] = i + 1;
             }
         }
+
+        let team = &data.teams[active_team_indices[real_scores[i].team_slot]];
+        if let Some(org) = team
+            .organization
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            all_orgs.insert(org.to_string());
+        }
+
+        let unoff = is_unofficial_team(&team.groups);
+        team_unofficial[i] = unoff;
+        if unoff {
+            unofficial_teams += 1;
+            continue;
+        }
+        official_teams += 1;
+        official_seen += 1;
+        let off_rank = if let Some(prev_i) = last_official_idx {
+            let prev = &real_scores[prev_i];
+            let curr = &real_scores[i];
+            if prev.solved == curr.solved
+                && prev.sort_penalty_key == curr.sort_penalty_key
+                && prev.last_ac_seconds == curr.last_ac_seconds
+            {
+                last_official_rank
+            } else {
+                official_seen
+            }
+        } else {
+            1
+        };
+        official_ranks[i] = Some(off_rank);
+        last_official_idx = Some(i);
+        last_official_rank = off_rank;
+
+        if let Some(org) = team
+            .organization
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            && seen_orgs.insert(org.to_string())
+        {
+            school_rank_counter += 1;
+            school_ranks[i] = Some(school_rank_counter);
+        }
     }
 
-    // Assign medals & compute medal lines for real teams.
+    // Assign medals & compute medal lines for official teams (falling back to all teams if none marked official).
+    let medal_pool_count = if official_teams > 0 {
+        official_teams
+    } else {
+        real_team_count
+    };
     let (gold_n, silver_n, bronze_n) = data
         .meta
         .medals
         .as_ref()
-        .map(|m| m.resolve_counts(real_team_count))
+        .map(|m| m.resolve_counts(medal_pool_count))
         .unwrap_or((0, 0, 0));
     let has_medals = data.meta.medals.is_some();
 
@@ -286,7 +366,9 @@ pub fn compute_standings(data: &BoardContestData, opts: &StandingsOptions<'_>) -
 
     if has_medals {
         for (i, score) in real_scores.iter().enumerate() {
-            let rank = real_ranks[i];
+            let Some(rank) = official_ranks[i] else {
+                continue;
+            };
             let medal = if score.solved == 0 {
                 BoardMedal::Honorable
             } else if rank <= gold_n {
@@ -470,6 +552,9 @@ pub fn compute_standings(data: &BoardContestData, opts: &StandingsOptions<'_>) -
 
         virtual_row = Some(BoardRow {
             rank: Some(vrank),
+            official_rank: Some(vrank),
+            school_rank: None,
+            is_unofficial: false,
             team_id: VIRTUAL_TEAM_ID.to_string(),
             team_name: vname.to_string(),
             organization: None,
@@ -515,6 +600,9 @@ pub fn compute_standings(data: &BoardContestData, opts: &StandingsOptions<'_>) -
         }
         rows.push(BoardRow {
             rank: Some(real_ranks[i]),
+            official_rank: official_ranks[i],
+            school_rank: school_ranks[i],
+            is_unofficial: team_unofficial[i],
             team_id: team.team_id.clone(),
             team_name: team.name.clone(),
             organization: team.organization.clone(),
@@ -533,9 +621,13 @@ pub fn compute_standings(data: &BoardContestData, opts: &StandingsOptions<'_>) -
         title: data.meta.title.clone(),
         cutoff_seconds: cutoff,
         duration_seconds: duration,
+        frozen_seconds: data.meta.frozen_seconds,
         is_frozen: freeze_active,
         rule_set: opts.rule_set,
         total_teams: real_team_count,
+        official_teams,
+        unofficial_teams,
+        organization_count: all_orgs.len(),
         rows,
         virtual_row,
         virtual_next_medal,

@@ -276,16 +276,6 @@ fn board_and_vp_cli_and_readonly_mcp_end_to_end() {
     );
     assert!(vp_sub2.status.success());
 
-    // sync-oj without bindings returns cleanly with warning.
-    let vp_oj = run_xcpc(
-        None,
-        &data_dir,
-        &["info", "vp", "sync-oj", &session_id, "--json"],
-    );
-    assert!(vp_oj.status.success());
-    let vp_oj_json = parse_json_stdout(&vp_oj);
-    assert_eq!(vp_oj_json["report"]["inserted"], 0);
-
     let vp_fin = run_xcpc(
         None,
         &data_dir,

@@ -37,6 +37,32 @@ impl FlexString {
         match self {
             Self::Plain(s) => s.trim().to_string(),
             Self::Obj(map) => {
+                // XCPCIO 2025+ localized text format:
+                // { "fallback_lang": "zh-CN", "texts": { "zh-CN": "...", "en": "..." } }
+                if let Some(texts) = map.get("texts").and_then(Value::as_object) {
+                    if let Some(fb) = map.get("fallback_lang").and_then(Value::as_str)
+                        && let Some(s) = texts.get(fb).and_then(Value::as_str)
+                    {
+                        let t = s.trim();
+                        if !t.is_empty() {
+                            return t.to_string();
+                        }
+                    }
+                    for nested in ["zh-CN", "zh_CN", "zh", "en-US", "en_US", "en", "fallback"] {
+                        if let Some(s) = texts.get(nested).and_then(Value::as_str) {
+                            let t = s.trim();
+                            if !t.is_empty() {
+                                return t.to_string();
+                            }
+                        }
+                    }
+                    if let Some(s) = texts
+                        .values()
+                        .find_map(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty()))
+                    {
+                        return s.to_string();
+                    }
+                }
                 for key in [
                     "zh-CN", "zh_CN", "zh", "text", "fallback", "en-US", "en_US", "en", "name",
                 ] {
@@ -60,8 +86,9 @@ impl FlexString {
                         }
                     }
                 }
-                map.values()
-                    .find_map(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty()))
+                map.iter()
+                    .filter(|(k, _)| k.as_str() != "fallback_lang")
+                    .find_map(|(_, v)| v.as_str().map(str::trim).filter(|s| !s.is_empty()))
                     .unwrap_or("")
                     .to_string()
             }
@@ -792,6 +819,14 @@ enum XcpcioFrozenField {
 }
 
 #[derive(Debug, Deserialize)]
+struct XcpcioProblemEntry {
+    #[serde(default)]
+    label: Option<String>,
+    #[serde(default)]
+    id: Option<Value>,
+}
+
+#[derive(Debug, Deserialize)]
 struct XcpcioConfig {
     #[serde(default)]
     contest_name: Option<FlexString>,
@@ -811,6 +846,8 @@ struct XcpcioConfig {
     problem_quantity: Option<usize>,
     #[serde(default)]
     problem_id: Option<Vec<String>>,
+    #[serde(default)]
+    problems: Option<Vec<XcpcioProblemEntry>>,
     #[serde(default)]
     group: Option<BTreeMap<String, Value>>,
     #[serde(default)]
@@ -998,6 +1035,146 @@ fn collect_xcpcio_index_nodes(
     }
 }
 
+/// Target discovered from an XCPCIO SPA web page (which embeds `window.DATA_HOST` and
+/// optional `window.BASE_URL` in its HTML bootstrap script).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum XcpcioHtmlTarget {
+    /// Root board page (e.g. `https://xcpcio.com/board/` or `https://board.xcpcio.com/`):
+    /// fetch `<data_root>index/contest_list.json`.
+    Index { index_url: String },
+    /// Single-contest page (e.g. `https://xcpcio.com/board/ccpc/12th/vocational`):
+    /// fetch `<data_base_url>/{config,team,run}.json`.
+    SingleContest {
+        contest_key: String,
+        data_base_url: String,
+    },
+}
+
+/// Inspect an XCPCIO web page's HTML bootstrap script (`window.DATA_HOST` / `window.BASE_URL`)
+/// and resolve the underlying JSON data endpoint without hardcoding any domain.
+pub fn extract_xcpcio_html_config(html: &str, page_url: &str) -> Option<XcpcioHtmlTarget> {
+    if !html.contains("DATA_HOST") {
+        return None;
+    }
+    let parsed_page = Url::parse(page_url).ok()?;
+    let data_host = extract_js_var_string(html, "window.DATA_HOST")?;
+    let base_url_path = extract_js_var_string(html, "window.BASE_URL").unwrap_or_default();
+
+    let mut data_root = if data_host.starts_with("https://") || data_host.starts_with("http://") {
+        Url::parse(&data_host).ok()?
+    } else {
+        parsed_page.join(&data_host).ok()?
+    };
+    if !data_root.path().ends_with('/') {
+        let p = format!("{}/", data_root.path());
+        data_root.set_path(&p);
+    }
+
+    let base_trimmed = base_url_path.trim_matches('/');
+    let page_path = parsed_page.path().trim_matches('/');
+    let rel = if !base_trimmed.is_empty() {
+        if page_path == base_trimmed {
+            ""
+        } else if let Some(rest) = page_path.strip_prefix(&format!("{base_trimmed}/")) {
+            rest.trim_matches('/')
+        } else {
+            page_path
+        }
+    } else {
+        page_path
+    };
+
+    if rel.is_empty() || rel.eq_ignore_ascii_case("index.html") {
+        let index_url = data_root.join("index/contest_list.json").ok()?.to_string();
+        Some(XcpcioHtmlTarget::Index { index_url })
+    } else {
+        let data_base_url = data_root
+            .join(rel)
+            .ok()?
+            .to_string()
+            .trim_end_matches('/')
+            .to_string();
+        Some(XcpcioHtmlTarget::SingleContest {
+            contest_key: rel.to_string(),
+            data_base_url,
+        })
+    }
+}
+
+/// Extract the string literal assigned to a window variable in XCPCIO's inline bootstrap script,
+/// handling both `let _="<val>";...<var>=_` and direct `<var>="<val>"`.
+fn extract_js_var_string(html: &str, var_name: &str) -> Option<String> {
+    let mut search_from = 0usize;
+    while let Some(rel_pos) = html[search_from..].find(var_name) {
+        let pos = search_from + rel_pos;
+        search_from = pos + var_name.len();
+
+        // Case 1: direct assignment `window.DATA_HOST="/data/"` or `window.DATA_HOST = '...'`
+        let after = html[pos + var_name.len()..].trim_start();
+        if let Some(after_eq) = after.strip_prefix('=') {
+            let rhs = after_eq.trim_start();
+            if let Some(lit) = take_js_string_literal(rhs)
+                && !lit.is_empty()
+            {
+                return Some(lit);
+            }
+        }
+
+        // Case 2: XCPCIO Astro/Vite inline try block:
+        // `try{let _="/board/data/";_=normalizePath(_),window.DATA_HOST=_}`
+        let window_start = pos.saturating_sub(160);
+        let prefix = &html[window_start..pos];
+        if let Some(let_pos) = prefix.rfind("let _=") {
+            let rhs = prefix[let_pos + "let _=".len()..].trim_start();
+            if let Some(lit) = take_js_string_literal(rhs)
+                && !lit.is_empty()
+            {
+                return Some(lit);
+            }
+        }
+    }
+    None
+}
+
+fn take_js_string_literal(s: &str) -> Option<String> {
+    let quote = s.chars().next()?;
+    if quote != '"' && quote != '\'' {
+        return None;
+    }
+    let rest = &s[quote.len_utf8()..];
+    let mut out = String::new();
+    let mut escaped = false;
+    for ch in rest.chars() {
+        if escaped {
+            out.push(ch);
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' {
+            escaped = true;
+            continue;
+        }
+        if ch == quote {
+            return Some(out);
+        }
+        out.push(ch);
+    }
+    None
+}
+
+/// Detect whether a JSON payload is a single XCPCIO `config.json` (as opposed to `contest_list.json`).
+pub fn is_xcpcio_single_contest_config(bytes: &[u8]) -> bool {
+    let Ok(Value::Object(map)) = serde_json::from_slice::<Value>(bytes) else {
+        return false;
+    };
+    map.contains_key("contest_name")
+        && !map.contains_key("board_link")
+        && (map.contains_key("problem_quantity")
+            || map.contains_key("problems")
+            || map.contains_key("problem_id")
+            || map.contains_key("penalty"))
+}
+
 fn resolve_xcpcio_data_url(
     base_url: Option<&Url>,
     board_link: Option<&str>,
@@ -1064,7 +1241,22 @@ pub fn parse_xcpcio_contest(
         _ => DEFAULT_BOARD_PENALTY_MINUTES,
     };
 
-    let problem_labels = cfg.problem_id.unwrap_or_default();
+    let problem_labels = cfg.problem_id.unwrap_or_else(|| {
+        cfg.problems
+            .unwrap_or_default()
+            .into_iter()
+            .enumerate()
+            .map(|(i, p)| {
+                p.label
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+                    .or_else(|| p.id.as_ref().and_then(value_to_id))
+                    .unwrap_or_else(|| default_problem_label(i))
+            })
+            .collect()
+    });
     let problem_count = cfg
         .problem_quantity
         .unwrap_or(problem_labels.len())

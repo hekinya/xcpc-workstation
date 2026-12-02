@@ -9,7 +9,6 @@ use crate::error::{InfoError, Result};
 pub const DEFAULT_BOARD_DURATION_SECONDS: u64 = 18_000;
 pub const DEFAULT_BOARD_FROZEN_SECONDS: u64 = 3_600;
 pub const DEFAULT_BOARD_PENALTY_MINUTES: u64 = 20;
-pub const MAX_VP_OJ_BINDINGS: usize = 3;
 
 fn default_duration_seconds() -> u64 {
     DEFAULT_BOARD_DURATION_SECONDS
@@ -475,7 +474,16 @@ pub struct BoardProblemCell {
 /// Single team row in computed standings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BoardRow {
+    /// Overall competition rank (`R#`) among all teams in the active filter.
     pub rank: Option<usize>,
+    /// Official competition rank (`#`), excluding unofficial/star teams (`None` renders as `*`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub official_rank: Option<usize>,
+    /// School rank (`S#`) among official teams (`None` for unofficial teams or non-top teams of the same school).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub school_rank: Option<usize>,
+    #[serde(default)]
+    pub is_unofficial: bool,
     pub team_id: String,
     pub team_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -562,9 +570,17 @@ pub struct BoardStandings {
     pub title: String,
     pub cutoff_seconds: u64,
     pub duration_seconds: u64,
+    #[serde(default)]
+    pub frozen_seconds: u64,
     pub is_frozen: bool,
     pub rule_set: BoardRuleSet,
     pub total_teams: usize,
+    #[serde(default)]
+    pub official_teams: usize,
+    #[serde(default)]
+    pub unofficial_teams: usize,
+    #[serde(default)]
+    pub organization_count: usize,
     pub rows: Vec<BoardRow>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub virtual_row: Option<BoardRow>,
@@ -574,14 +590,6 @@ pub struct BoardStandings {
     pub medal_lines: BoardMedalLines,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub upsolve_recommendations: Vec<UpsolveRecommendation>,
-}
-
-/// Binding of a VP team member to an external `oj_source` platform contest.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct VpOjBinding {
-    pub platform: String,
-    pub handle: String,
-    pub external_contest_id: String,
 }
 
 /// Persisted local Virtual Participation (VP) session.
@@ -597,8 +605,6 @@ pub struct VpSession {
     pub elapsed_seconds: u64,
     pub apply_freeze: bool,
     pub rule_set: BoardRuleSet,
-    #[serde(default)]
-    pub oj_bindings: Vec<VpOjBinding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub final_rank: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -611,22 +617,11 @@ pub struct VpSession {
     pub synced_workspace: Option<String>,
 }
 
-/// Single submission recorded for a VP virtual team (manual or OJ-synced).
+/// Single submission recorded for a VP virtual team.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VpRun {
     pub id: String,
     pub session_id: String,
-    pub problem_index: usize,
-    pub timestamp_seconds: u64,
-    pub status: BoardRunStatus,
-    pub source: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub external_run_id: Option<String>,
-}
-
-/// Input payload for batch-merging OJ submissions into a VP session.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct VpRunInput {
     pub problem_index: usize,
     pub timestamp_seconds: u64,
     pub status: BoardRunStatus,

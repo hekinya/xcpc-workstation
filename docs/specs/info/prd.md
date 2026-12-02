@@ -42,7 +42,7 @@ XCPC 选手在日常刷题、组队模拟赛与区域赛备赛中，高频依赖
 | 期次 | 顶部分段增量 | 核心价值与战略定位 | 首批官方配套 |
 | :--- | :--- | :--- | :--- |
 | **Phase 1-Lite** | `动态 \| 导航` | 快速搭建「信息」槽位、SQLite 缓存、三层源扩展机制与零打扰阅读底座，主动做减法不恋战 | ① `official-xcpc-starter-pack`（纯声明式免弹窗启航包）<br>② `official-xcpc-core-feeds`（窄白名单 QuickJS 动态源） |
-| **Phase 2（P0 护城河）** | `+ 榜单` | 打造相对网页工具不可替代的桌面端护城河：三大开放协议离线看榜 + 防剧透 5h 本地 VP + 1–3 人 `oj_source` 自动同步 + `training/logs.jsonl` 复盘闭环 | ③ `official-rankland-xcpcio-index`（目录发现插件，不打包 AGPL-3.0 数据） |
+| **Phase 2（P0 护城河）** | `+ 榜单` | 打造相对网页工具不可替代的桌面端护城河：三大开放协议离线看榜 + 双模式防剧透 5h 本地 VP（Finder 级联选赛 + 手动快捷记分 + 经典封榜进度条）+ `training/logs.jsonl` 复盘闭环 | ③ `official-rankland-xcpcio-index`（目录发现插件，不打包 AGPL-3.0 数据） |
 | **Phase 3** | `+ 百科` | 本地 Git 直挂 + `.tar.zst` 纯声明式知识包，纯 Rust 解析 + 三层中文 FTS5 + 技能树/算法库/渐进式只读 MCP 全链路闭环 | 本地直挂 OI-wiki / CP-Algorithms + 纯声明式 `kpack` 打包器 |
 
 ---
@@ -63,8 +63,8 @@ XCPC 选手在日常刷题、组队模拟赛与区域赛备赛中，高频依赖
 ### 4.2 Phase 2：离线看榜与本地 VP 模拟赛
 
 - **FR-201 三大开放协议离线看榜**：Core 原生内置 **RankLand（`.srk.json` v0.3.14）**、**XCPCIO 静态协议**（宽容反序列化兼容历史方言）与 **CLICS Contest API**（DOMjudge `/api/v4` 及本地包）；`rank.iccpc.cn`/CSGOJ、CF Gym、QOJ、牛客统一隔离在 QuickJS `info_source` 插件层；毫秒级过滤学校/队伍/分组、查一血与金银铜奖牌线。
-- **FR-202 防剧透 5h 本地 VP**：按经过时间实时重算排名与过题率，不泄露终榜；支持赛制规则切换（跟随原比赛 / ICPC / 传统 CCPC / CCPC 2026）、可选 1h 封榜（`usesFreeze`）、暂停与复盘倍速回放。
-- **FR-203 手动记分 + 1–3 人 OJ 自动同步**：顶栏一键 `+AC` / `+WA` 兜底任意 OJ 与离线；可选绑定 1–3 个已安装 `oj_source` 平台账号自动拉取并去重合并为一支虚拟队。
+- **FR-202 双模式榜单与防剧透 5h 本地 VP**：将「榜单」显式拆分为「模拟赛 (VP)」（防剧透 Finder 级联选赛，发起前隐藏终榜）与「终榜浏览」（可折叠赛站侧栏 + `#` 总排 / `R#` 正式排 / `S#` 校排三列）；VP 按经过时间实时重算排名与过题率，配备经典封榜窗口进度条，支持赛制规则切换（跟随原比赛 / ICPC / CCPC 2026）、可选 1h 封榜（`usesFreeze`）、暂停、偏移与复盘倍速回放。
+- **FR-203 零依赖手动快捷记分**：顶栏按题号提供一键 `+AC` / `+WA` 快捷记分，支持行内微调时间与删除误触，彻底脱离外部 OJ 自动同步，保持轻量离线闭环。
 - **FR-204 复盘与「训练」可控联动**：结束后自动揭榜、按真实过题率生成建议补题顺序、支持复盘笔记；永久保存在用户全局历史中，支持一键同步写入当前工作区 `training/logs.jsonl`（不污染无关工作区）。
 - **FR-205 CLI 与只读 MCP 扩展**：`xcpc info board` / `xcpc info vp` 子命令 + `info_list_boards`、`info_get_board_summary`、`info_list_vp_sessions` 三个只读 MCP 工具。
 

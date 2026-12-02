@@ -526,10 +526,10 @@
    - Core 原生内置 **RankLand（`.srk.json` v0.3.14）**、**XCPCIO 静态协议**（宽容反序列化，编码前直接审计 `board-data` 真实样例）与 **CLICS Contest API**（DOMjudge `/api/v4` 及本地 Contest Package），大体积赛站数据压缩缓存于 `<dataDir>/board_cache/`（支持一键清理）；
    - `info_source` 插件增量扩展 `[[board_sources]]`（`fetchBoardIndex` / `fetchBoardContest`）。
 2. **防剧透 5h 本地 VP 与训练联动**：
-   - 毫秒级内存榜单重算引擎（支持跟随原比赛 / ICPC / 传统 CCPC / CCPC 2026 赛制、可选 1h 封榜、暂停与复盘倍速回放）；
-   - 同时落地顶栏快捷手动记分（`+AC` / `+WA`）与 **1–3 人 `oj_source` 账号自动同步**（按 `external_run_id` 去重合并为一支虚拟队）；赛后自动揭榜、生成建议补题顺序与复盘笔记，支持一键同步写入当前工作区 `training/logs.jsonl`。
+   - 毫秒级内存榜单重算引擎（支持跟随原比赛 / ICPC / CCPC 2026 赛制、可选 1h 封榜、暂停、`-5m / +5m` 偏移与 `1× / 2× / 5× / 10×` 复盘倍速回放）；
+   - 按「做减法」原则移除外部 OJ 自动同步，聚焦零依赖手动快捷记分（顶栏 `A`–`M` 一键 `+AC` / `+WA` + 行内时间微调/删除）与经典封榜窗口进度条；赛后自动揭榜、生成建议补题顺序与复盘笔记，支持一键原子同步写入当前工作区 `training/logs.jsonl`。
 3. **CLI / MCP / UI**：
-   - 扩展 `xcpc info board` / `xcpc info vp` 子命令与 3 个只读 MCP 工具（`info_list_boards`、`info_get_board_summary`、`info_list_vp_sessions`）；「信息」顶部分段扩展为 `导航 | 动态 | 榜单`（赛站浏览态 + VP 沉浸专注态 + 赛后复盘态）。
+   - 扩展 `xcpc info board` / `xcpc info vp` 子命令与 3 个只读 MCP 工具（`info_list_boards`、`info_get_board_summary`、`info_list_vp_sessions`）；「信息」顶部分段扩展为 `导航 | 动态 | 榜单`，「榜单」显式拆分为「模拟赛 (VP)」（防剧透 Finder 级联选赛 + VP 专注态 + 赛后复盘态）与「终榜浏览」（可折叠赛站侧栏 + `#` / `R#` / `S#` 排名列）两种模式。
 4. **官方配套插件与验收（`../xcpc-plugins`）**：
    - 同步在 `../xcpc-plugins` 落地 `official-rankland-xcpcio-index`（目录发现插件，严禁打包 AGPL-3.0 的 `srk-collection` 数据）并完成端到端联调；`rank.iccpc.cn`/CSGOJ、CF Gym、QOJ、牛客等非标准外榜插件留待 9B 后按需扩展；完成 9B 的 linux-cua 实机走查、UI 精修与文档同步，通过全量本地门禁后切出 **`v0.9.0-beta.2`**。
 
