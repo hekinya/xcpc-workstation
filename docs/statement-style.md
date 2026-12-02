@@ -212,7 +212,7 @@
 
 ## 5. 代码模板册（Living TRD，Phase 5）
 
-完整规格见 [specs/phase-5-living-trd.md](./specs/phase-5-living-trd.md)。模板册（`trds/<id>/`）按章节活引用底层算法库（`snippets/<slug>/`，含带代码的算法条目与纯公式/结论卡片），复用 `#let render(doc)` 与 `#let schema` 平权模板契约，内置 `trd-compact`（横版 A4 2/3/4 栏）与 `trd-book`（竖版 A4 单/双栏讲义）两套预设种子，不设页数上限。代码印刷时自动隐藏 `#pragma once` 与本地依赖 `#include`，并基于最终印出代码在边栏印出 KACTL 兼容的 6 位去注释去空白**累计分块校验哈希**。
+完整规格见 [specs/phase-5-living-trd.md](./archive/specs/phase-5-living-trd.md)。模板册（`trds/<id>/`）按章节活引用底层算法库（`snippets/<slug>/`，含带代码的算法条目与纯公式/结论卡片），复用 `#let render(doc)` 与 `#let schema` 平权模板契约，内置 `trd-compact`（横版 A4 2/3/4 栏）与 `trd-book`（竖版 A4 单/双栏讲义）两套预设种子，不设页数上限。代码印刷时自动隐藏 `#pragma once` 与本地依赖 `#include`，并基于最终印出代码在边栏印出 KACTL 兼容的 6 位去注释去空白**累计分块校验哈希**。
 
 ### 5.1 版式规范
 

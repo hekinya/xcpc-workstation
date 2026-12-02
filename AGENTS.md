@@ -4,15 +4,18 @@
 
 ## 项目
 
-**XCPC Workstation** 是本地优先的**个人** XCPC 工作站：以题库为底座，提供活引用式组卷、与参考模板版式一致的 PDF 出版、本地 Polygon 出题验题、混合沙箱插件与训练看板、Living TRD 活体板子书与可验证算法库、基于 `nsh-o11y` 的独立诊断窗口，并原生支持 MCP。Phase 0–6 均已落地，核心 crate 包括 `xcpc-domain`、`xcpc-trace`、`xcpc-storage`、`xcpc-lint`、`xcpc-convert`、`xcpc-engine`、`xcpc-judge`、`xcpc-packages`、`xcpc-plugin`、`xcpc-sync`、`xcpc-app`、`xcpc-mcp`，桌面端位于 `apps/desktop`，插件 SDK 位于 `packages/plugin-sdk`。
+**XCPC Workstation** 是本地优先的**个人** XCPC 工作站：以题库为底座，提供活引用式组卷、与参考模板版式一致的 PDF 出版、本地 Polygon 出题验题、混合沙箱插件与训练看板、算法技能树成长体系、Living TRD 活体板子书与可验证算法库、基于 `nsh-o11y` 的独立诊断窗口，并原生支持 MCP。Phase 0–8 均已落地，核心 crate 包括 `xcpc-domain`、`xcpc-trace`、`xcpc-storage`、`xcpc-lint`、`xcpc-convert`、`xcpc-engine`、`xcpc-judge`、`xcpc-packages`、`xcpc-plugin`、`xcpc-sync`、`xcpc-app`、`xcpc-mcp`，桌面端位于 `apps/desktop`，插件 SDK 位于 `packages/plugin-sdk`。
 
-完整规格在 `docs/` 下，按需阅读：
+完整规格在 `docs/` 下（总索引见 `docs/README.md`），按需阅读：
 
 - `docs/product.md`：定位、明确不做的事、题目/比赛/训练的概念、`problem.toml` 格式、题面结构
 - `docs/architecture.md`：技术栈、crate 划分、领域模型、存储布局、转换管线、MCP 与安全边界
 - `docs/statement-style.md`：`olymp-classic` 的基准、版式数值、字体、题解册
 - `docs/design-system.md`：界面信息架构、Token、文案与交互规范
-- `docs/roadmap.md`：Phase 0–3 的范围和待定事项
+- `docs/plugin-development.md`：插件开发、安全沙箱边界、CLI 与 SDK 规范
+- `docs/roadmap.md`：各阶段演进路线与待定事项
+- `docs/specs/`：活跃待实施规格（`docs/specs/backlog/` 为延后草案，已落地历史规格归档在 `docs/archive/specs/`）
+- `docs/research/`：外部生态与技术调研报告
 - `docs/reference/`：v1 遗留物，**只供查阅，不要移植或迁移**
 
 这些规格已经由用户确认。实现时与规格冲突的地方先问用户；设计决定发生变化时，同步更新对应的 `docs/` 文件。
@@ -48,6 +51,7 @@
 - 不要超出当前阶段的范围（见 `docs/roadmap.md`）。`problem.toml` 读写要保留未知字段。
 - **做减法（less is more）**：提方案时默认给最小集合，意义不明确的功能、控件、选项直接不做（不写成「推迟」，也不在界面上留占位）。项目尚未正式发布，不考虑迁移、向后兼容或用户习惯（比如快捷键编号可以随时重排）。
 - **当且仅当本地 lint、clippy 与测试全部通过时才允许推送或发布**：每次推送 / 打 tag 前，必须先在本地跑通与 `.github/workflows/lint.yml` 和 `.github/workflows/ci.yml` 一致的全部检查——包括 `cargo fmt --all -- --check`、`cargo clippy --workspace --exclude xcpc-desktop --all-targets -- -D warnings`、`cargo test --workspace --exclude xcpc-desktop`、桌面端 `cd apps/desktop && nsh check && nsh test`（改过脚本或插件文档时补跑 `bash -n scripts/*.sh packaging/linux/*.sh`、`shellcheck -e SC2086 scripts/*.sh packaging/linux/*.sh`、`python3 -m py_compile scripts/*.py` 与 `python3 scripts/check-plugin-docs.py`）；**严禁只跑部分 crate 的 clippy/test 就推送或发布**，未全部通过禁止推送。本地提交 change（`jj commit`）时，根据改动范围合理判断是否需要全量检查（例如局部改动可先跑受影响的 crate/测试，跨模块或准备收尾时再全量检查）。
+- **内部文档（`docs/`）分层与断链校验**：新需求的 PRD/Spec 放入 `docs/specs/<模块>/` 或 `docs/specs/<主题>.md`，延后草案放入 `docs/specs/backlog/`，外部调研放入 `docs/research/`，功能落地验收后归档至 `docs/archive/specs/`；一次性 UX 验收截图与临时评审不留在 `docs/` 顶层。新增、移动或归档文档后运行 `python3 scripts/check-docs-links.py` 确认无断链。
 - **插件文档与代码同步维护**：修改 `crates/xcpc-plugin`、`packages/plugin-sdk` 或 `xcpc plugin` CLI（`crates/xcpc-mcp/src/main.rs`）时，必须在同一变更中同步更新 `docs/plugin-development.md`、`website/docs/plugins/` 与 `packages/plugin-sdk/README.md`（并通过 `python3 scripts/check-plugin-docs.py`）；发布新版本时同步更新 `xcpc-plugins/README.md` 与 `xcpc-plugin-sdk.tgz`。
 - **对外文档站（Zensical，`website/`）同步维护**：`website/` 是面向用户的中英双语产品与开发者文档站（简体中文 `website/docs/` + `website/zensical.toml`，英文 `website/docs-en/` + `website/zensical.en.toml`，与内部设计规格 `docs/` 分离），通过 GitHub Actions（`.github/workflows/docs.yml`）构建并部署至 GitHub Pages，本地用 `cd website && uvx zensical serve`（英文加 `-f zensical.en.toml`）预览、`cd website && uvx zensical build --clean && uvx zensical build -f zensical.en.toml` 双语构建。改动用户可见的 CLI 命令、MCP 工具、配置字段、模板选项、快捷键或工作流时，同步更新 `website/docs/` 与 `website/docs-en/` 对应页面；对外文案统一使用正式克制的技术手册风（中文用「题目构建与导出」「算法模板」「团队参考手册（TRD）」，英文用 `Problem Authoring & Export`、`Algorithm Snippets`、`Team Reference Document (TRD)`，不出现「本地 Polygon」「活体板子书」「板子书」或 `Local Polygon` / `Living TRD`）。
 - **UI 文案克制与流畅感硬约束**：主工作区不放冗余标题，不暴露技术细节（`SQLite FTS5`、`12ms`、`theme.toml`、`MCP Ready` 等）；后台自动行为成功静默，用户主动触发的动作结束时给明确反馈（短动作原位瞬态确认、长耗时任务单槽右下角 Toast，见 `docs/design-system.md` §6.5）；耗时不到 150ms 的操作不显示 loading；嵌套圆角同心；数字用 `tabular-nums`；不能有 1px 布局抖动。**交互流畅感是一等公民**：采用温润物理弹簧手感（`ζ = 0.86–0.90`，过冲 `≤ 1%`，随时可打断；按压 `scale(0.97)` 仅限纯色主按钮）；连续手势（缩放、平移、拖拽）全程只动 GPU 合成器 `transform`、结束时单次原子提交，禁止每帧重排或与 `scrollTo` 竞态；切换与刷新零闪白，高频输入 1 帧内响应（≤16ms）。Token 与工程铁律以 `docs/design-system.md`（尤其是 §8）为准。

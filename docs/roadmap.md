@@ -157,7 +157,7 @@
 
 ## Phase 3：本地 Polygon（原生题目包、严格验收与 Agent 协同）
 
-详细规格见 [specs/local-polygon.md](./specs/local-polygon.md) 与 [product.md §7](./product.md#7-本地-polygon原生题目包与严格验收phase-3)（2026-11-23 调整确认，放弃 `wasi-sdk` / `wasmtime` fuel，改用本机原生 `g++` / `clang++` + 轻量进程监控）。
+详细规格见 [specs/local-polygon.md](./archive/specs/local-polygon.md) 与 [product.md §7](./product.md#7-本地-polygon原生题目包与严格验收phase-3)（2026-11-23 调整确认，放弃 `wasi-sdk` / `wasmtime` fuel，改用本机原生 `g++` / `clang++` + 轻量进程监控）。
 
 ### Phase 3A：本地传统题（XCPC）完整闭环
 
@@ -200,7 +200,7 @@
 
 ### Phase 3B+（Phase 3C 前置）：题库界面全面升级与命令面板优化
 
-2026-11-23 讨论确认，排在 Phase 3B 之后、Phase 3C 之前，详细规格见 [specs/library-upgrade-and-command-palette.md](./specs/library-upgrade-and-command-palette.md)。围绕大规模题库（几十至数百题）的组织、批量运维、视觉密排与快捷检索做一次集中升级：
+2026-11-23 讨论确认，排在 Phase 3B 之后、Phase 3C 之前，详细规格见 [specs/library-upgrade-and-command-palette.md](./archive/specs/library-upgrade-and-command-palette.md)。围绕大规模题库（几十至数百题）的组织、批量运维、视觉密排与快捷检索做一次集中升级：
 
 1. **持久化单层分组 + 动态视图分组（两者结合）**：
    - **数据模型**：`problem.toml` 新增可选字段 `group = "<名称>"`（不移动 `problems/<slug>/` 目录，不破坏比赛活引用，多人 Git 协同零冲突）；`workspace.toml` 新增可选 `groups = [...]` 维护分组顺序与空分组。Core 提供分组的创建、重命名、删除、排序与批量归组原子写回。
@@ -229,7 +229,7 @@
 
 ### Phase 3C：交互题、stdio 多轮通信题与 OI 子任务 / 部分分
 
-2026-11-24 讨论确认，详细规格见 [specs/phase-3c-interactive-communication-subtasks.md](./specs/phase-3c-interactive-communication-subtasks.md)。补齐竞赛出题核心高阶题型并打通本地构建、门禁、对拍、生态数据包与 GUI/MCP/Skill 全链路：
+2026-11-24 讨论确认，详细规格见 [specs/phase-3c-interactive-communication-subtasks.md](./archive/specs/phase-3c-interactive-communication-subtasks.md)。补齐竞赛出题核心高阶题型并打通本地构建、门禁、对拍、生态数据包与 GUI/MCP/Skill 全链路：
 
 1. **stdio 交互题（`interactor.cpp`）**：
    - 对齐 Polygon 标准：默认由 `interactor.cpp` 直接判定；若显式配置 `[package].checker` 或存在 `checker.cpp`，则将 `interactor` 写出的 `tout` 再交给 `checker` 复判；
@@ -247,7 +247,7 @@
 
 ### Phase 3D：整场验题与质量体检（Contest Readiness）
 
-2026-11-24 讨论确认，详细规格见 [specs/phase-3d-contest-readiness.md](./specs/phase-3d-contest-readiness.md)。将单题验收升维至整场比赛定稿前的质量巡检与外部验题协作：
+2026-11-24 讨论确认，详细规格见 [specs/phase-3d-contest-readiness.md](./archive/specs/phase-3d-contest-readiness.md)。将单题验收升维至整场比赛定稿前的质量巡检与外部验题协作：
 
 1. **Sanitizer（ASan / UBSan）UB 体检模式**：显式触发（`--sanitize` / MCP `mode: "sanitize"` / GUI 按钮），覆盖 `generator`、`validator`、`checker`、`interactor` 与所有预期 AC 解法；独立缓存零污染、自动放宽时限（如 `5× TL`），报告标出 UB / 越界诊断，不强制阻断 `--strict`。
 2. **验题人外部提交试跑（零污染）**：支持单题单文件、整场单目录（按题号或 slug 自动匹配）与多验题人二级目录；临时目录编译运行不改写工作区文件，支持导出 Markdown 验题报告，并对满意解法提供一键「收编进 `solutions/`」。
@@ -255,7 +255,7 @@
 
 ### Phase 3 界面收敛：出题与比赛检查
 
-2026-11-24 实机评审后讨论确认，排在 Phase 3D 之后、候选 Phase 3E 之前，详细规格见 [specs/authoring-ui-refactor.md](./specs/authoring-ui-refactor.md)（评审证据见 [review-phase3-ux.md](./review-phase3-ux.md)）。**不新增功能**，只重组结构、统一用词、补齐出错反馈：
+2026-11-24 实机评审后讨论确认，排在 Phase 3D 之后、候选 Phase 3E 之前，详细规格见 [authoring-ui-refactor.md](./archive/specs/authoring-ui-refactor.md)（原实机评审截图已完结归档于历史提交）。**不新增功能**，只重组结构、统一用词、补齐出错反馈：
 
 1. **统一词表**：「检查」取代验证 / 验收 / 构建；题目状态只有「未检查 / 有问题 / 已通过」；「内存检查」「验题人代码」「加入解法」「可以定稿」；CLI 中文输出同步，命令名、MCP 与错误码不变。
 2. **出错与环境缺失**：错误文案取自 Core `human_message`，执行类操作不再落到「操作没有完成」；没有编译器时在状态位提前说明并直达「设置 → 工具链」；失败原因写具体原因而不是检查项标题。
@@ -265,11 +265,11 @@
 
 **不做**：新增检查维度、界面上的「验题人 × 题目」矩阵、改 CLI 命令名与 MCP 接口。
 
-**不做**（Phase 3 整体）：`wasi-sdk` / `wasmtime` / `xcpc.lock` / wasm64、Nix / Hull 互通、CPLib 专门支持、提交答案题 / 自定义 judger、应用内 C++ IDE。（注：原 Phase 3 划在范围外的函数式 `grader.cpp` 交互与通信题已另见 [specs/functional-grader-interactive.md](./specs/functional-grader-interactive.md) 独立规格化并落地。）
+**不做**（Phase 3 整体）：`wasi-sdk` / `wasmtime` / `xcpc.lock` / wasm64、Nix / Hull 互通、CPLib 专门支持、提交答案题 / 自定义 judger、应用内 C++ IDE。（注：原 Phase 3 划在范围外的函数式 `grader.cpp` 交互与通信题已另见 [specs/functional-grader-interactive.md](./archive/specs/functional-grader-interactive.md) 独立规格化并落地。）
 
 ## Phase 4：插件体系、个人训练看板与选手工具箱（已完成，v0.4.0-beta.1）
 
-2026-11-24 对齐启动、2026-11-25 全部收尾（4A → 4B → 4C → 4D），按「**混合沙箱插件 + 纯 Web `<WebView>` 工具界面 + 数据看板驱动 + 只记状态与题解**」落地，详细规格见 [specs/phase-4-training-and-ecosystem.md](./specs/phase-4-training-and-ecosystem.md) 与 [specs/phase-4d-plugin-sdk-and-ecosystem.md](./specs/phase-4d-plugin-sdk-and-ecosystem.md)：
+2026-11-24 对齐启动、2026-11-25 全部收尾（4A → 4B → 4C → 4D），按「**混合沙箱插件 + 纯 Web `<WebView>` 工具界面 + 数据看板驱动 + 只记状态与题解**」落地，详细规格见 [specs/phase-4-training-and-ecosystem.md](./archive/specs/phase-4-training-and-ecosystem.md) 与 [specs/phase-4d-plugin-sdk-and-ecosystem.md](./archive/specs/phase-4d-plugin-sdk-and-ecosystem.md)：
 
 ### Phase 4A：插件底座、官方 OJ 插件、训练状态与题库联动
 
@@ -305,7 +305,7 @@
 
 ### Phase 4D：Plugin SDK、纯 Web `<WebView>` 沙箱与官方收录仓库
 
-2026-11-25 完成并验收，详细规格见 [specs/phase-4d-plugin-sdk-and-ecosystem.md](./specs/phase-4d-plugin-sdk-and-ecosystem.md)：
+2026-11-25 完成并验收，详细规格见 [specs/phase-4d-plugin-sdk-and-ecosystem.md](./archive/specs/phase-4d-plugin-sdk-and-ecosystem.md)：
 
 1. **纯 Web `<WebView>` 沙箱插件界面（`ui_entry = "ui.html"`）**：
    - 自定义界面插件由 NSH `<WebView incognito>` + 宿主受控外层壳 + `<iframe sandbox="allow-scripts" srcdoc>` 渲染，叠加 `capabilities.webview.hosts = []` 禁导航与严格 CSP（`default-src 'none'; connect-src 'none'`），通过随机令牌鉴权的 `window.xcpc` 仅提供受控宿主能力与可选 `--xcpc-*` 主题变量，不限制插件前端框架与样式；无界面表单工具保留原生 `HeadlessToolRunner`。
@@ -321,7 +321,7 @@
 
 ## Phase 5：Living TRD（活模板册）与可验证算法库（已完成，v0.5.0）
 
-2026-11-26 深度对齐确认，按 **5A / 5B / 5C** 三步推进，详细规格见 [specs/phase-5-living-trd.md](./specs/phase-5-living-trd.md)：
+2026-11-26 深度对齐确认，按 **5A / 5B / 5C** 三步推进，详细规格见 [specs/phase-5-living-trd.md](./archive/specs/phase-5-living-trd.md)：
 
 ### Phase 5A：算法库底座、通用单文件展开器与本地验板
 
@@ -345,7 +345,7 @@
 
 ## Phase 6：增强 o11y 与全面整体打磨（已完成，v0.6.0）
 
-2026-11-26 对齐确认，**6A / 6A.5 / 6B / 6C**（规格见 [specs/phase-6-o11y-and-polish.md](./specs/phase-6-o11y-and-polish.md)）与 **6D–6G** 均已在 `v0.6.0-beta.1` 完成落地，`v0.6.0-beta.2`–`beta.3` 补齐了 Windows 全量体验对齐（路径规范化、静默 Job Object 评测、原生剪贴板、内存极致优化至 ~76 MB、WebView2 插件字体与样式一致性）与发布打磨。原计划的 **6H（Vello 预览渲染引擎与 `nsh-gpu` 零拷贝演进）** 已于 2026-11-28 确认**整体延后至「待定与远期」**，待上游 `longbridge/nsh` 与 `wgpu`/Vello 稳定对齐后再重启，Phase 6 至此收口。
+2026-11-26 对齐确认，**6A / 6A.5 / 6B / 6C**（规格见 [specs/phase-6-o11y-and-polish.md](./archive/specs/phase-6-o11y-and-polish.md)）与 **6D–6G** 均已在 `v0.6.0-beta.1` 完成落地，`v0.6.0-beta.2`–`beta.3` 补齐了 Windows 全量体验对齐（路径规范化、静默 Job Object 评测、原生剪贴板、内存极致优化至 ~76 MB、WebView2 插件字体与样式一致性）与发布打磨。原计划的 **6H（Vello 预览渲染引擎与 `nsh-gpu` 零拷贝演进）** 已于 2026-11-28 确认**整体延后至「待定与远期」**，待上游 `longbridge/nsh` 与 `wgpu`/Vello 稳定对齐后再重启，Phase 6 至此收口。
 
 ### Phase 6A：升级 NSH v0.7.1、清理自造轮子与原生 `<Editor>` 复测
 
@@ -371,28 +371,28 @@
 
 ### Phase 6D：底层设计系统收敛与重点界面精修（已完成）
 
-2026-11-26 对齐确认，详细规格见 [specs/phase-6d-ui-polish.md](./specs/phase-6d-ui-polish.md)：
+2026-11-26 对齐确认，详细规格见 [specs/phase-6d-ui-polish.md](./archive/specs/phase-6d-ui-polish.md)：
 
 1. **底层系统先行**：字号收敛为 6 档 Token（字重只用 400/600）、间距/圆角/控件高度（`24/28/32`，工具行降到 28）刻度化、图标 3 档尺寸加恒定 1.5px 线宽，并以 `tokens.test.tsx` 护栏防止回退；表面层次改为「外壳 + 内嵌浮层面板」（出版工作室同样套用）；页面收敛为列表-详情 / 单页 / 工作室三种原型，页头只能用 `Toolbar` / `DetailHeader`；下划线 Tab 只用于导航级、胶囊只用于参数级；空值不画、整列空则隐藏、复选框按需显露；语义色只做小面积标记。
 2. **重点界面精修**：题库从表格改为列表（筛选合并、「导入 Polygon」收进「+」分体菜单、详情预览改为适合宽度的连续滚动阅读器）；比赛详情去掉区块标题与卡片外框，「挑题」改为列表末行；出版工作室标题栏改为面包屑 + 两个图标开关 + 导出主按钮，去掉「专注」按钮（保留快捷键）；训练总览合并为一条概览带，热力图固定为最近 12 个月。其余界面只做 Token 迁移与原型套用。
 
 ### Phase 6E：界面排版（已完成）
 
-2026-11-26 对齐确认，详细规格见 [specs/phase-6e-typography.md](./specs/phase-6e-typography.md)：内嵌 Inter 作为西文与数字字体，中文显式列出各平台系统字体（不内嵌）；界面另带 JetBrains Mono，等宽只用于代码、路径与命令、日志，slug / 题号 / 数值改用 Inter + `tabular-nums`；按 Inter Dynamic Metrics 公式只给 title（−0.25）与 display（−0.5）设字距；字体在首帧前注册完成，杜绝启动时字体替换闪烁。
+2026-11-26 对齐确认，详细规格见 [specs/phase-6e-typography.md](./archive/specs/phase-6e-typography.md)：内嵌 Inter 作为西文与数字字体，中文显式列出各平台系统字体（不内嵌）；界面另带 JetBrains Mono，等宽只用于代码、路径与命令、日志，slug / 题号 / 数值改用 Inter + `tabular-nums`；按 Inter Dynamic Metrics 公式只给 title（−0.25）与 display（−0.5）设字距；字体在首帧前注册完成，杜绝启动时字体替换闪烁。
 
 ### Phase 6F：状态完整性（已完成）
 
-2026-11-26 对齐确认，详细规格见 [specs/phase-6f-state-completeness.md](./specs/phase-6f-state-completeness.md)：文字只在确实被截断时挂 Tooltip（`onTextLayout` 检测，不可靠则不做）；窗口失焦时只把指示条变灰；空 / 加载 / 出错按页级、区块级、行级三级各用一种表现，「筛选后无结果」与「还没有内容」分开，不做骨架屏；按固定清单手动验收超长文本、单条、大量数据与空工作区；聚焦环样式不变，补齐覆盖。
+2026-11-26 对齐确认，详细规格见 [specs/phase-6f-state-completeness.md](./archive/specs/phase-6f-state-completeness.md)：文字只在确实被截断时挂 Tooltip（`onTextLayout` 检测，不可靠则不做）；窗口失焦时只把指示条变灰；空 / 加载 / 出错按页级、区块级、行级三级各用一种表现，「筛选后无结果」与「还没有内容」分开，不做骨架屏；按固定清单手动验收超长文本、单条、大量数据与空工作区；聚焦环样式不变，补齐覆盖。
 
 ### Phase 6G：动效即空间模型（已完成）
 
-2026-11-26 对齐确认，详细规格见 [specs/phase-6g-motion.md](./specs/phase-6g-motion.md)：动效只说明来去与关联，同级切换保持瞬间；工作室进出严格对称、下层不做视差；非虚拟列表增删与折叠区块经 `ViewRef.animateLayout` 弹簧过渡（前置验证不过则不做）；有锚点的浮层从触发元素的角长出，关闭只快速淡出；动效收成 3 档弹簧 + 2 档时长 Token，减少动态效果集中降级；拖拽松手续接指针速度、零跳动；用开发专用慢放开关逐项录屏验收。
+2026-11-26 对齐确认，详细规格见 [specs/phase-6g-motion.md](./archive/specs/phase-6g-motion.md)：动效只说明来去与关联，同级切换保持瞬间；工作室进出严格对称、下层不做视差；非虚拟列表增删与折叠区块经 `ViewRef.animateLayout` 弹簧过渡（前置验证不过则不做）；有锚点的浮层从触发元素的角长出，关闭只快速淡出；动效收成 3 档弹簧 + 2 档时长 Token，减少动态效果集中降级；拖拽松手续接指针速度、零跳动；用开发专用慢放开关逐项录屏验收。
 
 **不做**（Phase 6 整体）：`ServiceMap` / `FlameGraph` / `LatencyHeatmap`、滚动磁盘日志文件、独立 1,000 题 CI 自动化压测基建、未经实测直接用 `editor-core` 重写编辑器、NSH `CanvasOp` 路径回放方案（A1）、`reflexo` 跨进程矢量 IR、替换 CLI/PDF 渲染器、设置页渲染后端开关。
 
 ## Phase 7：插件 API v2（排版模板扩展、工作区读写与宿主底层能力）（已完成，v0.7.0-beta.1）
 
-2026-11-28 `/grill-me` 对齐确认并正式排期，详细规格见 [specs/plugin-api-v2-templates-and-capabilities.md](./specs/plugin-api-v2-templates-and-capabilities.md)。在 Phase 4D 基础上按 **7A → 7B → 7C** 三步连续落地，收口统一发布 `@xcpc-workstation/plugin-sdk` `v0.3.0` 与 `v0.7.0`：
+2026-11-28 `/grill-me` 对齐确认并正式排期，详细规格见 [specs/plugin-api-v2-templates-and-capabilities.md](./archive/specs/plugin-api-v2-templates-and-capabilities.md)。在 Phase 4D 基础上按 **7A → 7B → 7C** 三步连续落地，收口统一发布 `@xcpc-workstation/plugin-sdk` `v0.3.0` 与 `v0.7.0`：
 
 ### Phase 7A：排版模板扩展（最高优先级）
 
@@ -419,19 +419,19 @@
 
 ## v0.7.1 增量更新：函数式交互题（Grader / Stub）（已完成，v0.7.1）
 
-2026-11-29 `/grill-me` 对齐确认并正式排期，作为 Phase 3C 出题/评测链路的垂直能力补齐（不单独占用新 Phase 编号），详细规格见 [specs/functional-grader-interactive.md](./specs/functional-grader-interactive.md)。在零新增 `problem.toml` 必填字段的前提下，按 5 步连续闭环交付：
+2026-11-29 `/grill-me` 对齐确认并正式排期，作为 Phase 3C 出题/评测链路的垂直能力补齐（不单独占用新 Phase 编号），详细规格见 [specs/functional-grader-interactive.md](./archive/specs/functional-grader-interactive.md)。在零新增 `problem.toml` 必填字段的前提下，按 5 步连续闭环交付：
 
 1. **Core 编译与构建链路（`xcpc-judge`、`xcpc-lint`）**：以 `grader/grader.cpp` 为约定的正交函数式联编模式（支持单进程 `Batch + grader` 与双进程 `grader + interactor.cpp` / 多轮通信 / 子任务叠加）；`-I <problem>/grader` 头文件隔离、多源文件普通与 Sanitizer 联编缓存及 C++ 标准协商、包哈希与 `samples/` 默认跳过；打通对拍、内存检查与外部验题人代码试跑；`--strict` 校验 `grader/sample_grader.cpp` 与标程 `std` 联合编译；补齐 `xcpc-lint` 章节与头文件非阻断 warning。
 2. **生态数据包导出（`xcpc-packages`）**：Hydro ZIP 导出写入 `testdata/`（含 `user_extra_files`）与 `additional_file/`（头文件 + 可选 `sample_grader.cpp`）并附编译提示 warning；DOMjudge ZIP 导出附带 `domjudge_functional_grader_unsupported` 结构化 warning。
 3. **CLI、MCP 与 App 外壳（`xcpc-app`、`xcpc-mcp`）**：补齐 `xcpc package init --grader [--sample-grader]`、JSON 输出字段扩展，以及 `grader/` 源码安全读写/删除接口。
 4. **桌面端出题 UI（`apps/desktop`）**：遵循 `authoring-ui-refactor.md`，在「题型」页增加正交控件「提交方式（完整程序 / 函数实现）」与摘要扩展，启用后在侧栏展示「交互库」入口与轻量文件标签页，联动状态浮层跳转与中英双语 i18n。
-5. **文档与 Skill 收尾**：更新 `skills/xcpc-problem-creator/`、中英双语 `website/` 文档，并同步修订本文件 Phase 3 与 [specs/phase-3c-interactive-communication-subtasks.md](./specs/phase-3c-interactive-communication-subtasks.md) 中原「不做函数式 `grader.cpp`」的范围说明。
+5. **文档与 Skill 收尾**：更新 `skills/xcpc-problem-creator/`、中英双语 `website/` 文档，并同步修订本文件 Phase 3 与 [specs/phase-3c-interactive-communication-subtasks.md](./archive/specs/phase-3c-interactive-communication-subtasks.md) 中原「不做函数式 `grader.cpp`」的范围说明。
 
 **不做**：CMS / IOI TPS 等新外部 OJ 导出格式、CMS 专用命名管道 / FIFO `argv` 协议、C++ 以外语言的函数式 ABI 联编、自动将 `grader/*.h` 签名注入 `statement.md`、提交答案题与自定义 Judger。
 
 ## Phase 8：个人训练成长体系、三层题单与插件原生难度（进行中，v0.8.0-beta.2 已发布，目标 v0.8.0）
 
-2026-11-29 `/grill-me` 对齐确认并正式排期（在 `v0.7.1` 函数式交互题完全闭环后集中推进），详细规格见 [specs/training-progression-skill-tree-and-achievements.md](./specs/training-progression-skill-tree-and-achievements.md)、[specs/phase-8c-problem-sheets-and-proficiency.md](./specs/phase-8c-problem-sheets-and-proficiency.md)、[specs/phase-8d-progression-ui-polish.md](./specs/phase-8d-progression-ui-polish.md) 与 [specs/oj-native-difficulty-and-luogu-nowcoder.md](./specs/oj-native-difficulty-and-luogu-nowcoder.md)。**8A–8D** 已随 `v0.8.0-beta.1` / `v0.8.0-beta.2` 落地，**8E** 为 `v0.8.0` 正式版收口阶段：
+2026-11-29 `/grill-me` 对齐确认并正式排期（在 `v0.7.1` 函数式交互题完全闭环后集中推进），详细规格见 [specs/training-progression-skill-tree-and-achievements.md](./archive/specs/training-progression-skill-tree-and-achievements.md)、[specs/phase-8c-problem-sheets-and-proficiency.md](./archive/specs/phase-8c-problem-sheets-and-proficiency.md)、[specs/phase-8d-progression-ui-polish.md](./archive/specs/phase-8d-progression-ui-polish.md) 与 [specs/oj-native-difficulty-and-luogu-nowcoder.md](./archive/specs/oj-native-difficulty-and-luogu-nowcoder.md)。**8A–8D** 已随 `v0.8.0-beta.1` / `v0.8.0-beta.2` 落地，**8E** 为 `v0.8.0` 正式版收口阶段：
 
 ### Phase 8A：Core 引擎、默认图谱与 CLI / MCP（已完成，v0.8.0-beta.1）
 
@@ -455,11 +455,11 @@
 
 ### Phase 8D：成长视图 UI/UX 收敛（已完成，v0.8.0-beta.2）
 
-2026-11-30 linux-cua 实机走查 + `/grill-me` 对齐，规格见 [specs/phase-8d-progression-ui-polish.md](./specs/phase-8d-progression-ui-polish.md)：推荐单一归属（删除顶部推荐条）、删除 `col` 改为自动分层布局、节点卡只留名字与熟练度细条、检查器重排、题单统一题目行与去线、由后续技能推断熟练、加载失败结构化降级、成就文案与铜阶配色收敛。
+2026-11-30 linux-cua 实机走查 + `/grill-me` 对齐，规格见 [specs/phase-8d-progression-ui-polish.md](./archive/specs/phase-8d-progression-ui-polish.md)：推荐单一归属（删除顶部推荐条）、删除 `col` 改为自动分层布局、节点卡只留名字与熟练度细条、检查器重排、题单统一题目行与去线、由后续技能推断熟练、加载失败结构化降级、成就文案与铜阶配色收敛。
 
 ### Phase 8E：插件原生难度与优先级体系（含 Luogu / NowCoder 外部插件）（待实施，目标 v0.8.0-beta.3 → v0.8.0）
 
-2026-11-30 `/grill-me` 规格与排期双对齐，详细规格见 [specs/oj-native-difficulty-and-luogu-nowcoder.md](./specs/oj-native-difficulty-and-luogu-nowcoder.md)。在 `v0.8.0` 正式版前完成 `oj_source` 跨平台难度模型收敛（移除 `normalizeRating` 破坏性变更），并打通 `builtin:sfoi-luogu` 题单与牛客竞赛同步。按 **8E-1 → 8E-2 → 8E-3** 三步推进：
+2026-11-30 `/grill-me` 规格与排期双对齐，详细规格见 [specs/oj-native-difficulty-and-luogu-nowcoder.md](./archive/specs/oj-native-difficulty-and-luogu-nowcoder.md)。在 `v0.8.0` 正式版前完成 `oj_source` 跨平台难度模型收敛（移除 `normalizeRating` 破坏性变更），并打通 `builtin:sfoi-luogu` 题单与牛客竞赛同步。按 **8E-1 → 8E-2 → 8E-3** 三步推进：
 
 1. **8E-1：Core / CLI / MCP 底座与内置插件迁移（主仓库）**：
    - `xcpc-plugin` 新增 `manifest.toml` `[difficulty]` / `[rating]` / `[oj]` 解析与校验，移除 `normalizeRating` 契约与调用，迁移内置 `codeforces` / `atcoder` 插件并更新 `xcpc plugin init/check`；
@@ -475,11 +475,11 @@
 
 ### Phase 8E-UI：训练区口径统一、难度按平台展示与首次上手收敛（待实施，`v0.8.0-beta.3` 前）
 
-2026-11-30 linux-cua 双环境实机走查（`tourist` 数据副本 + 空数据目录首次上手）+ `/grill-me` 对齐，规格见 [specs/phase-8e-ui-convergence.md](./specs/phase-8e-ui-convergence.md)：修复洛谷网页登录窗口白屏（P0）；点亮 / 熟练度单一口径（推断与自评全局计入，档位文案改为入门 / 熟悉 / 熟练，领域栏只留「点亮 x / 110」，题单只数题，领域一键标为熟练）；界面去除「优先级」，难度按平台原生展示（「难度」卡合并、删除热力图最高难度模式、时间范围除热力图外全部跟随、KPI 段位色数字、提交列表一行工具栏、`[[source]].difficulty`）；首次上手收敛（OJ 账号区块「添加 OJ」、单卡空状态、验证即同步与单槽 Toast、未登录如实提示、新建工作区「刷题 / 出题」分流）。完成后与 8E-2 一并切 `v0.8.0-beta.3`；`xcpc-plugins` 发布前须重新生成 `index.json` 哈希并加校验。
+2026-11-30 linux-cua 双环境实机走查（`tourist` 数据副本 + 空数据目录首次上手）+ `/grill-me` 对齐，规格见 [specs/phase-8e-ui-convergence.md](./archive/specs/phase-8e-ui-convergence.md)：修复洛谷网页登录窗口白屏（P0）；点亮 / 熟练度单一口径（推断与自评全局计入，档位文案改为入门 / 熟悉 / 熟练，领域栏只留「点亮 x / 110」，题单只数题，领域一键标为熟练）；界面去除「优先级」，难度按平台原生展示（「难度」卡合并、删除热力图最高难度模式、时间范围除热力图外全部跟随、KPI 段位色数字、提交列表一行工具栏、`[[source]].difficulty`）；首次上手收敛（OJ 账号区块「添加 OJ」、单卡空状态、验证即同步与单槽 Toast、未登录如实提示、新建工作区「刷题 / 出题」分流）。完成后与 8E-2 一并切 `v0.8.0-beta.3`；`xcpc-plugins` 发布前须重新生成 `index.json` 哈希并加校验。
 
 ### Phase 8F-Refine：训练总览重构与全站精致度收敛（已实施，待验收）
 
-2026-12-01 linux-cua 独立实机走查 + `/grill-me` 对齐，规格见 [specs/phase-8f-ui-refinement.md](./specs/phase-8f-ui-refinement.md)。按 **全局规则 → 训练总览 → 各页修正** 三层推进：
+2026-12-01 linux-cua 独立实机走查 + `/grill-me` 对齐，规格见 [specs/phase-8f-ui-refinement.md](./archive/specs/phase-8f-ui-refinement.md)。按 **全局规则 → 训练总览 → 各页修正** 三层推进：
 
 1. **全局规则**：OJ 原生色只用于非文字图形，调色改为 OKLCH（修复洛谷黄 / 成就金被压成芥末褐）；rating 型难度统一一套 400 分档；共享 `Sidebar`（收起按钮固定在内容区工具栏左端、完全收起、宽度两档）；无搜索列表栏改为底部操作行；二级导航统一为次级标签行；验证状态只显示有结论的状态；画布字体统一 `SANS`；插件 WebView 设置不透明主题底色，消除首帧黑屏。
 2. **训练总览**：头部只放统一数据（过题 / 连续 / 今日，固定口径，不再跟随时间窗口——推翻 8E-UI 对应条目）；恢复「点亮 · 下一题 · 成就」进度带；热力图周一开始、自适应分档；难度按平台原生口径（维持 8E-UI），趋势改为中位数 + P25–P75 色带，标签表去掉「均难」与阈值筛选；OJ 指标标签页 + 真实时间轴 Rating 曲线 + 段位色带；去掉横线，统一节标题。
@@ -487,7 +487,7 @@
 
 ### Phase 8G：内置主题配色预设（已完成，目标 v0.8.0-rc.0）
 
-2026-12-01 `/grill-me` 规格与排期对齐，详细规格见 [specs/theme-presets.md](./specs/theme-presets.md)。在保持 `<dataDir>/theme.toml` 为单一配置源的前提下，提供 9 套成套浅/深双模式柔和染底预设与全站品牌色联动。按 **8G-1 → 8G-2 → 8G-3** 三步推进：
+2026-12-01 `/grill-me` 规格与排期对齐，详细规格见 [specs/theme-presets.md](./archive/specs/theme-presets.md)。在保持 `<dataDir>/theme.toml` 为单一配置源的前提下，提供 9 套成套浅/深双模式柔和染底预设与全站品牌色联动。按 **8G-1 → 8G-2 → 8G-3** 三步推进：
 
 1. **8G-1：Core 单一配置源与桌面端桥接**：
    - `xcpc-app`（`theme_config.rs`）支持顶层 `preset` 解析、9 套白名单校验与保注释原子写入 `set_theme_preset`（无损保留 `[editor]`、`[radius]` 与手动 `[colors.*]` 覆盖）；
@@ -506,9 +506,9 @@
 
 ## 待定与远期（尚未排期）
 
-- **极简领域化 Git 与离线盲验流转（原 Phase 8，2026-11-29 确认延后至远期）**（规格见 [specs/workspace-vcs-and-handoff.md](./specs/workspace-vcs-and-handoff.md)）：当前需求边界与交互形态仍不够明确，暂移出近期排期。保留两步方案供后续重评——极薄离线流转（`crates/xcpc-packages` 白名单脱敏盲验包 ZIP 导出与 `xcpc import dir` 单题目录安全合入）与极简领域化 Git 主干闭环（系统 `git` CLI 轻量 wrapper `crates/xcpc-vcs`、顶栏版本状态胶囊与按题归组提交、工作室历史源码 `DiffView` 与安全恢复、只读 MCP 查询），坚持零新增主导航、零新增配置字段，不做 `libgit2`/`gix`、分支管理 UI、三方冲突合并编辑器、历史 PDF 视觉 Diff 与 Git 托管平台 PR API。
-- **Vello 预览渲染引擎与 `nsh-gpu` 零拷贝演进（原 Phase 6H，2026-11-28 确认整体延后）**（规格见 [specs/phase-6h-vello-preview.md](./specs/phase-6h-vello-preview.md)）：保留两阶段设计（`xcpc-engine` 可选 feature `vello-preview` 解耦 Sparse Strips 转换器与按页矢量场景缓存 → 接入 `nsh-gpu` `<GpuPageView>` 零拷贝直连，撤掉 512px 分块瓦片与 48 MiB `PIXELS` 缓存）。**重启前置条件**：上游 `longbridge/nsh` 合入 Windows D3D12 `GpuView` 后端且 `nsh-gpu` 与 Vello 对齐同一 `wgpu` 主版本后再统一评估重启。
-- **远期（原候选 Phase 3E）：Lemon-like 本地比赛求解器与 XCPC 反作弊审计**（概念 Spec 见 [specs/local-contest-solver-concept.md](./specs/local-contest-solver-concept.md)，2026-11-24 确认排到远期）：定义开放提交归档协议（`submissions.jsonl` + `codes/`，兼容传统 Lemon 选手目录），Linux 原生轻量沙箱（`bwrap` / namespace + 断网 + 只读工作目录，fail-closed）运行不可信选手代码，支持 ICPC / OI / IOI 赛制与断点续测；引入三道防线反作弊与分层审计模型，产出离线 HTML 成绩单与审计报告、CSV 及 XCPCIO / Resolver 滚榜 JSON。
+- **极简领域化 Git 与离线盲验流转（原 Phase 8，2026-11-29 确认延后至远期）**（规格见 [specs/workspace-vcs-and-handoff.md](./specs/backlog/workspace-vcs-and-handoff.md)）：当前需求边界与交互形态仍不够明确，暂移出近期排期。保留两步方案供后续重评——极薄离线流转（`crates/xcpc-packages` 白名单脱敏盲验包 ZIP 导出与 `xcpc import dir` 单题目录安全合入）与极简领域化 Git 主干闭环（系统 `git` CLI 轻量 wrapper `crates/xcpc-vcs`、顶栏版本状态胶囊与按题归组提交、工作室历史源码 `DiffView` 与安全恢复、只读 MCP 查询），坚持零新增主导航、零新增配置字段，不做 `libgit2`/`gix`、分支管理 UI、三方冲突合并编辑器、历史 PDF 视觉 Diff 与 Git 托管平台 PR API。
+- **Vello 预览渲染引擎与 `nsh-gpu` 零拷贝演进（原 Phase 6H，2026-11-28 确认整体延后）**（规格见 [specs/phase-6h-vello-preview.md](./archive/specs/phase-6h-vello-preview.md)）：保留两阶段设计（`xcpc-engine` 可选 feature `vello-preview` 解耦 Sparse Strips 转换器与按页矢量场景缓存 → 接入 `nsh-gpu` `<GpuPageView>` 零拷贝直连，撤掉 512px 分块瓦片与 48 MiB `PIXELS` 缓存）。**重启前置条件**：上游 `longbridge/nsh` 合入 Windows D3D12 `GpuView` 后端且 `nsh-gpu` 与 Vello 对齐同一 `wgpu` 主版本后再统一评估重启。
+- **远期（原候选 Phase 3E）：Lemon-like 本地比赛求解器与 XCPC 反作弊审计**（概念 Spec 见 [specs/local-contest-solver-concept.md](./specs/backlog/local-contest-solver-concept.md)，2026-11-24 确认排到远期）：定义开放提交归档协议（`submissions.jsonl` + `codes/`，兼容传统 Lemon 选手目录），Linux 原生轻量沙箱（`bwrap` / namespace + 断网 + 只读工作目录，fail-closed）运行不可信选手代码，支持 ICPC / OI / IOI 赛制与断点续测；引入三道防线反作弊与分层审计模型，产出离线 HTML 成绩单与审计报告、CSV 及 XCPCIO / Resolver 滚榜 JSON。
 - **更多社区 OJ 插件**（QOJ / LeetCode / VJudge 等，基于 `oj_source` + `[difficulty]`/`[rating]`/`[oj]` + `credentials` 插件协议按需扩展，无需宿主硬编码）。
 - **Competitive Companion（`:10043`）按需监听**（若后续有从杂牌 OJ 批量抓样例的刚需，可作为默认关闭的可选开关独立补充）。
 - DOMjudge / Hydro 包的导入，以及 FPS / QOJ 包的导入导出。

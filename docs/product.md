@@ -2,7 +2,7 @@
 
 ## 1. 定位
 
-XCPC Workstation 是本地优先的 **个人 XCPC 工作站**。应用本身**不设账号体系与在线协同服务**；工作区是开放的项目目录（而非个人单例），既可以作为长期的个人题库与训练工作区，也可以为多人基于 Git 协同出题的赛事单独建仓并各自打开（详见 [specs/multi-author-workspace.md](./specs/multi-author-workspace.md)）。
+XCPC Workstation 是本地优先的 **个人 XCPC 工作站**。应用本身**不设账号体系与在线协同服务**；工作区是开放的项目目录（而非个人单例），既可以作为长期的个人题库与训练工作区，也可以为多人基于 Git 协同出题的赛事单独建仓并各自打开（详见 [specs/multi-author-workspace.md](./archive/specs/multi-author-workspace.md)）。
 
 - **题库是底座**：题目独立持久化，不依附于任何一场比赛，包含题面、样例、标签/难度、题解、代码。
 - **比赛是题目的组合**：比赛通过「活引用 + 元数据覆写」组织题目，一键生成与参考模板版式一致的 PDF 题册和 A4 题解册；归档时可以冻结快照。
@@ -93,7 +93,7 @@ expect = ["tle", "ac"]       # 整题结论之一：ac / wa / tle / mle / re / a
 
 - **识别的标题**（去掉末尾冒号，英文不分大小写）：`输入`/`输入格式`/`Input`、`输出`/`输出格式`/`Output`、`交互`/`交互协议`/`Interaction`、`提示`/`说明`/`备注`/`Note(s)`/`Hint`、`样例解释`/`样例说明`/`Explanation`、`评分`/`Scoring`、`约束`/`数据范围`/`Constraints`、`背景`/`题目背景`/`Background`、`题目要求`/`Specification`、`图表说明`/`Illustration`、`子任务`/`Subtasks`。`题目描述`/`Description` 会被去掉，因为描述本来就没有标题。完整列表见 `xcpc-convert` 的 `markdown::section`。
 - **样例的位置**：默认放在输入、输出、交互这几节之后，下一个其他章节之前；题面里没有这几节时放在最后。需要放在别处时写一个 `## 样例`（或 `Examples`）标题，样例表就放在那里，标题下面的正文接在表后。`samples/` 为空时不生成样例章节。
-- 三级及更深的标题输出为加粗的段落。配图写相对题目目录的路径（`![](assets/a.png)`），不能指向题目目录之外，也不能是网络地址。可在图片语法后紧跟 `{width=NN%}` 属性（范围 `10%–100%`，支持小数，如 `![](assets/a.png){width=60%}`）以按版心百分比居中块级排版（`#align(center, image(..., width: NN%))`）；不带宽度属性时作为行内图片排版。
+- 三级及更深的标题输出为加粗的段落。配图写相对题目目录的路径（`![](./assets/a.png)`），不能指向题目目录之外，也不能是网络地址。可在图片语法后紧跟 `{width=NN%}` 属性（范围 `10%–100%`，支持小数，如 `![](./assets/a.png){width=60%}`）以按版心百分比居中块级排版（`#align(center, image(..., width: NN%))`）；不带宽度属性时作为行内图片排版。
 
 ### 2.2 训练状态（运行时派生）
 
@@ -151,7 +151,7 @@ prob-type = "交互型"          # 单题级模板参数覆写（按模板名隔
 
 ## 4. 个人训练、插件扩展与选手工具箱（Phase 4）
 
-详细规格见 [specs/phase-4-training-and-ecosystem.md](./specs/phase-4-training-and-ecosystem.md)（2026-11-24 深度对齐确认，按 4A / 4B / 4C 三步推进；多人出题仓可通过 `workspace.toml` 中 `training = false` 隐藏训练视图）。
+详细规格见 [specs/phase-4-training-and-ecosystem.md](./archive/specs/phase-4-training-and-ecosystem.md)（2026-11-24 深度对齐确认，按 4A / 4B / 4C 三步推进；多人出题仓可通过 `workspace.toml` 中 `training = false` 隐藏训练视图）。
 
 ### 4.1 混合式沙箱插件体系（`xcpc-plugin`）
 
@@ -177,7 +177,7 @@ prob-type = "交互型"          # 单题级模板参数覆写（按模板名隔
 
 ### 4.5 题单（Phase 8C）
 
-题单已纳入 Phase 8C 个人训练成长体系（内置题单 + `training_pack` 插件 + 工作区 `training/sheets/*.toml`），与算法技能树、统一 0–100 熟练度模型、题目级下一步推荐及里程碑成就深度联动，详细规格见 [specs/phase-8c-problem-sheets-and-proficiency.md](./specs/phase-8c-problem-sheets-and-proficiency.md)。
+题单已纳入 Phase 8C 个人训练成长体系（内置题单 + `training_pack` 插件 + 工作区 `training/sheets/*.toml`），与算法技能树、统一 0–100 熟练度模型、题目级下一步推荐及里程碑成就深度联动，详细规格见 [specs/phase-8c-problem-sheets-and-proficiency.md](./archive/specs/phase-8c-problem-sheets-and-proficiency.md)。
 
 ## 5. 代码模板册（TRD）
 
@@ -197,7 +197,7 @@ prob-type = "交互型"          # 单题级模板参数覆写（按模板名隔
 
 ## 7. 本地 Polygon：原生题目包与严格验收（Phase 3）
 
-详细规格见 [specs/local-polygon.md](./specs/local-polygon.md)（2026-11-23 调整并确认）。Phase 3 拆分为 **3A（本地传统题 XCPC 完整闭环）** 与 **3B（Polygon ZIP 导入 + DOMjudge / Hydro 最小集合导出）**；stdio 交互题（`interactor.cpp`）与 OI 子任务 / 部分分延后至后续阶段。
+详细规格见 [specs/local-polygon.md](./archive/specs/local-polygon.md)（2026-11-23 调整并确认）。Phase 3 拆分为 **3A（本地传统题 XCPC 完整闭环）** 与 **3B（Polygon ZIP 导入 + DOMjudge / Hydro 最小集合导出）**；stdio 交互题（`interactor.cpp`）与 OI 子任务 / 部分分延后至后续阶段。
 
 ### 7.1 执行引擎与可复现边界
 
@@ -233,7 +233,7 @@ prob-type = "交互型"          # 单题级模板参数覆写（按模板名隔
   - `xcpc package build <id> [--strict] [--tests …] [--solutions …] [--jobs N]`：编译 → 自测 → 生成 → validator → 标程 → 全解法 → 安全边际摘要与单步复现命令；
   - `xcpc package stress <id> --gen <name> --args "…" [--solutions a,b]`：递增种子对拍，反例写出 `tests/stress-<n>.in`。
 - 产物放在 `build/problems/<slug>/`（不进 Git）；编译、生成、运行三级内容哈希缓存放在 `~/.cache/xcpc/`，跨工作区共享。
-- **GUI**：单题与比赛工作室中选中题目时的「出题」Tab（轻量出题控制台：检查 / 运行选中、题型设置、测试×解法矩阵、点击单元格看判定与交互日志、一键脚手架、跳转外部编辑器；状态以「未检查 / 有问题 / 已通过」在状态位就地呈现）+「设置 → 工具链」。界面结构与用词以 [specs/authoring-ui-refactor.md](./specs/authoring-ui-refactor.md) 为准。
+- **GUI**：单题与比赛工作室中选中题目时的「出题」Tab（轻量出题控制台：检查 / 运行选中、题型设置、测试×解法矩阵、点击单元格看判定与交互日志、一键脚手架、跳转外部编辑器；状态以「未检查 / 有问题 / 已通过」在状态位就地呈现）+「设置 → 工具链」。界面结构与用词以 [specs/authoring-ui-refactor.md](./archive/specs/authoring-ui-refactor.md) 为准。
 - **Agent / Skill 协同**：提供 5 个 MCP 工具（`inspect_package`、`inspect_test_case`、`init_package`、`build_package`、`stress_package`），仓库内建 `skills/xcpc-problem-creator/`（支持 `xcpc init --with-skills` 安装至工作区）并同步升级 `AGENTS.md`。
 - **生态包（Phase 3B，`crates/xcpc-packages`）**：
   - **Polygon ZIP 导入**：支持单题（`problem.xml`）与整场（`contest.xml`，展开全部子题并生成 `contest.toml`）；题面一次性转为 `statement(.zh/.en).md`（复杂 LaTeX 环境经 `tylax` 转为 ```` ```typst ```` 原始块，配图入 `assets/`）；全量导入 `samples/`、声明式 `[[test]]` 生成器（手写 / `from-file` 多测 / 缺源码时回退静态 `tests/*.in`）、`validator.cpp`、`checker.cpp`（标准 `std::*` 映射到 `[package].checker`）、`solutions/*` 与自测；slug 冲突拒绝（支持指定目标 `id`），交互 / 非 C++ / 子任务保留文件并输出 `warnings`；含 Zip Slip 防护与原子暂存。

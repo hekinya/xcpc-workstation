@@ -539,5 +539,5 @@ module.exports = { verify, syncSummary };
 - WebView 桥接对象 `window.xcpc` 与 `getXcpc()`：[`packages/plugin-sdk/ui.d.ts`](../packages/plugin-sdk/ui.d.ts)
 - Vite 单文件打包插件 `xcpcPlugin(options?)`：[`packages/plugin-sdk/vite.d.ts`](../packages/plugin-sdk/vite.d.ts)
 - 插件清单完整字段与约束：[`packages/plugin-sdk/manifest.schema.json`](../packages/plugin-sdk/manifest.schema.json)
-- Phase 4D 架构规格与设计背景：[`docs/specs/phase-4d-plugin-sdk-and-ecosystem.md`](./specs/phase-4d-plugin-sdk-and-ecosystem.md)
-- 插件 API v2 规格（Phase 7 已落地：模板插件、工作区读写与宿主底层能力）：[`docs/specs/plugin-api-v2-templates-and-capabilities.md`](./specs/plugin-api-v2-templates-and-capabilities.md)
+- Phase 4D 架构规格与设计背景：[`docs/specs/phase-4d-plugin-sdk-and-ecosystem.md`](./archive/specs/phase-4d-plugin-sdk-and-ecosystem.md)
+- 插件 API v2 规格（Phase 7 已落地：模板插件、工作区读写与宿主底层能力）：[`docs/specs/plugin-api-v2-templates-and-capabilities.md`](./archive/specs/plugin-api-v2-templates-and-capabilities.md)
