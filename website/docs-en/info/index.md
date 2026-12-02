@@ -14,11 +14,12 @@ All cached data lives in the user-global database `<dataDir>/info.db` (shared ac
 
 The **Directory** view aggregates remote or local navigation manifests, directories provided by info source plugins (such as `xcpc-link` and `acmer-info`), and personal entries:
 
-- **Search & Categories**: Instant filtering across title, description, URL, copyable values, metadata, notes, details, and tags, paired with category pills (`All`, each category, and `Personal Links`).
-- **Pinned Section**: Hover any entry to pin it. When pinned entries exist, a dedicated pinned section appears at the top across all sources.
+- **Category Sidebar**: The left sidebar lists **Pinned** and each source's categories, grouped and collapsible by source when there are several. The right pane shows one category at a time.
+- **Search**: The search field at the top of the sidebar filters all entries instantly (title, description, URL, copyable values, metadata, notes, details, and tags), with results grouped by category.
+- **Pinning**: Hover any entry to pin it. When pinned entries exist, the Directory opens on **Pinned**.
 - **Grid & Table Layouts**:
   - **Grid layout (`layout = "grid"`, default)**: Equal-width, equal-height tiles that adapt to the window, each showing the site icon, name, and a one-line description. Clicking opens the URL in your system browser; entries with `copy_value` also expose a one-click copy pill.
-  - **Table layout (`layout = "table"`)**: Designed for structured reference lists such as contest or community groups. Empty optional columns (`copy_value`, `meta`, `note`) hide automatically; rows offer a one-click copy pill (with inline transient confirmation), optional external links, and inline detail expansion for entries with `detail`.
+  - **Table layout (`layout = "table"`)**: Designed for structured reference lists such as contest or community groups. Empty optional columns (`copy_value`, `meta`, `note`) hide automatically, and in a narrow window the note and description columns move into the row's expandable detail; rows offer a one-click copy pill (with inline transient confirmation), optional external links, and inline detail expansion for entries with `detail`.
 - **Personal Entries**: In the Directory view, use **Add** in the toolbar to save custom URLs or copy-only entries (at least one of `url` or `copy_value` is required), with full editing, deletion, and pinning.
 
 ---

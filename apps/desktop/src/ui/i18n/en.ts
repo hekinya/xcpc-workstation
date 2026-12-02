@@ -2115,7 +2115,7 @@ export const en: Record<MessageKey, string> = {
   "info.feed.copyCode": "Copy Code",
 
   "info.nav.searchPlaceholder": "Search directory",
-  "info.nav.allCategories": "All",
+  "info.nav.pinnedEmpty": "Nothing pinned yet. Hover an entry and click the pin to keep it here.",
   "info.nav.customCategory": "Personal Entries",
   "info.nav.pinnedSection": "Pinned",
   "info.nav.pin": "Pin",

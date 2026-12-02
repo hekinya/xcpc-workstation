@@ -2,7 +2,7 @@
 // safe URL validation, and cleaned Markdown block/inline tokenization for the reader.
 
 import type { JsonReportResultJs } from "xcpc-workstation/native";
-import { resolveLocalized } from "../i18n";
+import { resolveLocalized, type Locale } from "../i18n";
 import type { InfoSource, NavCategoryGroup, NavEntry, SourceKind } from "./types";
 
 export function parseInfoReport<T>(res: JsonReportResultJs | undefined | null, fallback: T): T {
@@ -330,6 +330,8 @@ export interface NavTableColumns {
   showMeta: boolean;
   showDescription: boolean;
   showNote: boolean;
+  /** Columns that have content but do not fit the width; they move into the row's detail. */
+  folded?: { description: boolean; note: boolean };
   labels: {
     name: string;
     copy: string;
@@ -366,6 +368,37 @@ export function resolveNavTableColumns(group: NavCategoryGroup, loc: "zh-CN" | "
       note: resolveLocalized(customLabels?.note, loc).trim() || (zh ? "备注" : "Note"),
     },
   };
+}
+
+/** Minimum column widths of a directory table, shared by the layout and `fitNavTableColumns`. */
+export const NAV_TABLE_MIN = { name: 140, copy: 130, meta: 90, description: 160, note: 120 } as const;
+/** Fixed parts of a table row: horizontal padding, chevron slot, actions slot, column gap. */
+export const NAV_TABLE_FIXED = { padX: 12, chevron: 16, actions: 76, gap: 12 } as const;
+
+/** Width a table needs to show the given columns at their minimum widths. */
+export function navTableRequiredWidth(cols: Pick<NavTableColumns, "showCopy" | "showMeta" | "showDescription" | "showNote">): number {
+  const shown: number[] = [NAV_TABLE_MIN.name];
+  if (cols.showCopy) shown.push(NAV_TABLE_MIN.copy);
+  if (cols.showMeta) shown.push(NAV_TABLE_MIN.meta);
+  if (cols.showDescription) shown.push(NAV_TABLE_MIN.description);
+  if (cols.showNote) shown.push(NAV_TABLE_MIN.note);
+  const items = shown.length + 2; // chevron and actions slots
+  const f = NAV_TABLE_FIXED;
+  return 2 * f.padX + f.chevron + f.actions + shown.reduce((a, b) => a + b, 0) + (items - 1) * f.gap;
+}
+
+/**
+ * Fits a table into `width`: when the columns do not fit, the note and then the description
+ * column fold into the expandable row detail instead of overflowing the pane.
+ */
+export function fitNavTableColumns(cols: NavTableColumns, width: number | undefined): NavTableColumns {
+  if (width === undefined || width <= 0) return cols;
+  let next: NavTableColumns = { ...cols, folded: { description: false, note: false } };
+  if (navTableRequiredWidth(next) <= width) return next;
+  if (next.showNote) next = { ...next, showNote: false, folded: { ...next.folded!, note: true } };
+  if (navTableRequiredWidth(next) <= width) return next;
+  if (next.showDescription) next = { ...next, showDescription: false, folded: { ...next.folded!, description: true } };
+  return next;
 }
 
 /** Client-side instant search matcher covering title, description, URL, tags, copy_value, copy_label, meta, note, detail. */
@@ -477,6 +510,59 @@ export function distinctNavSourceCount(groups: readonly NavCategoryGroup[]): num
   return ids.size;
 }
 
+/** One category row of the directory sidebar. */
+export interface NavSidebarCategory {
+  id: string;
+  label: string;
+  count: number;
+}
+
+/** The categories one source contributes, in display order. */
+export interface NavSidebarSource {
+  key: string;
+  label: string;
+  count: number;
+  categories: NavSidebarCategory[];
+}
+
+/** Sidebar key of the pinned view. */
+export const NAV_PINNED = "__pinned__";
+
+/** The source a directory category belongs to; personal entries form their own source. */
+export function navGroupSourceKey(group: NavCategoryGroup): string {
+  const first = group.entries[0];
+  if (!first) return "";
+  return first.is_custom ? "__custom__" : (first.source_id ?? "");
+}
+
+/**
+ * Groups directory categories by source for the sidebar, keeping the Core order (sources by
+ * rank, then category order). `customLabel` names personal entries.
+ */
+export function buildNavSidebar(groups: readonly NavCategoryGroup[], loc: Locale, customLabel: string): NavSidebarSource[] {
+  const sources = new Map<string, NavSidebarSource>();
+  for (const g of groups) {
+    if (g.entries.length === 0) continue;
+    const key = navGroupSourceKey(g);
+    let src = sources.get(key);
+    if (!src) {
+      const label = key === "__custom__" ? customLabel : resolveLocalized(g.entries[0].source_name, loc).trim() || key;
+      src = { key, label, count: 0, categories: [] };
+      sources.set(key, src);
+    }
+    const label = g.id === "custom" ? customLabel : resolveLocalized(g.label, loc).trim() || g.id;
+    src.categories.push({ id: g.id, label, count: g.entries.length });
+    src.count += g.entries.length;
+  }
+  return [...sources.values()];
+}
+
+/** The view shown when nothing valid is selected: pinned entries first, else the first category. */
+export function defaultNavSelection(pinnedCount: number, groups: readonly NavCategoryGroup[]): string | null {
+  if (pinnedCount > 0) return NAV_PINNED;
+  return groups.find((g) => g.entries.length > 0)?.id ?? null;
+}
+
 export type SyncErrorKind = "not_feed" | "not_found" | "unavailable" | "timeout" | "too_large" | "other";
 
 /** Maps a Core sync error message onto a plain-language reason (`9a-polish.md` P-7). */
@@ -496,7 +582,9 @@ export function classifySyncError(message: string | null | undefined): SyncError
 }
 
 /** True when a table row has something its columns cannot show: a long `detail` or tags. */
-export function hasNavTableDetail(entry: NavEntry, loc: "zh-CN" | "en"): boolean {
+export function hasNavTableDetail(entry: NavEntry, loc: "zh-CN" | "en", folded?: NavTableColumns["folded"]): boolean {
+  if (folded?.description && resolveLocalized(entry.description, loc).trim()) return true;
+  if (folded?.note && resolveLocalized(entry.note, loc).trim()) return true;
   return resolveLocalized(entry.detail, loc).trim().length > 0 || entry.tags.length > 0;
 }
 

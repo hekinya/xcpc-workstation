@@ -27,6 +27,11 @@ import {
   navGridGeometry,
   navIconKey,
   rankNavMatches,
+  buildNavSidebar,
+  defaultNavSelection,
+  fitNavTableColumns,
+  NAV_PINNED,
+  navTableRequiredWidth,
 } from "./info/infoLogic";
 import type { InfoSource, NavCategoryGroup, NavEntry } from "./info/types";
 import { shortcutForSpace, spaceName, visibleSpaces } from "./logic";
@@ -423,6 +428,53 @@ describe("Phase 9A Info Hub refinement: default tab, table layout, search & cust
     expect(classifySyncError("HTTP error: HTTP 500 for https://x/")).toBe("unavailable");
     expect(classifySyncError("HTTP error: request failed for https://x/: timed out reading response")).toBe("timeout");
     expect(classifySyncError(null)).toBe("other");
+  });
+
+  test("sidebar groups categories by source and picks a default view", () => {
+    const entry = (id: string, source: string | null, custom = false): NavEntry => ({
+      ...gridEntryFor(id),
+      source_id: source,
+      source_name: source ? { zh: `源 ${source}`, en: `Source ${source}` } : null,
+      is_custom: custom,
+    });
+    const group = (id: string, entries: NavEntry[]): NavCategoryGroup => ({ id, label: { zh: `类 ${id}`, en: id }, order: 0, entries });
+    const groups = [
+      group("a1", [entry("x", "A"), entry("y", "A")]),
+      group("a2", [entry("z", "A")]),
+      group("b1", [entry("w", "B")]),
+      group("empty", []),
+      group("custom", [entry("mine", null, true)]),
+    ];
+    const sidebar = buildNavSidebar(groups, "zh-CN", "个人条目");
+    expect(sidebar.map((s) => [s.label, s.count, s.categories.map((c) => c.id)])).toEqual([
+      ["源 A", 3, ["a1", "a2"]],
+      ["源 B", 1, ["b1"]],
+      ["个人条目", 1, ["custom"]],
+    ]);
+    expect(sidebar[2].categories[0].label).toBe("个人条目");
+    expect(defaultNavSelection(1, groups)).toBe(NAV_PINNED);
+    expect(defaultNavSelection(0, groups)).toBe("a1");
+    expect(defaultNavSelection(0, [])).toBeNull();
+  });
+
+  test("tables fold the note, then the description, when the pane is narrow", () => {
+    const cols = resolveNavTableColumns(
+      {
+        id: "g",
+        label: "G",
+        order: 0,
+        layout: "table",
+        entries: [{ ...gridEntryFor("q"), copy_value: "1", meta: "m", description: "d", note: "n" }],
+      },
+      "zh-CN",
+    );
+    const full = navTableRequiredWidth(cols);
+    expect(fitNavTableColumns(cols, full).folded).toEqual({ description: false, note: false });
+    const noNote = fitNavTableColumns(cols, full - 1);
+    expect([noNote.showDescription, noNote.showNote, noNote.folded]).toEqual([true, false, { description: false, note: true }]);
+    const narrow = fitNavTableColumns(cols, 600);
+    expect([narrow.showCopy, narrow.showMeta, narrow.showDescription, narrow.showNote]).toEqual([true, true, false, false]);
+    expect(fitNavTableColumns(cols, undefined)).toBe(cols);
   });
 });
 

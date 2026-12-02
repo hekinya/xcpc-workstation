@@ -2113,7 +2113,7 @@ export const zhCN = {
   "info.feed.copyCode": "复制代码",
 
   "info.nav.searchPlaceholder": "搜索导航",
-  "info.nav.allCategories": "全部",
+  "info.nav.pinnedEmpty": "还没有置顶的条目。悬停条目后点图钉即可置顶。",
   "info.nav.customCategory": "个人条目",
   "info.nav.pinnedSection": "置顶",
   "info.nav.pin": "置顶",

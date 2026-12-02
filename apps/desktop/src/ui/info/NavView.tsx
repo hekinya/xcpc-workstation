@@ -1,9 +1,8 @@
 // Resource Navigation View for Info Hub (`docs/specs/info/hub.md` §8.3, `9a-polish.md` §3–§5).
-// One fixed-height utility row (search + scrolling category chips), then sections: a fixed-column
-// grid of equal-height tiles (site icon, name, one-line description) and borderless tables for
-// `layout = "table"` categories. Copy values confirm in place without layout shift; pinning keeps
-// the entry under the pointer still.
-
+// A sidebar (search, pinned, each source's categories, folded by source) picks one view; the right
+// pane shows only that view: a fixed-column grid of equal-height tiles (site icon, name, one-line
+// description) or a borderless table for `layout = "table"` categories. Search spans the whole
+// directory. Copy values confirm in place without layout shift.
 import { Clipboard, computed, effect, openUrl, Scroll, signal, Text, View, type ScrollRef, type ViewStyle } from "nsh";
 import { Input } from "nsh/base";
 import { locale, resolveLocalized, t, type Locale } from "../i18n";
@@ -18,7 +17,7 @@ import {
   tip,
   TruncText,
 } from "../kit";
-import { EmptyState, FilterEmpty } from "../layout";
+import { Collapsible, EmptyState, FilterEmpty, SectionEmpty, Sidebar, SidebarRow } from "../layout";
 import { DialogHeader, Modal } from "../Modal";
 import { bumpInfoRevision, infoRevision, preview } from "../store";
 import { MONO } from "../theme";
@@ -30,26 +29,33 @@ import {
   FONT_SIZE,
   FONT_WEIGHT,
   GUTTER,
+  ICON_SIZE,
   LINE_HEIGHT,
   opacityTransition,
   RADIUS,
   ROW,
   SPACE,
-  TOOLBAR,
   TYPE,
 } from "../tokens";
 import {
-  distinctNavSourceCount,
+  buildNavSidebar,
+  defaultNavSelection,
   extractUrlHost,
+  fitNavTableColumns,
   hasNavTableDetail,
   isSafeExternalUrl,
   matchesNavQuery,
+  NAV_PINNED,
+  NAV_TABLE_FIXED,
+  NAV_TABLE_MIN,
   navGridGeometry,
+  navGroupSourceKey,
   navIconKey,
   parseInfoReport,
   rankNavMatches,
   resolveNavTableColumns,
   validateCustomNavForm,
+  type NavSidebarCategory,
   type NavTableColumns,
 } from "./infoLogic";
 import { requestSiteIcons, SiteIcon } from "./SiteIcon";
@@ -170,9 +176,11 @@ export function CopyPill(props: {
  * Inline detail under an expanded entry (`9a-polish.md` P-6): only what the row does not already
  * show (the long `detail`, and tags), aligned to the name column and set at a comfortable measure.
  */
-function NavDetailPanel(props: { entry: NavEntry; indent: number }) {
+function NavDetailPanel(props: { entry: NavEntry; indent: number; folded?: NavTableColumns["folded"] }) {
   const loc = () => locale();
   const detail = () => resolveLocalized(props.entry.detail, loc()).trim();
+  const desc = () => (props.folded?.description ? resolveLocalized(props.entry.description, loc()).trim() : "");
+  const note = () => (props.folded?.note ? resolveLocalized(props.entry.note, loc()).trim() : "");
 
   return (
     <View
@@ -185,6 +193,18 @@ function NavDetailPanel(props: { entry: NavEntry; indent: number }) {
         gap: SPACE[8],
       }}
     >
+      {desc() ? (
+        <Text style={{ ...TYPE.body, maxWidth: READING_MEASURE }} class="text-secondary-foreground">
+          {desc()}
+        </Text>
+      ) : null}
+
+      {note() ? (
+        <Text style={{ ...TYPE.caption, maxWidth: READING_MEASURE }} class="text-muted-foreground">
+          {note()}
+        </Text>
+      ) : null}
+
       {detail() ? (
         <Text
           style={{ ...TYPE.body, maxWidth: READING_MEASURE }}
@@ -695,10 +715,11 @@ export function NavTile(props: {
 }
 
 /** Table geometry shared by the header and rows so every column lines up. */
-const TABLE_PAD_X = SPACE[12];
-const TABLE_CHEVRON = 16;
-const TABLE_ACTIONS = 76;
-const TABLE_NAME_INDENT = TABLE_PAD_X + TABLE_CHEVRON + SPACE[12];
+const TABLE_PAD_X = NAV_TABLE_FIXED.padX;
+const TABLE_CHEVRON = NAV_TABLE_FIXED.chevron;
+const TABLE_ACTIONS = NAV_TABLE_FIXED.actions;
+const TABLE_GAP = NAV_TABLE_FIXED.gap;
+const TABLE_NAME_INDENT = TABLE_PAD_X + TABLE_CHEVRON + TABLE_GAP;
 
 function NavTableRow(props: {
   entry: NavEntry;
@@ -717,7 +738,7 @@ function NavTableRow(props: {
   const note = () => resolveLocalized(props.entry.note, loc()).trim();
   const hasUrl = () => isSafeExternalUrl(props.entry.url);
   // Only rows with something the row cannot show expand (`9a-polish.md` P-6).
-  const canExpand = () => hasNavTableDetail(props.entry, loc());
+  const canExpand = () => hasNavTableDetail(props.entry, loc(), props.columns.folded);
 
   return (
     <View testID={`info-nav-row-wrap-${props.entry.id}`} class="border-border/70" style={{ borderTopWidth: 1 }}>
@@ -733,7 +754,7 @@ function NavTableRow(props: {
           minHeight: ROW.list,
           paddingHorizontal: TABLE_PAD_X,
           paddingVertical: SPACE[8],
-          gap: SPACE[12],
+          gap: TABLE_GAP,
           borderRadius: RADIUS.sm,
           ...colorTransition(),
         }}
@@ -746,14 +767,14 @@ function NavTableRow(props: {
           ) : null}
         </View>
 
-        <View style={{ flex: 2, minWidth: 140 }}>
+        <View style={{ flex: 2, minWidth: NAV_TABLE_MIN.name }}>
           <Text style={TYPE.body} class="text-foreground">
             {props.entry.title}
           </Text>
         </View>
 
         {props.columns.showCopy && (
-          <View style={{ flex: 1.4, minWidth: 130, justifyContent: "center" }}>
+          <View style={{ flex: 1.4, minWidth: NAV_TABLE_MIN.copy, justifyContent: "center" }}>
             {copyValue() ? (
               <CopyPill testID={`info-nav-copy-${props.entry.id}`} value={copyValue()} label={copyLabel()} compact />
             ) : null}
@@ -761,7 +782,7 @@ function NavTableRow(props: {
         )}
 
         {props.columns.showMeta && (
-          <View style={{ flex: 1.1, minWidth: 90 }}>
+          <View style={{ flex: 1.1, minWidth: NAV_TABLE_MIN.meta }}>
             <TruncText style={{ ...TYPE.caption, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-secondary-foreground">
               {meta()}
             </TruncText>
@@ -769,7 +790,7 @@ function NavTableRow(props: {
         )}
 
         {props.columns.showDescription && (
-          <View style={{ flex: 2.2, minWidth: 160 }}>
+          <View style={{ flex: 2.2, minWidth: NAV_TABLE_MIN.description }}>
             <Text style={TYPE.caption} class="text-secondary-foreground">
               {desc()}
             </Text>
@@ -777,7 +798,7 @@ function NavTableRow(props: {
         )}
 
         {props.columns.showNote && (
-          <View style={{ flex: 1.6, minWidth: 120 }}>
+          <View style={{ flex: 1.6, minWidth: NAV_TABLE_MIN.note }}>
             <Text style={TYPE.caption} class="text-muted-foreground">
               {note()}
             </Text>
@@ -827,7 +848,7 @@ function NavTableRow(props: {
         </View>
       </View>
 
-      {expanded() && <NavDetailPanel entry={props.entry} indent={TABLE_NAME_INDENT} />}
+      {expanded() && <NavDetailPanel entry={props.entry} indent={TABLE_NAME_INDENT} folded={props.columns.folded} />}
     </View>
   );
 }
@@ -835,11 +856,13 @@ function NavTableRow(props: {
 /** A directory category laid out as a borderless table (`hub.md` §8.3, `9a-polish.md` P-6). */
 export function NavTableSection(props: {
   group: NavCategoryGroup;
+  /** Available width; columns that do not fit fold into the row detail. */
+  width?: number;
   onTogglePin: (entry: NavEntry) => void;
   onEdit: (entry: NavEntry) => void;
   onDelete: (entry: NavEntry) => void;
 }) {
-  const columns = computed(() => resolveNavTableColumns(props.group, locale()));
+  const columns = computed(() => fitNavTableColumns(resolveNavTableColumns(props.group, locale()), props.width));
   const header = (label: string, style: ViewStyle, testID?: string) => (
     <View testID={testID} style={style}>
       <Text style={TYPE.caption} class="text-muted-foreground">
@@ -857,16 +880,16 @@ export function NavTableSection(props: {
           alignItems: "center",
           height: CONTROL.md,
           paddingHorizontal: TABLE_PAD_X,
-          gap: SPACE[12],
+          gap: TABLE_GAP,
         }}
       >
         <View style={{ width: TABLE_CHEVRON, flexShrink: 0 }} />
-        {header(columns().labels.name, { flex: 2, minWidth: 140 })}
-        {columns().showCopy && header(columns().labels.copy, { flex: 1.4, minWidth: 130 }, `info-nav-col-copy-${props.group.id}`)}
-        {columns().showMeta && header(columns().labels.meta, { flex: 1.1, minWidth: 90 }, `info-nav-col-meta-${props.group.id}`)}
+        {header(columns().labels.name, { flex: 2, minWidth: NAV_TABLE_MIN.name })}
+        {columns().showCopy && header(columns().labels.copy, { flex: 1.4, minWidth: NAV_TABLE_MIN.copy }, `info-nav-col-copy-${props.group.id}`)}
+        {columns().showMeta && header(columns().labels.meta, { flex: 1.1, minWidth: NAV_TABLE_MIN.meta }, `info-nav-col-meta-${props.group.id}`)}
         {columns().showDescription &&
-          header(columns().labels.description, { flex: 2.2, minWidth: 160 }, `info-nav-col-desc-${props.group.id}`)}
-        {columns().showNote && header(columns().labels.note, { flex: 1.6, minWidth: 120 }, `info-nav-col-note-${props.group.id}`)}
+          header(columns().labels.description, { flex: 2.2, minWidth: NAV_TABLE_MIN.description }, `info-nav-col-desc-${props.group.id}`)}
+        {columns().showNote && header(columns().labels.note, { flex: 1.6, minWidth: NAV_TABLE_MIN.note }, `info-nav-col-note-${props.group.id}`)}
         <View style={{ width: TABLE_ACTIONS, flexShrink: 0 }} />
       </View>
 
@@ -925,6 +948,44 @@ function NavGrid(props: {
   );
 }
 
+/** A source heading in the directory sidebar; folds the source's categories. */
+function NavSourceRow(props: { label: string; count: number; open: boolean; onToggle: () => void; testID?: string }) {
+  return (
+    <View
+      testID={props.testID}
+      onPress={props.onToggle}
+      class={`hover:bg-muted ${FOCUS_RING}`}
+      style={{
+        height: CONTROL.md,
+        paddingLeft: SPACE[8],
+        paddingRight: SPACE[8],
+        borderRadius: RADIUS.sm,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: SPACE[6],
+        minWidth: 0,
+        ...colorTransition(),
+      }}
+    >
+      <View style={{ transform: props.open ? "rotate(90deg)" : "rotate(0deg)", ...chevronTransition() }}>
+        <Icon name="chevronRight" size="sm" tone="muted-foreground" />
+      </View>
+      <TruncText
+        style={{ flex: 1, minWidth: 0, ...TYPE.caption, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1, textOverflow: "ellipsis" }}
+        class="text-muted-foreground"
+      >
+        {props.label}
+      </TruncText>
+      <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], flexShrink: 0 }} class="text-muted-foreground">
+        {String(props.count)}
+      </Text>
+    </View>
+  );
+}
+
+/** Category rows nest under their source heading by the chevron plus its gap. */
+const SIDEBAR_NEST = ICON_SIZE.sm + SPACE[6];
+
 export function NavView(props: {
   active: boolean;
   sources: InfoSource[];
@@ -934,7 +995,9 @@ export function NavView(props: {
   onBrowsePacks: () => void;
 }) {
   const query = signal("");
-  const selectedCategory = signal<string>("__all__");
+  /** The sidebar row the user picked; `null` until then (falls back to `defaultNavSelection`). */
+  const picked = signal<string | null>(null);
+  const expandedSources = signal<ReadonlySet<string> | null>(null);
   const allNav = signal<NavListResult>(EMPTY_NAV);
   const editingEntry = signal<NavEntry | undefined>(undefined);
   const contentWidth = signal(0);
@@ -954,36 +1017,71 @@ export function NavView(props: {
     reloadNav();
   });
 
-  // Client-side instant search & category filtering (matches title, url, copy_value, meta, note, detail, tags).
-  const filteredNav = computed<NavListResult>(() => {
+  const searching = computed(() => query().trim().length > 0);
+  const sidebar = computed(() => buildNavSidebar(allNav().categories, locale(), t("info.nav.customCategory")));
+  /** Headings only help when more than one source feeds the directory. */
+  const multiSource = computed(() => sidebar().length > 1);
+
+  /** The view on the right: the picked row while it still exists, else the default. */
+  const selection = computed<string | null>(() => {
     const full = allNav();
-    const cat = selectedCategory();
+    const p = picked();
+    if (p === NAV_PINNED || (p && full.categories.some((g) => g.id === p && g.entries.length > 0))) return p;
+    return defaultNavSelection(full.pinned.length, full.categories);
+  });
+
+  function sourceKeyOf(categoryId: string | null): string | null {
+    const g = allNav().categories.find((c) => c.id === categoryId);
+    return g ? navGroupSourceKey(g) : null;
+  }
+
+  // Sources start folded except the one holding the current view, so the sidebar fits at a glance.
+  effect(() => {
+    if (expandedSources() !== null || sidebar().length === 0) return;
+    const key = sourceKeyOf(selection());
+    expandedSources.set(new Set(key === null ? [] : [key]));
+  });
+
+  function toggleSource(key: string) {
+    const next = new Set(expandedSources() ?? []);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    expandedSources.set(next);
+  }
+
+  function select(id: string) {
+    query.set("");
+    picked.set(id);
+  }
+
+  // Each view and each new search starts at the top.
+  effect(() => {
+    void selection();
+    void query();
+    scrollRef?.scrollTo({ y: 0, animated: false });
+  });
+
+  /** What the right pane shows: search results across everything, or the selected view. */
+  const visibleNav = computed<NavListResult>(() => {
+    const full = allNav();
     const q = query().trim();
     const loc = locale();
-    if (cat === "__all__" && !q) return full;
-
-    const pinned = full.pinned.filter((e) => (cat === "__all__" || e.category === cat) && matchesNavQuery(e, q, loc));
-    const categories = full.categories
-      .filter((g) => cat === "__all__" || g.id === cat)
-      .map((g) => ({ ...g, entries: rankNavMatches(g.entries.filter((e) => matchesNavQuery(e, q, loc)), q) }))
-      .filter((g) => g.entries.length > 0);
-    return { pinned, categories };
+    if (q) {
+      const pinned = full.pinned.filter((e) => matchesNavQuery(e, q, loc));
+      const categories = full.categories
+        .map((g) => ({ ...g, entries: rankNavMatches(g.entries.filter((e) => matchesNavQuery(e, q, loc)), q) }))
+        .filter((g) => g.entries.length > 0);
+      return { pinned, categories };
+    }
+    const sel = selection();
+    if (sel === NAV_PINNED) return { pinned: full.pinned, categories: [] };
+    return { pinned: [], categories: full.categories.filter((g) => g.id === sel) };
   });
 
   const hasAnyEntries = computed(() => allNav().pinned.length > 0 || allNav().categories.some((c) => c.entries.length > 0));
-  const multiSource = computed(() => distinctNavSourceCount(allNav().categories) > 1);
   const geometry = computed(() => navGridGeometry(contentWidth(), GRID_GAP, MIN_TILE_WIDTH));
-
-  const categoryPills = computed(() => {
-    const pills: { id: string; label: string }[] = [{ id: "__all__", label: t("info.nav.allCategories") }];
-    for (const g of allNav().categories) {
-      pills.push({ id: g.id, label: categoryLabel(g) });
-    }
-    return pills;
-  });
-
-  const hasFilteredResults = computed(
-    () => filteredNav().pinned.length > 0 || filteredNav().categories.some((c) => c.entries.length > 0),
+  const hasVisibleResults = computed(
+    () => visibleNav().pinned.length > 0 || visibleNav().categories.some((c) => c.entries.length > 0),
   );
 
   function categoryLabel(g: NavCategoryGroup): string {
@@ -996,7 +1094,7 @@ export function NavView(props: {
     return resolveLocalized(entry.source_name, locale()).trim() || null;
   }
 
-  /** Height of the pinned block for `count` tiles (header, rows, trailing section gap). */
+  /** Height of the pinned block in search results for `count` tiles (header, rows, section gap). */
   function pinnedBlockHeight(count: number): number {
     if (count === 0) return 0;
     const rows = Math.ceil(count / geometry().cols);
@@ -1004,7 +1102,7 @@ export function NavView(props: {
   }
 
   function handleTogglePin(entry: NavEntry) {
-    const before = pinnedBlockHeight(filteredNav().pinned.length);
+    const before = pinnedBlockHeight(visibleNav().pinned.length);
     const res = entry.is_pinned ? preview.infoUnpinNav(entry.id) : preview.infoPinNav(entry.id);
     if (!res.ok) {
       showToast({ tone: "issues", text: res.error ?? t("info.nav.pin") });
@@ -1012,9 +1110,10 @@ export function NavView(props: {
     }
     bumpInfoRevision();
     reloadNav();
-    // The pinned block above grew or shrank: shift the scroll by the same amount in this turn so
-    // the entry under the pointer stays put (`9a-polish.md` B-6).
-    const delta = pinnedBlockHeight(filteredNav().pinned.length) - before;
+    // In search results the pinned block sits above everything: shift the scroll by the same
+    // amount in this turn so the entry under the pointer stays put (`9a-polish.md` B-6).
+    if (!searching()) return;
+    const delta = pinnedBlockHeight(visibleNav().pinned.length) - before;
     if (delta !== 0 && scrollY() > 0) {
       scrollRef?.scrollTo({ y: Math.max(0, scrollY() + delta), animated: false });
     }
@@ -1029,15 +1128,22 @@ export function NavView(props: {
     bumpInfoRevision();
   }
 
-  const clearFilters = () => {
-    query.set("");
-    selectedCategory.set("__all__");
-  };
   const modalOpen = () => props.addLinkOpen || editingEntry() !== undefined;
   const closeModal = () => {
     editingEntry.set(undefined);
     props.onCloseAddLink();
   };
+
+  const categoryRow = (c: NavSidebarCategory, indent: number) => (
+    <SidebarRow
+      testID={`info-nav-cat-${c.id}`}
+      indent={indent}
+      label={c.label}
+      count={c.count}
+      active={!searching() && selection() === c.id}
+      onPress={() => select(c.id)}
+    />
+  );
 
   return (
     <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }} testID="info-nav-view">
@@ -1057,136 +1163,166 @@ export function NavView(props: {
           />
         }
       >
-        {/* One fixed-height utility row: search + horizontally scrolling category chips (P-5). */}
-        <View
-          class="border-border"
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: SPACE[12],
-            paddingLeft: GUTTER,
-            height: TOOLBAR,
-            borderBottomWidth: 1,
-            flexShrink: 0,
-          }}
-        >
-          <View
-            captureKeys={["escape"]}
-            onKeyDown={(e) => {
-              if (e.key === "Escape" && query()) query.set("");
-            }}
-            class={`bg-card border border-border focus-within:border-primary ${FOCUS_RING}`}
-            style={{
-              width: 220,
-              height: CONTROL.md,
-              borderRadius: RADIUS.sm,
-              paddingLeft: SPACE[8],
-              paddingRight: SPACE[4],
-              flexDirection: "row",
-              alignItems: "center",
-              gap: SPACE[6],
-              flexShrink: 0,
-            }}
-          >
-            <Icon name="search" size="sm" tone="muted-foreground" />
-            <Input
-              testID="info-nav-search"
-              value={query()}
-              placeholder={t("info.nav.searchPlaceholder")}
-              onChange={(e) => query.set(e.value)}
-              class="bg-transparent text-foreground placeholder:text-muted-foreground"
-              style={{ flex: 1, height: CONTROL.sm, fontSize: FONT_SIZE.body }}
-            />
-            <View style={{ width: CONTROL.sm, opacity: query().length > 0 ? 1 : 0 }}>
-              <IconBtn size="sm" icon="x" tone="muted-foreground" disabled={query().length === 0} onPress={() => query.set("")} />
-            </View>
-          </View>
-
-          <Scroll horizontal scrollbar={false} style={{ flex: 1, minWidth: 0 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], paddingRight: GUTTER }}>
-              <Each of={categoryPills()} key={(p) => p.id}>
-                {(p) => (
-                  <Chip
-                    testID={`info-nav-cat-${p().id}`}
-                    label={p().label}
-                    maxWidth={180}
-                    tooltip={p().label.length > 14 ? tip(p().label) : undefined}
-                    active={selectedCategory() === p().id}
-                    onPress={() => selectedCategory.set(p().id)}
+        <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
+          {/* Sidebar: search over the whole directory, then pinned and each source's categories. */}
+          <Sidebar open width="wide" testID="info-nav-sidebar">
+            <View style={{ flex: 1, minHeight: 0 }}>
+              <View style={{ padding: SPACE[8], flexShrink: 0 }}>
+                <View
+                  captureKeys={["escape"]}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" && query()) query.set("");
+                  }}
+                  class={`bg-card border border-border focus-within:border-primary ${FOCUS_RING}`}
+                  style={{
+                    height: CONTROL.md,
+                    borderRadius: RADIUS.sm,
+                    paddingLeft: SPACE[8],
+                    paddingRight: SPACE[4],
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: SPACE[6],
+                  }}
+                >
+                  <Icon name="search" size="sm" tone="muted-foreground" />
+                  <Input
+                    testID="info-nav-search"
+                    value={query()}
+                    placeholder={t("info.nav.searchPlaceholder")}
+                    onChange={(e) => query.set(e.value)}
+                    class="bg-transparent text-foreground placeholder:text-muted-foreground"
+                    style={{ flex: 1, height: CONTROL.sm, fontSize: FONT_SIZE.body }}
                   />
-                )}
-              </Each>
-            </View>
-          </Scroll>
-        </View>
-
-        <If
-          when={hasFilteredResults()}
-          else={
-            <FilterEmpty
-              message={t("info.nav.emptyFiltered")}
-              onClear={query().trim() || selectedCategory() !== "__all__" ? clearFilters : undefined}
-            />
-          }
-        >
-          <Scroll
-            ref={(r: ScrollRef) => (scrollRef = r)}
-            onScroll={(e) => scrollY.set(e.offset.y)}
-            style={{ flex: 1 }}
-          >
-            <View
-              onLayout={(e) => {
-                const w = Math.floor(e.bounds.size.width) - 2 * (GUTTER - TILE_PAD);
-                if (w !== contentWidth()) contentWidth.set(w);
-              }}
-              style={{ paddingHorizontal: GUTTER - TILE_PAD, paddingTop: SPACE[20], paddingBottom: SPACE[32], gap: SECTION_GAP }}
-            >
-              <If when={filteredNav().pinned.length > 0}>
-                <View testID="info-nav-pinned-section" style={{ gap: SPACE[8] }}>
-                  <SectionHeader label={t("info.nav.pinnedSection")} count={filteredNav().pinned.length} />
-                  <NavGrid
-                    entries={filteredNav().pinned}
-                    tileWidth={geometry().tileWidth}
-                    keyPrefix="pin:"
-                    sourceName={sourceNameOf}
-                    onTogglePin={handleTogglePin}
-                    onEdit={(entry) => editingEntry.set(entry)}
-                    onDelete={handleDeleteCustom}
-                  />
+                  <View style={{ width: CONTROL.sm, opacity: query().length > 0 ? 1 : 0 }}>
+                    <IconBtn size="sm" icon="x" tone="muted-foreground" disabled={query().length === 0} onPress={() => query.set("")} />
+                  </View>
                 </View>
-              </If>
+              </View>
+              <Scroll style={{ flex: 1 }}>
+                <View style={{ paddingHorizontal: SPACE[8], paddingBottom: SPACE[8], gap: SPACE[2] }}>
+                  {/* Always present so pinning the first entry never shifts the list. */}
+                  <SidebarRow
+                    testID="info-nav-cat-pinned"
+                    icon="pin"
+                    label={t("info.nav.pinnedSection")}
+                    count={allNav().pinned.length}
+                    active={!searching() && selection() === NAV_PINNED}
+                    onPress={() => select(NAV_PINNED)}
+                  />
+                  <View style={{ height: SPACE[8] }} />
+                  <Each of={sidebar()} key={(src) => src.key}>
+                    {(src) => (
+                      <If
+                        when={multiSource() && src().categories.length > 1}
+                        else={
+                          <View style={{ gap: SPACE[2] }}>
+                            <Each of={src().categories} key={(c) => c.id}>
+                              {(c) => categoryRow(c(), 0)}
+                            </Each>
+                          </View>
+                        }
+                      >
+                        <View style={{ gap: SPACE[2] }}>
+                          <NavSourceRow
+                            testID={`info-nav-source-${src().key}`}
+                            label={src().label}
+                            count={src().count}
+                            open={expandedSources()?.has(src().key) ?? false}
+                            onToggle={() => toggleSource(src().key)}
+                          />
+                          <Collapsible open={expandedSources()?.has(src().key) ?? false}>
+                            <View style={{ gap: SPACE[2] }}>
+                              <Each of={src().categories} key={(c) => c.id}>
+                                {(c) => categoryRow(c(), SIDEBAR_NEST)}
+                              </Each>
+                            </View>
+                          </Collapsible>
+                        </View>
+                      </If>
+                    )}
+                  </Each>
+                </View>
+              </Scroll>
+            </View>
+          </Sidebar>
 
-              <Each of={filteredNav().categories} key={(g) => g.id}>
-                {(g) => (
-                  <View testID={`info-nav-group-${g().id}`} style={{ gap: SPACE[8] }}>
-                    <SectionHeader label={categoryLabel(g())} count={g().entries.length} />
-                    <If
-                      when={g().layout === "table"}
-                      else={
-                        <NavGrid
-                          entries={g().entries}
-                          tileWidth={geometry().tileWidth}
-                          keyPrefix=""
-                          sourceName={sourceNameOf}
-                          onTogglePin={handleTogglePin}
-                          onEdit={(entry) => editingEntry.set(entry)}
-                          onDelete={handleDeleteCustom}
-                        />
-                      }
-                    >
-                      <NavTableSection
-                        group={g()}
+          <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+            <If
+              when={hasVisibleResults()}
+              else={
+                <If
+                  when={searching()}
+                  else={<SectionEmpty message={t("info.nav.pinnedEmpty")} style={{ flex: 1 }} />}
+                >
+                  <FilterEmpty message={t("info.nav.emptyFiltered")} onClear={() => query.set("")} />
+                </If>
+              }
+            >
+              <Scroll
+                ref={(r: ScrollRef) => (scrollRef = r)}
+                onScroll={(e) => scrollY.set(e.offset.y)}
+                style={{ flex: 1 }}
+              >
+                <View
+                  onLayout={(e) => {
+                    const w = Math.floor(e.bounds.size.width) - 2 * (GUTTER - TILE_PAD);
+                    if (w !== contentWidth()) contentWidth.set(w);
+                  }}
+                  style={{ paddingHorizontal: GUTTER - TILE_PAD, paddingTop: SPACE[16], paddingBottom: SPACE[32], gap: SECTION_GAP }}
+                >
+                  <If when={visibleNav().pinned.length > 0}>
+                    <View testID="info-nav-pinned-section" style={{ gap: SPACE[8] }}>
+                      <If when={searching()}>
+                        <SectionHeader label={t("info.nav.pinnedSection")} count={visibleNav().pinned.length} />
+                      </If>
+                      <NavGrid
+                        entries={visibleNav().pinned}
+                        tileWidth={geometry().tileWidth}
+                        keyPrefix="pin:"
+                        sourceName={sourceNameOf}
                         onTogglePin={handleTogglePin}
                         onEdit={(entry) => editingEntry.set(entry)}
                         onDelete={handleDeleteCustom}
                       />
-                    </If>
-                  </View>
-                )}
-              </Each>
-            </View>
-          </Scroll>
-        </If>
+                    </View>
+                  </If>
+
+                  <Each of={visibleNav().categories} key={(g) => g.id}>
+                    {(g) => (
+                      <View testID={`info-nav-group-${g().id}`} style={{ gap: SPACE[8] }}>
+                        <If when={searching()}>
+                          <SectionHeader label={categoryLabel(g())} count={g().entries.length} />
+                        </If>
+                        <If
+                          when={g().layout === "table"}
+                          else={
+                            <NavGrid
+                              entries={g().entries}
+                              tileWidth={geometry().tileWidth}
+                              keyPrefix=""
+                              sourceName={sourceNameOf}
+                              onTogglePin={handleTogglePin}
+                              onEdit={(entry) => editingEntry.set(entry)}
+                              onDelete={handleDeleteCustom}
+                            />
+                          }
+                        >
+                          <NavTableSection
+                            group={g()}
+                            width={contentWidth()}
+                            onTogglePin={handleTogglePin}
+                            onEdit={(entry) => editingEntry.set(entry)}
+                            onDelete={handleDeleteCustom}
+                          />
+                        </If>
+                      </View>
+                    )}
+                  </Each>
+                </View>
+              </Scroll>
+            </If>
+          </View>
+        </View>
       </If>
 
       <CustomLinkModal open={modalOpen()} editing={editingEntry()} onClose={closeModal} onSaved={() => bumpInfoRevision()} />

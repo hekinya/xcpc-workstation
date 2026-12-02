@@ -3,7 +3,7 @@
 // whose head puts the title and its facts on the left and the actions on the right,
 // top-aligned with the title. Empty states are an icon, one sentence and one way on.
 
-import { cleanup, effect, signal, Text, untracked, View, type JSX, type StyleProp, type ViewRef, type ViewStyle } from "nsh";
+import { cleanup, effect, signal, Text, untracked, View, type ContextMenuEvent, type JSX, type StyleProp, type ViewRef, type ViewStyle } from "nsh";
 import { t } from "./i18n";
 import { Icon, type IconName } from "./Icon";
 import { DelayedSpinner, FOCUS_RING, IconBtn, tip, TruncText } from "./kit";
@@ -180,6 +180,69 @@ export function SidebarToggle(props: { open: boolean; onToggle: () => void; test
       tooltip={tip(props.open ? t("sidebar.collapse") : t("sidebar.expand"))}
       onPress={props.onToggle}
     />
+  );
+}
+
+/** A sidebar list row: optional icon, one-line label and a count; `indent` nests it under a heading. */
+export function SidebarRow(props: {
+  indent?: number;
+  icon?: IconName;
+  label: string;
+  count: number;
+  active: boolean;
+  onPress: () => void;
+  onContextMenu?: (e: ContextMenuEvent) => void;
+  testID?: string;
+}) {
+  return (
+    <View
+      testID={props.testID}
+      onPress={props.onPress}
+      onContextMenu={props.onContextMenu}
+      class={
+        props.active
+          ? `bg-accent ${FOCUS_RING}`
+          : `hover:bg-muted active:bg-accent ${FOCUS_RING}`
+      }
+      style={{
+        height: CONTROL.md,
+        paddingLeft: SPACE[8] + (props.indent ?? 0),
+        paddingRight: SPACE[8],
+        borderRadius: RADIUS.sm,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: SPACE[8],
+        minWidth: 0,
+        ...colorTransition(),
+      }}
+    >
+      {props.icon && (
+        <Icon
+          name={props.icon}
+          size="sm"
+          tone={props.active ? "foreground" : "muted-foreground"}
+        />
+      )}
+      <TruncText
+        style={{
+          flex: 1,
+          minWidth: 0,
+          fontSize: FONT_SIZE.body,
+          lineHeight: LINE_HEIGHT.body,
+          numberOfLines: 1,
+          textOverflow: "ellipsis",
+        }}
+        class={props.active ? "text-foreground" : "text-secondary-foreground"}
+      >
+        {props.label}
+      </TruncText>
+      <Text
+        style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], flexShrink: 0 }}
+        class={props.active ? "text-foreground" : "text-muted-foreground"}
+      >
+        {String(props.count)}
+      </Text>
+    </View>
   );
 }
 

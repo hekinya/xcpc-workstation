@@ -1,81 +1,18 @@
 // Library group sidebar on the shared `Sidebar` (Phase 8F-Refine G-3 / G-4): no top toolbar,
 // the list starts at the top, and 「+ 新建分组」 sits in the fixed bottom action row.
 
-import { Scroll, Text, View, type ContextMenuEvent } from "nsh";
+import { Scroll, View } from "nsh";
 import { Menu as DesktopMenu } from "nsh/desktop";
 import type { GroupSummaryJs } from "xcpc-workstation/native";
 import { t } from "../i18n";
-import { Icon, type IconName } from "../Icon";
-import { FOCUS_RING, tip, TruncText } from "../kit";
-import { createListMotion, Sidebar, SidebarAction } from "../layout";
-import { colorTransition } from "../tokens";
+import { tip } from "../kit";
+import { createListMotion, Sidebar, SidebarAction, SidebarRow } from "../layout";
+import { SPACE } from "../tokens";
 
-import { CONTROL, FONT_SIZE, LINE_HEIGHT, RADIUS, SPACE } from "../tokens";
 export type SidebarGroupSelection =
   | { kind: "all" }
   | { kind: "ungrouped" }
   | { kind: "named"; name: string };
-
-function SidebarRow(props: {
-  icon?: IconName;
-  label: string;
-  count: number;
-  active: boolean;
-  onPress: () => void;
-  onContextMenu?: (e: ContextMenuEvent) => void;
-  testID?: string;
-}) {
-  return (
-    <View
-      testID={props.testID}
-      onPress={props.onPress}
-      onContextMenu={props.onContextMenu}
-      class={
-        props.active
-          ? `bg-accent ${FOCUS_RING}`
-          : `hover:bg-muted active:bg-accent ${FOCUS_RING}`
-      }
-      style={{
-        height: CONTROL.md,
-        paddingLeft: SPACE[8],
-        paddingRight: SPACE[8],
-        borderRadius: RADIUS.sm,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: SPACE[8],
-        minWidth: 0,
-        ...colorTransition(),
-      }}
-    >
-      {props.icon && (
-        <Icon
-          name={props.icon}
-          size="sm"
-          tone={props.active ? "foreground" : "muted-foreground"}
-        />
-      )}
-      <TruncText
-        style={{
-          flex: 1,
-          minWidth: 0,
-          fontSize: FONT_SIZE.body,
-          lineHeight: LINE_HEIGHT.body,
-          numberOfLines: 1,
-          textOverflow: "ellipsis",
-        }}
-        class={props.active ? "text-foreground" : "text-secondary-foreground"}
-      >
-        {props.label}
-      </TruncText>
-      <Text
-        style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], flexShrink: 0 }}
-        class={props.active ? "text-foreground" : "text-muted-foreground"}
-      >
-        {String(props.count)}
-      </Text>
-    </View>
-  );
-}
 
 export function GroupSidebar(props: {
   open: boolean;
