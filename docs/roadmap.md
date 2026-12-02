@@ -504,6 +504,50 @@
 
 **不做**（Phase 8 整体）：全局 RPG 经验值/人物等级数值体系、桌面端可视化拖拽式技能树编辑器、技能树/成就插件 QuickJS 脚本钩子、社交排行榜/好友对比/年度海报、混入出题/验题/定稿等创作者指标、初次或后台静默同步弹窗轰炸及礼花粒子动画、将 `luogu`/`nowcoder` 内置进主仓库、跨平台官方难度换算公式、把优先级写入工作区内容文件（`problem.toml` 等）。
 
+## Phase 9：「信息」空间（动态导航、榜单与本地 VP、离线算法百科，排期中，`v0.9.0`）
+
+2026-12-02 `/grill-me` 对齐确认并正式排期，聚焦「信息（Info）」模块完整三期，详细规格见 [specs/info/prd.md](./specs/info/prd.md)、[specs/info/hub.md](./specs/info/hub.md)、[specs/info/board-vp.md](./specs/info/board-vp.md) 与 [specs/info/wiki.md](./specs/info/wiki.md)。按 **9A → 9B → 9C** 顺序推进，不穿插待定远期项；每个子阶段发 beta 前直接完成该模块的 **linux-cua 实机走查与 UI 精修**、双语文档站同步及全量本地门禁（不单设 9D），9C 验收通过后统一收口发布 **`v0.9.0`** 正式版与 `@xcpc-workstation/plugin-sdk` **`v0.5.0`**。
+
+### Phase 9A：动态资讯流与资源导航（目标：`v0.9.0-beta.1`）
+
+1. **Core 引擎与三层信息源（`crates/xcpc-info`、`crates/xcpc-plugin`）**：
+   - 建立用户全局 `<dataDir>/info.db`（SQLite + FTS5 + `PRAGMA user_version` 迁移），实现三层增量刷新（HTTP 304 → SHA-256 → 全量解析 + 指数退避）、三级兜底去重、HTML 安全清洗 → Markdown（外链图片降级占位、XSS 剥离、不发 `Referer`、GBK/GB18030 探测）与收藏永不淘汰策略；
+   - 首发完整落地**三层信息源**：Tier-1 原生标准 RSS 2.0 / Atom 1.0 / JSON Feed 1.1、OPML 2.0 导入导出与远程/本地导航清单（TOML/JSON）；Tier-2 非图灵完备纯声明式 CSS/JSON 提取描述符（`[[declarative_feeds]]`，单次 HTTPS GET、零脚本免信任弹窗）；Tier-3 `PluginCapability::InfoSource`（`[[nav_packs]]` / `[[info_feeds]]`、QuickJS `fetchInfoFeed` / `fetchInfoNav` 与 `xcpc plugin init --kind info-source`）。
+2. **App / CLI / 只读 MCP（`crates/xcpc-app`、`crates/xcpc-mcp`）**：
+   - `AppState` 聚合原生源与插件源并支持后台并发刷新；落地 `xcpc info` 源管理、同步、动态流、导航与 OPML 全套子命令（`--json`）及 4 个只读 MCP 工具（`info_list_sources`、`info_list_items`、`info_get_item`、`info_list_nav`）。
+3. **桌面端 UI（`apps/desktop`）**：
+   - 左侧导航升级为 7 槽位（新增「信息」`compass` / `Cmd+5`，支持 `workspace.toml` `info = false` 隐藏并顺延后续快捷键）；落地 `动态 | 导航` 双视图、纯净阅读器（`j/k/m/s/o/r` 键盘流）与 `SourceManagerModal`，遵循全站空态单口径与零导航红点原则。
+4. **官方配套插件与验收（`../xcpc-plugins`）**：
+   - 同步在 `../xcpc-plugins` 落地 `official-xcpc-starter-pack`（纯声明式启航包）与 `official-xcpc-core-feeds`（窄白名单 QuickJS 动态源）并完成端到端联调；完成 9A 的 linux-cua 实机走查、UI 精修、文档与双语 `website/` 同步，通过全量本地门禁后切出 **`v0.9.0-beta.1`**。
+
+### Phase 9B：离线看榜与本地 VP 模拟赛（目标：`v0.9.0-beta.2`）
+
+1. **三大开放协议与榜单缓存（`crates/xcpc-info`、`crates/xcpc-plugin`）**：
+   - Core 原生内置 **RankLand（`.srk.json` v0.3.14）**、**XCPCIO 静态协议**（宽容反序列化，编码前直接审计 `board-data` 真实样例）与 **CLICS Contest API**（DOMjudge `/api/v4` 及本地 Contest Package），大体积赛站数据压缩缓存于 `<dataDir>/board_cache/`（支持一键清理）；
+   - `info_source` 插件增量扩展 `[[board_sources]]`（`fetchBoardIndex` / `fetchBoardContest`）。
+2. **防剧透 5h 本地 VP 与训练联动**：
+   - 毫秒级内存榜单重算引擎（支持跟随原比赛 / ICPC / 传统 CCPC / CCPC 2026 赛制、可选 1h 封榜、暂停与复盘倍速回放）；
+   - 同时落地顶栏快捷手动记分（`+AC` / `+WA`）与 **1–3 人 `oj_source` 账号自动同步**（按 `external_run_id` 去重合并为一支虚拟队）；赛后自动揭榜、生成建议补题顺序与复盘笔记，支持一键同步写入当前工作区 `training/logs.jsonl`。
+3. **CLI / MCP / UI**：
+   - 扩展 `xcpc info board` / `xcpc info vp` 子命令与 3 个只读 MCP 工具（`info_list_boards`、`info_get_board_summary`、`info_list_vp_sessions`）；「信息」顶部分段扩展为 `动态 | 导航 | 榜单`（赛站浏览态 + VP 沉浸专注态 + 赛后复盘态）。
+4. **官方配套插件与验收（`../xcpc-plugins`）**：
+   - 同步在 `../xcpc-plugins` 落地 `official-rankland-xcpcio-index`（目录发现插件，严禁打包 AGPL-3.0 的 `srk-collection` 数据）并完成端到端联调；`rank.iccpc.cn`/CSGOJ、CF Gym、QOJ、牛客等非标准外榜插件留待 9B 后按需扩展；完成 9B 的 linux-cua 实机走查、UI 精修与文档同步，通过全量本地门禁后切出 **`v0.9.0-beta.2`**。
+
+### Phase 9C：离线算法百科引擎与 `v0.9.0` 正式收口（目标：`v0.9.0-beta.3` → `v0.9.0`）
+
+1. **纯 Rust 五阶段解析管线与本地直挂一等公民**：
+   - 实现容错 `mkdocs.yml` + `literate-nav` 解析与五阶段纯 Rust 管线（Frontmatter 剥离、`--8<--` 防穿越展开、`!!!`/`???`/`???+`/`===` 递归缩进状态机、`mitex` 兼容 Preamble 与逐公式降级、本地配图沙箱与外链图拦截）；在本地 `git clone --depth=1` 的 OI-wiki 与 CP-Algorithms 全量仓库通过零 Panic 回归测试。
+2. **双层存储、三层混合中文 FTS5 与无感增量同步**：
+   - `<dataDir>/wiki_index.db` 落地外部内容 FTS5 `trigram` + 纯 Rust 预切分 CJK Bigram/ASCII 辅助表 + `algo_aliases` 别名直达（禁用 SQL 触发器，由 Rust WAL 事务显式维护），配合 `Stat → Hash → Parse` 与 `snippet_deps` 反向依赖失效追踪；
+   - `<dataDir>/info.db` 维护 `doc_uid` + `pack_redirects` 传递闭包，支撑抗重构个人批注（`wiki_notes`）、技能树双向跳转与代码块一键「存为板子草稿」落 `snippets/drafts/`（附回链与 CC BY-SA 4.0 署名）。
+3. **`.kpack.tar.zst` 知识包引擎、渐进式只读 MCP 与桌面端 UI**：
+   - 落地纯声明式 `.kpack.tar.zst` 导入与 `xcpc info wiki pack-build` 打包/校验 CLI（强制 `64 MiB` 媒体拆分门禁与 CC BY-SA 4.0 TASL 署名校验，严禁混编 CC BY-NC-SA 4.0）；官方预编译知识包自动打包 CI 留待 9C 完成后按需挂载；
+   - 上线 5 个渐进式只读 MCP 工具（`wiki_search`、`wiki_get_toc`、`wiki_get_section`、`wiki_get_notes`、`wiki_resolve_skill`）；「信息」顶部分段扩展为 `动态 | 导航 | 榜单 | 百科`（左侧树状目录 + 右侧阅读区 + 个人笔记/联动侧栏 + 多标签 + `Cmd+K` `oi:`/`cp:`/`note:`/`skill:` 前缀直达）。
+4. **最终验收与 `v0.9.0` 发布**：
+   - 完成 9C 的 linux-cua 实机走查与 UI 精修；同步收口 `@xcpc-workstation/plugin-sdk` **`v0.5.0`**（含 `xcpc-plugins/xcpc-plugin-sdk.tgz`）、`docs/` 与中英双语 `website/` 文档站；跑通全量本地门禁后切出 `v0.9.0-beta.3` 并正式发布 **`v0.9.0`**。
+
+**不做**（Phase 9 整体）：在 Core 硬编码第三方站点清单/RSS/榜单 CDN/百科正文、内置通用浏览器或外链网页 iframe、自动拉取正文外链图片、Legado 式 JSON 内嵌任意 JS 规则、原网页正文抓取（Readability）、赛前战力预测 / Elo 排行、重型现场滚榜演出器（Resolver）、代选手向外部 OJ 提交代码、内置 MDX/JSX 编译器、本地编译 TikZ/Graphviz、向量数据库/本地 Embedding、上游百科编辑器或 Git PR、将百科正文塞进 TRD PDF。
+
 ## 待定与远期（尚未排期）
 
 - **极简领域化 Git 与离线盲验流转（原 Phase 8，2026-11-29 确认延后至远期）**（规格见 [specs/workspace-vcs-and-handoff.md](./specs/backlog/workspace-vcs-and-handoff.md)）：当前需求边界与交互形态仍不够明确，暂移出近期排期。保留两步方案供后续重评——极薄离线流转（`crates/xcpc-packages` 白名单脱敏盲验包 ZIP 导出与 `xcpc import dir` 单题目录安全合入）与极简领域化 Git 主干闭环（系统 `git` CLI 轻量 wrapper `crates/xcpc-vcs`、顶栏版本状态胶囊与按题归组提交、工作室历史源码 `DiffView` 与安全恢复、只读 MCP 查询），坚持零新增主导航、零新增配置字段，不做 `libgit2`/`gix`、分支管理 UI、三方冲突合并编辑器、历史 PDF 视觉 Diff 与 Git 托管平台 PR API。
