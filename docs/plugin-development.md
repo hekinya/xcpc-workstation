@@ -1,6 +1,6 @@
 # 插件开发指南（Plugin Development Guide）
 
-本文档是 **XCPC Workstation 插件开发者的唯一事实源**（对应当前版本 `v0.9.0-beta.0` 周期与 `@xcpc-workstation/plugin-sdk` `v0.5.0-beta.0`）。
+本文档是 **XCPC Workstation 插件开发者的唯一事实源**（对应当前版本 `v0.9.0-beta.1` 周期与 `@xcpc-workstation/plugin-sdk` `v0.5.0-beta.0`）。
 
 > **防漂移约定**：本文档只阐述架构模型、安全边界、开发工作流与最小可运行示例，**不复制**详尽的字段表与方法签名。所有权威 API 契约与清单字段以仓内类型定义和 Schema 为准：
 > - QuickJS 宿主 API 与插件导出契约：[packages/plugin-sdk/host.d.ts](../packages/plugin-sdk/host.d.ts)

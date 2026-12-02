@@ -520,7 +520,7 @@
 4. **外部独立插件联调与验收**：
    - 以独立外部第三方插件仓库完成真实生态数据源联调（`xcpc-plugin-xcpc-link`、`xcpc-plugin-acmer-info`、`xcpc-plugin-official-notices`、`xcpc-plugin-junjie-updates`）；完成 9A 的 linux-cua 实机走查、UI 精修（见 [specs/info/9a-polish.md](./specs/info/9a-polish.md)）、文档与双语 `website/` 同步，通过全量本地门禁后切出 **`v0.9.0-beta.0`**。
 
-### Phase 9B：离线看榜与本地 VP 模拟赛（实现收尾中，待实机 QA 与发布；目标：`v0.9.0-beta.2`）
+### Phase 9B：离线看榜与本地 VP 模拟赛（已完成，`v0.9.0-beta.1`）
 
 1. **三大开放协议与榜单缓存（`crates/xcpc-info`、`crates/xcpc-plugin`）**：
    - Core 原生内置 **RankLand（`.srk.json` v0.3.14）**、**XCPCIO 静态协议**（宽容反序列化，编码前直接审计 `board-data` 真实样例）与 **CLICS Contest API**（DOMjudge `/api/v4` 及本地 Contest Package），大体积赛站数据压缩缓存于 `<dataDir>/board_cache/`（支持一键清理）；
@@ -530,10 +530,10 @@
    - 按「做减法」原则移除外部 OJ 自动同步，聚焦零依赖手动记分（置顶本队行格子浮层一键 `+AC` / `+WA`，可改时间/删除）与经典封榜窗口进度条；赛后自动揭榜、生成建议补题顺序与复盘笔记，支持一键原子同步写入当前工作区 `training/logs.jsonl`。
 3. **CLI / MCP / UI**：
    - 扩展 `xcpc info board` / `xcpc info vp` 子命令与 3 个只读 MCP 工具（`info_list_boards`、`info_get_board_summary`、`info_list_vp_sessions`）；「信息」顶部分段扩展为 `导航 | 动态 | 榜单`，「榜单」为统一赛站选择器（按年分组、热身赛折叠；详情区「开始 VP」/「查看终榜」），终榜、VP 专注态与赛后复盘共用单列 `#` 排名的同一张表。
-4. **官方配套插件与验收（`../xcpc-plugins`）**：
-   - 同步在 `../xcpc-plugins` 落地 `official-rankland-xcpcio-index`（目录发现插件，严禁打包 AGPL-3.0 的 `srk-collection` 数据）并完成端到端联调；`rank.iccpc.cn`/CSGOJ、CF Gym、QOJ、牛客等非标准外榜插件留待 9B 后按需扩展；完成 9B 的 linux-cua 实机走查、UI 精修与文档同步，通过全量本地门禁后切出 **`v0.9.0-beta.2`**。
+4. **验收与发布**：
+   - 完成 9B 统一选赛、VP 记分与共享榜表精修及文档站同步，同步修复大规模算法模板列表与 TRD 视图 $O(N^2)$ 扫描性能问题（#5），通过全量本地门禁后切出 **`v0.9.0-beta.1`**。
 
-### Phase 9C：离线算法百科引擎与 `v0.9.0` 正式收口（目标：`v0.9.0-beta.3` → `v0.9.0`）
+### Phase 9C：离线算法百科引擎与 `v0.9.0` 正式收口（目标：`v0.9.0-beta.2` → `v0.9.0`）
 
 1. **纯 Rust 五阶段解析管线与本地直挂一等公民**：
    - 实现容错 `mkdocs.yml` + `literate-nav` 解析与五阶段纯 Rust 管线（Frontmatter 剥离、`--8<--` 防穿越展开、`!!!`/`???`/`???+`/`===` 递归缩进状态机、`mitex` 兼容 Preamble 与逐公式降级、本地配图沙箱与外链图拦截）；在本地 `git clone --depth=1` 的 OI-wiki 与 CP-Algorithms 全量仓库通过零 Panic 回归测试。
