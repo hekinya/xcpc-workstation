@@ -83,9 +83,9 @@ All security boundaries are enforced inside the Rust Core rather than relying on
 
 ---
 
-## Complete MCP Tool Reference (52 Tools)
+## Complete MCP Tool Reference (56 Tools)
 
-The tables below list all 52 tools exposed by `xcpc mcp`, grouped by functional domain. The **Read-Only** column reflects each tool's `readOnlyHint` annotation and `--read-only` policy.
+The tables below list all 56 tools exposed by `xcpc mcp`, grouped by functional domain. The **Read-Only** column reflects each tool's `readOnlyHint` annotation and `--read-only` policy.
 
 ### 1. Typesetting, Preview & Templates (6 Tools)
 
@@ -168,6 +168,17 @@ The tables below list all 52 tools exposed by `xcpc mcp`, grouped by functional 
 | `get_trd` | Yes | Lists all TRDs when `id` is omitted; when `id` is provided, returns chapter layout, finalized status, and preflight diagnostics |
 | `compose_trd` | No | Create or update TRD chapters and metadata (`id`, `chapters`, optional `name`, `author`, `date`, `template`); rejects edits to finalized TRDs |
 | `freeze_trd` | No | Validate, export PDF, archive source and template snapshots, and finalize a TRD (`id`, optional `strict: true` requiring all code snippets to pass verification) |
+
+### 7. Info Hub Read-Only Queries (4 Tools)
+
+All Info Hub tools are strictly read-only: they query the local `<dataDir>/info.db` cache without modifying sources or initiating unauthorized network requests, and remain available under `--read-only`.
+
+| Tool Name | Read-Only | Description & Core Parameters |
+| :--- | :---: | :--- |
+| `info_list_sources` | Yes | List configured native and plugin information sources (name, kind, enabled status, last sync time; optional `kind: "feed_url" \| "nav_url" \| "declarative_feed" \| "plugin_feed" \| "plugin_nav"`, `enabled_only`) |
+| `info_list_items` | Yes | List cached dynamic feed item summaries (omits full Markdown body to keep context compact; optional `source_id`, `unread_only`, `starred_only`, `query` for FTS5 search, `limit` default 20, max 100) |
+| `info_get_item` | Yes | Look up a single feed item by `id` (`<source_id>::<stable_item_key>`), returning full metadata and sanitized Markdown `content_md` |
+| `info_list_nav` | Yes | Return aggregated navigation categories, entries, personal links, and pinned markers (optional `category`, `query`, `pinned_only`) |
 
 ---
 

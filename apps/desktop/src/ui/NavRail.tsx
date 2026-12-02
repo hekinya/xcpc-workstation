@@ -44,26 +44,29 @@ function Item(props: { space: Space; icon: IconName; keys: string; current: Spac
   );
 }
 
-type TopSpace = "problems" | "contests" | "snippets" | "training" | "tools";
+type TopSpace = "problems" | "contests" | "snippets" | "training" | "info" | "tools";
 
 function isTopSpace(s: Space): s is TopSpace {
-  return s === "problems" || s === "contests" || s === "snippets" || s === "training" || s === "tools";
+  return s === "problems" || s === "contests" || s === "snippets" || s === "training" || s === "info" || s === "tools";
 }
 
 export function NavRail(props: {
   space: Space;
   snippetsEnabled?: boolean;
   trainingEnabled?: boolean;
+  infoEnabled?: boolean;
   hasWorkspace?: boolean;
   onChange: (space: Space) => void;
 }) {
   const wsOpen = () => props.hasWorkspace !== false;
   const showSnippets = () => wsOpen() && props.snippetsEnabled !== false;
   const showTraining = () => wsOpen() && props.trainingEnabled !== false;
+  const showInfo = () => wsOpen() && props.infoEnabled !== false;
   const navOpts = () => ({
     hasWorkspace: wsOpen(),
     snippetsEnabled: showSnippets(),
     trainingEnabled: showTraining(),
+    infoEnabled: showInfo(),
   });
   const topList = () => visibleSpaces(navOpts()).filter(isTopSpace);
   const lastTopSpace = signal<TopSpace>(isTopSpace(props.space) ? props.space : wsOpen() ? "problems" : "tools");
@@ -141,6 +144,9 @@ export function NavRail(props: {
           </If>
           <If when={showTraining()}>
             {item("training", "activity")}
+          </If>
+          <If when={showInfo()}>
+            {item("info", "compass")}
           </If>
         </If>
         {item("tools", "wrench")}

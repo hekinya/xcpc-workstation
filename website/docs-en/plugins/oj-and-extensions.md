@@ -450,6 +450,84 @@ const digestBin = host.crypto.sha256(zipB64, "base64");
 
 ---
 
+## 4. Info Source Plugins (`info_source`) {#info-source}
+
+Declare `capabilities = ["info_source"]` in `manifest.toml` to contribute curated navigation packs, pure declarative feed descriptors, or QuickJS dynamic feeds to the **Info** space. At least one of `[[nav_packs]]`, `[[declarative_feeds]]`, `[[info_feeds]]`, or `nav_dynamic = true` must be declared, and these modes can be freely combined.
+
+### Mode A: Declarative Nav Packs & Declarative Feeds (Zero JS, No Trust Prompt)
+
+When a plugin only declares local read-only `.toml` / `.json` manifests and requests no sensitive permissions, no `index.js` is needed and it activates immediately without triggering `pending_trust`:
+
+```toml
+id = "my-info-pack"
+name = "My XCPC Info Pack"
+version = "0.1.0"
+capabilities = ["info_source"]
+
+[[nav_packs]]
+id = "starter"
+name = { zh = "常用入口", en = "Essentials" }
+entry = "nav/starter.toml"
+
+[[declarative_feeds]]
+id = "announcements"
+name = { zh = "赛事公告", en = "Announcements" }
+entry = "feeds/announcements.toml"
+```
+
+- Path guardrails: `entry` must be a relative `.toml` or `.json` file inside the plugin directory; `..` traversal and symlinks are rejected.
+- Manifest schemas and size limits for navigation packs (`nav/*.toml`) and declarative feed descriptors (`feeds/*.toml`) are documented in [Info Hub](../info/index.md).
+
+### Mode B: QuickJS Dynamic Info Sources (`[[info_feeds]]` / `nav_dynamic`)
+
+When aggregating JSON APIs or custom HTML structures, declare `entry = "index.js"` and `[permissions].domains` (enters `pending_trust` until approved via `xcpc plugin trust <id>`):
+
+```toml
+id = "my-info-feed"
+name = "Contest News"
+version = "0.1.0"
+entry = "index.js"
+capabilities = ["info_source"]
+
+[permissions]
+domains = ["api.example.org"]
+
+[[info_feeds]]
+id = "announcements"
+name = { zh = "赛事公告", en = "Announcements" }
+ttl_seconds = 3600
+```
+
+Export `fetchInfoFeed(ctx)` and/or `fetchInfoNav()` from `index.js` (see `InfoSourcePlugin` in `packages/plugin-sdk/host.d.ts` for exact TypeScript types):
+
+```js
+function fetchInfoFeed(ctx) {
+  const res = host.http.fetch({
+    url: `https://api.example.org/feeds/${encodeURIComponent(ctx.feedId)}.json`,
+  });
+  if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+  const data = JSON.parse(res.body);
+  return {
+    items: (data.items || []).map((item) => ({
+      id: String(item.id),
+      title: String(item.title),
+      url: String(item.url),
+      published_at: item.published_at,
+      summary: item.summary,
+      content: item.content,
+      content_format: "markdown",
+      tags: item.tags || [],
+    })),
+  };
+}
+
+module.exports = { fetchInfoFeed };
+```
+
+> All returned `content` (`content_format`: `"markdown"`, `"html"`, or `"text"`) and URLs are sanitized and scheme-validated (`http://`/`https://` only) in the Rust Core; remote images are never fetched automatically.
+
+---
+
 ## Further Reading
 
 - [Plugin Development Guide](./development.md): SDK installation, scaffolding, hot reload, validation, packaging, and publishing.

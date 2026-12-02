@@ -207,19 +207,21 @@ export function revealState(status: ExportBookStatusJs | undefined, book: Book):
 
 // ── Titles ───────────────────────────────────────────────────────────────────
 
-export type Space = "problems" | "contests" | "snippets" | "training" | "tools" | "settings";
+export type Space = "problems" | "contests" | "snippets" | "training" | "info" | "tools" | "settings";
 
 /** Ordered visible spaces for NavRail and dynamic `mod+1..N` shortcut assignment. */
 export function visibleSpaces(opts: {
   hasWorkspace: boolean;
   snippetsEnabled: boolean;
   trainingEnabled: boolean;
+  infoEnabled?: boolean;
 }): Space[] {
   const out: Space[] = [];
   if (opts.hasWorkspace) {
     out.push("problems", "contests");
     if (opts.snippetsEnabled) out.push("snippets");
     if (opts.trainingEnabled) out.push("training");
+    if (opts.infoEnabled !== false) out.push("info");
   }
   out.push("tools", "settings");
   return out;
@@ -228,7 +230,7 @@ export function visibleSpaces(opts: {
 /** Returns the dynamic `mod+1..N` shortcut string for `target`, or `undefined` when hidden. */
 export function shortcutForSpace(
   target: Space,
-  opts: { hasWorkspace: boolean; snippetsEnabled: boolean; trainingEnabled: boolean },
+  opts: { hasWorkspace: boolean; snippetsEnabled: boolean; trainingEnabled: boolean; infoEnabled?: boolean },
 ): string | undefined {
   const idx = visibleSpaces(opts).indexOf(target);
   return idx >= 0 ? `mod+${idx + 1}` : undefined;
@@ -245,6 +247,8 @@ export function spaceName(s: Space): string {
       return t("space.snippets");
     case "training":
       return t("space.training");
+    case "info":
+      return t("space.info");
     case "tools":
       return t("space.tools");
     case "settings":

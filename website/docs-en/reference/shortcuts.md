@@ -20,8 +20,9 @@ Press `Ctrl+/` (`⌘+/` on macOS) anywhere in the desktop app to open the search
 | Go to Contests | `Ctrl+2` | Main navigation. |
 | Switch to Snippets | `Ctrl+3` | Main navigation (hidden if `snippets = false` in `workspace.toml`, shifting subsequent spaces up). |
 | Switch to Training | `Ctrl+4` | Main navigation (hidden if `training = false` in `workspace.toml`, shifting subsequent spaces up). |
-| Switch to Tools | `Ctrl+5` | Main navigation. |
-| Go to Settings | `Ctrl+6` | Main navigation. |
+| Switch to Info | `Ctrl+5` | Main navigation (hidden if `info = false` in `workspace.toml`, shifting subsequent spaces up). |
+| Switch to Tools | `Ctrl+6` | Main navigation. |
+| Go to Settings | `Ctrl+7` | Main navigation. |
 | Open Workspace | `Ctrl+O` | Global. |
 | Close overlay or go back | `Esc` | Global. |
 
@@ -34,8 +35,20 @@ Press `Ctrl+/` (`⌘+/` on macOS) anywhere in the desktop app to open the search
 | New Problem | `Ctrl+N` | Problem list (writable workspace). |
 | New Contest | `Ctrl+Shift+N` | Contest list (writable workspace). |
 | Focus Search | `Ctrl+F` | Problem list. |
-| Next item | `j` | Problems, Contests, and Snippets lists (when no input is focused). |
-| Previous item | `k` | Problems, Contests, and Snippets lists (when no input is focused). |
+| Next item | `j` | Problems, Contests, Snippets, and Info Feed lists (when no input is focused). |
+| Previous item | `k` | Problems, Contests, Snippets, and Info Feed lists (when no input is focused). |
+
+---
+
+## Info Hub (Feed View)
+
+| Action | Shortcut | Scope & Notes |
+| :--- | :--- | :--- |
+| Next / Previous feed item | `j` / `k` (or `↓` / `↑`) | Info → Feed (when no input is focused). |
+| Toggle read / unread | `m` | Info → Feed. |
+| Toggle star | `s` | Info → Feed. |
+| Open original link in browser | `o` | Info → Feed. |
+| Refresh feed sources | `r` | Info → Feed. |
 
 ---
 

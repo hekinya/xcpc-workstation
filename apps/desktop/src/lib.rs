@@ -3822,6 +3822,344 @@ impl Preview {
     pub fn list_trd_templates_json(&self) -> String {
         self.app.list_trd_templates_json()
     }
+
+    // ── Phase 9A: Info Hub ──────────────────────────────────────────────────
+
+    /// Lists configured native and plugin information sources as JSON.
+    pub fn info_list_sources(
+        &self,
+        kind: Option<String>,
+        enabled_only: bool,
+    ) -> JsonReportResultJs {
+        self.app.info_list_sources(kind, enabled_only).into()
+    }
+
+    /// Adds a native RSS/Atom/JSON Feed URL source.
+    pub fn info_add_feed_source(
+        &self,
+        url: String,
+        name: Option<String>,
+        ttl_seconds: Option<u32>,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_add_feed_source(url, name, ttl_seconds.map(i64::from))
+            .into()
+    }
+
+    /// Adds a remote or local navigation directory manifest source (TOML/JSON).
+    pub fn info_add_nav_source(
+        &self,
+        url_or_path: String,
+        name: Option<String>,
+        ttl_seconds: Option<u32>,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_add_nav_source(url_or_path, name, ttl_seconds.map(i64::from))
+            .into()
+    }
+
+    /// Adds a Tier-2 pure declarative feed descriptor (TOML/JSON).
+    pub fn info_add_declarative_feed_source(
+        &self,
+        descriptor_raw: String,
+        hint_ext: Option<String>,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_add_declarative_feed_source(descriptor_raw, hint_ext)
+            .into()
+    }
+
+    /// Updates a source's display name, refresh interval, or enabled flag.
+    pub fn info_update_source(
+        &self,
+        id: String,
+        name: Option<String>,
+        ttl_seconds: Option<u32>,
+        enabled: Option<bool>,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_update_source(id, name, ttl_seconds.map(i64::from), enabled)
+            .into()
+    }
+
+    /// Removes a native information source by ID.
+    pub fn info_remove_source(&self, id: String) -> ActionResult {
+        self.app.info_remove_source(id).into()
+    }
+
+    /// Synchronizes one or all information sources synchronously.
+    pub fn info_sync(&self, source_id: Option<String>, force: bool) -> JsonReportResultJs {
+        self.app.info_sync(source_id, force).into()
+    }
+
+    /// Synchronizes one or all information sources on a background thread without blocking UI.
+    pub async fn info_sync_async(
+        this: Instance<Self>,
+        source_id: Option<String>,
+        force: bool,
+    ) -> JsonReportResultJs {
+        if this.is_disposed() {
+            return JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some("disposed".to_owned()),
+                code: Some("disposed".to_owned()),
+            };
+        }
+        let state = this.with(|p| p.app.state.clone());
+        blocking(move || state.info_sync(source_id.as_deref(), force).into())
+            .await
+            .unwrap_or_else(|e| JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some(e.to_string()),
+                code: Some("internal".to_owned()),
+            })
+    }
+
+    /// Lists cached dynamic feed item summaries matching optional filters.
+    pub fn info_list_items(
+        &self,
+        source_id: Option<String>,
+        unread_only: bool,
+        starred_only: bool,
+        query: Option<String>,
+        limit: Option<u32>,
+        offset: Option<u32>,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_list_items(source_id, unread_only, starred_only, query, limit, offset)
+            .into()
+    }
+
+    /// Loads one full feed item including sanitized Markdown content.
+    pub fn info_get_item(&self, id: String) -> JsonReportResultJs {
+        self.app.info_get_item(id).into()
+    }
+
+    /// Marks one feed item as read or unread.
+    pub fn info_mark_item_read(&self, id: String, is_read: bool) -> ActionResult {
+        self.app.info_mark_item_read(id, is_read).into()
+    }
+
+    /// Marks all feed items (optionally scoped to one source) as read.
+    pub fn info_mark_all_read(&self, source_id: Option<String>) -> JsonReportResultJs {
+        self.app.info_mark_all_read(source_id).into()
+    }
+
+    /// Toggles the starred state of a feed item.
+    pub fn info_toggle_item_star(&self, id: String) -> JsonReportResultJs {
+        self.app.info_toggle_item_star(id).into()
+    }
+
+    /// Sets the starred state of a feed item explicitly.
+    pub fn info_set_item_star(&self, id: String, is_starred: bool) -> ActionResult {
+        self.app.info_set_item_star(id, is_starred).into()
+    }
+
+    /// Lists aggregated navigation categories, entries, and pinned items as JSON.
+    pub fn info_list_nav(
+        &self,
+        category: Option<String>,
+        query: Option<String>,
+        pinned_only: bool,
+    ) -> JsonReportResultJs {
+        self.app.info_list_nav(category, query, pinned_only).into()
+    }
+
+    /// Adds a personal custom navigation link.
+    pub fn info_add_custom_nav(
+        &self,
+        title: String,
+        url: String,
+        category: Option<String>,
+        description: Option<String>,
+        tags: Vec<String>,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_add_custom_nav(title, url, category, description, tags)
+            .into()
+    }
+
+    /// Updates a personal custom navigation link.
+    pub fn info_update_custom_nav(
+        &self,
+        id: String,
+        title: Option<String>,
+        url: Option<String>,
+        category: Option<String>,
+        description: Option<String>,
+        tags: Option<Vec<String>>,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_update_custom_nav(id, title, url, category, description, tags)
+            .into()
+    }
+
+    /// Removes a personal custom navigation link.
+    pub fn info_remove_custom_nav(&self, id: String) -> ActionResult {
+        self.app.info_remove_custom_nav(id).into()
+    }
+
+    /// Pins a navigation entry (native, plugin, or custom) to the top section.
+    pub fn info_pin_nav(&self, entry_id: String) -> ActionResult {
+        self.app.info_pin_nav(entry_id).into()
+    }
+
+    /// Unpins a navigation entry.
+    pub fn info_unpin_nav(&self, entry_id: String) -> ActionResult {
+        self.app.info_unpin_nav(entry_id).into()
+    }
+
+    /// Imports RSS/Atom subscriptions from an OPML 2.0 XML string.
+    pub fn info_import_opml(&self, opml_content: String) -> JsonReportResultJs {
+        self.app.info_import_opml(opml_content).into()
+    }
+
+    /// Exports native feed subscriptions as an OPML 2.0 XML string.
+    pub fn info_export_opml(&self, title: Option<String>) -> JsonReportResultJs {
+        self.app.info_export_opml(title).into()
+    }
+
+    /// Prompts for a local OPML/XML file (up to 2 MiB) and imports its feed sources.
+    pub async fn info_import_opml_dialog(
+        this: Instance<Self>,
+        labels: Option<DialogLabelsJs>,
+    ) -> JsonReportResultJs {
+        if this.is_disposed() {
+            return JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some("disposed".to_owned()),
+                code: Some("disposed".to_owned()),
+            };
+        }
+        const MAX_OPML_BYTES: u64 = 2 * 1024 * 1024;
+        let title = label_or(labels.as_ref().and_then(|l| l.title.as_deref()), "导入 OPML");
+        let button = label_or(labels.as_ref().and_then(|l| l.button_label.as_deref()), "导入");
+        let filter_label = label_or(
+            labels.as_ref().and_then(|l| l.filter_label.as_deref()),
+            "OPML 订阅文件",
+        );
+        let dialog = OpenDialog::files()
+            .title(title)
+            .button_label(button)
+            .filter(FileFilter::new(filter_label, ["opml", "xml"]));
+        let picked = match pick_paths(dialog).await {
+            Ok(Some(paths)) => paths.into_iter().next(),
+            Ok(None) => None,
+            Err(err) => {
+                return JsonReportResultJs {
+                    ok: false,
+                    report_json: None,
+                    markdown: None,
+                    error: Some(err),
+                    code: Some("dialog".to_owned()),
+                };
+            }
+        };
+        let Some(path) = picked else {
+            return JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some("cancelled".to_owned()),
+                code: Some("cancelled".to_owned()),
+            };
+        };
+        let state = this.with(|p| p.app.state.clone());
+        blocking(move || {
+            let meta = match std::fs::metadata(&path) {
+                Ok(m) => m,
+                Err(e) => {
+                    return JsonReportResultJs {
+                        ok: false,
+                        report_json: None,
+                        markdown: None,
+                        error: Some(e.to_string()),
+                        code: Some("io".to_owned()),
+                    };
+                }
+            };
+            if meta.len() > MAX_OPML_BYTES {
+                return JsonReportResultJs {
+                    ok: false,
+                    report_json: None,
+                    markdown: None,
+                    error: Some("OPML file exceeds 2 MiB limit".to_owned()),
+                    code: Some("payload_too_large".to_owned()),
+                };
+            }
+            let content = match std::fs::read_to_string(&path) {
+                Ok(c) => c,
+                Err(e) => {
+                    return JsonReportResultJs {
+                        ok: false,
+                        report_json: None,
+                        markdown: None,
+                        error: Some(e.to_string()),
+                        code: Some("io".to_owned()),
+                    };
+                }
+            };
+            state.info_import_opml(&content).into()
+        })
+        .await
+        .unwrap_or_else(|e| JsonReportResultJs {
+            ok: false,
+            report_json: None,
+            markdown: None,
+            error: Some(e.to_string()),
+            code: Some("internal".to_owned()),
+        })
+    }
+
+    /// Exports native feed subscriptions to an OPML 2.0 file chosen via system save dialog.
+    pub async fn info_export_opml_dialog(
+        this: Instance<Self>,
+        title: Option<String>,
+        default_name: Option<String>,
+        labels: Option<DialogLabelsJs>,
+    ) -> ActionResult {
+        if this.is_disposed() {
+            return ActionResult::err("disposed", "disposed");
+        }
+        let state = this.with(|p| p.app.state.clone());
+        let exported = state.info_export_opml(title.as_deref());
+        let Some(opml) = exported.markdown.filter(|_| exported.ok) else {
+            return ActionResult::err(
+                exported.code.unwrap_or_else(|| "export".to_owned()),
+                exported.error.unwrap_or_else(|| "failed to export OPML".to_owned()),
+            );
+        };
+        let dialog_title = label_or(labels.as_ref().and_then(|l| l.title.as_deref()), "导出 OPML");
+        let button = label_or(labels.as_ref().and_then(|l| l.button_label.as_deref()), "导出");
+        let filter_label = label_or(
+            labels.as_ref().and_then(|l| l.filter_label.as_deref()),
+            "OPML 订阅文件",
+        );
+        let file_name = default_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("xcpc-feeds.opml");
+        let dialog = SaveDialog::new()
+            .title(dialog_title)
+            .button_label(button)
+            .file_name(file_name)
+            .filter(FileFilter::new(filter_label, ["opml", "xml"]));
+        match pick_save_path(dialog).await {
+            Ok(Some(path)) => match xcpc_storage::write_atomic(&path, opml.as_bytes()) {
+                Ok(()) => ActionResult::ok(),
+                Err(e) => ActionResult::err("io", e.to_string()),
+            },
+            Ok(None) => ActionResult::err("cancelled", "cancelled"),
+            Err(e) => ActionResult::err("dialog", e),
+        }
+    }
 }
 
 async fn open_in_external_editor(path: PathBuf) -> Result<(), String> {

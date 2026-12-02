@@ -232,6 +232,9 @@ export function refresh() {
     if (!next.snippetsEnabled && space() === "snippets") {
       space.set("problems");
     }
+    if (!next.infoEnabled && space() === "info") {
+      space.set("problems");
+    }
     revision.set(revision() + 1);
   });
 }
@@ -374,6 +377,7 @@ function initialSpace(): Space {
   const s = prefs.lastSpace;
   if (s === "training") return info().trainingEnabled ? "training" : "problems";
   if (s === "snippets") return info().snippetsEnabled ? "snippets" : "problems";
+  if (s === "info") return info().infoEnabled ? "info" : "problems";
   return s === "problems" || s === "contests" || s === "tools" || s === "settings" ? s : "problems";
 }
 
@@ -556,6 +560,7 @@ export function goSpace(next: Space) {
   let target: Space = next;
   if (target === "training" && !info().trainingEnabled) target = "problems";
   if (target === "snippets" && !info().snippetsEnabled) target = "problems";
+  if (target === "info" && !info().infoEnabled) target = "problems";
   batch(() => {
     studio.set(undefined);
     activeSnippetStudio.set(undefined);
@@ -563,6 +568,27 @@ export function goSpace(next: Space) {
     space.set(target);
   });
   savePrefs({ lastSpace: target, lastTarget: null, lastId: null, lastLabel: null });
+}
+
+// ── Phase 9A: Info Hub navigation state ──────────────────────────────────────
+
+export const infoSubTab = signal<"feed" | "nav">("feed");
+export const infoRevision = signal(0);
+export const infoSourceManagerOpen = signal(false);
+export const infoSyncTrigger = signal(0);
+
+export function bumpInfoRevision() {
+  infoRevision.set(infoRevision() + 1);
+}
+
+export function goInfo(tab?: "feed" | "nav", opts?: { openSourceManager?: boolean; triggerSync?: boolean }) {
+  if (!info().infoEnabled) return;
+  batch(() => {
+    if (tab) infoSubTab.set(tab);
+    if (opts?.openSourceManager) infoSourceManagerOpen.set(true);
+    if (opts?.triggerSync) infoSyncTrigger.set(infoSyncTrigger() + 1);
+  });
+  goSpace("info");
 }
 
 // ── Phase 5: Snippets & Living TRD navigation state ──────────────────────────
@@ -733,6 +759,9 @@ function adopt(next: WorkspaceInfo, failContext: string) {
       space.set("problems");
     }
     if (!next.snippetsEnabled && space() === "snippets") {
+      space.set("problems");
+    }
+    if (!next.infoEnabled && space() === "info") {
       space.set("problems");
     }
     revision.set(revision() + 1);

@@ -45,7 +45,7 @@ When scaffolding a project with `xcpc plugin init <dir> --vite`, this dependency
 
 ## 2. Scaffolding (`xcpc plugin init`)
 
-`xcpc plugin init` covers all five plugin modes across a **zero-build (no Node.js)** track and a **Vite + TypeScript** track (`--kind` accepts `tool`, `oj`, `template`, and `training-pack`; `tool` covers both headless form tools and pure-Web `<WebView>` tools):
+`xcpc plugin init` covers all six plugin modes across a **zero-build (no Node.js)** track and a **Vite + TypeScript** track (`--kind` accepts `tool`, `oj`, `template`, `training-pack`, and `info-source`; `tool` covers both headless form tools and pure-Web `<WebView>` tools):
 
 ```bash
 # 1. Zero-build tool plugin (default --kind tool; generates manifest.toml + index.js + ui.html;
@@ -65,6 +65,9 @@ xcpc plugin init ./my-template --kind template
 
 # 5. Training pack plugin (declarative, zero JS; generates manifest.toml + trees/starter.toml + achievements/starter.toml)
 xcpc plugin init ./my-training-pack --kind training-pack
+
+# 6. Info source plugin (generates declarative nav pack manifest.toml + nav/starter.toml; extensible with [[declarative_feeds]] or QuickJS [[info_feeds]])
+xcpc plugin init ./my-info-source --kind info-source
 ```
 
 > Keep `# yaml-language-server: $schema=./node_modules/@xcpc-workstation/plugin-sdk/manifest.schema.json` on the first line of `manifest.toml` (or configure Taplo) to enable editor autocompletion and static checks.
@@ -95,7 +98,7 @@ npm run dev   # equivalent to vite build --watch; updates dist/ on save and trig
 
 ### Approving Sensitive Permissions (`xcpc plugin trust`)
 
-If a plugin declares `domains`, `credentials`, `workspace_read = true`, or `workspace_write = true`, it enters `pending_trust` after linking or installation and must be trusted once (declarative `template` and `training_pack` plugins require neither `index.js` nor a trust prompt; see [Security Boundaries & Trust Gate](./security.md)):
+If a plugin declares `domains`, `credentials`, `workspace_read = true`, or `workspace_write = true`, it enters `pending_trust` after linking or installation and must be trusted once (declarative `template`, `training_pack`, and declarative-only `info_source` plugins using `[[nav_packs]]`/`[[declarative_feeds]]` require neither `index.js` nor a trust prompt; see [Security Boundaries & Trust Gate](./security.md)):
 
 ```bash
 xcpc plugin trust my-tool

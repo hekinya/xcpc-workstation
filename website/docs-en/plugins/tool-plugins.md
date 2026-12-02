@@ -4,7 +4,7 @@ title: Tool Plugins
 
 # Tool Plugins
 
-Tool plugins (`capabilities = ["tool"]`) provide offline calculators, algorithm inspectors, and interactive visual workbenches inside the **Tools** space (`Ctrl+5`) or from the terminal (`xcpc tool`). They come in two modes:
+Tool plugins (`capabilities = ["tool"]`) provide offline calculators, algorithm inspectors, and interactive visual workbenches inside the **Tools** space (`Ctrl+6`) or from the terminal (`xcpc tool`). They come in two modes:
 
 | Mode | `manifest.toml` Declaration | Rendering & Execution | Best For |
 | :--- | :--- | :--- | :--- |

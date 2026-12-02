@@ -59,8 +59,9 @@ const SHORTCUT_GROUP_DEFS: readonly ShortcutGroupDef[] = [
       { id: "space-contests", labelKey: "shortcuts.item.spaceContests", keys: "mod+2", keywords: ["contests", "比赛"] },
       { id: "space-snippets", labelKey: "shortcuts.item.spaceSnippets", keys: "mod+3", keywords: ["snippets", "trd", "algorithms", "算法库", "模板册"] },
       { id: "space-training", labelKey: "shortcuts.item.spaceTraining", keys: "mod+4", keywords: ["training", "dashboard", "训练", "看板"] },
-      { id: "space-tools", labelKey: "shortcuts.item.spaceTools", keys: "mod+5", keywords: ["tools", "toolbox", "plugin", "工具", "扩展", "插件"] },
-      { id: "space-settings", labelKey: "shortcuts.item.spaceSettings", keys: "mod+6", keywords: ["settings", "设置"] },
+      { id: "space-info", labelKey: "shortcuts.item.spaceInfo", keys: "mod+5", keywords: ["info", "feed", "directory", "nav", "信息", "动态", "导航"] },
+      { id: "space-tools", labelKey: "shortcuts.item.spaceTools", keys: "mod+6", keywords: ["tools", "toolbox", "plugin", "工具", "扩展", "插件"] },
+      { id: "space-settings", labelKey: "shortcuts.item.spaceSettings", keys: "mod+7", keywords: ["settings", "设置"] },
       { id: "open-workspace", labelKey: "shortcuts.item.openWorkspace", keys: "mod+o", keywords: ["workspace", "folder", "工作区"] },
       { id: "escape", labelKey: "shortcuts.item.escape", keys: "escape", keywords: ["esc", "close", "back", "退出", "关闭"] },
     ],
@@ -181,19 +182,21 @@ const SPACE_SHORTCUT_MAP: Record<string, Space> = {
   "space-contests": "contests",
   "space-snippets": "snippets",
   "space-training": "training",
+  "space-info": "info",
   "space-tools": "tools",
   "space-settings": "settings",
 };
 
 /** Resolves all shortcut groups in the active `locale()` and workspace visibility. */
 export function getShortcutGroups(): ShortcutGroup[] {
-  let navOpts = { hasWorkspace: true, snippetsEnabled: true, trainingEnabled: true };
+  let navOpts = { hasWorkspace: true, snippetsEnabled: true, trainingEnabled: true, infoEnabled: true };
   try {
     if (hasWorkspace()) {
       navOpts = {
         hasWorkspace: true,
         snippetsEnabled: info().snippetsEnabled,
         trainingEnabled: info().trainingEnabled,
+        infoEnabled: info().infoEnabled,
       };
     }
   } catch {

@@ -83,9 +83,9 @@ title: MCP 服务接入
 
 ---
 
-## 完整 MCP 工具清单（共 52 个）
+## 完整 MCP 工具清单（共 56 个）
 
-下表列出 `xcpc mcp` 当前暴露的全部 52 个工具，按功能模块分组；「只读」列对应工具的 `readOnlyHint` 声明与 `--read-only` 放行策略。
+下表列出 `xcpc mcp` 当前暴露的全部 56 个工具，按功能模块分组；「只读」列对应工具的 `readOnlyHint` 声明与 `--read-only` 放行策略。
 
 ### 1. 排版、预览与模板（6 个）
 
@@ -168,6 +168,17 @@ title: MCP 服务接入
 | `get_trd` | 是 | 省略 `id` 时列出全部 TRD；提供 `id` 时返回章节编排、冻结状态与 preflight 诊断 |
 | `compose_trd` | 否 | 创建或更新 TRD 章节列表与元数据（`id`, `chapters`, 可选 `name`, `author`, `date`, `template`），拒绝修改已冻结 TRD |
 | `freeze_trd` | 否 | 校验、导出 PDF、归档源码与模板快照并冻结 TRD（`id`, 可选 `strict: true` 要求全部代码模板已通过验证） |
+
+### 7. 信息中心只读查询（4 个）
+
+全部为只读工具，仅查询用户全局本地缓存 `<dataDir>/info.db`，不修改订阅配置，也不会触发非授权外网请求；在 `--read-only` 模式下同样放行。
+
+| 工具名 | 只读 | 说明与核心参数 |
+| :--- | :---: | :--- |
+| `info_list_sources` | 是 | 列出已配置的原生源与插件信息源（含名称、类型、启用状态、上次同步时间；可选 `kind: "feed_url" \| "nav_url" \| "declarative_feed" \| "plugin_feed" \| "plugin_nav"`、`enabled_only`） |
+| `info_list_items` | 是 | 列出缓存的动态条目摘要（不含完整正文以控制上下文体积；可选 `source_id`、`unread_only`、`starred_only`、`query` FTS5 全文检索、`limit` 默认 20、上限 100） |
+| `info_get_item` | 是 | 按条目 `id`（`<source_id>::<stable_item_key>`）读取单条动态的完整元数据与清洗后的安全 Markdown 正文（`content_md`） |
+| `info_list_nav` | 是 | 读取聚合后的导航分类、条目、个人链接与置顶标记（可选 `category`、`query`、`pinned_only`） |
 
 ---
 

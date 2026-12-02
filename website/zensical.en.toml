@@ -44,6 +44,9 @@ nav = [
     { "Views & Manual Logs" = "training/dashboard.md" },
     { "Progression: Skill Tree, Sheets & Achievements" = "training/progression.md" },
   ] },
+  { "Info Hub" = [
+    "info/index.md",
+  ] },
   { "CLI & AI Agent" = [
     { "CLI Reference" = "cli-mcp/cli.md" },
     { "MCP Server" = "cli-mcp/mcp.md" },

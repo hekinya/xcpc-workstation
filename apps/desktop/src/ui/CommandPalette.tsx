@@ -30,6 +30,7 @@ import {
   archivedExpanded,
   bundlerModalOpen,
   dialog,
+  goInfo,
   goSettings,
   goSpace,
   hasWorkspace,
@@ -115,8 +116,13 @@ function actions(): Action[] {
   const frozen = contest && s!.frozen();
   const archived = contest && s!.archived();
   const curSpace = space();
-  const navOpts = { hasWorkspace: hasWorkspace(), snippetsEnabled: info().snippetsEnabled, trainingEnabled: info().trainingEnabled };
-  const spaceShortcut = (sp: "problems" | "contests" | "snippets" | "training" | "tools" | "settings") =>
+  const navOpts = {
+    hasWorkspace: hasWorkspace(),
+    snippetsEnabled: info().snippetsEnabled,
+    trainingEnabled: info().trainingEnabled,
+    infoEnabled: info().infoEnabled,
+  };
+  const spaceShortcut = (sp: "problems" | "contests" | "snippets" | "training" | "info" | "tools" | "settings") =>
     inStudio || activeSnippetStudio() || activeTrdStudio() ? undefined : shortcutForSpace(sp, navOpts);
 
   const list: Action[] = [
@@ -276,6 +282,11 @@ function actions(): Action[] {
     { id: "a:space-contests", category: "nav", icon: "trophy", label: t("space.contests"), keywords: ["contests", "比赛", "bisai"], shortcut: spaceShortcut("contests"), run: () => goSpace("contests"), when: hasWorkspace },
     { id: "a:space-snippets", category: "nav", icon: "codeXml", label: t("space.snippets"), keywords: ["snippets", "trd", "algorithms", "算法库", "模板册", "suanfaku"], shortcut: spaceShortcut("snippets"), run: () => goSpace("snippets"), when: () => hasWorkspace() && info().snippetsEnabled },
     { id: "a:space-training", category: "nav", icon: "activity", label: t("space.training"), keywords: ["training", "dashboard", "calendar", "submissions", "训练", "看板", "xunlian"], shortcut: spaceShortcut("training"), run: () => goSpace("training"), when: () => hasWorkspace() && info().trainingEnabled },
+    { id: "a:space-info", category: "nav", icon: "compass", label: t("space.info"), keywords: ["info", "feed", "rss", "directory", "nav", "信息", "动态", "导航", "xinxi", "dongtai", "daohang"], shortcut: spaceShortcut("info"), run: () => goSpace("info"), when: () => hasWorkspace() && info().infoEnabled },
+    { id: "a:info-feed", category: "nav", icon: "rss", label: t("palette.action.infoFeed"), keywords: ["info", "feed", "rss", "news", "blog", "信息", "动态", "订阅", "dongtai"], run: () => goInfo("feed"), when: () => hasWorkspace() && info().infoEnabled },
+    { id: "a:info-nav", category: "nav", icon: "globe", label: t("palette.action.infoNav"), keywords: ["info", "nav", "directory", "links", "bookmark", "信息", "导航", "链接", "daohang"], run: () => goInfo("nav"), when: () => hasWorkspace() && info().infoEnabled },
+    { id: "a:info-refresh", category: "context", icon: "refreshCw", label: t("palette.action.infoRefresh"), keywords: ["info", "refresh", "sync", "feed", "刷新", "信息源", "同步", "shuaxin"], run: () => goInfo(undefined, { triggerSync: true }), when: () => hasWorkspace() && info().infoEnabled, contextWhen: () => !inStudio && curSpace === "info" },
+    { id: "a:info-manage-sources", category: "context", icon: "slidersHorizontal", label: t("palette.action.infoManageSources"), keywords: ["info", "source", "sources", "rss", "opml", "manage", "管理", "信息源", "订阅源", "guanli"], run: () => goInfo(undefined, { openSourceManager: true }), when: () => hasWorkspace() && info().infoEnabled, contextWhen: () => !inStudio && curSpace === "info" },
     { id: "a:space-tools", category: "nav", icon: "wrench", label: t("space.tools"), keywords: ["tools", "toolbox", "plugin", "extension", "工具", "扩展", "插件", "gongju"], shortcut: spaceShortcut("tools"), run: () => goSpace("tools") },
     { id: "a:space-settings", category: "nav", icon: "settings", label: t("space.settings"), keywords: ["settings", "preferences", "设置", "shezhi"], shortcut: spaceShortcut("settings"), run: () => goSpace("settings") },
     { id: "a:appearance", category: "nav", icon: "palette", label: t("palette.action.appearance"), keywords: ["appearance", "theme", "dark", "light", "language", "外观", "主题", "语言", "waiguan", "yuyan"], run: () => goSettings("appearance") },

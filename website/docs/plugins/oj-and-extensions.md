@@ -450,6 +450,84 @@ const digestBin = host.crypto.sha256(zipB64, "base64");
 
 ---
 
+## 4. 信息源插件（`info_source`） {#info-source}
+
+在 `manifest.toml` 中声明 `capabilities = ["info_source"]`，可向「信息」空间提供资源导航包、纯声明式公告提取规则或 QuickJS 动态抓取源（上述形态可自由组合，且至少声明 `[[nav_packs]]`、`[[declarative_feeds]]`、`[[info_feeds]]` 或 `nav_dynamic = true` 之一）。
+
+### 形态 A：纯声明式导航包与声明式提取（零 JS、免信任弹窗）
+
+仅声明本地只读 `.toml` / `.json` 清单且无敏感权限时，无需提供 `index.js`，安装即可启用且不触发 `pending_trust` 信任弹窗：
+
+```toml
+id = "my-info-pack"
+name = "My XCPC Info Pack"
+version = "0.1.0"
+capabilities = ["info_source"]
+
+[[nav_packs]]
+id = "starter"
+name = { zh = "常用入口", en = "Essentials" }
+entry = "nav/starter.toml"
+
+[[declarative_feeds]]
+id = "announcements"
+name = { zh = "赛事公告", en = "Announcements" }
+entry = "feeds/announcements.toml"
+```
+
+- 路径安全：`entry` 仅允许插件目录内的相对 `.toml` / `.json` 路径，拒绝 `..` 路径穿越与符号链接。
+- 清单格式：导航包（`nav/*.toml`）与声明式提取描述符（`feeds/*.toml`）的字段规范与大小护栏详见[信息中心](../info/index.md)。
+
+### 形态 B：QuickJS 动态信息源（`[[info_feeds]]` / `nav_dynamic`）
+
+需要聚合 JSON API 或执行自定义 HTML 解析时，可声明 `entry = "index.js"` 与 `[permissions].domains`（触发 `pending_trust`，需执行 `xcpc plugin trust <id>`）：
+
+```toml
+id = "my-info-feed"
+name = "Contest News"
+version = "0.1.0"
+entry = "index.js"
+capabilities = ["info_source"]
+
+[permissions]
+domains = ["api.example.org"]
+
+[[info_feeds]]
+id = "announcements"
+name = { zh = "赛事公告", en = "Announcements" }
+ttl_seconds = 3600
+```
+
+在 `index.js` 中按需导出 `fetchInfoFeed(ctx)` 与/或 `fetchInfoNav()`（完整类型定义见 `packages/plugin-sdk/host.d.ts` 中的 `InfoSourcePlugin`）：
+
+```js
+function fetchInfoFeed(ctx) {
+  const res = host.http.fetch({
+    url: `https://api.example.org/feeds/${encodeURIComponent(ctx.feedId)}.json`,
+  });
+  if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+  const data = JSON.parse(res.body);
+  return {
+    items: (data.items || []).map((item) => ({
+      id: String(item.id),
+      title: String(item.title),
+      url: String(item.url),
+      published_at: item.published_at,
+      summary: item.summary,
+      content: item.content,
+      content_format: "markdown",
+      tags: item.tags || [],
+    })),
+  };
+}
+
+module.exports = { fetchInfoFeed };
+```
+
+> 插件返回的 `content`（`content_format` 支持 `"markdown"`、`"html"`、`"text"`）与链接均由 Rust Core 统一清洗与协议校验（仅允许 `http://`/`https://`，远程图片不自动拉取）。
+
+---
+
 ## 延伸阅读
 
 - [插件开发指南](./development.md)：安装 SDK、脚手架初始化、热重载联调、校验打包与上架。

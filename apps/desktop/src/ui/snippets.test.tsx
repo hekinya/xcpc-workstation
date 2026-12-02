@@ -15,28 +15,30 @@ import {
 import type { SnippetSummaryItem, TrdChapter, TrdPreflightIssue, TrdSummaryItem } from "./snippets/types";
 
 describe("Phase 5 NavRail dynamic shortcuts", () => {
-  test("assigns mod+1..6 when workspace, snippets, and training are all enabled", () => {
-    const opts = { hasWorkspace: true, snippetsEnabled: true, trainingEnabled: true };
-    expect(visibleSpaces(opts)).toEqual(["problems", "contests", "snippets", "training", "tools", "settings"]);
+  test("assigns mod+1..7 when workspace, snippets, training, and info are all enabled", () => {
+    const opts = { hasWorkspace: true, snippetsEnabled: true, trainingEnabled: true, infoEnabled: true };
+    expect(visibleSpaces(opts)).toEqual(["problems", "contests", "snippets", "training", "info", "tools", "settings"]);
     expect(shortcutForSpace("problems", opts)).toBe("mod+1");
     expect(shortcutForSpace("contests", opts)).toBe("mod+2");
     expect(shortcutForSpace("snippets", opts)).toBe("mod+3");
     expect(shortcutForSpace("training", opts)).toBe("mod+4");
+    expect(shortcutForSpace("info", opts)).toBe("mod+5");
+    expect(shortcutForSpace("tools", opts)).toBe("mod+6");
+    expect(shortcutForSpace("settings", opts)).toBe("mod+7");
+  });
+
+  test("hides snippets and shifts shortcuts cleanly when snippets = false", () => {
+    const opts = { hasWorkspace: true, snippetsEnabled: false, trainingEnabled: true, infoEnabled: true };
+    expect(visibleSpaces(opts)).toEqual(["problems", "contests", "training", "info", "tools", "settings"]);
+    expect(shortcutForSpace("snippets", opts)).toBeUndefined();
+    expect(shortcutForSpace("training", opts)).toBe("mod+3");
+    expect(shortcutForSpace("info", opts)).toBe("mod+4");
     expect(shortcutForSpace("tools", opts)).toBe("mod+5");
     expect(shortcutForSpace("settings", opts)).toBe("mod+6");
   });
 
-  test("hides snippets and shifts shortcuts cleanly when snippets = false", () => {
-    const opts = { hasWorkspace: true, snippetsEnabled: false, trainingEnabled: true };
-    expect(visibleSpaces(opts)).toEqual(["problems", "contests", "training", "tools", "settings"]);
-    expect(shortcutForSpace("snippets", opts)).toBeUndefined();
-    expect(shortcutForSpace("training", opts)).toBe("mod+3");
-    expect(shortcutForSpace("tools", opts)).toBe("mod+4");
-    expect(shortcutForSpace("settings", opts)).toBe("mod+5");
-  });
-
   test("shows only tools and settings when no workspace is open", () => {
-    const opts = { hasWorkspace: false, snippetsEnabled: true, trainingEnabled: true };
+    const opts = { hasWorkspace: false, snippetsEnabled: true, trainingEnabled: true, infoEnabled: true };
     expect(visibleSpaces(opts)).toEqual(["tools", "settings"]);
     expect(shortcutForSpace("tools", opts)).toBe("mod+1");
     expect(shortcutForSpace("settings", opts)).toBe("mod+2");

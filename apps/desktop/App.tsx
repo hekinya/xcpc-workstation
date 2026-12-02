@@ -10,6 +10,7 @@ import { Btn, Chevron, Kbd, tip } from "./src/ui/kit";
 import { InsetPanel } from "./src/ui/layout";
 import { Icon } from "./src/ui/Icon";
 import { t } from "./src/ui/i18n";
+import { InfoView } from "./src/ui/info/InfoView";
 import { LibraryView } from "./src/ui/LibraryView";
 import { pathBase, visibleSpaces, windowTitle } from "./src/ui/logic";
 import { AppMenu, type MenuEntry } from "./src/ui/Menu";
@@ -244,6 +245,7 @@ function App() {
       hasWorkspace: hasWorkspace(),
       snippetsEnabled: info().snippetsEnabled,
       trainingEnabled: info().trainingEnabled,
+      infoEnabled: info().infoEnabled,
     });
     const target = list[idx];
     if (target) traceInteraction("nav.space", () => goSpace(target), { space: target });
@@ -259,6 +261,7 @@ function App() {
     "mod+4": () => goVisibleSlot(3),
     "mod+5": () => goVisibleSlot(4),
     "mod+6": () => goVisibleSlot(5),
+    "mod+7": () => goVisibleSlot(6),
     "mod+o": () => void pickWorkspace(),
   }, { when: "always" });
 
@@ -387,6 +390,7 @@ function App() {
           space={space()}
           snippetsEnabled={info().snippetsEnabled}
           trainingEnabled={info().trainingEnabled}
+          infoEnabled={info().infoEnabled}
           hasWorkspace
           onChange={(next) => traceInteraction("nav.space", () => goSpace(next), { space: next })}
         />
@@ -405,6 +409,11 @@ function App() {
           <SpaceStage visible={info().trainingEnabled && space() === "training"} variant="space">
             <If when={info().trainingEnabled}>
               <TrainingView active={!inAnyStudio() && space() === "training"} />
+            </If>
+          </SpaceStage>
+          <SpaceStage visible={info().infoEnabled && space() === "info"} variant="space">
+            <If when={info().infoEnabled}>
+              <InfoView active={!inAnyStudio() && space() === "info"} />
             </If>
           </SpaceStage>
           <SpaceStage visible={space() === "tools"} variant="space">
@@ -456,6 +465,7 @@ function App() {
             hasWorkspace={false}
             snippetsEnabled={false}
             trainingEnabled={false}
+            infoEnabled={false}
             onChange={(next) => traceInteraction("nav.space", () => goSpace(next), { space: next })}
           />
           <InsetPanel flushLeft>

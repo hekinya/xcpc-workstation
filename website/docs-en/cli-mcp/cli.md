@@ -123,15 +123,20 @@ In `--json` mode, fatal errors that exit with code `2` emit a uniform JSON error
 | `xcpc trd freeze <id>` | Validate, export PDF, and finalize a TRD snapshot; `--strict` requires all code snippets to have passing verification |
 | `xcpc trd unfreeze <id>` | Display snapshot diffs and reopen a finalized TRD (requires confirmation or `--yes`) |
 
-### 6. Training Sync, Plugins, Tools & MCP
+### 6. Training Sync, Info Hub, Plugins, Tools & MCP
 
 | Command | Purpose & Key Options |
 | :--- | :--- |
 | `xcpc sync` | Incrementally sync configured OJ platforms and contest schedules. Supports `--platform <ID>`, `--full` |
 | `xcpc sync handle <platform> [handle]` | View, set, or clear (`--clear`) the account handle for an OJ platform |
 | `xcpc training <status\|dashboard\|contests\|submissions\|log\|editorials\|progression\|skill-set\|domain-set\|sheets\|priority>` | Training dashboard queries, native difficulty priority management, algorithm skill tree (including per-node and per-domain overrides), problem sheets, achievements progression, and manual logging (`submissions` supports `--sort-by <submitted_at\|priority_desc\|priority_asc>`); see [Dashboard Views & Manual Logging](../training/dashboard.md) and [Progression: Skill Tree, Sheets & Achievements](../training/progression.md) for full options |
+| `xcpc info sources <list\|add-feed\|add-nav\|enable\|disable\|remove>` | Manage native and plugin info sources: `list` supports `--kind <TYPE>` and `--enabled-only`; `add-feed <url>` and `add-nav <url-or-path>` support `--name <NAME>` and `--ttl <SECONDS>`; `enable`/`disable`/`remove <id>` control source lifecycle |
+| `xcpc info sync [--source <id>] [--force]` | Sync one or all enabled and trusted info sources (native feeds, navigation manifests, declarative feeds, and `info_source` plugins); `--force` bypasses TTL cooldown and backoff windows |
+| `xcpc info feed <list\|read\|mark-read\|star>` | Browse and manage dynamic feed items: `list` supports `--source`, `--unread`, `--starred`, `--query` (FTS5 search), `--limit`; `read <item-id>` displays full metadata and sanitized Markdown; `mark-read <item-id> \| --all [--source <id>]`; `star <item-id> [--off]` |
+| `xcpc info nav <list\|add\|remove\|pin\|unpin>` | Browse and manage aggregated directory entries and personal links: `list` supports `--category`, `--query`, `--pinned`; `add --title <T> --url <U> [--category <C>] [--desc <D>] [--tag <TAG>]`; `remove <custom-id>`; `pin`/`unpin <entry-id>` |
+| `xcpc info opml <import\|export> <file>` | Import native feed sources from an OPML 2.0 XML file or export native `feed_url` sources; see [Info Hub](../info/index.md) |
 | `xcpc plugin <list\|install\|uninstall\|enable\|disable\|trust\|export>` | Full plugin lifecycle management; see [Plugin Ecosystem & Development](../plugins/index.md) |
-| `xcpc plugin <init\|link\|unlink\|check\|pack\|test>` | Plugin scaffolding, hot-reload linking, static/sandbox checks, and packaging; see [Plugin Development Guide](../plugins/development.md) |
+| `xcpc plugin <init\|link\|unlink\|check\|pack\|test>` | Plugin scaffolding, hot-reload linking, static/sandbox checks, and packaging (`init --kind` supports `tool`, `oj-source`, `template`, `training-pack`, `info-source`, etc.); see [Plugin Development Guide](../plugins/development.md) |
 | `xcpc plugin repo <list\|catalog\|add\|remove>` | Manage decentralized plugin repository (`index.json`) subscriptions and browse catalogs |
 | `xcpc tool list` / `xcpc tool run <plugin>:<tool>` | List or run offline tools provided by enabled plugins headlessly; supports `--input key=value` and `--input-json <JSON>` |
 | `xcpc mcp` | Start the MCP server over `stdin`/`stdout` (typically with `-w <DIR>` and optional `--read-only`); see [MCP Server Integration](./mcp.md) |

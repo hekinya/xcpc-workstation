@@ -47,6 +47,10 @@ hide:
     <div class="xcpc-card-title">训练看板与成长</div>
     <p class="xcpc-card-desc">内置 Codeforces / AtCoder 增量同步并支持洛谷 / 牛客 / QOJ 插件与内置网页登录，运行时合并外部提交与本地日志，提供过去一年热力图、原生难度分布与趋势、Rating 曲线，以及 10 域 110 节点算法技能树、三层题单与 43 项里程碑成就。</p>
   </a>
+  <a class="xcpc-card" href="info/">
+    <div class="xcpc-card-title">信息中心</div>
+    <p class="xcpc-card-desc">聚合动态资讯流与精选资源导航，原生支持 RSS / Atom / JSON Feed、OPML 2.0、远程与本地导航清单、纯声明式提取规则及 <code>info_source</code> 插件扩展，内置纯净阅读器。</p>
+  </a>
   <a class="xcpc-card" href="cli-mcp/cli/">
     <div class="xcpc-card-title">CLI 与 AI Agent</div>
     <p class="xcpc-card-desc">桌面端、<code>xcpc</code> CLI 与 <code>xcpc mcp</code>（stdio）共用同一套 Rust Core，支持 <code>--read-only</code> 守卫与三大官方 Skill，端到端辅助出题、维护模板与插件开发。</p>

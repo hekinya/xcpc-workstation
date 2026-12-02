@@ -123,15 +123,20 @@ title: 命令行手册（CLI）
 | `xcpc trd freeze <id>` | 校验、导出 PDF 并冻结 TRD 快照；`--strict` 要求所有代码模板均已通过验证 |
 | `xcpc trd unfreeze <id>` | 展示快照差异并解冻 TRD（需确认或 `--yes`） |
 
-### 6. 训练同步、插件、工具与 MCP
+### 6. 训练同步、信息中心、插件、工具与 MCP
 
 | 命令 | 用途与主要参数 |
 | :--- | :--- |
 | `xcpc sync` | 增量同步已配置 Handle 的 OJ 平台及赛程日历。支持 `--platform <ID>`、`--full` |
 | `xcpc sync handle <platform> [handle]` | 查看、设置或清除（`--clear`）指定 OJ 平台的账号 Handle |
 | `xcpc training <status\|dashboard\|contests\|submissions\|log\|editorials\|progression\|skill-set\|domain-set\|sheets\|priority>` | 训练看板统计、原生难度优先级配置、算法技能树（含单节点与领域批量标记）、题单、里程碑成就与手动记录（`submissions` 支持 `--sort-by <submitted_at\|priority_desc\|priority_asc>`），详细参数参见[数据视图与手动记录](../training/dashboard.md)与[成长：技能树、题单与成就](../training/progression.md) |
+| `xcpc info sources <list\|add-feed\|add-nav\|enable\|disable\|remove>` | 管理原生订阅源与插件信息源：`list` 支持 `--kind <TYPE>`、`--enabled-only`；`add-feed <url>` 与 `add-nav <url-or-path>` 支持 `--name <NAME>`、`--ttl <SECONDS>`；`enable`/`disable`/`remove <id>` 控制源生命周期 |
+| `xcpc info sync [--source <id>] [--force]` | 同步单个或全部已启用且受信任的信息源（原生 Feed、导航清单、声明式源与 `info_source` 插件）；`--force` 忽略 TTL 冷却与退避窗口强制同步 |
+| `xcpc info feed <list\|read\|mark-read\|star>` | 浏览与管理动态流：`list` 支持 `--source`、`--unread`、`--starred`、`--query`（FTS5 全文检索）、`--limit`；`read <item-id>` 查看完整元数据与清洗后 Markdown；`mark-read <item-id> \| --all [--source <id>]`；`star <item-id> [--off]` |
+| `xcpc info nav <list\|add\|remove\|pin\|unpin>` | 浏览与管理聚合导航及个人链接：`list` 支持 `--category`、`--query`、`--pinned`；`add --title <T> --url <U> [--category <C>] [--desc <D>] [--tag <TAG>]`；`remove <custom-id>`；`pin`/`unpin <entry-id>` |
+| `xcpc info opml <import\|export> <file>` | 通过标准 OPML 2.0 XML 批量导入原生 Feed 订阅源，或导出原生 `feed_url` 源，详见[信息中心](../info/index.md) |
 | `xcpc plugin <list\|install\|uninstall\|enable\|disable\|trust\|export>` | 插件全生命周期管理，参见[插件生态与开发](../plugins/index.md) |
-| `xcpc plugin <init\|link\|unlink\|check\|pack\|test>` | 插件开发、热重载联调、静态/沙箱检查与打包，参见[插件开发指南](../plugins/development.md) |
+| `xcpc plugin <init\|link\|unlink\|check\|pack\|test>` | 插件开发、热重载联调、静态/沙箱检查与打包（`init --kind` 支持 `tool`、`oj-source`、`template`、`training-pack`、`info-source` 等），参见[插件开发指南](../plugins/development.md) |
 | `xcpc plugin repo <list\|catalog\|add\|remove>` | 管理去中心化插件仓库（`index.json`）订阅与目录检索 |
 | `xcpc tool list` / `xcpc tool run <plugin>:<tool>` | 列出或无头运行已启用插件提供的离线工具，支持 `--input key=value` 与 `--input-json <JSON>` |
 | `xcpc mcp` | 在 `stdin`/`stdout` 上启动 MCP 服务器（通常配合 `-w <DIR>` 与可选 `--read-only` 使用），参见[MCP 服务接入](./mcp.md) |

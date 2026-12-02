@@ -10,9 +10,9 @@ XCPC Workstation 采用**混合沙箱插件架构**：核心逻辑运行于 Rust
 
 ---
 
-## 五种插件模式
+## 六种插件模式
 
-无论使用免构建手写文件还是 Vite 工程化构建，宿主只识别统一的自包含插件目录结构（`manifest.toml` + 可选 `index.js` / `ui.html` / `templates/*.typ` / `trees/*.toml` / `achievements/*.toml`）。基于能力声明，插件分为五种主要模式：
+无论使用免构建手写文件还是 Vite 工程化构建，宿主只识别统一的自包含插件目录结构（`manifest.toml` + 可选 `index.js` / `ui.html` / `templates/*.typ` / `trees/*.toml` / `achievements/*.toml` / `nav/*.toml` / `feeds/*.toml`）。基于能力声明，插件分为六种主要模式：
 
 | 模式 | 关键声明 | 运行环境 | 适用场景与开发文档 |
 | :--- | :--- | :--- | :--- |
@@ -21,8 +21,9 @@ XCPC Workstation 采用**混合沙箱插件架构**：核心逻辑运行于 Rust
 | **纯 Web 自定义界面工具** (`<WebView>` `tool`) | `capabilities = ["tool"]` + `ui_entry = "ui.html"` | 桌面端隔离 `<WebView>`（可搭配 `index.js` 后端） | 需要 Canvas2D、SVG 或高频交互的工具界面，通过 `window.xcpc` 桥接宿主能力与主题变量。官方示例：`graph-editor`、`math-bitwise`。详见 [工具插件开发](./tool-plugins.md)。 |
 | **排版模板插件** (`template`) | `capabilities = ["template"]` + `[[templates]]`（可选 `font_dirs`） | 引擎只读虚拟挂载 `/plugins/<id>/...` | 分发题面、题解（`kind = "editorial"`）或团队参考手册（TRD）Typst 排版模板与配套字体，支持 `plugin:<id>/<tpl>` 活引用、一键复制到工作区与冻结快照归档。详见 [排版模板插件开发](./template-plugins.md)。 |
 | **训练成长包插件** (`training_pack`) | `capabilities = ["training_pack"]` + `[[skill_trees]]` / `[[problem_sheets]]` / `[[achievement_packs]]` | Core 声明式校验与求值（零 JS、免信任弹窗） | 分发自定义算法技能树预设（`preset`）、叠加节点（`overlay`）、精选训练题单与声明式里程碑成就包。详见 [训练成长包开发](./training-packs.md)。 |
+| **信息源插件** (`info_source`) | `capabilities = ["info_source"]` + `[[nav_packs]]` / `[[declarative_feeds]]` / `[[info_feeds]]` / `nav_dynamic` | Core 声明式解析（零 JS、免信任弹窗）或 Core QuickJS 沙箱 | 为「信息」空间提供精选资源导航包、纯声明式公告提取规则或动态资讯流抓取（`fetchInfoFeed` / `fetchInfoNav`）。详见 [OJ 数据源与扩展点](./oj-and-extensions.md#info-source)。 |
 
-除上述五种主形态外，`manifest.toml` 还支持 `commands`（命令面板入口）、`importer`（自定义导入器）、`exporter`（自定义导出器）与 `credentials`（系统凭据托管）扩展点。完整字段定义见仓库内的 [`manifest.schema.json`](https://github.com/lihaoze123/xcpc-workstation/blob/main/packages/plugin-sdk/manifest.schema.json) 与 [`host.d.ts`](https://github.com/lihaoze123/xcpc-workstation/blob/main/packages/plugin-sdk/host.d.ts)。
+除上述六种主形态外，`manifest.toml` 还支持 `commands`（命令面板入口）、`importer`（自定义导入器）、`exporter`（自定义导出器）与 `credentials`（系统凭据托管）扩展点。完整字段定义见仓库内的 [`manifest.schema.json`](https://github.com/lihaoze123/xcpc-workstation/blob/main/packages/plugin-sdk/manifest.schema.json) 与 [`host.d.ts`](https://github.com/lihaoze123/xcpc-workstation/blob/main/packages/plugin-sdk/host.d.ts)。
 
 ---
 
@@ -54,7 +55,7 @@ XCPC Workstation 采用**混合沙箱插件架构**：核心逻辑运行于 Rust
 
 ### 桌面端管理
 
-- **扩展目录与插件管理（工具 → 浏览扩展）**：「工具」空间（默认 `Ctrl+5`）是扩展与插件的唯一入口。点击左栏底部的 **「浏览扩展」** 可在主区域直接打开扩展目录（尚未安装工具时隐藏左栏、直接展示扩展目录并支持一键安装官方推荐工具），集中浏览工具、排版模板与训练成长包，管理安装/卸载、启用/禁用、信任授权、恢复内置版本与第三方仓库订阅；安装声明了敏感权限的插件时会直接弹出权限确认框，确认后即完成安装流程。左侧插件列表支持折叠为细轨，纯 Web 工具直接全高展示自身工具栏与画布，不叠放冗余宿主标题栏。
+- **扩展目录与插件管理（工具 → 浏览扩展）**：「工具」空间（默认 `Ctrl+6`）是扩展与插件的唯一入口。点击左栏底部的 **「浏览扩展」** 可在主区域直接打开扩展目录（尚未安装工具时隐藏左栏、直接展示扩展目录并支持一键安装官方推荐工具），集中浏览工具、排版模板、训练成长包与信息源插件，管理安装/卸载、启用/禁用、信任授权、恢复内置版本与第三方仓库订阅；安装声明了敏感权限的插件时会直接弹出权限确认框，确认后即完成安装流程。左侧插件列表支持折叠为细轨，纯 Web 工具直接全高展示自身工具栏与画布，不叠放冗余宿主标题栏。
 - **OJ 账号与同步设置（设置 → 账号）**：前往 **「设置 → 账号」** 管理各平台 OJ 账号 Handle、内置网页登录、手动 Cookie（收起于该行 `⋯` 菜单）与同步开关，并可在底部通过 **「添加 OJ…」** 按需安装 `oj_source` 插件。
 
 ### CLI 管理（`xcpc plugin`）

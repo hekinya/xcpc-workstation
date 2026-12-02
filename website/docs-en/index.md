@@ -47,6 +47,10 @@ A local-first personal XCPC workstation built on an open-directory problem libra
     <div class="xcpc-card-title">Training &amp; Progression</div>
     <p class="xcpc-card-desc">Built-in incremental sync for Codeforces and AtCoder plus Luogu / NowCoder / QOJ plugins with built-in web sign-in, merging external submissions with local logs at runtime — featuring a past-year heatmap, native difficulty distributions and trends, rating curves, a 10-domain 110-node Algorithm Skill Tree, three-layer Problem Sheets, and 43 Milestone Achievements.</p>
   </a>
+  <a class="xcpc-card" href="info/">
+    <div class="xcpc-card-title">Info Hub</div>
+    <p class="xcpc-card-desc">Unifies a dynamic Feed reader and a curated resource Directory with native RSS / Atom / JSON Feed, OPML 2.0, remote/local navigation manifests, pure declarative feed descriptors, and <code>info_source</code> plugins.</p>
+  </a>
   <a class="xcpc-card" href="cli-mcp/cli/">
     <div class="xcpc-card-title">CLI & AI Agent</div>
     <p class="xcpc-card-desc">Desktop GUI, <code>xcpc</code> CLI, and <code>xcpc mcp</code> (stdio) share one Rust Core, supporting <code>--read-only</code> guards and three official Skills for end-to-end problem authoring, snippet curation, and plugin development.</p>

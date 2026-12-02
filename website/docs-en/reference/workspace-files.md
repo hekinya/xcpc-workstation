@@ -23,6 +23,7 @@ Located at the workspace root. It marks the workspace boundary and stores worksp
 | `groups` | `string[]` | No | `[]` | Declared persistent problem groups (displayed in declared order). |
 | `training` | `bool` | No | `true` | Whether to enable the **Training** space in the desktop app. |
 | `snippets` | `bool` | No | `true` | Whether to enable the **Snippets** space (Algorithm Snippets and Team Reference Document (TRD)) in the desktop app. |
+| `info` | `bool` | No | `true` | Whether to enable the **Info** space (Feed & Directory) in the desktop app. |
 | `[template-options.<tpl>]` | `table` | No | `{}` | Workspace-level default template options, namespaced by template ID (overridden by matching contest or problem keys). |
 
 ### Minimal Example
@@ -32,6 +33,7 @@ template = "olymp-classic"
 groups = ["Regional Selection", "Warmup"]
 training = true
 snippets = true
+info = true
 
 [template-options.olymp-classic]
 body-size = "11pt"

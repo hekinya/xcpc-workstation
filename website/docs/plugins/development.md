@@ -45,7 +45,7 @@ npm install -D @xcpc-workstation/plugin-sdk
 
 ## 2. 初始化脚手架（`xcpc plugin init`）
 
-`xcpc plugin init` 覆盖全部五种插件形态，支持**免构建（零 Node 依赖）**与 **Vite + TypeScript 工程化**两条轨道（`--kind` 支持 `tool`、`oj`、`template`、`training-pack`；其中 `tool` 同时涵盖无头表单工具与纯 Web `<WebView>` 工具）：
+`xcpc plugin init` 覆盖全部六种插件形态，支持**免构建（零 Node 依赖）**与 **Vite + TypeScript 工程化**两条轨道（`--kind` 支持 `tool`、`oj`、`template`、`training-pack`、`info-source`；其中 `tool` 同时涵盖无头表单工具与纯 Web `<WebView>` 工具）：
 
 ```bash
 # 1. 免构建工具插件（默认 --kind tool；生成 manifest.toml + index.js + ui.html，
@@ -65,6 +65,9 @@ xcpc plugin init ./my-template --kind template
 
 # 5. 训练成长包插件（纯声明式，零 JS，生成 manifest.toml + trees/starter.toml + achievements/starter.toml）
 xcpc plugin init ./my-training-pack --kind training-pack
+
+# 6. 信息源插件（默认生成纯声明式导航包 manifest.toml + nav/starter.toml；也可扩展 [[declarative_feeds]] 或 QuickJS [[info_feeds]]）
+xcpc plugin init ./my-info-source --kind info-source
 ```
 
 > 在编辑器中为 `manifest.toml` 首行保留 `# yaml-language-server: $schema=./node_modules/@xcpc-workstation/plugin-sdk/manifest.schema.json`（或配合 Taplo 配置），即可获得字段补全与静态检查。
@@ -95,7 +98,7 @@ npm run dev   # 等价于 vite build --watch，保存即更新 dist/ 并触发�
 
 ### 放行敏感权限（`xcpc plugin trust`）
 
-若插件声明了 `domains`、`credentials`、`workspace_read = true` 或 `workspace_write = true`，链接或安装后处于 `pending_trust` 状态，需执行一次信任确认（纯声明式 `template` 与 `training_pack` 插件无需 `index.js` 且免信任弹窗；详见 [安全边界与信任门控](./security.md)）：
+若插件声明了 `domains`、`credentials`、`workspace_read = true` 或 `workspace_write = true`，链接或安装后处于 `pending_trust` 状态，需执行一次信任确认（纯声明式 `template`、`training_pack` 与仅含 `[[nav_packs]]`/`[[declarative_feeds]]` 的 `info_source` 插件无需 `index.js` 且免信任弹窗；详见 [安全边界与信任门控](./security.md)）：
 
 ```bash
 xcpc plugin trust my-tool

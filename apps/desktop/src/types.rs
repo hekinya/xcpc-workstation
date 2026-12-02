@@ -188,6 +188,8 @@ pub struct WorkspaceInfo {
     pub training_enabled: bool,
     /// True when `workspace.toml` enables snippets / TRD features (defaults to `true` when open).
     pub snippets_enabled: bool,
+    /// True when `workspace.toml` enables the Info Hub space (defaults to `true` when open).
+    pub info_enabled: bool,
     /// True when startup tried to reopen the last remembered workspace (`prefs.json` or
     /// legacy `last-workspace`) and its directory no longer exists or lacks `workspace.toml`.
     /// False on a fresh launch with no history or once any workspace is opened/initialized.
@@ -2429,6 +2431,7 @@ impl From<xcpc_app::WorkspaceInfo> for WorkspaceInfo {
             read_only: v.read_only,
             training_enabled: v.training_enabled,
             snippets_enabled: v.snippets_enabled,
+            info_enabled: v.info_enabled,
             last_workspace_missing: v.last_workspace_missing,
             error: v.error,
             problems: v.problems.into_iter().map(Into::into).collect(),
@@ -2444,6 +2447,7 @@ impl From<WorkspaceInfo> for xcpc_app::WorkspaceInfo {
             read_only: v.read_only,
             training_enabled: v.training_enabled,
             snippets_enabled: v.snippets_enabled,
+            info_enabled: v.info_enabled,
             last_workspace_missing: v.last_workspace_missing,
             error: v.error,
             problems: v.problems.into_iter().map(Into::into).collect(),
