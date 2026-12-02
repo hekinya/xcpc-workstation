@@ -701,14 +701,7 @@ function SnippetDetailPane(props: {
     const parsed = parseJsonPayload<SnippetDetailPayload>(preview.loadSnippetJson(s));
     payload.set(parsed);
     const trds = parseJsonPayload<{ trds: TrdSummaryItem[] }>(preview.listTrdsJson())?.trds ?? [];
-    const trdDetails: { id: string; template?: string | null; chapters?: { title: string; items: string[] }[] }[] = [];
-    for (const trd of trds) {
-      const det = parseJsonPayload<TrdDetailPayload>(preview.loadTrdJson(trd.id));
-      if (det) {
-        trdDetails.push({ id: trd.id, template: det.detail.meta.template, chapters: det.detail.meta.chapter ?? [] });
-      }
-    }
-    previewTemplate.set(resolveSnippetPreviewTemplate(s, trdDetails, "trd-compact"));
+    previewTemplate.set(resolveSnippetPreviewTemplate(s, trds, "trd-compact"));
   }
 
   const rev = activeRevision(() => props.active);

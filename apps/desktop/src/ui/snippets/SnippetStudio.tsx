@@ -32,7 +32,7 @@ import {
   resolveSnippetPreviewTemplate,
   snippetStatusStyle,
 } from "./snippetLogic";
-import type { SnippetDetailPayload, SnippetVerifySpec, TrdDetailPayload, TrdSummaryItem } from "./types";
+import type { SnippetDetailPayload, SnippetVerifySpec, TrdSummaryItem } from "./types";
 import { runSnippetVerifyJob } from "./verifyJob";
 
 import { CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, ROW, SPACE } from "../tokens";
@@ -78,14 +78,7 @@ export function SnippetStudio(props: { active: boolean }) {
 
   function resolveTemplateFor(targetSlug: string) {
     const trds = parseJsonPayload<{ trds: TrdSummaryItem[] }>(preview.listTrdsJson())?.trds ?? [];
-    const trdDetails: { id: string; template?: string | null; chapters?: { title: string; items: string[] }[] }[] = [];
-    for (const trd of trds) {
-      const det = parseJsonPayload<TrdDetailPayload>(preview.loadTrdJson(trd.id));
-      if (det) {
-        trdDetails.push({ id: trd.id, template: det.detail.meta.template, chapters: det.detail.meta.chapter ?? [] });
-      }
-    }
-    previewTemplate.set(resolveSnippetPreviewTemplate(targetSlug, trdDetails, "trd-compact"));
+    previewTemplate.set(resolveSnippetPreviewTemplate(targetSlug, trds, "trd-compact"));
   }
 
   function loadDetail(targetSlug: string, resetTab = false) {

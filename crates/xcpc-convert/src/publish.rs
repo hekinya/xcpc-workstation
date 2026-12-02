@@ -2119,7 +2119,7 @@ pub fn document_trd_with_engine(
         for ch in &trd.meta.chapters {
             let mut items = Vec::with_capacity(ch.items.len());
             for slug in &ch.items {
-                match ws.load_snippet(slug) {
+                match ws.load_snippet_raw(slug) {
                     Ok(detail) => items.push(detail),
                     Err(xcpc_storage::Error::NotFound(_)) => {
                         missing_diags.push(crate::Diagnostic {

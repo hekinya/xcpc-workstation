@@ -399,10 +399,31 @@ impl State {
         let Some(ws) = ws else {
             return err_json("no_workspace", "no workspace open");
         };
-        match ws.list_trd_summaries() {
-            Ok(list) => ok_json(&serde_json::json!({ "trds": list })),
-            Err(e) => err_json_storage(e),
+        let ids = match ws.list_trds() {
+            Ok(list) => list,
+            Err(e) => return err_json_storage(e),
+        };
+        let mut items = Vec::with_capacity(ids.len());
+        for id in ids {
+            let trd = match ws.load_trd(&id) {
+                Ok(t) => t,
+                Err(e) => return err_json_storage(e),
+            };
+            let item_count: usize = trd.meta.chapters.iter().map(|c| c.items.len()).sum();
+            items.push(serde_json::json!({
+                "id": trd.id,
+                "name": trd.meta.name,
+                "author": trd.meta.author,
+                "date": trd.meta.date,
+                "template": trd.meta.template,
+                "frozen": trd.meta.frozen,
+                "archived": trd.meta.archived,
+                "chapter_count": trd.meta.chapters.len(),
+                "item_count": item_count,
+                "chapters": trd.meta.chapters,
+            }));
         }
+        ok_json(&serde_json::json!({ "trds": items }))
     }
 
     pub fn load_trd_json(&self, id: &str) -> JsonReportResultJs {

@@ -68,8 +68,17 @@ pub struct SnippetDag {
 impl SnippetDag {
     /// Builds the snippet DAG by scanning `snippets/<slug>/code.hpp` for all workspace snippets.
     pub fn build(ws: &Workspace) -> Result<Self> {
+        let (dag, _) = Self::build_with_sources(ws)?;
+        Ok(dag)
+    }
+
+    /// Builds the snippet DAG while also returning the raw `code.hpp` text for every snippet
+    /// that has one, so batch callers (e.g. verification hashing) can reuse the already-read
+    /// sources without scanning `snippets/` a second time.
+    pub fn build_with_sources(ws: &Workspace) -> Result<(Self, BTreeMap<String, String>)> {
         let slugs = ws.list_snippets()?;
         let mut direct = BTreeMap::new();
+        let mut sources = BTreeMap::new();
         for slug in slugs {
             let code_rel = format!("snippets/{slug}/code.hpp");
             let deps = match ws.read_text(&code_rel) {
@@ -83,6 +92,7 @@ impl SnippetDag {
                             list.push((inc.line, dep_slug));
                         }
                     }
+                    sources.insert(slug.clone(), code);
                     list
                 }
                 Err(Error::NotFound(_)) => Vec::new(),
@@ -90,7 +100,7 @@ impl SnippetDag {
             };
             direct.insert(slug, deps);
         }
-        Ok(Self { direct })
+        Ok((Self { direct }, sources))
     }
 
     /// Returns direct dependency slugs for `slug`.
@@ -145,14 +155,24 @@ impl SnippetDag {
         Ok(())
     }
 
-    /// Returns all snippets that directly or transitively depend on `target`, sorted.
-    pub fn reverse_deps(&self, target: &str) -> Vec<String> {
+    /// Builds the reverse adjacency map (`dep -> [direct dependents]`) once for batch queries.
+    pub fn reverse_adj(&self) -> HashMap<&str, Vec<&str>> {
         let mut rev_adj: HashMap<&str, Vec<&str>> = HashMap::new();
         for (slug, deps) in &self.direct {
             for (_, dep) in deps {
                 rev_adj.entry(dep.as_str()).or_default().push(slug.as_str());
             }
         }
+        rev_adj
+    }
+
+    /// Returns all snippets that directly or transitively depend on `target`, sorted,
+    /// using a precomputed reverse adjacency map from [`SnippetDag::reverse_adj`].
+    pub fn reverse_deps_with_adj(
+        &self,
+        target: &str,
+        rev_adj: &HashMap<&str, Vec<&str>>,
+    ) -> Vec<String> {
         let mut visited = BTreeSet::new();
         let mut stack = vec![target];
         while let Some(node) = stack.pop() {
@@ -165,6 +185,12 @@ impl SnippetDag {
             }
         }
         visited.into_iter().collect()
+    }
+
+    /// Returns all snippets that directly or transitively depend on `target`, sorted.
+    pub fn reverse_deps(&self, target: &str) -> Vec<String> {
+        let rev_adj = self.reverse_adj();
+        self.reverse_deps_with_adj(target, &rev_adj)
     }
 
     /// Returns `[target, ...all transitive dependents]` in topological order so upstream

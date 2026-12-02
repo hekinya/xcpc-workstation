@@ -1,7 +1,7 @@
 //! Snippet verification engine (`self`, workspace `problem`, and global-cached `library_checker`),
 //! content-hash staleness detection, and topological cascade regression.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -9,10 +9,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use xcpc_domain::{
-    LibraryCheckerConfig, SnippetVerifyCaseResult, SnippetVerifyReport, SnippetVerifySpec,
-    SnippetVerifyStatus, check_id,
+    LibraryCheckerConfig, SnippetMeta, SnippetVerifyCaseResult, SnippetVerifyReport,
+    SnippetVerifySpec, SnippetVerifyStatus, check_id,
 };
-use xcpc_storage::Workspace;
+use xcpc_storage::{SnippetDag, Workspace, parse_snippet_deps_from_code};
 
 use crate::assets::{ResolvedTestlib, resolve_testlib, standard_checker_source};
 use crate::build::{BuildOptions, build_package};
@@ -57,6 +57,176 @@ pub fn load_snippet_verify_report(ws: &Workspace, slug: &str) -> Option<SnippetV
     serde_json::from_slice(&bytes).ok()
 }
 
+/// Shared workspace-wide context for batch snippet verification hashing and status checks.
+///
+/// Scans `snippets/` and reads every `code.hpp` exactly once, keeping batch operations
+/// (`all_snippet_verify_statuses`, `verify_all_snippets`, `verify_snippet_cascade`) at O(N).
+struct VerifyHashCtx<'a> {
+    ws: &'a Workspace,
+    dag: SnippetDag,
+    code_by_slug: BTreeMap<String, String>,
+    problem_digest_cache: HashMap<String, Vec<u8>>,
+}
+
+impl<'a> VerifyHashCtx<'a> {
+    fn build(ws: &'a Workspace) -> Result<Self> {
+        let (dag, code_by_slug) = ws.snippet_dag_with_sources()?;
+        Ok(Self {
+            ws,
+            dag,
+            code_by_slug,
+            problem_digest_cache: HashMap::new(),
+        })
+    }
+
+    fn problem_digest(&mut self, problem: &str) -> &[u8] {
+        if !self.problem_digest_cache.contains_key(problem) {
+            let bytes = compute_problem_verify_digest(self.ws, problem);
+            self.problem_digest_cache.insert(problem.to_owned(), bytes);
+        }
+        self.problem_digest_cache
+            .get(problem)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    fn compute_hash(&mut self, slug: &str) -> Result<String> {
+        check_id(slug).map_err(|e| JudgeError::Storage(e.into()))?;
+        let (meta_bytes, meta) = read_snippet_meta_with_bytes(self.ws, slug)?;
+        let transitive = self.dag.transitive_deps(slug)?;
+
+        let mut hasher = Sha256::new();
+        hasher.update(b"xcpc-snippet-verify-v1\0");
+        hasher.update(slug.as_bytes());
+        hasher.update(b"\0");
+
+        hasher.update(b"meta\0");
+        hasher.update(&meta_bytes);
+        hasher.update(b"\0");
+
+        if let Some(code) = self.code_by_slug.get(slug) {
+            hasher.update(b"code\0");
+            hasher.update(code.as_bytes());
+            hasher.update(b"\0");
+        }
+
+        for dep in &transitive {
+            hasher.update(b"dep\0");
+            hasher.update(dep.as_bytes());
+            hasher.update(b"\0");
+            if let Some(code) = self.code_by_slug.get(dep) {
+                hasher.update(code.as_bytes());
+            } else if let Ok(bytes) = self.ws.read_bytes(&format!("snippets/{dep}/code.hpp")) {
+                hasher.update(&bytes);
+            }
+            hasher.update(b"\0");
+        }
+
+        for spec in &meta.verify {
+            match spec {
+                SnippetVerifySpec::SelfTest { file } => {
+                    hasher.update(b"self\0");
+                    hasher.update(file.as_bytes());
+                    hasher.update(b"\0");
+                    if let Ok(bytes) = self.ws.read_bytes(&format!("snippets/{slug}/{file}")) {
+                        hasher.update(&bytes);
+                    }
+                    hasher.update(b"\0");
+                }
+                SnippetVerifySpec::Problem { problem, adapter } => {
+                    hasher.update(b"problem\0");
+                    hasher.update(problem.as_bytes());
+                    hasher.update(b"\0");
+                    hasher.update(adapter.as_bytes());
+                    hasher.update(b"\0");
+                    if let Ok(bytes) = self.ws.read_bytes(&format!("snippets/{slug}/{adapter}")) {
+                        hasher.update(&bytes);
+                    }
+                    hasher.update(b"\0");
+                    hasher.update(self.problem_digest(problem));
+                    hasher.update(b"\0");
+                }
+                SnippetVerifySpec::LibraryChecker { problem, adapter } => {
+                    hasher.update(b"library_checker\0");
+                    hasher.update(problem.as_bytes());
+                    hasher.update(b"\0");
+                    hasher.update(adapter.as_bytes());
+                    hasher.update(b"\0");
+                    if let Ok(bytes) = self.ws.read_bytes(&format!("snippets/{slug}/{adapter}")) {
+                        hasher.update(&bytes);
+                    }
+                    hasher.update(b"\0");
+                }
+            }
+        }
+
+        Ok(format!("{:x}", hasher.finalize()))
+    }
+
+    fn headers_salt(&self, slug: &str) -> Result<Vec<u8>> {
+        let mut salt = Vec::new();
+        if let Some(code) = self.code_by_slug.get(slug) {
+            salt.extend_from_slice(slug.as_bytes());
+            salt.push(0);
+            salt.extend_from_slice(code.as_bytes());
+            salt.push(0);
+        }
+        for dep in self.dag.transitive_deps(slug)? {
+            if let Some(code) = self.code_by_slug.get(&dep) {
+                salt.extend_from_slice(dep.as_bytes());
+                salt.push(0);
+                salt.extend_from_slice(code.as_bytes());
+                salt.push(0);
+            } else if let Ok(bytes) = self.ws.read_bytes(&format!("snippets/{dep}/code.hpp")) {
+                salt.extend_from_slice(dep.as_bytes());
+                salt.push(0);
+                salt.extend_from_slice(&bytes);
+                salt.push(0);
+            }
+        }
+        Ok(salt)
+    }
+}
+
+fn read_snippet_meta_with_bytes(ws: &Workspace, slug: &str) -> Result<(Vec<u8>, SnippetMeta)> {
+    let meta_rel = format!("snippets/{slug}/snippet.toml");
+    let bytes = ws.read_bytes(&meta_rel).map_err(|e| match e {
+        xcpc_storage::Error::NotFound(_) => {
+            JudgeError::Storage(xcpc_storage::Error::NotFound(format!("snippet {slug:?}")))
+        }
+        other => JudgeError::Storage(other),
+    })?;
+    let raw = std::str::from_utf8(&bytes).map_err(|e| {
+        JudgeError::Storage(xcpc_storage::Error::Invalid {
+            path: meta_rel.clone(),
+            message: e.to_string(),
+        })
+    })?;
+    let meta: SnippetMeta = toml::from_str(raw).map_err(|e| {
+        JudgeError::Storage(xcpc_storage::Error::Invalid {
+            path: meta_rel,
+            message: e.to_string(),
+        })
+    })?;
+    Ok((bytes, meta))
+}
+
+fn compute_problem_verify_digest(ws: &Workspace, problem: &str) -> Vec<u8> {
+    if let Ok(pkg_hash) = compute_package_hash_in(ws, problem, None) {
+        return pkg_hash.into_bytes();
+    }
+    if let Ok(prob) = ws.load_problem(problem) {
+        let mut out = Vec::new();
+        for s in &prob.samples {
+            out.extend_from_slice(s.name.as_bytes());
+            out.extend_from_slice(s.input.as_bytes());
+            out.extend_from_slice(s.output.as_bytes());
+        }
+        return out;
+    }
+    Vec::new()
+}
+
 /// Computes the deterministic SHA-256 verification key for `slug`, incorporating:
 /// - `snippets/<slug>/snippet.toml`
 /// - `snippets/<slug>/code.hpp` (if present)
@@ -64,25 +234,32 @@ pub fn load_snippet_verify_report(ws: &Workspace, slug: &str) -> Option<SnippetV
 /// - every `[[verify]]` test/adapter file and referenced workspace problem data hash.
 pub fn compute_snippet_verify_hash(ws: &Workspace, slug: &str) -> Result<String> {
     check_id(slug).map_err(|e| JudgeError::Storage(e.into()))?;
-    let snippet = ws.load_snippet(slug)?;
-    let dag = ws.snippet_dag()?;
-    let transitive = dag.transitive_deps(slug)?;
+    let (meta_bytes, meta) = read_snippet_meta_with_bytes(ws, slug)?;
+    let code = match ws.read_text(&format!("snippets/{slug}/code.hpp")) {
+        Ok(text) => Some(text),
+        Err(xcpc_storage::Error::NotFound(_)) => None,
+        Err(e) => return Err(JudgeError::Storage(e)),
+    };
+    let transitive = match code.as_deref() {
+        Some(src) if !parse_snippet_deps_from_code(src).is_empty() => {
+            let dag = ws.snippet_dag()?;
+            dag.transitive_deps(slug)?
+        }
+        _ => Vec::new(),
+    };
 
     let mut hasher = Sha256::new();
     hasher.update(b"xcpc-snippet-verify-v1\0");
     hasher.update(slug.as_bytes());
     hasher.update(b"\0");
 
-    let meta_rel = format!("snippets/{slug}/snippet.toml");
-    if let Ok(bytes) = ws.read_bytes(&meta_rel) {
-        hasher.update(b"meta\0");
-        hasher.update(&bytes);
-        hasher.update(b"\0");
-    }
+    hasher.update(b"meta\0");
+    hasher.update(&meta_bytes);
+    hasher.update(b"\0");
 
-    if let Some(code) = &snippet.code {
+    if let Some(code) = &code {
         hasher.update(b"code\0");
-        hasher.update(code.text.as_bytes());
+        hasher.update(code.as_bytes());
         hasher.update(b"\0");
     }
 
@@ -96,7 +273,7 @@ pub fn compute_snippet_verify_hash(ws: &Workspace, slug: &str) -> Result<String>
         hasher.update(b"\0");
     }
 
-    for spec in &snippet.meta.verify {
+    for spec in &meta.verify {
         match spec {
             SnippetVerifySpec::SelfTest { file } => {
                 hasher.update(b"self\0");
@@ -117,15 +294,7 @@ pub fn compute_snippet_verify_hash(ws: &Workspace, slug: &str) -> Result<String>
                     hasher.update(&bytes);
                 }
                 hasher.update(b"\0");
-                if let Ok(pkg_hash) = compute_package_hash_in(ws, problem, None) {
-                    hasher.update(pkg_hash.as_bytes());
-                } else if let Ok(prob) = ws.load_problem(problem) {
-                    for s in &prob.samples {
-                        hasher.update(s.name.as_bytes());
-                        hasher.update(s.input.as_bytes());
-                        hasher.update(s.output.as_bytes());
-                    }
-                }
+                hasher.update(compute_problem_verify_digest(ws, problem));
                 hasher.update(b"\0");
             }
             SnippetVerifySpec::LibraryChecker { problem, adapter } => {
@@ -167,8 +336,25 @@ pub fn all_snippet_verify_statuses(
 ) -> Result<BTreeMap<String, SnippetVerifyStatus>> {
     let slugs = ws.list_snippets()?;
     let mut map = BTreeMap::new();
+    let mut cached_reports = Vec::new();
     for slug in slugs {
-        let status = snippet_verify_status(ws, &slug);
+        match load_snippet_verify_report(ws, &slug) {
+            Some(report) => cached_reports.push((slug, report)),
+            None => {
+                map.insert(slug, SnippetVerifyStatus::Unverified);
+            }
+        }
+    }
+    if cached_reports.is_empty() {
+        return Ok(map);
+    }
+
+    let mut ctx = VerifyHashCtx::build(ws)?;
+    for (slug, report) in cached_reports {
+        let status = match ctx.compute_hash(&slug) {
+            Ok(current_hash) if current_hash == report.content_hash => report.status,
+            _ => SnippetVerifyStatus::Stale,
+        };
         map.insert(slug, status);
     }
     Ok(map)
@@ -181,9 +367,21 @@ pub fn verify_snippet(
     slug: &str,
     opts: &SnippetVerifyOptions,
 ) -> Result<SnippetVerifyReport> {
+    verify_snippet_inner(ws, slug, opts, None)
+}
+
+fn verify_snippet_inner(
+    ws: &Workspace,
+    slug: &str,
+    opts: &SnippetVerifyOptions,
+    mut hash_ctx: Option<&mut VerifyHashCtx<'_>>,
+) -> Result<SnippetVerifyReport> {
     check_id(slug).map_err(|e| JudgeError::Storage(e.into()))?;
-    let snippet = ws.load_snippet(slug)?;
-    let content_hash = compute_snippet_verify_hash(ws, slug)?;
+    let meta = ws.load_snippet_meta(slug)?;
+    let content_hash = match hash_ctx.as_deref_mut() {
+        Some(ctx) => ctx.compute_hash(slug)?,
+        None => compute_snippet_verify_hash(ws, slug)?,
+    };
 
     if !opts.force
         && let Some(cached) = load_snippet_verify_report(ws, slug)
@@ -197,7 +395,7 @@ pub fn verify_snippet(
     }
 
     let now = now_epoch_secs();
-    if snippet.meta.verify.is_empty() {
+    if meta.verify.is_empty() {
         let report = SnippetVerifyReport {
             slug: slug.to_owned(),
             content_hash,
@@ -219,18 +417,21 @@ pub fn verify_snippet(
         None => JudgeCache::open_default()?,
     };
     let snippets_inc = ws.root().join("snippets");
-    let dep_salt = compute_snippet_headers_salt(ws, slug)?;
+    let dep_salt = match hash_ctx.as_deref() {
+        Some(ctx) => ctx.headers_salt(slug)?,
+        None => compute_snippet_headers_salt(ws, slug)?,
+    };
     let bundled_testlib = ResolvedTestlib::Bundled {
         content_hash: xcpc_storage::content_hash(crate::assets::TESTLIB_H.as_bytes()),
     };
 
-    let mut cases = Vec::with_capacity(snippet.meta.verify.len());
+    let mut cases = Vec::with_capacity(meta.verify.len());
     let mut total_time_ms = 0u64;
     let mut max_memory_kib = 0u64;
     let mut any_real_failure = false;
     let mut any_unavailable = false;
 
-    for spec in &snippet.meta.verify {
+    for spec in &meta.verify {
         let res = match spec {
             SnippetVerifySpec::SelfTest { file } => run_self_verify(
                 ws,
@@ -326,10 +527,17 @@ pub fn verify_snippet_cascade(
     slug: &str,
     opts: &SnippetVerifyOptions,
 ) -> Result<Vec<SnippetVerifyReport>> {
-    let order = ws.snippet_dependents_topo(slug)?;
+    check_id(slug).map_err(|e| JudgeError::Storage(e.into()))?;
+    let mut ctx = VerifyHashCtx::build(ws)?;
+    if !ctx.dag.direct.contains_key(slug) {
+        return Err(JudgeError::Storage(xcpc_storage::Error::NotFound(format!(
+            "snippet {slug:?}"
+        ))));
+    }
+    let order = ctx.dag.dependents_topo(slug)?;
     let mut reports = Vec::with_capacity(order.len());
     for s in order {
-        reports.push(verify_snippet(ws, &s, opts)?);
+        reports.push(verify_snippet_inner(ws, &s, opts, Some(&mut ctx))?);
     }
     Ok(reports)
 }
@@ -339,13 +547,13 @@ pub fn verify_all_snippets(
     ws: &Workspace,
     opts: &SnippetVerifyOptions,
 ) -> Result<Vec<SnippetVerifyReport>> {
-    let slugs = ws.list_snippets()?;
-    let dag = ws.snippet_dag()?;
+    let mut ctx = VerifyHashCtx::build(ws)?;
+    let slugs: Vec<String> = ctx.dag.direct.keys().cloned().collect();
     // Topological sort of all snippets.
     let mut ordered = Vec::with_capacity(slugs.len());
     let mut visited = std::collections::HashSet::new();
     for slug in &slugs {
-        if let Ok(deps) = dag.transitive_deps(slug) {
+        if let Ok(deps) = ctx.dag.transitive_deps(slug) {
             for d in deps {
                 if visited.insert(d.clone()) {
                     ordered.push(d);
@@ -358,7 +566,7 @@ pub fn verify_all_snippets(
     }
     let mut reports = Vec::with_capacity(ordered.len());
     for slug in ordered {
-        reports.push(verify_snippet(ws, &slug, opts)?);
+        reports.push(verify_snippet_inner(ws, &slug, opts, Some(&mut ctx))?);
     }
     Ok(reports)
 }
@@ -371,20 +579,29 @@ fn save_snippet_verify_report(ws: &Workspace, report: &SnippetVerifyReport) -> R
 }
 
 fn compute_snippet_headers_salt(ws: &Workspace, slug: &str) -> Result<Vec<u8>> {
-    let dag = ws.snippet_dag()?;
     let mut salt = Vec::new();
-    if let Ok(bytes) = ws.read_bytes(&format!("snippets/{slug}/code.hpp")) {
+    let code = match ws.read_text(&format!("snippets/{slug}/code.hpp")) {
+        Ok(text) => Some(text),
+        Err(xcpc_storage::Error::NotFound(_)) => None,
+        Err(e) => return Err(JudgeError::Storage(e)),
+    };
+    if let Some(ref src) = code {
         salt.extend_from_slice(slug.as_bytes());
         salt.push(0);
-        salt.extend_from_slice(&bytes);
+        salt.extend_from_slice(src.as_bytes());
         salt.push(0);
     }
-    for dep in dag.transitive_deps(slug)? {
-        if let Ok(bytes) = ws.read_bytes(&format!("snippets/{dep}/code.hpp")) {
-            salt.extend_from_slice(dep.as_bytes());
-            salt.push(0);
-            salt.extend_from_slice(&bytes);
-            salt.push(0);
+    if let Some(ref src) = code
+        && !parse_snippet_deps_from_code(src).is_empty()
+    {
+        let dag = ws.snippet_dag()?;
+        for dep in dag.transitive_deps(slug)? {
+            if let Ok(bytes) = ws.read_bytes(&format!("snippets/{dep}/code.hpp")) {
+                salt.extend_from_slice(dep.as_bytes());
+                salt.push(0);
+                salt.extend_from_slice(&bytes);
+                salt.push(0);
+            }
         }
     }
     Ok(salt)
@@ -1927,5 +2144,80 @@ int main(int argc, char** argv) {
             snippet_verify_status(&ws, "ntt"),
             SnippetVerifyStatus::Passed
         );
+    }
+
+    #[test]
+    fn batch_verify_statuses_match_single_hash_with_many_snippets() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = Workspace::open(dir.path(), false).unwrap();
+        let n = 150usize;
+        for i in 0..n {
+            let slug = format!("snip-{i:03}");
+            let meta_toml = format!("title = \"Snippet {i}\"\n");
+            let code = if i > 0 && i % 5 == 0 {
+                format!(
+                    "#pragma once\n#include \"snip-{:03}/code.hpp\"\nint f_{i}() {{ return {i}; }}\n",
+                    i - 1
+                )
+            } else {
+                format!("#pragma once\nint f_{i}() {{ return {i}; }}\n")
+            };
+            ws.write(
+                &format!("snippets/{slug}/snippet.toml"),
+                meta_toml.as_bytes(),
+            )
+            .unwrap();
+            ws.write(&format!("snippets/{slug}/code.hpp"), code.as_bytes())
+                .unwrap();
+        }
+
+        // Seed cached Passed reports for the first 140 snippets (leaving 10 Unverified).
+        let mut ctx = VerifyHashCtx::build(&ws).unwrap();
+        for i in 0..140 {
+            let slug = format!("snip-{i:03}");
+            let batch_hash = ctx.compute_hash(&slug).unwrap();
+            if i < 12 {
+                // Spot-check exact byte-for-byte parity between single and batch hashers,
+                // covering both standalone snippets and snippets with dependencies.
+                let single_hash = compute_snippet_verify_hash(&ws, &slug).unwrap();
+                assert_eq!(batch_hash, single_hash, "hash mismatch for {slug}");
+            }
+            let report = SnippetVerifyReport {
+                slug: slug.clone(),
+                content_hash: batch_hash,
+                status: SnippetVerifyStatus::Passed,
+                verified_at_epoch_secs: 1,
+                total_time_ms: 1,
+                max_memory_kib: 1024,
+                cases: Vec::new(),
+            };
+            save_snippet_verify_report(&ws, &report).unwrap();
+        }
+
+        // Mutate `snip-004`, which should make both `snip-004` and its dependent `snip-005` Stale.
+        ws.write(
+            "snippets/snip-004/code.hpp",
+            b"#pragma once\nint f_4() { return 42; }\n",
+        )
+        .unwrap();
+
+        let statuses = all_snippet_verify_statuses(&ws).unwrap();
+        assert_eq!(statuses.len(), n);
+        assert_eq!(statuses["snip-000"], SnippetVerifyStatus::Passed);
+        assert_eq!(statuses["snip-004"], SnippetVerifyStatus::Stale);
+        assert_eq!(statuses["snip-005"], SnippetVerifyStatus::Stale);
+        assert_eq!(statuses["snip-010"], SnippetVerifyStatus::Passed);
+        assert_eq!(statuses["snip-149"], SnippetVerifyStatus::Unverified);
+
+        // Build a TRD referencing all 150 snippets and verify preflight runs cleanly.
+        let chapter = xcpc_domain::TrdChapter {
+            title: "All".into(),
+            items: (0..n).map(|i| format!("snip-{i:03}")).collect(),
+        };
+        ws.compose_trd("full", &[chapter], None).unwrap();
+        let issues = ws.preflight_trd("full", &statuses).unwrap();
+        assert_eq!(issues.len(), 2);
+        assert!(issues.iter().any(|i| i.snippet == "snip-004"));
+        assert!(issues.iter().any(|i| i.snippet == "snip-005"));
     }
 }

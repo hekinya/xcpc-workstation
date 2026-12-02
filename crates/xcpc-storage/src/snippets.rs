@@ -165,17 +165,35 @@ impl Workspace {
         Ok(out)
     }
 
-    /// Loads full detail for a snippet at `snippets/<slug>/`, including reverse references
-    /// and preprocessed printed code.
-    pub fn load_snippet(&self, slug: &str) -> Result<SnippetDetail> {
+    /// Loads only `snippets/<slug>/snippet.toml` without reading code, notes, or scanning
+    /// the workspace dependency graph.
+    pub fn load_snippet_meta(&self, slug: &str) -> Result<SnippetMeta> {
+        check_id(slug)?;
+        let meta_rel = format!("snippets/{slug}/snippet.toml");
+        let meta_raw = self.read_text(&meta_rel).map_err(|e| match e {
+            Error::NotFound(_) => Error::NotFound(format!("snippet {slug:?}")),
+            other => other,
+        })?;
+        parse_toml(&meta_rel, &meta_raw)
+    }
+
+    /// Loads `snippets/<slug>/` without scanning the workspace for reverse references
+    /// (`reverse_refs.deps` still contains direct `#include` dependencies).
+    pub fn load_snippet_raw(&self, slug: &str) -> Result<SnippetDetail> {
         check_id(slug)?;
         let dir = format!("snippets/{slug}");
-        let mut detail = self.load_snippet_at(slug, &dir).map_err(|e| match e {
+        self.load_snippet_at(slug, &dir).map_err(|e| match e {
             Error::NotFound(p) if p == format!("{dir}/snippet.toml") => {
                 Error::NotFound(format!("snippet {slug:?}"))
             }
             other => other,
-        })?;
+        })
+    }
+
+    /// Loads full detail for a snippet at `snippets/<slug>/`, including reverse references
+    /// and preprocessed printed code.
+    pub fn load_snippet(&self, slug: &str) -> Result<SnippetDetail> {
+        let mut detail = self.load_snippet_raw(slug)?;
         detail.reverse_refs = self.snippet_reverse_refs(slug)?;
         Ok(detail)
     }
@@ -408,6 +426,11 @@ impl Workspace {
         SnippetDag::build(self)
     }
 
+    /// Builds the workspace snippet dependency DAG together with all `code.hpp` sources read.
+    pub fn snippet_dag_with_sources(&self) -> Result<(SnippetDag, BTreeMap<String, String>)> {
+        SnippetDag::build_with_sources(self)
+    }
+
     /// Computes dependency and reverse-reference metadata for one snippet.
     pub fn snippet_reverse_refs(&self, slug: &str) -> Result<SnippetReverseRefs> {
         check_id(slug)?;
@@ -427,12 +450,13 @@ impl Workspace {
     /// Computes dependency and reverse-reference metadata for all snippets in the workspace.
     pub fn all_snippet_reverse_refs(&self) -> Result<BTreeMap<String, SnippetReverseRefs>> {
         let dag = self.snippet_dag()?;
+        let rev_adj = dag.reverse_adj();
         let problem_ids: HashSet<String> = self.list_problems()?.into_iter().collect();
         let mut out = BTreeMap::new();
         for slug in dag.direct.keys() {
             let deps = dag.direct_deps(slug);
             let transitive_deps = dag.transitive_deps(slug).unwrap_or_default();
-            let reverse_deps = dag.reverse_deps(slug);
+            let reverse_deps = dag.reverse_deps_with_adj(slug, &rev_adj);
             let related_problems =
                 self.related_problems_for_snippet_with_set(slug, &problem_ids)?;
             out.insert(
@@ -598,15 +622,41 @@ impl Workspace {
     /// or from `trds/<id>/snapshot/snippets/<slug>/` if frozen.
     pub fn trd_snippets(&self, trd: &TrdDetail) -> Result<Vec<(String, Vec<SnippetDetail>)>> {
         let mut out = Vec::with_capacity(trd.meta.chapters.len());
+        if trd.meta.frozen {
+            for ch in &trd.meta.chapters {
+                let mut items = Vec::with_capacity(ch.items.len());
+                for slug in &ch.items {
+                    let snap_dir = format!("{}/snapshot/snippets/{slug}", trd.dir);
+                    items.push(self.load_snippet_at(slug, &snap_dir)?);
+                }
+                out.push((ch.title.clone(), items));
+            }
+            return Ok(out);
+        }
+
+        let has_any_item = trd.meta.chapters.iter().any(|ch| !ch.items.is_empty());
+        let shared = if has_any_item {
+            let dag = self.snippet_dag()?;
+            let problem_ids: HashSet<String> = self.list_problems()?.into_iter().collect();
+            Some((dag, problem_ids))
+        } else {
+            None
+        };
+        let rev_adj = shared.as_ref().map(|(dag, _)| dag.reverse_adj());
+
         for ch in &trd.meta.chapters {
             let mut items = Vec::with_capacity(ch.items.len());
             for slug in &ch.items {
-                let snippet = if trd.meta.frozen {
-                    let snap_dir = format!("{}/snapshot/snippets/{slug}", trd.dir);
-                    self.load_snippet_at(slug, &snap_dir)?
-                } else {
-                    self.load_snippet(slug)?
-                };
+                let mut snippet = self.load_snippet_raw(slug)?;
+                if let (Some((dag, problem_ids)), Some(rev_adj)) = (&shared, &rev_adj) {
+                    snippet.reverse_refs = SnippetReverseRefs {
+                        deps: dag.direct_deps(slug),
+                        transitive_deps: dag.transitive_deps(slug)?,
+                        reverse_deps: dag.reverse_deps_with_adj(slug, rev_adj),
+                        related_problems: self
+                            .related_problems_for_snippet_with_set(slug, problem_ids)?,
+                    };
+                }
                 items.push(snippet);
             }
             out.push((ch.title.clone(), items));
@@ -737,12 +787,20 @@ impl Workspace {
             }
         }
 
-        let title_of = |s: &str| -> String {
-            self.load_snippet(s)
+        let mut title_cache: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
+        let mut title_of = |s: &str| -> String {
+            if let Some(cached) = title_cache.get(s) {
+                return cached.clone();
+            }
+            let title = self
+                .load_snippet_meta(s)
                 .ok()
-                .map(|d| d.meta.title)
+                .map(|m| m.title)
                 .filter(|t| !t.trim().is_empty())
-                .unwrap_or_else(|| s.to_owned())
+                .unwrap_or_else(|| s.to_owned());
+            title_cache.insert(s.to_owned(), title.clone());
+            title
         };
 
         for slug in &ordered_items {
@@ -887,9 +945,9 @@ impl Workspace {
                             .unwrap_or(SnippetVerifyStatus::Unverified);
                         if status == SnippetVerifyStatus::Unverified {
                             let title = self
-                                .load_snippet(slug)
+                                .load_snippet_meta(slug)
                                 .ok()
-                                .map(|d| d.meta.title)
+                                .map(|m| m.title)
                                 .filter(|t| !t.trim().is_empty())
                                 .unwrap_or_else(|| slug.clone());
                             strict_issues.push(format!("模板「{title}」尚未验板"));

@@ -155,6 +155,7 @@ export interface TrdSummaryItem {
   archived: boolean;
   chapter_count: number;
   item_count: number;
+  chapters?: TrdChapter[];
 }
 
 export interface TrdDetail {
