@@ -518,7 +518,7 @@
 3. **桌面端 UI（`apps/desktop`）**：
    - 左侧导航升级为 7 槽位（新增「信息」`compass` / `Cmd+5`，支持 `workspace.toml` `info = false` 隐藏并顺延后续快捷键）；落地 **`导航 | 动态`** 双视图（默认进入「导航」，支持网格与表格布局、一键复制与行内详情展开；「动态」为用户按需订阅的纯净阅读器，支持 `j/k/m/s/o/r` 键盘流）与 `SourceManagerModal`，遵循全站空态单口径与零导航红点原则。
 4. **官方配套插件与验收（`../xcpc-plugins`）**：
-   - 同步在 `../xcpc-plugins` 落地 `official-xcpc-starter-pack`（纯声明式资源导航包，仅含 `[[nav_packs]]`，零动态源、零 JS、免信任弹窗）并完成端到端联调；完成 9A 的 linux-cua 实机走查、UI 精修、文档与双语 `website/` 同步，通过全量本地门禁后切出 **`v0.9.0-beta.1`**。
+   - 同步在 `../xcpc-plugins` 落地 `official-xcpc-starter-pack`（纯声明式资源导航包，仅含 `[[nav_packs]]`，零动态源、零 JS、免信任弹窗）并完成端到端联调；完成 9A 的 linux-cua 实机走查、UI 精修（审查结论与待裁决项见 [specs/info/9a-polish.md](./specs/info/9a-polish.md)）、文档与双语 `website/` 同步，通过全量本地门禁后切出 **`v0.9.0-beta.1`**。
 
 ### Phase 9B：离线看榜与本地 VP 模拟赛（目标：`v0.9.0-beta.2`）
 
