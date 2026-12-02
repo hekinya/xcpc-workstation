@@ -30,6 +30,7 @@ test("manifest.schema.json is valid JSON Schema covering all plugin capabilities
     "credentials",
     "template",
     "training_pack",
+    "info_source",
   ]);
   assert.equal(schema.properties.permissions.properties.workspace_write.type, "boolean");
   assert.equal(schema.properties.templates.type, "array");
