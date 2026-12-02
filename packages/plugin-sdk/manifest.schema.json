@@ -332,6 +332,34 @@
       },
       "description": "Dynamic QuickJS-backed info feeds provided by an info_source plugin (requires entry script exporting fetchInfoFeed)."
     },
+    "board_sources": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "required": ["id", "name"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "description": "Unique board source identifier passed as ctx.boardSourceId to fetchBoardIndex and fetchBoardContest."
+          },
+          "name": {
+            "oneOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": { "type": "string", "minLength": 1 }
+              }
+            ],
+            "description": "Display name (plain string or locale map such as { zh = \"...\", en = \"...\" })."
+          }
+        }
+      },
+      "description": "Dynamic QuickJS-backed standings / board sources provided by an info_source plugin (requires entry script exporting fetchBoardIndex and optional fetchBoardContest)."
+    },
     "nav_dynamic": {
       "type": "boolean",
       "default": false,

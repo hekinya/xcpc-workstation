@@ -9,7 +9,7 @@ use crate::error::{PluginError, Result};
 use crate::http::{HttpClient, UreqHttpClient};
 use crate::kv::KvStore;
 use crate::manager::PluginManager;
-use crate::manifest::{PluginCapability, PluginManifest};
+use crate::manifest::{BoardSourceDecl, PluginCapability, PluginManifest};
 use crate::runtime::{HostContext, PluginRuntime, SandboxLimits};
 
 /// Maximum total byte size of all declarative `[[nav_packs]]` files in a single plugin (2 MiB).
@@ -247,6 +247,160 @@ pub struct InfoNavFetchResult {
     pub categories: Vec<InfoNavCategoryInput>,
     #[serde(default)]
     pub entries: Vec<InfoNavEntryInput>,
+}
+
+// ---- QuickJS Board Source DTOs (Phase 9B, §3.1 & §3.3) ----
+
+fn default_board_duration_seconds() -> u64 {
+    18_000
+}
+
+fn default_board_frozen_seconds() -> u64 {
+    3_600
+}
+
+fn default_board_penalty_minutes() -> u32 {
+    20
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginBoardIndexContext {
+    #[serde(rename = "boardSourceId")]
+    pub board_source_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginBoardContestContext {
+    #[serde(rename = "boardSourceId")]
+    pub board_source_id: String,
+    #[serde(rename = "contestId")]
+    pub contest_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginBoardIndexEntry {
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub year: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    /// Unix timestamp in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_time: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_seconds: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frozen_seconds: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem_count: Option<usize>,
+    /// Optional open-protocol hint (`"srk"`, `"xcpcio"`, `"clics"`, or `"plugin"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<String>,
+    /// Optional direct HTTPS data URL (e.g. `.srk.json` or XCPCIO contest base URL).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_url: Option<String>,
+    /// Optional human-readable standings web page URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginBoardIndexResult {
+    #[serde(default)]
+    pub contests: Vec<PluginBoardIndexEntry>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PluginBoardMedals {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gold: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub silver: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bronze: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gold_ratio: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub silver_ratio: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bronze_ratio: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginBoardGroup {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PluginBoardContestMeta {
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub year: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    /// Unix timestamp in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_time: Option<i64>,
+    #[serde(default = "default_board_duration_seconds")]
+    pub duration_seconds: u64,
+    #[serde(default = "default_board_frozen_seconds")]
+    pub frozen_seconds: u64,
+    #[serde(default)]
+    pub problem_count: usize,
+    #[serde(default)]
+    pub problem_labels: Vec<String>,
+    #[serde(default = "default_board_penalty_minutes")]
+    pub penalty_minutes: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub medals: Option<PluginBoardMedals>,
+    #[serde(default)]
+    pub groups: Vec<PluginBoardGroup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginBoardTeam {
+    pub team_id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
+    #[serde(default)]
+    pub members: Vec<String>,
+    #[serde(default)]
+    pub groups: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginBoardRun {
+    pub run_id: String,
+    pub team_id: String,
+    pub problem_index: usize,
+    /// Seconds elapsed since contest start.
+    pub timestamp_seconds: u64,
+    /// `AC | WA | TLE | MLE | RE | CE | PENDING | REJECTED`.
+    pub status: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PluginBoardContestData {
+    pub meta: PluginBoardContestMeta,
+    #[serde(default)]
+    pub teams: Vec<PluginBoardTeam>,
+    #[serde(default)]
+    pub runs: Vec<PluginBoardRun>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegisteredBoardSource {
+    pub plugin_id: String,
+    pub plugin_name: String,
+    pub source: BoardSourceDecl,
 }
 
 // ---- Validation Helpers ----
@@ -508,6 +662,99 @@ pub fn validate_info_nav_result(result: &InfoNavFetchResult) -> Result<()> {
         )?;
     }
 
+    Ok(())
+}
+
+/// Validates a [`PluginBoardIndexResult`] returned by QuickJS `fetchBoardIndex(ctx)`.
+pub fn validate_board_index_result(result: &PluginBoardIndexResult) -> Result<()> {
+    let mut seen_ids = HashSet::new();
+    for (idx, entry) in result.contests.iter().enumerate() {
+        let id = entry.id.trim();
+        if id.is_empty() {
+            return Err(PluginError::InvalidPackage(format!(
+                "fetchBoardIndex contests[{idx}].id cannot be empty"
+            )));
+        }
+        if !seen_ids.insert(id) {
+            return Err(PluginError::InvalidPackage(format!(
+                "fetchBoardIndex has duplicate contest id '{id}'"
+            )));
+        }
+        if entry.title.trim().is_empty() {
+            return Err(PluginError::InvalidPackage(format!(
+                "fetchBoardIndex contest '{id}' title cannot be empty"
+            )));
+        }
+        if let Some(ref proto) = entry.protocol
+            && !matches!(proto.as_str(), "srk" | "xcpcio" | "clics" | "plugin")
+        {
+            return Err(PluginError::InvalidPackage(format!(
+                "fetchBoardIndex contest '{id}' has unsupported protocol '{proto}' (expected 'srk', 'xcpcio', 'clics', or 'plugin')"
+            )));
+        }
+        if let Some(ref data_url) = entry.data_url {
+            validate_https_or_loopback_url(
+                data_url,
+                &format!("fetchBoardIndex contest '{id}' data_url"),
+            )?;
+        }
+        if let Some(ref url) = entry.url {
+            validate_http_or_https_url(url, &format!("fetchBoardIndex contest '{id}' url"))?;
+        }
+    }
+    Ok(())
+}
+
+/// Validates a [`PluginBoardContestData`] returned by QuickJS `fetchBoardContest(ctx)`.
+pub fn validate_board_contest_data(data: &PluginBoardContestData) -> Result<()> {
+    if data.meta.id.trim().is_empty() {
+        return Err(PluginError::InvalidPackage(
+            "fetchBoardContest meta.id cannot be empty".into(),
+        ));
+    }
+    if data.meta.title.trim().is_empty() {
+        return Err(PluginError::InvalidPackage(
+            "fetchBoardContest meta.title cannot be empty".into(),
+        ));
+    }
+    if let Some(ref url) = data.meta.url {
+        validate_http_or_https_url(url, "fetchBoardContest meta.url")?;
+    }
+    for (idx, team) in data.teams.iter().enumerate() {
+        if team.team_id.trim().is_empty() {
+            return Err(PluginError::InvalidPackage(format!(
+                "fetchBoardContest teams[{idx}].team_id cannot be empty"
+            )));
+        }
+        if team.name.trim().is_empty() {
+            return Err(PluginError::InvalidPackage(format!(
+                "fetchBoardContest team '{}' name cannot be empty",
+                team.team_id
+            )));
+        }
+    }
+    for (idx, run) in data.runs.iter().enumerate() {
+        if run.run_id.trim().is_empty() {
+            return Err(PluginError::InvalidPackage(format!(
+                "fetchBoardContest runs[{idx}].run_id cannot be empty"
+            )));
+        }
+        if run.team_id.trim().is_empty() {
+            return Err(PluginError::InvalidPackage(format!(
+                "fetchBoardContest run '{}' team_id cannot be empty",
+                run.run_id
+            )));
+        }
+        if !matches!(
+            run.status.as_str(),
+            "AC" | "WA" | "TLE" | "MLE" | "RE" | "CE" | "PENDING" | "REJECTED"
+        ) {
+            return Err(PluginError::InvalidPackage(format!(
+                "fetchBoardContest run '{}' has unsupported status '{}' (expected AC|WA|TLE|MLE|RE|CE|PENDING|REJECTED)",
+                run.run_id, run.status
+            )));
+        }
+    }
     Ok(())
 }
 
@@ -817,6 +1064,30 @@ impl<'a> InfoPluginClient<'a> {
         validate_info_nav_result(&parsed)?;
         Ok(parsed)
     }
+
+    pub fn fetch_board_index(
+        &self,
+        ctx: &PluginBoardIndexContext,
+    ) -> Result<PluginBoardIndexResult> {
+        let arg = serde_json::to_value(ctx)?;
+        let res =
+            PluginRuntime::call_function(self.source, "fetchBoardIndex", &[arg], self.host_ctx)?;
+        let parsed: PluginBoardIndexResult = serde_json::from_value(res.value)?;
+        validate_board_index_result(&parsed)?;
+        Ok(parsed)
+    }
+
+    pub fn fetch_board_contest(
+        &self,
+        ctx: &PluginBoardContestContext,
+    ) -> Result<PluginBoardContestData> {
+        let arg = serde_json::to_value(ctx)?;
+        let res =
+            PluginRuntime::call_function(self.source, "fetchBoardContest", &[arg], self.host_ctx)?;
+        let parsed: PluginBoardContestData = serde_json::from_value(res.value)?;
+        validate_board_contest_data(&parsed)?;
+        Ok(parsed)
+    }
 }
 
 // ---- PluginManager Integration ----
@@ -983,6 +1254,198 @@ impl PluginManager {
 
         let client = InfoPluginClient::new(&loaded.entry_source, &host_ctx);
         match client.fetch_info_nav() {
+            Ok(result) => {
+                let _ = self.clear_error(plugin_id);
+                Ok(result)
+            }
+            Err(err) => {
+                let _ = self.record_error(plugin_id, err.to_string());
+                Err(err)
+            }
+        }
+    }
+
+    /// Lists all `[[board_sources]]` declared by enabled, trusted `info_source` plugins,
+    /// sorted deterministically by `(plugin_id, board_source.id)`.
+    pub fn list_board_sources(&self) -> Vec<RegisteredBoardSource> {
+        let Ok(mut plugins) = self.list_plugins() else {
+            return Vec::new();
+        };
+        plugins.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
+
+        let mut out = Vec::new();
+        for plugin in plugins {
+            if !plugin.enabled
+                || plugin.pending_trust
+                || !plugin.manifest.has_capability(PluginCapability::InfoSource)
+                || plugin.manifest.board_sources.is_empty()
+            {
+                continue;
+            }
+            for source in plugin.manifest.board_sources {
+                out.push(RegisteredBoardSource {
+                    plugin_id: plugin.manifest.id.clone(),
+                    plugin_name: plugin.manifest.name.clone(),
+                    source,
+                });
+            }
+        }
+        out
+    }
+
+    /// Invokes `fetchBoardIndex(ctx)` on an enabled, trusted `info_source` plugin using the default
+    /// HTTP client and system keyring credential store.
+    pub fn fetch_board_index(
+        &self,
+        plugin_id: &str,
+        ctx: &PluginBoardIndexContext,
+    ) -> Result<PluginBoardIndexResult> {
+        self.fetch_board_index_with_host(
+            plugin_id,
+            ctx,
+            Arc::new(UreqHttpClient::new()),
+            Arc::new(SystemKeyringStore::new()),
+        )
+    }
+
+    /// Invokes `fetchBoardIndex(ctx)` on an enabled, trusted `info_source` plugin with custom
+    /// host HTTP client and credential store (useful for testing or custom proxies).
+    pub fn fetch_board_index_with_host(
+        &self,
+        plugin_id: &str,
+        ctx: &PluginBoardIndexContext,
+        http_client: Arc<dyn HttpClient>,
+        credentials: Arc<dyn CredentialStore>,
+    ) -> Result<PluginBoardIndexResult> {
+        let loaded = self.load_plugin(plugin_id)?;
+        if !loaded.info.enabled {
+            return Err(PluginError::Disabled(plugin_id.to_string()));
+        }
+        if !loaded
+            .info
+            .manifest
+            .has_capability(PluginCapability::InfoSource)
+        {
+            return Err(PluginError::PermissionDenied {
+                plugin_id: plugin_id.to_string(),
+                permission: "info_source".to_string(),
+            });
+        }
+        if loaded.info.manifest.board_sources.is_empty() {
+            return Err(PluginError::InvalidArgument(format!(
+                "plugin '{plugin_id}' does not declare any [[board_sources]]"
+            )));
+        }
+        if !loaded
+            .info
+            .manifest
+            .board_sources
+            .iter()
+            .any(|bs| bs.id == ctx.board_source_id)
+        {
+            return Err(PluginError::InvalidArgument(format!(
+                "plugin '{plugin_id}' does not declare board_source '{}'",
+                ctx.board_source_id
+            )));
+        }
+
+        let kv = self
+            .kv_store(plugin_id)
+            .unwrap_or_else(|_| KvStore::in_memory());
+        let host_ctx = HostContext {
+            manifest: loaded.info.manifest.clone(),
+            http_client,
+            credentials,
+            kv: Arc::new(kv),
+            workspace: None,
+            workspace_writer: None,
+            limits: SandboxLimits::default(),
+        };
+
+        let client = InfoPluginClient::new(&loaded.entry_source, &host_ctx);
+        match client.fetch_board_index(ctx) {
+            Ok(result) => {
+                let _ = self.clear_error(plugin_id);
+                Ok(result)
+            }
+            Err(err) => {
+                let _ = self.record_error(plugin_id, err.to_string());
+                Err(err)
+            }
+        }
+    }
+
+    /// Invokes `fetchBoardContest(ctx)` on an enabled, trusted `info_source` plugin using the default
+    /// HTTP client and system keyring credential store.
+    pub fn fetch_board_contest(
+        &self,
+        plugin_id: &str,
+        ctx: &PluginBoardContestContext,
+    ) -> Result<PluginBoardContestData> {
+        self.fetch_board_contest_with_host(
+            plugin_id,
+            ctx,
+            Arc::new(UreqHttpClient::new()),
+            Arc::new(SystemKeyringStore::new()),
+        )
+    }
+
+    /// Invokes `fetchBoardContest(ctx)` on an enabled, trusted `info_source` plugin with custom
+    /// host HTTP client and credential store.
+    pub fn fetch_board_contest_with_host(
+        &self,
+        plugin_id: &str,
+        ctx: &PluginBoardContestContext,
+        http_client: Arc<dyn HttpClient>,
+        credentials: Arc<dyn CredentialStore>,
+    ) -> Result<PluginBoardContestData> {
+        let loaded = self.load_plugin(plugin_id)?;
+        if !loaded.info.enabled {
+            return Err(PluginError::Disabled(plugin_id.to_string()));
+        }
+        if !loaded
+            .info
+            .manifest
+            .has_capability(PluginCapability::InfoSource)
+        {
+            return Err(PluginError::PermissionDenied {
+                plugin_id: plugin_id.to_string(),
+                permission: "info_source".to_string(),
+            });
+        }
+        if loaded.info.manifest.board_sources.is_empty() {
+            return Err(PluginError::InvalidArgument(format!(
+                "plugin '{plugin_id}' does not declare any [[board_sources]]"
+            )));
+        }
+        if !loaded
+            .info
+            .manifest
+            .board_sources
+            .iter()
+            .any(|bs| bs.id == ctx.board_source_id)
+        {
+            return Err(PluginError::InvalidArgument(format!(
+                "plugin '{plugin_id}' does not declare board_source '{}'",
+                ctx.board_source_id
+            )));
+        }
+
+        let kv = self
+            .kv_store(plugin_id)
+            .unwrap_or_else(|_| KvStore::in_memory());
+        let host_ctx = HostContext {
+            manifest: loaded.info.manifest.clone(),
+            http_client,
+            credentials,
+            kv: Arc::new(kv),
+            workspace: None,
+            workspace_writer: None,
+            limits: SandboxLimits::default(),
+        };
+
+        let client = InfoPluginClient::new(&loaded.entry_source, &host_ctx);
+        match client.fetch_board_contest(ctx) {
             Ok(result) => {
                 let _ = self.clear_error(plugin_id);
                 Ok(result)

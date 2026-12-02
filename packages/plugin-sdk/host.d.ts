@@ -622,11 +622,120 @@ export interface InfoNavFetchResult {
   entries: InfoNavEntryInput[];
 }
 
+// ---- Standings / Board Source (`[[board_sources]]`) Types (Phase 9B) ----
+
+export type BoardProtocol = "srk" | "xcpcio" | "clics" | "plugin";
+
+export type BoardRunStatus =
+  | "AC"
+  | "WA"
+  | "TLE"
+  | "MLE"
+  | "RE"
+  | "CE"
+  | "PENDING"
+  | "REJECTED";
+
+export interface BoardIndexContext {
+  boardSourceId: string;
+}
+
+export interface BoardContestContext {
+  boardSourceId: string;
+  contestId: string;
+}
+
+export interface BoardIndexEntry {
+  id: string;
+  title: string;
+  year?: number;
+  category?: string;
+  /** Unix timestamp in seconds. */
+  start_time?: number;
+  duration_seconds?: number;
+  frozen_seconds?: number;
+  problem_count?: number;
+  /** Optional open-protocol hint (`"srk"`, `"xcpcio"`, `"clics"`, or `"plugin"`). */
+  protocol?: BoardProtocol;
+  /** Optional direct HTTPS data URL (e.g. `.srk.json` or XCPCIO contest base URL). */
+  data_url?: string;
+  /** Optional human-readable standings web page URL. */
+  url?: string;
+  tags?: string[];
+}
+
+export interface BoardIndexResult {
+  contests: BoardIndexEntry[];
+}
+
+export interface BoardMedals {
+  gold?: number;
+  silver?: number;
+  bronze?: number;
+  gold_ratio?: number;
+  silver_ratio?: number;
+  bronze_ratio?: number;
+}
+
+export interface BoardGroup {
+  id: string;
+  name: string;
+}
+
+export interface BoardContestMeta {
+  id: string;
+  title: string;
+  year?: number;
+  category?: string;
+  /** Unix timestamp in seconds. */
+  start_time?: number;
+  /** Contest duration in seconds (default 18000 = 5h). */
+  duration_seconds?: number;
+  /** Freeze window before end in seconds (default 3600 = 1h). */
+  frozen_seconds?: number;
+  problem_count?: number;
+  problem_labels?: string[];
+  /** Wrong-submission penalty in minutes (default 20). */
+  penalty_minutes?: number;
+  medals?: BoardMedals;
+  groups?: BoardGroup[];
+  url?: string;
+}
+
+export interface BoardTeam {
+  team_id: string;
+  name: string;
+  organization?: string;
+  members?: string[];
+  groups?: string[];
+}
+
+export interface BoardRun {
+  run_id: string;
+  team_id: string;
+  problem_index: number;
+  /** Seconds elapsed since contest start. */
+  timestamp_seconds: number;
+  status: BoardRunStatus;
+}
+
+export interface BoardContestData {
+  meta: BoardContestMeta;
+  teams: BoardTeam[];
+  runs: BoardRun[];
+}
+
 export interface InfoSourcePlugin {
   fetchInfoFeed?(
     ctx: InfoFeedFetchContext,
   ): InfoFeedFetchResult | Promise<InfoFeedFetchResult>;
   fetchInfoNav?(): InfoNavFetchResult | Promise<InfoNavFetchResult>;
+  fetchBoardIndex?(
+    ctx: BoardIndexContext,
+  ): BoardIndexResult | Promise<BoardIndexResult>;
+  fetchBoardContest?(
+    ctx: BoardContestContext,
+  ): BoardContestData | Promise<BoardContestData>;
 }
 
 export type PluginModuleExports = Partial<

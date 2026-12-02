@@ -3,7 +3,17 @@
 
 import type { JsonReportResultJs } from "xcpc-workstation/native";
 import { resolveLocalized, type Locale } from "../i18n";
-import type { InfoSource, NavCategoryGroup, NavEntry, SourceKind } from "./types";
+import type {
+  BoardContestSummary,
+  BoardProblemCell,
+  BoardStandings,
+  InfoSource,
+  NavCategoryGroup,
+  NavEntry,
+  SourceKind,
+  VpOjBinding,
+  VpSession,
+} from "./types";
 
 export function parseInfoReport<T>(res: JsonReportResultJs | undefined | null, fallback: T): T {
   if (!res || !res.ok || !res.reportJson) return fallback;
@@ -23,7 +33,21 @@ export function isNavSourceKind(kind: SourceKind): boolean {
 }
 
 export function isPluginSourceKind(kind: SourceKind): boolean {
-  return kind === "plugin_feed" || kind === "plugin_nav";
+  return kind === "plugin_feed" || kind === "plugin_nav" || kind === "plugin_board";
+}
+
+export function isBoardSourceKind(kind: SourceKind): boolean {
+  return (
+    kind === "xcpcio_board" ||
+    kind === "clics_board" ||
+    kind === "srk_board" ||
+    kind === "local_board" ||
+    kind === "plugin_board"
+  );
+}
+
+export function isRefreshableBoardSourceKind(kind: SourceKind): boolean {
+  return kind === "xcpcio_board" || kind === "clics_board" || kind === "srk_board" || kind === "plugin_board";
 }
 
 export function isNativeSource(src: InfoSource): boolean {
@@ -37,6 +61,10 @@ export function hasEnabledFeedSources(sources: readonly InfoSource[]): boolean {
 /** Directory sources a refresh can change: remote / local manifests (plugin packs are static). */
 export function hasRefreshableNavSources(sources: readonly InfoSource[]): boolean {
   return sources.some((s) => s.enabled && s.kind === "nav_url");
+}
+
+export function hasRefreshableBoardSources(sources: readonly InfoSource[]): boolean {
+  return sources.some((s) => s.enabled && isRefreshableBoardSourceKind(s.kind));
 }
 
 export function isSafeExternalUrl(raw: string | null | undefined): boolean {
@@ -603,4 +631,176 @@ export function rankNavMatches(entries: readonly NavEntry[], rawQuery: string): 
     .map((e, i) => ({ e, i, r: rank(e) }))
     .sort((a, b) => a.r - b.r || a.i - b.i)
     .map((x) => x.e);
+}
+
+// ── Phase 9B: Board & Local VP Pure Helpers ──────────────────────────────────
+
+export interface BoardFilterCriteria {
+  query?: string;
+  year?: number | null;
+  category?: string | null;
+  cachedOnly?: boolean;
+}
+
+/** Filters indexed board contests client-side by keyword, year, category, and cache state. */
+export function filterBoardContests(
+  contests: readonly BoardContestSummary[],
+  criteria: BoardFilterCriteria,
+): BoardContestSummary[] {
+  const q = (criteria.query ?? "").trim().toLowerCase();
+  const cat = (criteria.category ?? "").trim().toLowerCase();
+  return contests.filter((c) => {
+    if (criteria.cachedOnly && !c.is_cached) return false;
+    if (criteria.year != null && c.year !== criteria.year) return false;
+    if (cat && (c.category ?? "").toLowerCase() !== cat) return false;
+    if (q) {
+      const hay = `${c.title} ${c.id} ${c.category ?? ""} ${c.year ?? ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+/** Extracts sorted distinct years (descending) from indexed board contests. */
+export function extractBoardYears(contests: readonly BoardContestSummary[]): number[] {
+  const set = new Set<number>();
+  for (const c of contests) {
+    if (typeof c.year === "number" && Number.isFinite(c.year)) set.add(c.year);
+  }
+  return [...set].sort((a, b) => b - a);
+}
+
+/** Extracts sorted distinct non-empty category keys from indexed board contests. */
+export function extractBoardCategories(contests: readonly BoardContestSummary[]): string[] {
+  const set = new Set<string>();
+  for (const c of contests) {
+    const cat = c.category?.trim().toLowerCase();
+    if (cat) set.add(cat);
+  }
+  return [...set].sort();
+}
+
+/** Formats seconds as `HH:MM:SS` (`tabular-nums` friendly). */
+export function formatClockHms(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.floor(Number.isFinite(totalSeconds) ? totalSeconds : 0));
+  const h = Math.floor(clamped / 3600);
+  const m = Math.floor((clamped % 3600) / 60);
+  const s = clamped % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+/** Formats submission timestamp (seconds since start) as `H:MM` or `MMm`. */
+export function formatRunTimestamp(seconds: number): string {
+  const mins = Math.max(0, Math.floor(seconds / 60));
+  return `${mins}'`;
+}
+
+/** Formats a solve rate `[0, 1]` as a concise percentage string. */
+export function formatSolveRate(rate: number): string {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(rate) ? rate : 0));
+  return `${Math.round(clamped * 100)}%`;
+}
+
+/** Remaining seconds in a VP session, clamped to `[0, durationSeconds]`. */
+export function vpRemainingSeconds(elapsedSeconds: number, durationSeconds: number): number {
+  const dur = Math.max(0, Math.floor(durationSeconds || 18000));
+  const el = Math.max(0, Math.floor(elapsedSeconds || 0));
+  return Math.max(0, dur - el);
+}
+
+/** True once a VP session has been finished (`ended_at != null`). */
+export function isVpFinished(session: Pick<VpSession, "ended_at"> | null | undefined): boolean {
+  return session != null && session.ended_at != null;
+}
+
+/**
+ * Anti-spoiler guard for active VP sessions: verifies that computed standings do not reveal
+ * submissions past `session.elapsed_seconds` and honor freeze when inside the freeze window.
+ */
+export function isVpStandingsSpoilerSafe(
+  session: Pick<VpSession, "ended_at" | "elapsed_seconds" | "apply_freeze">,
+  standings: Pick<BoardStandings, "cutoff_seconds" | "duration_seconds" | "is_frozen">,
+  frozenSeconds = 3600,
+): boolean {
+  if (isVpFinished(session)) return true;
+  if (standings.cutoff_seconds > session.elapsed_seconds) return false;
+  const freezeStart = Math.max(0, standings.duration_seconds - frozenSeconds);
+  if (session.apply_freeze && session.elapsed_seconds >= freezeStart && frozenSeconds > 0 && !standings.is_frozen) {
+    return false;
+  }
+  return true;
+}
+
+/** Formats a scoreboard problem cell's compact primary indicator (`+`, `+2`, `-3`, `?1`, `""`). */
+export function formatBoardCellPrimary(cell: BoardProblemCell): string {
+  if (cell.status === "accepted" || cell.status === "first_blood") {
+    const wrong = Math.max(0, cell.attempts - 1);
+    return wrong > 0 ? `+${wrong}` : "+";
+  }
+  if (cell.status === "frozen") {
+    const total = cell.pending_attempts + cell.attempts;
+    return total > 0 ? `?${total}` : "?";
+  }
+  if (cell.status === "attempted") {
+    return cell.attempts > 0 ? `-${cell.attempts}` : "-";
+  }
+  return "";
+}
+
+export type TrainingSyncGuard =
+  | { allowed: true }
+  | { allowed: false; reason: "no_workspace" | "read_only" };
+
+/** Checks whether a finished VP session can be synced to the active workspace's training logs. */
+export function evaluateTrainingSyncGuard(workspaceRoot: string, readOnly: boolean): TrainingSyncGuard {
+  if (!workspaceRoot.trim()) return { allowed: false, reason: "no_workspace" };
+  if (readOnly) return { allowed: false, reason: "read_only" };
+  return { allowed: true };
+}
+
+/** Cleans up OJ binding rows from the Start VP form: drops blank rows and caps at 3. */
+export function normalizeVpOjBindings(bindings: readonly VpOjBinding[]): VpOjBinding[] {
+  const out: VpOjBinding[] = [];
+  for (const b of bindings) {
+    const platform = b.platform.trim();
+    const handle = b.handle.trim();
+    const external_contest_id = b.external_contest_id.trim();
+    if (!platform && !handle && !external_contest_id) continue;
+    out.push({ platform, handle, external_contest_id });
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+export type VpStartValidationError = "team_required" | "binding_incomplete";
+
+/** Validates Start VP form fields before submitting to Core. */
+export function validateVpStartForm(teamName: string, bindings: readonly VpOjBinding[]): VpStartValidationError | null {
+  if (!teamName.trim()) return "team_required";
+  for (const b of bindings) {
+    const p = b.platform.trim();
+    const h = b.handle.trim();
+    const c = b.external_contest_id.trim();
+    const anyFilled = Boolean(p || h || c);
+    const allFilled = Boolean(p && h && c);
+    if (anyFilled && !allFilled) return "binding_incomplete";
+  }
+  return null;
+}
+
+/** Generates default problem labels (`A`, `B`, ..., `M`) when metadata labels are absent. */
+export function resolveProblemLabels(labels: readonly string[] | undefined, count: number): string[] {
+  if (labels && labels.length >= count && count > 0) return labels.slice(0, count);
+  const out: string[] = [];
+  const total = Math.max(count, labels?.length ?? 0);
+  for (let i = 0; i < total; i++) {
+    if (labels && labels[i]) {
+      out.push(labels[i]);
+    } else if (i < 26) {
+      out.push(String.fromCharCode(65 + i));
+    } else {
+      out.push(`${String.fromCharCode(65 + Math.floor(i / 26) - 1)}${String.fromCharCode(65 + (i % 26))}`);
+    }
+  }
+  return out;
 }

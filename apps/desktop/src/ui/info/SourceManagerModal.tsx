@@ -16,15 +16,16 @@ import { colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, 
 import {
   classifySyncError,
   formatRelativeTime,
+  isBoardSourceKind,
   isFeedSourceKind,
   isNativeSource,
   parseInfoReport,
   siteOriginKey,
 } from "./infoLogic";
 import { requestSiteIcons, SiteIcon } from "./SiteIcon";
-import type { InfoSource, OpmlImportReport } from "./types";
+import type { BoardCacheClearReport, BoardSourceKindInput, InfoSource, OpmlImportReport } from "./types";
 
-export type AddMode = "feed" | "nav";
+export type AddMode = "feed" | "nav" | "board";
 
 /** Height of the source list: the dialog keeps one size however many sources there are. */
 const LIST_HEIGHT = 300;
@@ -71,7 +72,13 @@ function SourceRow(props: {
   const name = () => resolveLocalized(src().name, locale());
   const native = () => isNativeSource(src());
   const isFeed = () => isFeedSourceKind(src().kind);
-  const kind = () => (isFeed() ? t("info.sources.kindFeed") : t("info.sources.kindNav"));
+  const isBoard = () => isBoardSourceKind(src().kind);
+  const kind = () =>
+    isFeed()
+      ? t("info.sources.kindFeed")
+      : isBoard()
+        ? t("info.sources.kindBoard")
+        : t("info.sources.kindNav");
   const hasFilter = () => {
     const f = src().filter;
     return Boolean((f?.exclude_keywords?.length ?? 0) > 0 || (f?.include_keywords?.length ?? 0) > 0);
@@ -287,6 +294,7 @@ export function SourceManagerModal(props: {
   onGoToTools: () => void;
 }) {
   const addMode = signal<AddMode>(props.initialMode);
+  const boardKind = signal<BoardSourceKindInput>("auto");
   const urlInput = signal("");
   const formError = signal<string | undefined>(undefined);
   const busyIds = signal<ReadonlySet<string>>(new Set());
@@ -294,6 +302,7 @@ export function SourceManagerModal(props: {
   effect(() => {
     if (props.open) {
       addMode.set(props.initialMode);
+      boardKind.set("auto");
       requestSiteIcons(props.sources.map((s) => siteOriginKey(s.url)));
     } else {
       formError.set(undefined);
@@ -323,11 +332,22 @@ export function SourceManagerModal(props: {
   function handleAdd() {
     const rawUrl = urlInput().trim();
     if (!rawUrl) {
-      formError.set(addMode() === "feed" ? t("info.sources.feedUrlRequired") : t("info.sources.navUrlRequired"));
+      formError.set(
+        addMode() === "feed"
+          ? t("info.sources.feedUrlRequired")
+          : addMode() === "board"
+            ? t("info.sources.boardUrlRequired")
+            : t("info.sources.navUrlRequired"),
+      );
       return;
     }
     formError.set(undefined);
-    const res = addMode() === "feed" ? preview.infoAddFeedSource(rawUrl, null, null) : preview.infoAddNavSource(rawUrl, null, null);
+    const res =
+      addMode() === "feed"
+        ? preview.infoAddFeedSource(rawUrl, null, null)
+        : addMode() === "board"
+          ? preview.infoAddBoardSource(rawUrl, boardKind() === "auto" ? null : boardKind(), null, null)
+          : preview.infoAddNavSource(rawUrl, null, null);
     if (!res.ok) {
       formError.set(res.code === "invalid_url" || res.code === "validation" ? t("info.sources.urlInvalid") : (res.error ?? t("info.sources.urlInvalid")));
       return;
@@ -336,6 +356,24 @@ export function SourceManagerModal(props: {
     props.onChanged();
     const added = parseInfoReport<InfoSource | null>(res, null);
     if (added?.id) void syncOne(added.id);
+  }
+
+  function handleClearBoardCache() {
+    const res = preview.infoClearBoardCache();
+    if (!res.ok) {
+      showToast({ tone: "issues", text: res.error ?? t("info.sources.clearBoardCache") });
+      return;
+    }
+    const report = parseInfoReport<BoardCacheClearReport | null>(res, null);
+    const removed = report?.removed ?? 0;
+    showToast({
+      tone: "success",
+      text:
+        removed > 0
+          ? t("info.sources.boardCacheCleared", { count: removed })
+          : t("info.sources.boardCacheAlreadyEmpty"),
+    });
+    props.onChanged();
   }
 
   function handleToggleEnabled(src: InfoSource, next: boolean) {
@@ -414,12 +452,13 @@ export function SourceManagerModal(props: {
   const moreEntries = computed<MenuEntry[]>(() => [
     { id: "import", label: t("info.sources.importOpml"), icon: "upload" },
     { id: "export", label: t("info.sources.exportOpml"), icon: "download" },
+    { id: "clearBoardCache", label: t("info.sources.clearBoardCache"), icon: "trash" },
     { separator: true, id: "sep" },
     { id: "plugins", label: t("info.action.browsePlugins"), icon: "wrench" },
   ]);
 
   return (
-    <Modal open={props.open} onClose={props.onClose} width={560} testID="info-source-manager-modal">
+    <Modal open={props.open} onClose={props.onClose} width={600} testID="info-source-manager-modal">
       <View style={{ padding: SPACE[20], gap: SPACE[16] }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12] }}>
           <View style={{ flex: 1 }}>
@@ -435,6 +474,7 @@ export function SourceManagerModal(props: {
               items={[
                 { value: "feed" as const, label: t("info.sources.kindFeed"), testID: "info-add-mode-feed" },
                 { value: "nav" as const, label: t("info.sources.kindNav"), testID: "info-add-mode-nav" },
+                { value: "board" as const, label: t("info.sources.kindBoard"), testID: "info-add-mode-board" },
               ]}
               value={addMode()}
               onChange={(v) => {
@@ -449,7 +489,13 @@ export function SourceManagerModal(props: {
               <Input
                 testID="info-source-url-input"
                 value={urlInput()}
-                placeholder={addMode() === "feed" ? t("info.sources.feedUrlPlaceholder") : t("info.sources.navUrlPlaceholder")}
+                placeholder={
+                  addMode() === "feed"
+                    ? t("info.sources.feedUrlPlaceholder")
+                    : addMode() === "board"
+                      ? t("info.sources.boardUrlPlaceholder")
+                      : t("info.sources.navUrlPlaceholder")
+                }
                 onChange={(e) => {
                   urlInput.set(e.value);
                   if (formError()) formError.set(undefined);
@@ -461,6 +507,22 @@ export function SourceManagerModal(props: {
             </View>
             <Btn testID="info-source-add-submit" variant="primary" label={t("info.sources.add")} onPress={handleAdd} />
           </View>
+          <If when={addMode() === "board"}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+              <Segmented
+                autoWidth
+                size="sm"
+                items={[
+                  { value: "auto" as const, label: t("info.sources.boardKindAuto"), testID: "info-board-kind-auto" },
+                  { value: "xcpcio" as const, label: t("info.sources.boardKindXcpcio"), testID: "info-board-kind-xcpcio" },
+                  { value: "clics" as const, label: t("info.sources.boardKindClics"), testID: "info-board-kind-clics" },
+                  { value: "srk" as const, label: t("info.sources.boardKindSrk"), testID: "info-board-kind-srk" },
+                ]}
+                value={boardKind()}
+                onChange={(v) => boardKind.set(v)}
+              />
+            </View>
+          </If>
           {/* Fixed slot: an error never pushes the list down. */}
           <View style={{ height: LINE_HEIGHT.caption }}>
             <TruncText testID="info-source-form-error" style={{ ...TYPE.caption, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-destructive">
@@ -505,6 +567,7 @@ export function SourceManagerModal(props: {
             onSelect={(id) => {
               if (id === "import") void handleImportOpml();
               else if (id === "export") void handleExportOpml();
+              else if (id === "clearBoardCache") handleClearBoardCache();
               else if (id === "plugins") {
                 props.onClose();
                 props.onGoToTools();

@@ -5,6 +5,10 @@ use std::str::FromStr;
 use rusqlite::{Connection, OptionalExtension, params};
 use url::Url;
 
+use crate::board_model::{
+    BoardContestMeta, BoardContestQuery, BoardContestSummary, BoardMedal, BoardRuleSet,
+    BoardRunStatus, MAX_VP_OJ_BINDINGS, VpOjBinding, VpRun, VpRunInput, VpSession,
+};
 use crate::date::now_unix_secs;
 use crate::error::{InfoError, Result};
 use crate::model::{
@@ -17,9 +21,58 @@ use crate::sanitize::{build_summary, sanitize_content};
 use crate::security::{compute_stable_item_key, short_hash, validate_external_url};
 
 pub const DB_FILENAME: &str = "info.db";
-pub const SCHEMA_VERSION: i32 = 5;
+pub const SCHEMA_VERSION: i32 = 6;
 
 const MIGRATION_V5_SQL: &str = "ALTER TABLE info_sources ADD COLUMN filter_json TEXT;";
+
+const MIGRATION_V6_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS board_contests (
+    id                TEXT PRIMARY KEY,
+    source_id         TEXT NOT NULL REFERENCES info_sources(id) ON DELETE CASCADE,
+    title             TEXT NOT NULL,
+    year              INTEGER,
+    category          TEXT,
+    start_time        INTEGER,
+    duration_seconds  INTEGER NOT NULL DEFAULT 18000,
+    frozen_seconds    INTEGER NOT NULL DEFAULT 3600,
+    problem_count     INTEGER NOT NULL DEFAULT 0,
+    meta_json         TEXT NOT NULL,
+    data_cached_at    INTEGER,
+    data_blob_path    TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_board_contests_source ON board_contests(source_id, year DESC);
+
+CREATE TABLE IF NOT EXISTS vp_sessions (
+    id                TEXT PRIMARY KEY,
+    contest_id        TEXT NOT NULL,
+    contest_title     TEXT NOT NULL,
+    team_name         TEXT NOT NULL,
+    started_at        INTEGER NOT NULL,
+    ended_at          INTEGER,
+    elapsed_seconds   INTEGER NOT NULL DEFAULT 0,
+    apply_freeze      INTEGER NOT NULL DEFAULT 1,
+    rule_set          TEXT NOT NULL DEFAULT 'original',
+    oj_bindings_json  TEXT NOT NULL DEFAULT '[]',
+    final_rank        INTEGER,
+    final_medal       TEXT,
+    solved_count      INTEGER NOT NULL DEFAULT 0,
+    penalty_minutes   INTEGER NOT NULL DEFAULT 0,
+    notes_md          TEXT NOT NULL DEFAULT '',
+    synced_workspace  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_vp_sessions_started ON vp_sessions(started_at DESC);
+
+CREATE TABLE IF NOT EXISTS vp_runs (
+    id                TEXT PRIMARY KEY,
+    session_id        TEXT NOT NULL REFERENCES vp_sessions(id) ON DELETE CASCADE,
+    problem_index     INTEGER NOT NULL,
+    timestamp_seconds INTEGER NOT NULL,
+    status            TEXT NOT NULL,
+    source            TEXT NOT NULL,
+    external_run_id   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_vp_runs_session ON vp_runs(session_id, timestamp_seconds);
+"#;
 
 const MIGRATION_V1_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS info_sources (
@@ -251,6 +304,14 @@ impl InfoDb {
             let tx = self.conn.transaction()?;
             tx.execute_batch(MIGRATION_V5_SQL)?;
             tx.pragma_update(None, "user_version", 5)?;
+            tx.commit()?;
+            version = 5;
+        }
+
+        if version < 6 {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(MIGRATION_V6_SQL)?;
+            tx.pragma_update(None, "user_version", 6)?;
             tx.commit()?;
         }
 
@@ -1563,6 +1624,701 @@ impl InfoDb {
         tx.commit()?;
         Ok(affected)
     }
+
+    // -----------------------------------------------------------------------
+    // Board Contests Index & Cache Metadata (Phase 9B)
+    // -----------------------------------------------------------------------
+
+    pub fn upsert_board_contest(&self, meta: &BoardContestMeta) -> Result<()> {
+        let meta_json = serde_json::to_string(meta)?;
+        self.conn.execute(
+            r#"
+            INSERT INTO board_contests (
+                id, source_id, title, year, category, start_time,
+                duration_seconds, frozen_seconds, problem_count, meta_json
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+            ON CONFLICT(id) DO UPDATE SET
+                source_id = excluded.source_id,
+                title = excluded.title,
+                year = excluded.year,
+                category = excluded.category,
+                start_time = excluded.start_time,
+                duration_seconds = excluded.duration_seconds,
+                frozen_seconds = excluded.frozen_seconds,
+                problem_count = CASE
+                    WHEN excluded.problem_count > 0 THEN excluded.problem_count
+                    ELSE board_contests.problem_count
+                END,
+                meta_json = excluded.meta_json
+            "#,
+            params![
+                meta.id,
+                meta.source_id,
+                meta.title,
+                meta.year,
+                meta.category,
+                meta.start_time,
+                meta.duration_seconds as i64,
+                meta.frozen_seconds as i64,
+                meta.problem_count as i64,
+                meta_json,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn upsert_board_contests_batch(&mut self, metas: &[BoardContestMeta]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut count = 0usize;
+        {
+            let mut stmt = tx.prepare(
+                r#"
+                INSERT INTO board_contests (
+                    id, source_id, title, year, category, start_time,
+                    duration_seconds, frozen_seconds, problem_count, meta_json
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                ON CONFLICT(id) DO UPDATE SET
+                    source_id = excluded.source_id,
+                    title = excluded.title,
+                    year = excluded.year,
+                    category = excluded.category,
+                    start_time = excluded.start_time,
+                    duration_seconds = excluded.duration_seconds,
+                    frozen_seconds = excluded.frozen_seconds,
+                    problem_count = CASE
+                        WHEN excluded.problem_count > 0 THEN excluded.problem_count
+                        ELSE board_contests.problem_count
+                    END,
+                    meta_json = excluded.meta_json
+                "#,
+            )?;
+            for meta in metas {
+                let meta_json = serde_json::to_string(meta)?;
+                stmt.execute(params![
+                    meta.id,
+                    meta.source_id,
+                    meta.title,
+                    meta.year,
+                    meta.category,
+                    meta.start_time,
+                    meta.duration_seconds as i64,
+                    meta.frozen_seconds as i64,
+                    meta.problem_count as i64,
+                    meta_json,
+                ])?;
+                count += 1;
+            }
+        }
+        tx.commit()?;
+        Ok(count)
+    }
+
+    pub fn set_board_contest_cache(
+        &self,
+        contest_id: &str,
+        cached_at: i64,
+        blob_path: &str,
+    ) -> Result<bool> {
+        let rows = self.conn.execute(
+            "UPDATE board_contests SET data_cached_at = ?2, data_blob_path = ?3 WHERE id = ?1",
+            params![contest_id, cached_at, blob_path],
+        )?;
+        Ok(rows > 0)
+    }
+
+    /// Clear `data_cached_at` and `data_blob_path` on all `board_contests` and return
+    /// the previous blob paths for disk cleanup. Never touches `vp_sessions` or `vp_runs`.
+    pub fn clear_board_contest_cache_refs(&self) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT data_blob_path FROM board_contests WHERE data_blob_path IS NOT NULL",
+        )?;
+        let paths: Vec<String> = stmt
+            .query_map([], |row| row.get(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        self.conn.execute(
+            "UPDATE board_contests SET data_cached_at = NULL, data_blob_path = NULL",
+            [],
+        )?;
+        Ok(paths)
+    }
+
+    pub fn get_board_contest(
+        &self,
+        contest_id: &str,
+    ) -> Result<Option<(BoardContestSummary, Option<String>)>> {
+        let row = self
+            .conn
+            .query_row(
+                r#"
+                SELECT id, source_id, title, year, category, start_time,
+                       duration_seconds, frozen_seconds, problem_count,
+                       meta_json, data_cached_at, data_blob_path
+                FROM board_contests
+                WHERE id = ?1
+                "#,
+                params![contest_id],
+                row_to_board_contest,
+            )
+            .optional()?;
+        match row {
+            Some(Ok(pair)) => Ok(Some(pair)),
+            Some(Err(e)) => Err(e),
+            None => Ok(None),
+        }
+    }
+
+    pub fn list_board_contests(
+        &self,
+        query: &BoardContestQuery,
+    ) -> Result<Vec<BoardContestSummary>> {
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT id, source_id, title, year, category, start_time,
+                   duration_seconds, frozen_seconds, problem_count,
+                   meta_json, data_cached_at, data_blob_path
+            FROM board_contests
+            ORDER BY COALESCE(year, 0) DESC, COALESCE(start_time, 0) DESC, title ASC
+            "#,
+        )?;
+        let needle = query
+            .query
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_lowercase);
+        let cat_filter = query
+            .category
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_lowercase);
+
+        let mut all = Vec::new();
+        for res in stmt.query_map([], row_to_board_contest)? {
+            let (summary, _blob) = res??;
+            if let Some(ref sid) = query.source_id
+                && summary.source_id != *sid
+            {
+                continue;
+            }
+            if let Some(y) = query.year
+                && summary.year != Some(y)
+            {
+                continue;
+            }
+            if let Some(ref cf) = cat_filter
+                && summary
+                    .category
+                    .as_deref()
+                    .map(str::to_lowercase)
+                    .as_deref()
+                    != Some(cf.as_str())
+            {
+                continue;
+            }
+            if query.cached_only && !summary.is_cached {
+                continue;
+            }
+            if let Some(ref q) = needle {
+                let hay = format!(
+                    "{} {} {}",
+                    summary.title.to_lowercase(),
+                    summary.id.to_lowercase(),
+                    summary.category.as_deref().unwrap_or("").to_lowercase()
+                );
+                if !hay.contains(q) {
+                    continue;
+                }
+            }
+            all.push(summary);
+        }
+
+        let offset = query.offset.unwrap_or(0);
+        let iter = all.into_iter().skip(offset);
+        let result = match query.limit {
+            Some(limit) => iter.take(limit).collect(),
+            None => iter.collect(),
+        };
+        Ok(result)
+    }
+
+    pub fn delete_board_contest(&self, contest_id: &str) -> Result<bool> {
+        let rows = self.conn.execute(
+            "DELETE FROM board_contests WHERE id = ?1",
+            params![contest_id],
+        )?;
+        Ok(rows > 0)
+    }
+
+    // -----------------------------------------------------------------------
+    // VP Sessions & Runs Persistence (Phase 9B)
+    // -----------------------------------------------------------------------
+
+    pub fn insert_vp_session(&self, session: &VpSession) -> Result<()> {
+        if session.oj_bindings.len() > MAX_VP_OJ_BINDINGS {
+            return Err(InfoError::Validation(format!(
+                "VP session supports at most {MAX_VP_OJ_BINDINGS} OJ bindings"
+            )));
+        }
+        let bindings_json = serde_json::to_string(&session.oj_bindings)?;
+        self.conn.execute(
+            r#"
+            INSERT INTO vp_sessions (
+                id, contest_id, contest_title, team_name, started_at, ended_at,
+                elapsed_seconds, apply_freeze, rule_set, oj_bindings_json,
+                final_rank, final_medal, solved_count, penalty_minutes,
+                notes_md, synced_workspace
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+            "#,
+            params![
+                session.id,
+                session.contest_id,
+                session.contest_title,
+                session.team_name,
+                session.started_at,
+                session.ended_at,
+                session.elapsed_seconds as i64,
+                i32::from(session.apply_freeze),
+                session.rule_set.as_str(),
+                bindings_json,
+                session.final_rank.map(|r| r as i64),
+                session.final_medal.map(BoardMedal::as_str),
+                i64::from(session.solved_count),
+                session.penalty_minutes as i64,
+                session.notes_md,
+                session.synced_workspace,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_vp_session(&self, session_id: &str) -> Result<Option<VpSession>> {
+        let row = self
+            .conn
+            .query_row(
+                r#"
+                SELECT id, contest_id, contest_title, team_name, started_at, ended_at,
+                       elapsed_seconds, apply_freeze, rule_set, oj_bindings_json,
+                       final_rank, final_medal, solved_count, penalty_minutes,
+                       notes_md, synced_workspace
+                FROM vp_sessions
+                WHERE id = ?1
+                "#,
+                params![session_id],
+                row_to_vp_session,
+            )
+            .optional()?;
+        match row {
+            Some(Ok(s)) => Ok(Some(s)),
+            Some(Err(e)) => Err(e),
+            None => Ok(None),
+        }
+    }
+
+    pub fn list_vp_sessions(
+        &self,
+        contest_id: Option<&str>,
+        limit: Option<usize>,
+    ) -> Result<Vec<VpSession>> {
+        let mut out = Vec::new();
+        if let Some(cid) = contest_id {
+            let mut stmt = self.conn.prepare(
+                r#"
+                SELECT id, contest_id, contest_title, team_name, started_at, ended_at,
+                       elapsed_seconds, apply_freeze, rule_set, oj_bindings_json,
+                       final_rank, final_medal, solved_count, penalty_minutes,
+                       notes_md, synced_workspace
+                FROM vp_sessions
+                WHERE contest_id = ?1
+                ORDER BY started_at DESC, id DESC
+                "#,
+            )?;
+            for res in stmt.query_map(params![cid], row_to_vp_session)? {
+                out.push(res??);
+            }
+        } else {
+            let mut stmt = self.conn.prepare(
+                r#"
+                SELECT id, contest_id, contest_title, team_name, started_at, ended_at,
+                       elapsed_seconds, apply_freeze, rule_set, oj_bindings_json,
+                       final_rank, final_medal, solved_count, penalty_minutes,
+                       notes_md, synced_workspace
+                FROM vp_sessions
+                ORDER BY started_at DESC, id DESC
+                "#,
+            )?;
+            for res in stmt.query_map([], row_to_vp_session)? {
+                out.push(res??);
+            }
+        }
+        if let Some(l) = limit {
+            out.truncate(l);
+        }
+        Ok(out)
+    }
+
+    pub fn update_vp_elapsed(&self, session_id: &str, elapsed_seconds: u64) -> Result<VpSession> {
+        let rows = self.conn.execute(
+            "UPDATE vp_sessions SET elapsed_seconds = ?2 WHERE id = ?1",
+            params![session_id, elapsed_seconds as i64],
+        )?;
+        if rows == 0 {
+            return Err(InfoError::NotFound(format!(
+                "VP session not found: {session_id}"
+            )));
+        }
+        self.get_vp_session(session_id)?
+            .ok_or_else(|| InfoError::NotFound(format!("VP session not found: {session_id}")))
+    }
+
+    pub fn update_vp_settings(
+        &self,
+        session_id: &str,
+        apply_freeze: Option<bool>,
+        rule_set: Option<BoardRuleSet>,
+        oj_bindings: Option<&[VpOjBinding]>,
+    ) -> Result<VpSession> {
+        let mut session = self
+            .get_vp_session(session_id)?
+            .ok_or_else(|| InfoError::NotFound(format!("VP session not found: {session_id}")))?;
+        if let Some(af) = apply_freeze {
+            session.apply_freeze = af;
+        }
+        if let Some(rs) = rule_set {
+            session.rule_set = rs;
+        }
+        if let Some(bindings) = oj_bindings {
+            if bindings.len() > MAX_VP_OJ_BINDINGS {
+                return Err(InfoError::Validation(format!(
+                    "VP session supports at most {MAX_VP_OJ_BINDINGS} OJ bindings"
+                )));
+            }
+            session.oj_bindings = bindings.to_vec();
+        }
+        let bindings_json = serde_json::to_string(&session.oj_bindings)?;
+        self.conn.execute(
+            "UPDATE vp_sessions SET apply_freeze = ?2, rule_set = ?3, oj_bindings_json = ?4 WHERE id = ?1",
+            params![
+                session_id,
+                i32::from(session.apply_freeze),
+                session.rule_set.as_str(),
+                bindings_json,
+            ],
+        )?;
+        Ok(session)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn finish_vp_session(
+        &self,
+        session_id: &str,
+        ended_at: i64,
+        elapsed_seconds: u64,
+        final_rank: Option<usize>,
+        final_medal: Option<BoardMedal>,
+        solved_count: u32,
+        penalty_minutes: u64,
+    ) -> Result<VpSession> {
+        let rows = self.conn.execute(
+            r#"
+            UPDATE vp_sessions
+            SET ended_at = ?2,
+                elapsed_seconds = ?3,
+                apply_freeze = 0,
+                final_rank = ?4,
+                final_medal = ?5,
+                solved_count = ?6,
+                penalty_minutes = ?7
+            WHERE id = ?1
+            "#,
+            params![
+                session_id,
+                ended_at,
+                elapsed_seconds as i64,
+                final_rank.map(|r| r as i64),
+                final_medal.map(BoardMedal::as_str),
+                i64::from(solved_count),
+                penalty_minutes as i64,
+            ],
+        )?;
+        if rows == 0 {
+            return Err(InfoError::NotFound(format!(
+                "VP session not found: {session_id}"
+            )));
+        }
+        self.get_vp_session(session_id)?
+            .ok_or_else(|| InfoError::NotFound(format!("VP session not found: {session_id}")))
+    }
+
+    pub fn update_vp_notes(&self, session_id: &str, notes_md: &str) -> Result<VpSession> {
+        let rows = self.conn.execute(
+            "UPDATE vp_sessions SET notes_md = ?2 WHERE id = ?1",
+            params![session_id, notes_md],
+        )?;
+        if rows == 0 {
+            return Err(InfoError::NotFound(format!(
+                "VP session not found: {session_id}"
+            )));
+        }
+        self.get_vp_session(session_id)?
+            .ok_or_else(|| InfoError::NotFound(format!("VP session not found: {session_id}")))
+    }
+
+    pub fn mark_vp_synced_workspace(
+        &self,
+        session_id: &str,
+        workspace_id: &str,
+    ) -> Result<VpSession> {
+        let rows = self.conn.execute(
+            "UPDATE vp_sessions SET synced_workspace = ?2 WHERE id = ?1",
+            params![session_id, workspace_id],
+        )?;
+        if rows == 0 {
+            return Err(InfoError::NotFound(format!(
+                "VP session not found: {session_id}"
+            )));
+        }
+        self.get_vp_session(session_id)?
+            .ok_or_else(|| InfoError::NotFound(format!("VP session not found: {session_id}")))
+    }
+
+    pub fn delete_vp_session(&self, session_id: &str) -> Result<bool> {
+        let rows = self
+            .conn
+            .execute("DELETE FROM vp_sessions WHERE id = ?1", params![session_id])?;
+        Ok(rows > 0)
+    }
+
+    pub fn add_vp_run(&self, run: &VpRun) -> Result<VpRun> {
+        self.conn.execute(
+            r#"
+            INSERT INTO vp_runs (
+                id, session_id, problem_index, timestamp_seconds, status, source, external_run_id
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            "#,
+            params![
+                run.id,
+                run.session_id,
+                run.problem_index as i64,
+                run.timestamp_seconds as i64,
+                run.status.as_str(),
+                run.source,
+                run.external_run_id,
+            ],
+        )?;
+        Ok(run.clone())
+    }
+
+    pub fn list_vp_runs(&self, session_id: &str) -> Result<Vec<VpRun>> {
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT id, session_id, problem_index, timestamp_seconds, status, source, external_run_id
+            FROM vp_runs
+            WHERE session_id = ?1
+            ORDER BY timestamp_seconds ASC, rowid ASC
+            "#,
+        )?;
+        let mut out = Vec::new();
+        for res in stmt.query_map(params![session_id], row_to_vp_run)? {
+            out.push(res??);
+        }
+        Ok(out)
+    }
+
+    pub fn update_vp_run(
+        &self,
+        run_id: &str,
+        problem_index: Option<usize>,
+        timestamp_seconds: Option<u64>,
+        status: Option<BoardRunStatus>,
+    ) -> Result<VpRun> {
+        let existing = self
+            .conn
+            .query_row(
+                r#"
+                SELECT id, session_id, problem_index, timestamp_seconds, status, source, external_run_id
+                FROM vp_runs WHERE id = ?1
+                "#,
+                params![run_id],
+                row_to_vp_run,
+            )
+            .optional()?
+            .transpose()?
+            .ok_or_else(|| InfoError::NotFound(format!("VP run not found: {run_id}")))?;
+
+        let updated = VpRun {
+            problem_index: problem_index.unwrap_or(existing.problem_index),
+            timestamp_seconds: timestamp_seconds.unwrap_or(existing.timestamp_seconds),
+            status: status.unwrap_or(existing.status),
+            ..existing
+        };
+
+        self.conn.execute(
+            "UPDATE vp_runs SET problem_index = ?2, timestamp_seconds = ?3, status = ?4 WHERE id = ?1",
+            params![
+                updated.id,
+                updated.problem_index as i64,
+                updated.timestamp_seconds as i64,
+                updated.status.as_str(),
+            ],
+        )?;
+        Ok(updated)
+    }
+
+    pub fn delete_vp_run(&self, run_id: &str) -> Result<bool> {
+        let rows = self
+            .conn
+            .execute("DELETE FROM vp_runs WHERE id = ?1", params![run_id])?;
+        Ok(rows > 0)
+    }
+
+    /// Merge OJ-fetched runs into a VP session, deduplicating by `external_run_id`.
+    /// Returns `(inserted_count, skipped_duplicates)`.
+    pub fn merge_vp_oj_runs(
+        &mut self,
+        session_id: &str,
+        runs: &[VpRunInput],
+    ) -> Result<(usize, usize)> {
+        if self.get_vp_session(session_id)?.is_none() {
+            return Err(InfoError::NotFound(format!(
+                "VP session not found: {session_id}"
+            )));
+        }
+
+        let tx = self.conn.transaction()?;
+        let mut existing_ext: HashSet<String> = {
+            let mut stmt = tx.prepare(
+                "SELECT external_run_id FROM vp_runs WHERE session_id = ?1 AND external_run_id IS NOT NULL",
+            )?;
+            stmt.query_map(params![session_id], |row| row.get::<_, String>(0))?
+                .collect::<std::result::Result<HashSet<_>, _>>()?
+        };
+
+        let mut inserted = 0usize;
+        let mut skipped = 0usize;
+        {
+            let mut stmt = tx.prepare(
+                r#"
+                INSERT INTO vp_runs (
+                    id, session_id, problem_index, timestamp_seconds, status, source, external_run_id
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                "#,
+            )?;
+            for (idx, run) in runs.iter().enumerate() {
+                if let Some(ref ext_id) = run.external_run_id {
+                    let trimmed = ext_id.trim();
+                    if !trimmed.is_empty() && !existing_ext.insert(trimmed.to_string()) {
+                        skipped += 1;
+                        continue;
+                    }
+                }
+                let seed = format!(
+                    "{session_id}:{}:{}:{}:{}:{}:{idx}",
+                    run.source,
+                    run.external_run_id.as_deref().unwrap_or(""),
+                    run.problem_index,
+                    run.timestamp_seconds,
+                    now_unix_secs()
+                );
+                let run_id = format!("vprun:{}", short_hash(&seed));
+                stmt.execute(params![
+                    run_id,
+                    session_id,
+                    run.problem_index as i64,
+                    run.timestamp_seconds as i64,
+                    run.status.as_str(),
+                    run.source,
+                    run.external_run_id,
+                ])?;
+                inserted += 1;
+            }
+        }
+        tx.commit()?;
+        Ok((inserted, skipped))
+    }
+}
+
+fn row_to_board_contest(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<Result<(BoardContestSummary, Option<String>)>> {
+    let id: String = row.get(0)?;
+    let source_id: String = row.get(1)?;
+    let title: String = row.get(2)?;
+    let year: Option<i32> = row.get(3)?;
+    let category: Option<String> = row.get(4)?;
+    let start_time: Option<i64> = row.get(5)?;
+    let duration_seconds: i64 = row.get(6)?;
+    let frozen_seconds: i64 = row.get(7)?;
+    let problem_count: i64 = row.get(8)?;
+    let meta_json: String = row.get(9)?;
+    let data_cached_at: Option<i64> = row.get(10)?;
+    let data_blob_path: Option<String> = row.get(11)?;
+
+    let meta: BoardContestMeta = match serde_json::from_str(&meta_json) {
+        Ok(m) => m,
+        Err(e) => return Ok(Err(InfoError::Json(e))),
+    };
+
+    let summary = BoardContestSummary {
+        id,
+        source_id,
+        title,
+        year,
+        category,
+        start_time,
+        duration_seconds: duration_seconds.max(0) as u64,
+        frozen_seconds: frozen_seconds.max(0) as u64,
+        problem_count: problem_count.max(0) as usize,
+        meta,
+        data_cached_at,
+        is_cached: data_cached_at.is_some() && data_blob_path.is_some(),
+    };
+    Ok(Ok((summary, data_blob_path)))
+}
+
+fn row_to_vp_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<VpSession>> {
+    let rule_raw: String = row.get(8)?;
+    let rule_set = BoardRuleSet::from_str(&rule_raw).unwrap_or_default();
+    let bindings_raw: String = row.get(9)?;
+    let oj_bindings: Vec<VpOjBinding> = serde_json::from_str(&bindings_raw).unwrap_or_default();
+    let final_rank: Option<i64> = row.get(10)?;
+    let final_medal_raw: Option<String> = row.get(11)?;
+    let final_medal = final_medal_raw
+        .as_deref()
+        .and_then(|s| BoardMedal::from_str(s).ok());
+
+    Ok(Ok(VpSession {
+        id: row.get(0)?,
+        contest_id: row.get(1)?,
+        contest_title: row.get(2)?,
+        team_name: row.get(3)?,
+        started_at: row.get(4)?,
+        ended_at: row.get(5)?,
+        elapsed_seconds: row.get::<_, i64>(6)?.max(0) as u64,
+        apply_freeze: row.get::<_, i64>(7)? != 0,
+        rule_set,
+        oj_bindings,
+        final_rank: final_rank.map(|r| r.max(0) as usize),
+        final_medal,
+        solved_count: row.get::<_, i64>(12)?.max(0) as u32,
+        penalty_minutes: row.get::<_, i64>(13)?.max(0) as u64,
+        notes_md: row.get(14)?,
+        synced_workspace: row.get(15)?,
+    }))
+}
+
+fn row_to_vp_run(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<VpRun>> {
+    let status_raw: String = row.get(4)?;
+    let status = BoardRunStatus::parse_lenient(&status_raw);
+    Ok(Ok(VpRun {
+        id: row.get(0)?,
+        session_id: row.get(1)?,
+        problem_index: row.get::<_, i64>(2)?.max(0) as usize,
+        timestamp_seconds: row.get::<_, i64>(3)?.max(0) as u64,
+        status,
+        source: row.get(5)?,
+        external_run_id: row.get(6)?,
+    }))
 }
 
 fn normalize_opt_str(v: Option<String>) -> Option<String> {

@@ -452,7 +452,7 @@ const digestBin = host.crypto.sha256(zipB64, "base64");
 
 ## 4. Info Source Plugins (`info_source`) {#info-source}
 
-Declare `capabilities = ["info_source"]` in `manifest.toml` to contribute curated navigation packs, pure declarative feed descriptors, or QuickJS dynamic feeds to the **Info** space. At least one of `[[nav_packs]]`, `[[declarative_feeds]]`, `[[info_feeds]]`, or `nav_dynamic = true` must be declared, and these modes can be freely combined.
+Declare `capabilities = ["info_source"]` in `manifest.toml` to contribute curated navigation packs, pure declarative feed descriptors, QuickJS dynamic feeds, or contest standings sources to the **Info** space. At least one of `[[nav_packs]]`, `[[declarative_feeds]]`, `[[info_feeds]]`, `[[board_sources]]`, or `nav_dynamic = true` must be declared, and these modes can be freely combined.
 
 ### Mode A: Declarative Nav Packs & Declarative Feeds (Zero JS, No Trust Prompt)
 
@@ -526,6 +526,94 @@ module.exports = { fetchInfoFeed };
 ```
 
 > All returned `content` (`content_format`: `"markdown"`, `"html"`, or `"text"`) and URLs are sanitized and scheme-validated (`http://`/`https://` only) in the Rust Core; remote images are never fetched automatically.
+
+### Mode C: QuickJS Board Sources (`[[board_sources]]`)
+
+To provide an online contest directory index (e.g., pointing to public RankLand `.srk.json`, XCPCIO, or CLICS mirrors) or normalize non-standard external scoreboards for **Info → Standings**, declare `[[board_sources]]` and `[permissions].domains` in `manifest.toml` (enters `pending_trust` until approved via `xcpc plugin trust <id>`):
+
+```toml
+id = "my-board-source"
+name = "Regional Board Index"
+version = "0.1.0"
+entry = "index.js"
+capabilities = ["info_source"]
+
+[permissions]
+domains = ["boards.example.org"]
+
+[[board_sources]]
+id = "regional"
+name = { zh = "区域赛榜单", en = "Regional Standings" }
+```
+
+Export `fetchBoardIndex(ctx)` (required and checked by `xcpc plugin check`) and optionally `fetchBoardContest(ctx)` from `index.js` (see `InfoSourcePlugin`, `BoardIndexResult`, and `BoardContestData` in `packages/plugin-sdk/host.d.ts` for exact TypeScript contracts):
+
+```js
+// 1. Required: return contest directory index (ctx = { boardSourceId })
+function fetchBoardIndex(ctx) {
+  const res = host.http.fetch({
+    url: `https://boards.example.org/index/${encodeURIComponent(ctx.boardSourceId)}.json`,
+  });
+  if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+  const rows = JSON.parse(res.body);
+  return {
+    contests: rows.map((row) => ({
+      id: String(row.id),
+      title: String(row.title),
+      year: row.year,
+      category: row.category, // "icpc" | "ccpc" | "provincial" | "invitational" | "custom"
+      start_time: row.start_time,
+      duration_seconds: row.duration_seconds ?? 18000,
+      frozen_seconds: row.frozen_seconds ?? 3600,
+      problem_count: row.problem_count,
+      protocol: row.protocol ?? "plugin", // "srk" | "xcpcio" | "clics" | "plugin"
+      data_url: row.data_url,             // Optional: direct HTTPS data URL parsed natively by Core
+      url: row.url,
+      tags: row.tags || [],
+    })),
+  };
+}
+
+// 2. Optional: return normalized contest standings data when protocol === "plugin"
+//    (ctx = { boardSourceId, contestId })
+function fetchBoardContest(ctx) {
+  const res = host.http.fetch({
+    url: `https://boards.example.org/contests/${encodeURIComponent(ctx.contestId)}.json`,
+  });
+  if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+  const raw = JSON.parse(res.body);
+  return {
+    meta: {
+      id: String(raw.id),
+      title: String(raw.title),
+      duration_seconds: raw.duration_seconds ?? 18000,
+      frozen_seconds: raw.frozen_seconds ?? 3600,
+      problem_labels: raw.problem_labels,
+      penalty_minutes: raw.penalty_minutes ?? 20,
+      medals: raw.medals,
+      groups: raw.groups,
+    },
+    teams: raw.teams.map((t) => ({
+      team_id: String(t.id),
+      name: String(t.name),
+      organization: t.org,
+      members: t.members || [],
+      groups: t.groups || ["official"],
+    })),
+    runs: raw.runs.map((r) => ({
+      run_id: String(r.id),
+      team_id: String(r.team_id),
+      problem_index: Number(r.problem_index),
+      timestamp_seconds: Number(r.timestamp_seconds),
+      status: r.status, // "AC" | "WA" | "TLE" | "MLE" | "RE" | "CE" | "PENDING" | "REJECTED"
+    })),
+  };
+}
+
+module.exports = { fetchBoardIndex, fetchBoardContest };
+```
+
+> Every `data_url` in `contests` must use `https://` (loopback exempt). When `protocol` is `"srk"`, `"xcpcio"`, or `"clics"` and `data_url` is supplied, the Rust Core downloads, parses, and caches the contest natively on demand without requiring `fetchBoardContest`.
 
 ---
 

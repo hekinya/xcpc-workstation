@@ -7,7 +7,7 @@ use crate::error::{InfoError, Result};
 use crate::security::{MAX_REDIRECT_HOPS, sha256_hex, validate_source_url};
 
 pub const CONNECT_TIMEOUT_SECS: u64 = 10;
-pub const READ_TIMEOUT_SECS: u64 = 20;
+pub const READ_TIMEOUT_SECS: u64 = 30;
 
 /// Options for conditional HTTP GET with size cap.
 #[derive(Debug, Clone)]

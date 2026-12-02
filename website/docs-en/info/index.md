@@ -1,12 +1,16 @@
 ---
-title: Info Hub (Directory & Feed)
+title: Info Hub (Directory, Feed & Standings)
 ---
 
-# Info Hub (Directory & Feed)
+# Info Hub (Directory, Feed & Standings)
 
-The **Info** space (`Ctrl+5`, or `⌘+5` on macOS) provides a unified information hub for competitive programmers with two views in the top segmented bar — **Directory | Feed** (defaulting to **Directory**): **Directory** aggregates curated online judges, standings boards, official schedules, algorithm references, community groups, and personal entries, while **Feed** is an opt-in reader for blogs, technical columns, and community subscriptions.
+The **Info** space (`Ctrl+5`, or `⌘+5` on macOS) provides a unified information and contest-simulation workspace with three views in the top segmented bar — **Directory | Feed | Standings** (defaulting to **Directory**):
 
-All cached data lives in the user-global database `<dataDir>/info.db` (shared across workspaces and completely isolated from problem repositories), accessed through the same Rust Core by the desktop app, the `xcpc info` CLI, and read-only MCP tools. The left navigation rail never displays unread red dots or numeric badges.
+- **Directory**: Aggregates curated online judges, standings boards, official schedules, algorithm references, community groups, and personal entries.
+- **Feed**: An opt-in local reader for competitor blogs, technical columns, and community subscriptions.
+- **Standings**: Offline-first historical contest scoreboards and an anti-spoiler 5-hour local Virtual Participation (VP) workbench.
+
+Metadata and personal records live in the user-global database `<dataDir>/info.db` (shared across workspaces and isolated from problem repositories), while full contest team/run payloads are cached as compressed files in `<dataDir>/board_cache/`. The desktop app, the `xcpc info` CLI, and read-only MCP tools all share the same Rust Core. The left navigation rail never displays unread red dots or numeric badges.
 
 ---
 
@@ -46,6 +50,33 @@ When no text input is focused, you can navigate the feed entirely from the keybo
 | `s` | Toggle star |
 | `o` | Open original link in system browser |
 | `r` | Refresh feed sources |
+
+---
+
+## Standings & Local VP
+
+The **Standings** view provides offline-first historical contest scoreboards and a 5-hour local Virtual Participation (VP) workbench. Every standings source is normalized into a unified model before caching, and rankings are recomputed in memory by the Rust engine on demand for any cutoff time, freeze window, or scoring ruleset.
+
+### Offline Standings & Open Protocols
+
+- **Three Native Open Protocols**:
+  - **RankLand (`.srk.json`)**: Import local `.srk.json` files directly, subscribe to remote HTTPS `.srk.json` endpoints, or fetch on demand via official directory index plugins.
+  - **XCPCIO Static Protocol**: Subscribe to XCPCIO-compatible HTTPS mirrors (`contest_list.json` + `config.json`/`team.json`/`run.json`) or import local XCPCIO directories and `.zip` archives.
+  - **CLICS Contest API**: Connect to read-only HTTPS REST endpoints (such as DOMjudge `/api/v4`) or import local CLICS Contest Package directories and `.zip` archives.
+- **Local Import & Guardrails**: Use **Import Local Board** in the desktop app or `xcpc info board import-local <path>` to auto-detect `.srk.json`, XCPCIO directories/ZIPs, and CLICS directories/ZIPs. Remote fetches enforce `https://` (loopback exempt), and both remote payloads and local ZIP extraction enforce strict size caps and Zip Slip protection.
+- **Instant Filtering & Analysis**: Search indexed contests by year, category, and keyword; inside a contest, filter instantly by team name, organization/school, or group (e.g., `official`, `unofficial`, `girl`), inspect per-problem solve counts and rates, First Blood highlights, Gold/Silver/Bronze medal lines, and per-team submission timelines, and switch scoring rulesets (`original`, `icpc`, or `ccpc2026`).
+- **Compressed Cache & Cleanup**: Full team and run payloads are stored as compressed files under `<dataDir>/board_cache/` to keep `info.db` compact. Clear cached board payloads at any time from **Manage Sources** or via `xcpc info board clear-cache` without affecting saved VP history or review notes.
+
+### Anti-Spoiler 5-Hour Local VP
+
+- **Anti-Spoiler Launch**: Select any indexed contest and start a VP session (final solve rates stay hidden before launch). Configure your virtual team name, scoring ruleset (`original`, `icpc`, or `ccpc2026`), whether to simulate the last-hour scoreboard freeze, and optionally bind **1–3 team member handles** from installed `oj_source` plugins with their external contest IDs.
+- **Live Timer & Standings**: A monotonic local clock drives the 5-hour timer (supporting pause/resume, elapsed-time adjustment, and accelerated playback for post-contest review). Standings include only historical runs up to the current elapsed time, pinning your virtual team with its live rank and gap to the next medal cutoff.
+- **Quick Scoring & 1–3 Member OJ Auto-Sync**:
+  - **Manual Quick Scoring**: Toolbar buttons per problem (`A`–`M`, etc.) record `+AC` / `+WA` at the current elapsed time, with inline timestamp editing and deletion for mistakes.
+  - **1–3 Member OJ Auto-Sync**: When external OJ handles are bound, submissions within the VP window are polled (or refreshed on demand), deduplicated by external run ID, and merged into a single virtual team (XCPC Workstation never submits code to external judges on your behalf).
+- **Post-VP Review & Training Sync**:
+  - When the 5 hours expire or you finish early, the scoreboard automatically unfreezes, locking your final virtual rank and medal tier, displaying per-problem performance and a **recommended upsolve order** sorted by real contest solve rate, and providing a Markdown review notes editor.
+  - Click **Sync to Workspace Training Log** (or run `xcpc info vp sync-training <session-id>`) to atomically append AC, attempted, and recommended upsolve entries to the active workspace's `training/logs.jsonl` (disabled with a clear explanation when no workspace is open or in `--read-only` mode).
 
 ---
 
@@ -122,8 +153,8 @@ Guardrails: single `https://` (loopback exempt) read-only GET request, descripto
 
 When you want to distribute curated navigation packs, declarative extraction descriptors, or dynamic QuickJS API aggregators, install or author an `info_source` plugin:
 
-- **Declarative-Only Plugins** (`[[nav_packs]]` and/or `[[declarative_feeds]]` with no sensitive permissions): Require no `index.js` and activate immediately without a trust prompt. 
-- **QuickJS Dynamic Sources** (`[[info_feeds]]` / `nav_dynamic = true`): Declare `[permissions].domains`, require explicit user trust, and run `fetchInfoFeed` / `fetchInfoNav` inside the QuickJS sandbox without filesystem or DOM access.
+- **Declarative-Only Plugins** (`[[nav_packs]]` and/or `[[declarative_feeds]]` with no sensitive permissions): Require no `index.js` and activate immediately without a trust prompt.
+- **QuickJS Dynamic Sources** (`[[info_feeds]]` / `nav_dynamic = true` / `[[board_sources]]`): Declare `[permissions].domains`, require explicit user trust, and run `fetchInfoFeed`, `fetchInfoNav`, `fetchBoardIndex`, and `fetchBoardContest` inside the QuickJS sandbox without filesystem or DOM access.
 
 See [OJ Sources, Info Sources & Extensions](../plugins/oj-and-extensions.md) for manifest fields and SDK contracts.
 
@@ -145,6 +176,6 @@ info = false
 
 ## Next Steps
 
-- Manage sources, sync feeds, and import/export OPML from the terminal: [CLI Reference](../cli-mcp/cli.md)
-- Query cached feeds and directory entries from AI agents via 4 read-only tools: [MCP Server](../cli-mcp/mcp.md)
+- Manage sources, sync feeds, inspect scoreboards, run local VP sessions, and import/export OPML from the terminal: [CLI Reference](../cli-mcp/cli.md)
+- Query cached feeds, directory entries, scoreboards, and VP sessions from AI agents via 7 read-only tools: [MCP Server](../cli-mcp/mcp.md)
 - Build custom `info_source` plugins: [OJ Sources, Info Sources & Extensions](../plugins/oj-and-extensions.md)

@@ -4199,6 +4199,453 @@ impl Preview {
             Err(e) => ActionResult::err("dialog", e),
         }
     }
+
+    // ── Phase 9B: Boards & Local VP ─────────────────────────────────────────
+
+    /// Adds a native remote board source (`xcpcio` | `clics` | `srk`; auto-detected when `kind` is `None`).
+    pub fn info_add_board_source(
+        &self,
+        url: String,
+        kind: Option<String>,
+        name: Option<String>,
+        ttl_seconds: Option<u32>,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_add_board_source(url, kind, name, ttl_seconds.map(i64::from))
+            .into()
+    }
+
+    /// Imports a local board file (`.srk.json`, `.zip`) or directory (XCPCIO / CLICS).
+    pub fn info_import_local_board(&self, path: String) -> JsonReportResultJs {
+        self.app.info_import_local_board(path).into()
+    }
+
+    /// Prompts for a local board file (`.srk.json` / `.json` / `.zip`) or directory and imports it
+    /// on a background thread.
+    pub async fn info_import_local_board_dialog(
+        this: Instance<Self>,
+        pick_folder: bool,
+        labels: Option<DialogLabelsJs>,
+    ) -> JsonReportResultJs {
+        if this.is_disposed() {
+            return JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some("disposed".to_owned()),
+                code: Some("disposed".to_owned()),
+            };
+        }
+        let dialog = if pick_folder {
+            let title = label_or(
+                labels.as_ref().and_then(|l| l.title.as_deref()),
+                "导入本地榜单目录",
+            );
+            let button = label_or(
+                labels.as_ref().and_then(|l| l.button_label.as_deref()),
+                "导入",
+            );
+            OpenDialog::folders().title(title).button_label(button)
+        } else {
+            let title = label_or(
+                labels.as_ref().and_then(|l| l.title.as_deref()),
+                "导入本地榜单文件",
+            );
+            let button = label_or(
+                labels.as_ref().and_then(|l| l.button_label.as_deref()),
+                "导入",
+            );
+            let filter_label = label_or(
+                labels.as_ref().and_then(|l| l.filter_label.as_deref()),
+                "榜单文件 (.srk.json, .zip)",
+            );
+            OpenDialog::files()
+                .title(title)
+                .button_label(button)
+                .filter(FileFilter::new(filter_label, ["json", "zip"]))
+        };
+        let picked = match pick_paths(dialog).await {
+            Ok(Some(paths)) => paths.into_iter().next(),
+            Ok(None) => None,
+            Err(err) => {
+                return JsonReportResultJs {
+                    ok: false,
+                    report_json: None,
+                    markdown: None,
+                    error: Some(err),
+                    code: Some("dialog".to_owned()),
+                };
+            }
+        };
+        let Some(path) = picked else {
+            return JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some("cancelled".to_owned()),
+                code: Some("cancelled".to_owned()),
+            };
+        };
+        let state = this.with(|p| p.app.state.clone());
+        let path_str = path.to_string_lossy().into_owned();
+        blocking(move || state.info_import_local_board(&path_str).into())
+            .await
+            .unwrap_or_else(|e| JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some(e.to_string()),
+                code: Some("internal".to_owned()),
+            })
+    }
+
+    /// Clears all cached board contest payloads without touching VP session history.
+    pub fn info_clear_board_cache(&self) -> JsonReportResultJs {
+        self.app.info_clear_board_cache().into()
+    }
+
+    /// Lists indexed board contests with optional filters.
+    #[allow(clippy::too_many_arguments)]
+    pub fn info_list_boards(
+        &self,
+        source_id: Option<String>,
+        query: Option<String>,
+        year: Option<i32>,
+        category: Option<String>,
+        cached_only: bool,
+        limit: Option<u32>,
+        offset: Option<u32>,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_list_boards(source_id, query, year, category, cached_only, limit, offset)
+            .into()
+    }
+
+    /// Recomputes standings for a contest synchronously.
+    #[allow(clippy::too_many_arguments)]
+    pub fn info_get_board_standings(
+        &self,
+        contest_id: String,
+        cutoff_seconds: Option<u32>,
+        apply_freeze: bool,
+        rule_set: Option<String>,
+        group_filter: Option<String>,
+        team_query: Option<String>,
+        org_query: Option<String>,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_get_board_standings(
+                contest_id,
+                cutoff_seconds.map(u64::from),
+                apply_freeze,
+                rule_set,
+                group_filter,
+                team_query,
+                org_query,
+            )
+            .into()
+    }
+
+    /// Recomputes standings for a contest on a background thread (lazily fetches uncached data).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn info_get_board_standings_async(
+        this: Instance<Self>,
+        contest_id: String,
+        cutoff_seconds: Option<u32>,
+        apply_freeze: bool,
+        rule_set: Option<String>,
+        group_filter: Option<String>,
+        team_query: Option<String>,
+        org_query: Option<String>,
+    ) -> JsonReportResultJs {
+        if this.is_disposed() {
+            return JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some("disposed".to_owned()),
+                code: Some("disposed".to_owned()),
+            };
+        }
+        let state = this.with(|p| p.app.state.clone());
+        blocking(move || {
+            state
+                .info_get_board_standings(
+                    &contest_id,
+                    cutoff_seconds.map(u64::from),
+                    apply_freeze,
+                    rule_set.as_deref(),
+                    group_filter.as_deref(),
+                    team_query.as_deref(),
+                    org_query.as_deref(),
+                )
+                .into()
+        })
+        .await
+        .unwrap_or_else(|e| JsonReportResultJs {
+            ok: false,
+            report_json: None,
+            markdown: None,
+            error: Some(e.to_string()),
+            code: Some("internal".to_owned()),
+        })
+    }
+
+    /// Returns a single team's chronological submission timeline synchronously.
+    pub fn info_get_board_team_timeline(
+        &self,
+        contest_id: String,
+        team_id: String,
+        cutoff_seconds: Option<u32>,
+        apply_freeze: bool,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_get_board_team_timeline(
+                contest_id,
+                team_id,
+                cutoff_seconds.map(u64::from),
+                apply_freeze,
+            )
+            .into()
+    }
+
+    /// Returns a single team's chronological submission timeline on a background thread.
+    pub async fn info_get_board_team_timeline_async(
+        this: Instance<Self>,
+        contest_id: String,
+        team_id: String,
+        cutoff_seconds: Option<u32>,
+        apply_freeze: bool,
+    ) -> JsonReportResultJs {
+        if this.is_disposed() {
+            return JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some("disposed".to_owned()),
+                code: Some("disposed".to_owned()),
+            };
+        }
+        let state = this.with(|p| p.app.state.clone());
+        blocking(move || {
+            state
+                .info_get_board_team_timeline(
+                    &contest_id,
+                    &team_id,
+                    cutoff_seconds.map(u64::from),
+                    apply_freeze,
+                )
+                .into()
+        })
+        .await
+        .unwrap_or_else(|e| JsonReportResultJs {
+            ok: false,
+            report_json: None,
+            markdown: None,
+            error: Some(e.to_string()),
+            code: Some("internal".to_owned()),
+        })
+    }
+
+    /// Starts a new local Virtual Participation (VP) session (`VpStartInput` JSON).
+    pub fn info_start_vp(&self, input_json: String) -> JsonReportResultJs {
+        self.app.info_start_vp(input_json).into()
+    }
+
+    /// Fetches a single VP session by ID.
+    pub fn info_get_vp_session(&self, session_id: String) -> JsonReportResultJs {
+        self.app.info_get_vp_session(session_id).into()
+    }
+
+    /// Lists persisted VP sessions, optionally filtered by `contest_id` and `limit`.
+    pub fn info_list_vp_sessions(
+        &self,
+        contest_id: Option<String>,
+        limit: Option<u32>,
+    ) -> JsonReportResultJs {
+        self.app.info_list_vp_sessions(contest_id, limit).into()
+    }
+
+    /// Lists all recorded runs (manual + OJ-synced) for a VP session.
+    pub fn info_list_vp_runs(&self, session_id: String) -> JsonReportResultJs {
+        self.app.info_list_vp_runs(session_id).into()
+    }
+
+    /// Updates a VP session's accumulated elapsed timer in seconds.
+    pub fn info_update_vp_elapsed(
+        &self,
+        session_id: String,
+        elapsed_seconds: u32,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_update_vp_elapsed(session_id, u64::from(elapsed_seconds))
+            .into()
+    }
+
+    /// Updates a VP session's settings (`VpSettingsPatch` JSON).
+    pub fn info_update_vp_settings(
+        &self,
+        session_id: String,
+        patch_json: String,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_update_vp_settings(session_id, patch_json)
+            .into()
+    }
+
+    /// Adds a manual submission run to a VP session (`VpAddRunInput` JSON).
+    pub fn info_add_vp_run(&self, session_id: String, input_json: String) -> JsonReportResultJs {
+        self.app.info_add_vp_run(session_id, input_json).into()
+    }
+
+    /// Updates an existing VP run (`VpUpdateRunPatch` JSON).
+    pub fn info_update_vp_run(&self, run_id: String, patch_json: String) -> JsonReportResultJs {
+        self.app.info_update_vp_run(run_id, patch_json).into()
+    }
+
+    /// Deletes a VP run by ID.
+    pub fn info_delete_vp_run(&self, session_id: String, run_id: String) -> ActionResult {
+        self.app.info_delete_vp_run(session_id, run_id).into()
+    }
+
+    /// Recomputes live (or finished) standings for a VP session synchronously.
+    pub fn info_compute_vp_standings(
+        &self,
+        session_id: String,
+        group_filter: Option<String>,
+        team_query: Option<String>,
+        org_query: Option<String>,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_compute_vp_standings(session_id, group_filter, team_query, org_query)
+            .into()
+    }
+
+    /// Recomputes live (or finished) standings for a VP session on a background thread.
+    pub async fn info_compute_vp_standings_async(
+        this: Instance<Self>,
+        session_id: String,
+        group_filter: Option<String>,
+        team_query: Option<String>,
+        org_query: Option<String>,
+    ) -> JsonReportResultJs {
+        if this.is_disposed() {
+            return JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some("disposed".to_owned()),
+                code: Some("disposed".to_owned()),
+            };
+        }
+        let state = this.with(|p| p.app.state.clone());
+        blocking(move || {
+            state
+                .info_compute_vp_standings(
+                    &session_id,
+                    group_filter.as_deref(),
+                    team_query.as_deref(),
+                    org_query.as_deref(),
+                )
+                .into()
+        })
+        .await
+        .unwrap_or_else(|e| JsonReportResultJs {
+            ok: false,
+            report_json: None,
+            markdown: None,
+            error: Some(e.to_string()),
+            code: Some("internal".to_owned()),
+        })
+    }
+
+    /// Finishes a VP session synchronously.
+    pub fn info_finish_vp(
+        &self,
+        session_id: String,
+        elapsed_seconds: Option<u32>,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_finish_vp(session_id, elapsed_seconds.map(u64::from))
+            .into()
+    }
+
+    /// Finishes a VP session on a background thread, locking final rank/medal and upsolve list.
+    pub async fn info_finish_vp_async(
+        this: Instance<Self>,
+        session_id: String,
+        elapsed_seconds: Option<u32>,
+    ) -> JsonReportResultJs {
+        if this.is_disposed() {
+            return JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some("disposed".to_owned()),
+                code: Some("disposed".to_owned()),
+            };
+        }
+        let state = this.with(|p| p.app.state.clone());
+        blocking(move || {
+            state
+                .info_finish_vp(&session_id, elapsed_seconds.map(u64::from))
+                .into()
+        })
+        .await
+        .unwrap_or_else(|e| JsonReportResultJs {
+            ok: false,
+            report_json: None,
+            markdown: None,
+            error: Some(e.to_string()),
+            code: Some("internal".to_owned()),
+        })
+    }
+
+    /// Updates post-contest Markdown review notes for a VP session.
+    pub fn info_update_vp_notes(&self, session_id: String, notes_md: String) -> JsonReportResultJs {
+        self.app.info_update_vp_notes(session_id, notes_md).into()
+    }
+
+    /// Deletes a VP session and its runs.
+    pub fn info_delete_vp_session(&self, session_id: String) -> ActionResult {
+        self.app.info_delete_vp_session(session_id).into()
+    }
+
+    /// Fetches submissions from bound `oj_source` plugins synchronously.
+    pub fn info_sync_vp_oj(&self, session_id: String) -> JsonReportResultJs {
+        self.app.info_sync_vp_oj(session_id).into()
+    }
+
+    /// Fetches submissions from bound `oj_source` plugins on a background thread.
+    pub async fn info_sync_vp_oj_async(
+        this: Instance<Self>,
+        session_id: String,
+    ) -> JsonReportResultJs {
+        if this.is_disposed() {
+            return JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some("disposed".to_owned()),
+                code: Some("disposed".to_owned()),
+            };
+        }
+        let state = this.with(|p| p.app.state.clone());
+        blocking(move || state.info_sync_vp_oj(&session_id).into())
+            .await
+            .unwrap_or_else(|e| JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some(e.to_string()),
+                code: Some("internal".to_owned()),
+            })
+    }
+
+    /// Syncs a VP session to the active workspace's `training/logs.jsonl`.
+    pub fn info_sync_vp_to_training(&self, session_id: String) -> JsonReportResultJs {
+        self.app.info_sync_vp_to_training(session_id).into()
+    }
 }
 
 async fn open_in_external_editor(path: PathBuf) -> Result<(), String> {

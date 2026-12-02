@@ -575,16 +575,17 @@ export function goSpace(next: Space) {
 
 // ── Phase 9A: Info Hub navigation state ──────────────────────────────────────
 
-export const infoSubTab = signal<"feed" | "nav">("nav");
+export const infoSubTab = signal<"feed" | "nav" | "board">("nav");
 export const infoRevision = signal(0);
 export const infoSourceManagerOpen = signal(false);
 export const infoSyncTrigger = signal(0);
+export const activeVpSessionId = signal<string | null>(null);
 
 export function bumpInfoRevision() {
   infoRevision.set(infoRevision() + 1);
 }
 
-export function goInfo(tab?: "feed" | "nav", opts?: { openSourceManager?: boolean; triggerSync?: boolean }) {
+export function goInfo(tab?: "feed" | "nav" | "board", opts?: { openSourceManager?: boolean; triggerSync?: boolean }) {
   if (!info().infoEnabled) return;
   batch(() => {
     if (tab) infoSubTab.set(tab);

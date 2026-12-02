@@ -4,26 +4,39 @@
 //! and Tier-3 `info_source` plugins (`[[nav_packs]]`, `[[declarative_feeds]]`,
 //! `[[info_feeds]]`, `nav_dynamic = true`) behind serde-serializable facade methods on [`State`].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::str::FromStr;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use xcpc_domain::{TrainingLogEntry, TrainingLogStatus};
 use xcpc_info::{
-    ContentFormat, CustomNavInput, CustomNavPatch, DB_FILENAME, DEFAULT_TTL_SECONDS,
-    DeclarativeExtractSpec, DeclarativeFeedSpec, DeclarativeMode, FeedItemInput, FeedQuery,
-    InfoError, InfoService, InfoSource, LocalizedText as InfoLocalizedText, MAX_SYNC_CONCURRENCY,
-    NavCategoryInput, NavColumnLabels as InfoNavColumnLabels, NavEntryInput, NavLayout,
-    NavPayloadInput, NavQuery, SourceKind, SyncResult, SyncStatus, parse_declarative_descriptor,
+    BoardContestData, BoardContestMeta, BoardContestQuery, BoardMedalConfig, BoardRuleSet,
+    BoardRun, BoardRunStatus, BoardTeam, ContentFormat, CustomNavInput, CustomNavPatch,
+    DB_FILENAME, DEFAULT_BOARD_DURATION_SECONDS, DEFAULT_BOARD_FROZEN_SECONDS,
+    DEFAULT_BOARD_PENALTY_MINUTES, DEFAULT_TTL_SECONDS, DeclarativeExtractSpec,
+    DeclarativeFeedSpec, DeclarativeMode, FeedItemInput, FeedQuery, FetchOptions, FetchOutcome,
+    Fetcher, HttpFetcher, InfoError, InfoService, InfoSource, LocalizedText as InfoLocalizedText,
+    MAX_BOARD_BYTES, MAX_SYNC_CONCURRENCY, MAX_VP_OJ_BINDINGS, NavCategoryInput,
+    NavColumnLabels as InfoNavColumnLabels, NavEntryInput, NavLayout, NavPayloadInput, NavQuery,
+    SourceKind, StandingsOptions, SyncResult, SyncStatus, VpOjBinding, VpRunInput,
+    compute_standings, default_problem_label, fetch_clics_contest_remote,
+    fetch_xcpcio_contest_remote, parse_declarative_descriptor, parse_srk_bytes, team_timeline,
 };
 use xcpc_plugin::{
-    CredentialStore, DeclarativeFeedMode as PluginDeclarativeMode, HttpClient,
+    CredentialStore, DeclarativeFeedMode as PluginDeclarativeMode, HostContext, HttpClient,
     InfoFeedFetchContext, InfoFeedItemInput, InfoNavFetchResult, InstalledPlugin,
-    NavColumnLabels as PluginNavColumnLabels, NavPackDocument, PluginCapability, PluginManager,
+    NavColumnLabels as PluginNavColumnLabels, NavPackDocument, OjContext, OjPluginClient,
+    PluginBoardContestContext, PluginBoardContestData, PluginBoardIndexContext,
+    PluginBoardIndexEntry, PluginBoardMedals, PluginCapability, PluginManager, SandboxLimits,
     SystemKeyringStore, UreqHttpClient, load_info_pack_from_dir,
 };
+use xcpc_storage::Workspace;
+use xcpc_sync::now_rfc3339_utc;
 
 use crate::state::State;
 use crate::types::{ActionResult, JsonReportResultJs};
@@ -222,6 +235,163 @@ fn plugin_feed_item_to_input(item: &InfoFeedItemInput) -> FeedItemInput {
     }
 }
 
+/// Auto-detects or parses a native remote board source kind (`xcpcio` | `clics` | `srk`).
+pub fn resolve_board_source_kind(url: &str, kind: Option<&str>) -> Result<SourceKind, InfoError> {
+    if let Some(raw) = kind.map(str::trim).filter(|s| !s.is_empty()) {
+        return match raw.to_ascii_lowercase().as_str() {
+            "xcpcio" | "xcpcio_board" => Ok(SourceKind::XcpcioBoard),
+            "clics" | "clics_board" => Ok(SourceKind::ClicsBoard),
+            "srk" | "srk_board" | "rankland" => Ok(SourceKind::SrkBoard),
+            other => Err(InfoError::InvalidSource(format!(
+                "unknown board source kind '{other}' (expected xcpcio|clics|srk)"
+            ))),
+        };
+    }
+    let lower = url.trim().to_ascii_lowercase();
+    let path_part = lower.split('?').next().unwrap_or(&lower);
+    if path_part.ends_with(".srk.json") || path_part.ends_with(".srk") {
+        Ok(SourceKind::SrkBoard)
+    } else if path_part.contains("/api/v4") || path_part.ends_with("/contests") {
+        Ok(SourceKind::ClicsBoard)
+    } else {
+        Ok(SourceKind::XcpcioBoard)
+    }
+}
+
+fn plugin_board_index_entry_to_meta(
+    source_id: &str,
+    entry: &PluginBoardIndexEntry,
+) -> BoardContestMeta {
+    let id = if entry.id.contains("::") {
+        entry.id.clone()
+    } else {
+        format!("{source_id}::{}", entry.id)
+    };
+    let mut extra = BTreeMap::new();
+    if let Some(ref proto) = entry.protocol {
+        extra.insert("protocol".to_owned(), Value::String(proto.clone()));
+    }
+    if let Some(ref url) = entry.url {
+        extra.insert("url".to_owned(), Value::String(url.clone()));
+    }
+    if !entry.tags.is_empty() {
+        extra.insert(
+            "tags".to_owned(),
+            Value::Array(entry.tags.iter().cloned().map(Value::String).collect()),
+        );
+    }
+    let mut meta = BoardContestMeta {
+        id,
+        source_id: source_id.to_owned(),
+        title: entry.title.clone(),
+        year: entry.year,
+        category: entry.category.clone(),
+        start_time: entry.start_time,
+        duration_seconds: entry
+            .duration_seconds
+            .unwrap_or(DEFAULT_BOARD_DURATION_SECONDS),
+        frozen_seconds: entry.frozen_seconds.unwrap_or(DEFAULT_BOARD_FROZEN_SECONDS),
+        problem_count: entry.problem_count.unwrap_or(0),
+        problem_labels: Vec::new(),
+        penalty_minutes: DEFAULT_BOARD_PENALTY_MINUTES,
+        medals: None,
+        groups: BTreeMap::new(),
+        data_url: entry.data_url.clone(),
+        extra,
+    };
+    meta.ensure_problem_labels();
+    meta
+}
+
+fn convert_plugin_board_medals(medals: &PluginBoardMedals) -> Option<BoardMedalConfig> {
+    if medals.gold.is_some() || medals.silver.is_some() || medals.bronze.is_some() {
+        return Some(BoardMedalConfig::Count {
+            gold: medals.gold.unwrap_or(0) as usize,
+            silver: medals.silver.unwrap_or(0) as usize,
+            bronze: medals.bronze.unwrap_or(0) as usize,
+        });
+    }
+    if medals.gold_ratio.is_some() || medals.silver_ratio.is_some() || medals.bronze_ratio.is_some()
+    {
+        return Some(BoardMedalConfig::Ratio {
+            gold: medals.gold_ratio.unwrap_or(0.0),
+            silver: medals.silver_ratio.unwrap_or(0.0),
+            bronze: medals.bronze_ratio.unwrap_or(0.0),
+        });
+    }
+    None
+}
+
+fn plugin_board_contest_to_data(
+    source_id: &str,
+    contest_id: &str,
+    existing_meta: Option<&BoardContestMeta>,
+    raw: &PluginBoardContestData,
+) -> BoardContestData {
+    let mut groups = BTreeMap::new();
+    for g in &raw.meta.groups {
+        groups.insert(g.id.clone(), g.name.clone());
+    }
+    let mut extra = existing_meta.map(|m| m.extra.clone()).unwrap_or_default();
+    if let Some(ref url) = raw.meta.url {
+        extra.insert("url".to_owned(), Value::String(url.clone()));
+    }
+    let mut meta = BoardContestMeta {
+        id: contest_id.to_owned(),
+        source_id: source_id.to_owned(),
+        title: raw.meta.title.clone(),
+        year: raw.meta.year.or_else(|| existing_meta.and_then(|m| m.year)),
+        category: raw
+            .meta
+            .category
+            .clone()
+            .or_else(|| existing_meta.and_then(|m| m.category.clone())),
+        start_time: raw
+            .meta
+            .start_time
+            .or_else(|| existing_meta.and_then(|m| m.start_time)),
+        duration_seconds: raw.meta.duration_seconds,
+        frozen_seconds: raw.meta.frozen_seconds,
+        problem_count: raw.meta.problem_count,
+        problem_labels: raw.meta.problem_labels.clone(),
+        penalty_minutes: u64::from(raw.meta.penalty_minutes),
+        medals: raw
+            .meta
+            .medals
+            .as_ref()
+            .and_then(convert_plugin_board_medals),
+        groups,
+        data_url: existing_meta.and_then(|m| m.data_url.clone()),
+        extra,
+    };
+    meta.ensure_problem_labels();
+
+    let teams = raw
+        .teams
+        .iter()
+        .map(|t| BoardTeam {
+            team_id: t.team_id.clone(),
+            name: t.name.clone(),
+            organization: t.organization.clone(),
+            members: t.members.clone(),
+            groups: t.groups.clone(),
+        })
+        .collect();
+    let runs = raw
+        .runs
+        .iter()
+        .map(|r| BoardRun {
+            run_id: r.run_id.clone(),
+            team_id: r.team_id.clone(),
+            problem_index: r.problem_index,
+            timestamp_seconds: r.timestamp_seconds,
+            status: BoardRunStatus::parse_lenient(&r.status),
+        })
+        .collect();
+
+    BoardContestData { meta, teams, runs }
+}
+
 fn parse_plugin_source_id(full_id: &str) -> Option<(&str, &str)> {
     let rest = full_id.strip_prefix("plugin:")?;
     rest.split_once('/')
@@ -411,6 +581,26 @@ pub fn sync_plugins_into_info_service(
             current_source_ids.insert(full_id);
         }
 
+        // 4. Dynamic [[board_sources]] (Phase 9B)
+        for board_src in &plugin.manifest.board_sources {
+            let full_id = format!("plugin:{pid}/{}", board_src.id);
+            let enabled = if plugin_active {
+                existing_enabled.get(&full_id).copied().unwrap_or(true)
+            } else {
+                false
+            };
+            let name = default_localized_name(&board_src.name, &board_src.id);
+            let _ = svc.upsert_plugin_source(
+                pid,
+                &board_src.id,
+                SourceKind::PluginBoard,
+                name,
+                None,
+                enabled,
+            )?;
+            current_source_ids.insert(full_id);
+        }
+
         if !plugin_active {
             let _ = svc.set_plugin_enabled(pid, false);
         }
@@ -432,10 +622,12 @@ pub fn sync_plugins_into_info_service(
 enum DynamicPluginFetchOutcome {
     Feed(Result<Vec<FeedItemInput>, String>),
     Nav(Result<NavPayloadInput, String>),
+    BoardIndex(Result<Vec<BoardContestMeta>, String>),
 }
 
-/// Syncs one or all info sources (native `feed_url` / `nav_url`, Tier-2 `declarative_feed`,
-/// and Tier-3 `plugin_feed` / `plugin_nav`) with bounded concurrency (`MAX_SYNC_CONCURRENCY = 4`).
+/// Syncs one or all info sources (native `feed_url` / `nav_url` / board sources,
+/// Tier-2 `declarative_feed`, and Tier-3 `plugin_feed` / `plugin_nav` / `plugin_board`)
+/// with bounded concurrency (`MAX_SYNC_CONCURRENCY = 4`).
 pub fn sync_info_sources_with_host(
     pm: &PluginManager,
     svc: &mut InfoService,
@@ -486,7 +678,7 @@ pub fn sync_info_sources_with_host(
         .filter(|s| s.kind.is_plugin())
         .collect();
 
-    let mut to_fetch: Vec<(InfoSource, String, String, bool)> = Vec::new();
+    let mut to_fetch: Vec<(InfoSource, String, String)> = Vec::new();
     for src in plugin_sources {
         let Some((pid, local_id)) =
             parse_plugin_source_id(&src.id).map(|(p, l)| (p.to_owned(), l.to_owned()))
@@ -516,8 +708,7 @@ pub fn sync_info_sources_with_host(
             });
             continue;
         }
-        let is_feed = src.kind == SourceKind::PluginFeed;
-        to_fetch.push((src, pid, local_id, is_feed));
+        to_fetch.push((src, pid, local_id));
     }
 
     // 3. Execute dynamic QuickJS plugin fetches in bounded batches of MAX_SYNC_CONCURRENCY (4).
@@ -525,34 +716,55 @@ pub fn sync_info_sources_with_host(
         let outcomes: Vec<(&InfoSource, DynamicPluginFetchOutcome)> = std::thread::scope(|s| {
             let handles: Vec<_> = chunk
                 .iter()
-                .map(|(src, pid, local_id, is_feed)| {
+                .map(|(src, pid, local_id)| {
                     let http = Arc::clone(&http_client);
                     let creds = Arc::clone(&credentials);
                     let pid = pid.clone();
                     let local_id = local_id.clone();
+                    let source_id_owned = src.id.clone();
                     let since = src.last_synced_at;
-                    let is_feed = *is_feed;
+                    let kind = src.kind;
                     s.spawn(move || {
-                        let outcome = if is_feed {
-                            let ctx = InfoFeedFetchContext {
-                                feed_id: local_id,
-                                since,
-                            };
-                            match pm.fetch_info_feed_with_host(&pid, &ctx, http, creds) {
-                                Ok(res) => DynamicPluginFetchOutcome::Feed(Ok(res
-                                    .items
-                                    .iter()
-                                    .map(plugin_feed_item_to_input)
-                                    .collect())),
-                                Err(err) => DynamicPluginFetchOutcome::Feed(Err(err.to_string())),
+                        let outcome = match kind {
+                            SourceKind::PluginFeed => {
+                                let ctx = InfoFeedFetchContext {
+                                    feed_id: local_id,
+                                    since,
+                                };
+                                match pm.fetch_info_feed_with_host(&pid, &ctx, http, creds) {
+                                    Ok(res) => DynamicPluginFetchOutcome::Feed(Ok(res
+                                        .items
+                                        .iter()
+                                        .map(plugin_feed_item_to_input)
+                                        .collect())),
+                                    Err(err) => {
+                                        DynamicPluginFetchOutcome::Feed(Err(err.to_string()))
+                                    }
+                                }
                             }
-                        } else {
-                            match pm.fetch_info_nav_with_host(&pid, http, creds) {
+                            SourceKind::PluginBoard => {
+                                let ctx = PluginBoardIndexContext {
+                                    board_source_id: local_id,
+                                };
+                                match pm.fetch_board_index_with_host(&pid, &ctx, http, creds) {
+                                    Ok(res) => DynamicPluginFetchOutcome::BoardIndex(Ok(res
+                                        .contests
+                                        .iter()
+                                        .map(|e| {
+                                            plugin_board_index_entry_to_meta(&source_id_owned, e)
+                                        })
+                                        .collect())),
+                                    Err(err) => {
+                                        DynamicPluginFetchOutcome::BoardIndex(Err(err.to_string()))
+                                    }
+                                }
+                            }
+                            _ => match pm.fetch_info_nav_with_host(&pid, http, creds) {
                                 Ok(res) => {
                                     DynamicPluginFetchOutcome::Nav(Ok(dynamic_nav_to_payload(&res)))
                                 }
                                 Err(err) => DynamicPluginFetchOutcome::Nav(Err(err.to_string())),
-                            }
+                            },
                         };
                         (src, outcome)
                     })
@@ -660,24 +872,38 @@ fn sync_single_plugin_source(
         }
     }
 
-    let outcome = if source.kind == SourceKind::PluginFeed {
-        let ctx = InfoFeedFetchContext {
-            feed_id: local_id.to_owned(),
-            since: source.last_synced_at,
-        };
-        match pm.fetch_info_feed_with_host(pid, &ctx, http_client, credentials) {
-            Ok(res) => DynamicPluginFetchOutcome::Feed(Ok(res
-                .items
-                .iter()
-                .map(plugin_feed_item_to_input)
-                .collect())),
-            Err(err) => DynamicPluginFetchOutcome::Feed(Err(err.to_string())),
+    let outcome = match source.kind {
+        SourceKind::PluginFeed => {
+            let ctx = InfoFeedFetchContext {
+                feed_id: local_id.to_owned(),
+                since: source.last_synced_at,
+            };
+            match pm.fetch_info_feed_with_host(pid, &ctx, http_client, credentials) {
+                Ok(res) => DynamicPluginFetchOutcome::Feed(Ok(res
+                    .items
+                    .iter()
+                    .map(plugin_feed_item_to_input)
+                    .collect())),
+                Err(err) => DynamicPluginFetchOutcome::Feed(Err(err.to_string())),
+            }
         }
-    } else {
-        match pm.fetch_info_nav_with_host(pid, http_client, credentials) {
+        SourceKind::PluginBoard => {
+            let ctx = PluginBoardIndexContext {
+                board_source_id: local_id.to_owned(),
+            };
+            match pm.fetch_board_index_with_host(pid, &ctx, http_client, credentials) {
+                Ok(res) => DynamicPluginFetchOutcome::BoardIndex(Ok(res
+                    .contests
+                    .iter()
+                    .map(|e| plugin_board_index_entry_to_meta(&source.id, e))
+                    .collect())),
+                Err(err) => DynamicPluginFetchOutcome::BoardIndex(Err(err.to_string())),
+            }
+        }
+        _ => match pm.fetch_info_nav_with_host(pid, http_client, credentials) {
             Ok(res) => DynamicPluginFetchOutcome::Nav(Ok(dynamic_nav_to_payload(&res))),
             Err(err) => DynamicPluginFetchOutcome::Nav(Err(err.to_string())),
-        }
+        },
     };
 
     apply_dynamic_plugin_outcome(svc, &source.id, outcome)
@@ -691,7 +917,12 @@ fn apply_dynamic_plugin_outcome(
     match outcome {
         DynamicPluginFetchOutcome::Feed(Ok(items)) => svc.ingest_plugin_feed(source_id, &items),
         DynamicPluginFetchOutcome::Nav(Ok(payload)) => svc.ingest_plugin_nav(source_id, &payload),
-        DynamicPluginFetchOutcome::Feed(Err(msg)) | DynamicPluginFetchOutcome::Nav(Err(msg)) => {
+        DynamicPluginFetchOutcome::BoardIndex(Ok(metas)) => {
+            svc.ingest_plugin_board_index(source_id, &metas)
+        }
+        DynamicPluginFetchOutcome::Feed(Err(msg))
+        | DynamicPluginFetchOutcome::Nav(Err(msg))
+        | DynamicPluginFetchOutcome::BoardIndex(Err(msg)) => {
             let _ = svc.record_plugin_sync_error(source_id, &msg);
             Ok(SyncResult {
                 source_id: source_id.to_owned(),
@@ -1275,6 +1506,1236 @@ impl State {
             Err(e) => err_json(info_err_code(&e), e.to_string()),
         }
     }
+
+    // ---- Phase 9B: Boards & Local VP ---------------------------------------------------
+
+    pub fn info_add_board_source(
+        &self,
+        url: &str,
+        kind: Option<&str>,
+        name: Option<&str>,
+        ttl_seconds: Option<i64>,
+    ) -> JsonReportResultJs {
+        let resolved_kind = match resolve_board_source_kind(url, kind) {
+            Ok(k) => k,
+            Err(e) => return err_json(info_err_code(&e), e.to_string()),
+        };
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.add_board_source(resolved_kind, url, name, ttl_seconds) {
+            Ok(source) => ok_json(&source),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_import_local_board(&self, path: &str) -> JsonReportResultJs {
+        let trimmed = path.trim();
+        if trimmed.is_empty() {
+            return err_json("invalid_arguments", "board path cannot be empty");
+        }
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.import_local_board(Path::new(trimmed)) {
+            Ok(summary) => ok_json(&summary),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_clear_board_cache(&self) -> JsonReportResultJs {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.clear_board_cache() {
+            Ok(removed) => ok_json(&json!({ "removed": removed })),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn info_list_boards(
+        &self,
+        source_id: Option<&str>,
+        query: Option<&str>,
+        year: Option<i32>,
+        category: Option<&str>,
+        cached_only: bool,
+        limit: Option<u32>,
+        offset: Option<u32>,
+    ) -> JsonReportResultJs {
+        let (dir, mut svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        let pm = PluginManager::new(dir);
+        let _ = sync_plugins_into_info_service(&pm, &mut svc);
+        let q = BoardContestQuery {
+            source_id: source_id
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned),
+            query: query
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned),
+            year,
+            category: category
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned),
+            cached_only,
+            limit: limit.map(|v| v as usize),
+            offset: offset.map(|v| v as usize),
+        };
+        match svc.list_board_contests(&q) {
+            Ok(contests) => ok_json(&contests),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn info_get_board_standings(
+        &self,
+        contest_id: &str,
+        cutoff_seconds: Option<u64>,
+        apply_freeze: bool,
+        rule_set: Option<&str>,
+        group_filter: Option<&str>,
+        team_query: Option<&str>,
+        org_query: Option<&str>,
+    ) -> JsonReportResultJs {
+        self.info_get_board_standings_with_host(
+            contest_id,
+            cutoff_seconds,
+            apply_freeze,
+            rule_set,
+            group_filter,
+            team_query,
+            org_query,
+            Arc::new(UreqHttpClient::new()),
+            Arc::clone(&self.credentials),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn info_get_board_standings_with_host(
+        &self,
+        contest_id: &str,
+        cutoff_seconds: Option<u64>,
+        apply_freeze: bool,
+        rule_set: Option<&str>,
+        group_filter: Option<&str>,
+        team_query: Option<&str>,
+        org_query: Option<&str>,
+        http_client: Arc<dyn HttpClient>,
+        credentials: Arc<dyn CredentialStore>,
+    ) -> JsonReportResultJs {
+        let parsed_rule = match rule_set.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(raw) => match BoardRuleSet::from_str(raw) {
+                Ok(r) => r,
+                Err(e) => return err_json(info_err_code(&e), e.to_string()),
+            },
+            None => BoardRuleSet::Original,
+        };
+        let (dir, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        let pm = PluginManager::new(dir);
+        let data = match ensure_board_contest_data_loaded_with_host(
+            &pm,
+            &svc,
+            contest_id,
+            false,
+            http_client,
+            credentials,
+        ) {
+            Ok(d) => d,
+            Err(e) => return err_json(info_err_code(&e), e.to_string()),
+        };
+        let opts = StandingsOptions {
+            cutoff_seconds,
+            apply_freeze,
+            rule_set: parsed_rule,
+            group_filter: group_filter.map(str::trim).filter(|s| !s.is_empty()),
+            team_query: team_query.map(str::trim).filter(|s| !s.is_empty()),
+            org_query: org_query.map(str::trim).filter(|s| !s.is_empty()),
+            virtual_team: None,
+        };
+        ok_json(&compute_standings(&data, &opts))
+    }
+
+    pub fn info_get_board_team_timeline(
+        &self,
+        contest_id: &str,
+        team_id: &str,
+        cutoff_seconds: Option<u64>,
+        apply_freeze: bool,
+    ) -> JsonReportResultJs {
+        self.info_get_board_team_timeline_with_host(
+            contest_id,
+            team_id,
+            cutoff_seconds,
+            apply_freeze,
+            Arc::new(UreqHttpClient::new()),
+            Arc::clone(&self.credentials),
+        )
+    }
+
+    pub fn info_get_board_team_timeline_with_host(
+        &self,
+        contest_id: &str,
+        team_id: &str,
+        cutoff_seconds: Option<u64>,
+        apply_freeze: bool,
+        http_client: Arc<dyn HttpClient>,
+        credentials: Arc<dyn CredentialStore>,
+    ) -> JsonReportResultJs {
+        let (dir, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        let pm = PluginManager::new(dir);
+        let data = match ensure_board_contest_data_loaded_with_host(
+            &pm,
+            &svc,
+            contest_id,
+            false,
+            http_client,
+            credentials,
+        ) {
+            Ok(d) => d,
+            Err(e) => return err_json(info_err_code(&e), e.to_string()),
+        };
+        ok_json(&team_timeline(&data, team_id, cutoff_seconds, apply_freeze))
+    }
+
+    pub fn info_start_vp(&self, input_json: &str) -> JsonReportResultJs {
+        let input: VpStartInput = match serde_json::from_str(input_json) {
+            Ok(v) => v,
+            Err(e) => {
+                return err_json(
+                    "invalid_arguments",
+                    format!("invalid VP start input JSON: {e}"),
+                );
+            }
+        };
+        self.info_start_vp_input(&input)
+    }
+
+    pub fn info_start_vp_input(&self, input: &VpStartInput) -> JsonReportResultJs {
+        let rule_set = match input
+            .rule_set
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(raw) => match BoardRuleSet::from_str(raw) {
+                Ok(r) => r,
+                Err(e) => return err_json(info_err_code(&e), e.to_string()),
+            },
+            None => BoardRuleSet::Original,
+        };
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.start_vp(
+            &input.contest_id,
+            &input.team_name,
+            input.apply_freeze,
+            rule_set,
+            input.oj_bindings.clone(),
+        ) {
+            Ok(session) => ok_json(&session),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_get_vp_session(&self, session_id: &str) -> JsonReportResultJs {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.get_vp_session(session_id) {
+            Ok(Some(session)) => ok_json(&session),
+            Ok(None) => err_json("not_found", format!("VP session not found: {session_id}")),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_list_vp_sessions(
+        &self,
+        contest_id: Option<&str>,
+        limit: Option<u32>,
+    ) -> JsonReportResultJs {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        let cid = contest_id.map(str::trim).filter(|s| !s.is_empty());
+        match svc.list_vp_sessions(cid, limit.map(|v| v as usize)) {
+            Ok(sessions) => ok_json(&sessions),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_list_vp_runs(&self, session_id: &str) -> JsonReportResultJs {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.list_vp_runs(session_id) {
+            Ok(runs) => ok_json(&runs),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_update_vp_elapsed(
+        &self,
+        session_id: &str,
+        elapsed_seconds: u64,
+    ) -> JsonReportResultJs {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.update_vp_elapsed(session_id, elapsed_seconds) {
+            Ok(session) => ok_json(&session),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_update_vp_settings(
+        &self,
+        session_id: &str,
+        patch_json: &str,
+    ) -> JsonReportResultJs {
+        let patch: VpSettingsPatch = match serde_json::from_str(patch_json) {
+            Ok(v) => v,
+            Err(e) => {
+                return err_json(
+                    "invalid_arguments",
+                    format!("invalid VP settings patch JSON: {e}"),
+                );
+            }
+        };
+        self.info_update_vp_settings_input(session_id, &patch)
+    }
+
+    pub fn info_update_vp_settings_input(
+        &self,
+        session_id: &str,
+        patch: &VpSettingsPatch,
+    ) -> JsonReportResultJs {
+        let rule_set = match patch
+            .rule_set
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(raw) => match BoardRuleSet::from_str(raw) {
+                Ok(r) => Some(r),
+                Err(e) => return err_json(info_err_code(&e), e.to_string()),
+            },
+            None => None,
+        };
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.update_vp_settings(
+            session_id,
+            patch.apply_freeze,
+            rule_set,
+            patch.oj_bindings.as_deref(),
+        ) {
+            Ok(session) => ok_json(&session),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_add_vp_run(&self, session_id: &str, input_json: &str) -> JsonReportResultJs {
+        let input: VpAddRunInput = match serde_json::from_str(input_json) {
+            Ok(v) => v,
+            Err(e) => {
+                return err_json(
+                    "invalid_arguments",
+                    format!("invalid VP run input JSON: {e}"),
+                );
+            }
+        };
+        self.info_add_vp_run_input(session_id, &input)
+    }
+
+    pub fn info_add_vp_run_input(
+        &self,
+        session_id: &str,
+        input: &VpAddRunInput,
+    ) -> JsonReportResultJs {
+        let status = match BoardRunStatus::from_str(&input.status) {
+            Ok(s) => s,
+            Err(e) => return err_json(info_err_code(&e), e.to_string()),
+        };
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        let problem_index = match input.problem_index {
+            Some(idx) => idx,
+            None => {
+                let Some(label) = input
+                    .problem_label
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                else {
+                    return err_json(
+                        "invalid_arguments",
+                        "either 'problem_index' or 'problem_label' is required",
+                    );
+                };
+                let session = match svc.get_vp_session(session_id) {
+                    Ok(Some(s)) => s,
+                    Ok(None) => {
+                        return err_json(
+                            "not_found",
+                            format!("VP session not found: {session_id}"),
+                        );
+                    }
+                    Err(e) => return err_json(info_err_code(&e), e.to_string()),
+                };
+                let summary = match svc.get_board_contest_meta(&session.contest_id) {
+                    Ok(Some(m)) => m,
+                    Ok(None) => {
+                        return err_json(
+                            "not_found",
+                            format!("board contest not found: {}", session.contest_id),
+                        );
+                    }
+                    Err(e) => return err_json(info_err_code(&e), e.to_string()),
+                };
+                match summary.meta.resolve_problem_index(label) {
+                    Some(idx) => idx,
+                    None => {
+                        return err_json(
+                            "validation",
+                            format!("unknown problem label '{label}' for contest {}", summary.id),
+                        );
+                    }
+                }
+            }
+        };
+        match svc.add_vp_run(
+            session_id,
+            problem_index,
+            input.timestamp_seconds,
+            status,
+            input.source.as_deref(),
+            input.external_run_id.as_deref(),
+        ) {
+            Ok(run) => ok_json(&run),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_update_vp_run(&self, run_id: &str, patch_json: &str) -> JsonReportResultJs {
+        let patch: VpUpdateRunPatch = match serde_json::from_str(patch_json) {
+            Ok(v) => v,
+            Err(e) => {
+                return err_json(
+                    "invalid_arguments",
+                    format!("invalid VP run patch JSON: {e}"),
+                );
+            }
+        };
+        self.info_update_vp_run_input(run_id, &patch)
+    }
+
+    pub fn info_update_vp_run_input(
+        &self,
+        run_id: &str,
+        patch: &VpUpdateRunPatch,
+    ) -> JsonReportResultJs {
+        let status = match patch
+            .status
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(raw) => match BoardRunStatus::from_str(raw) {
+                Ok(s) => Some(s),
+                Err(e) => return err_json(info_err_code(&e), e.to_string()),
+            },
+            None => None,
+        };
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.update_vp_run(run_id, patch.problem_index, patch.timestamp_seconds, status) {
+            Ok(run) => ok_json(&run),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_delete_vp_run(&self, session_id: &str, run_id: &str) -> ActionResult {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return ActionResult::err(code, msg),
+        };
+        if !session_id.trim().is_empty() {
+            match svc.list_vp_runs(session_id) {
+                Ok(runs) if !runs.iter().any(|r| r.id == run_id) => {
+                    return ActionResult::err(
+                        "not_found",
+                        format!("VP run '{run_id}' not found in session '{session_id}'"),
+                    );
+                }
+                Ok(_) => {}
+                Err(e) => return ActionResult::err(info_err_code(&e), e.to_string()),
+            }
+        }
+        match svc.delete_vp_run(run_id) {
+            Ok(true) => ActionResult::ok(),
+            Ok(false) => ActionResult::err("not_found", format!("VP run not found: {run_id}")),
+            Err(e) => ActionResult::err(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_compute_vp_standings(
+        &self,
+        session_id: &str,
+        group_filter: Option<&str>,
+        team_query: Option<&str>,
+        org_query: Option<&str>,
+    ) -> JsonReportResultJs {
+        self.info_compute_vp_standings_with_host(
+            session_id,
+            group_filter,
+            team_query,
+            org_query,
+            Arc::new(UreqHttpClient::new()),
+            Arc::clone(&self.credentials),
+        )
+    }
+
+    pub fn info_compute_vp_standings_with_host(
+        &self,
+        session_id: &str,
+        group_filter: Option<&str>,
+        team_query: Option<&str>,
+        org_query: Option<&str>,
+        http_client: Arc<dyn HttpClient>,
+        credentials: Arc<dyn CredentialStore>,
+    ) -> JsonReportResultJs {
+        let (dir, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        let session = match svc.get_vp_session(session_id) {
+            Ok(Some(s)) => s,
+            Ok(None) => {
+                return err_json("not_found", format!("VP session not found: {session_id}"));
+            }
+            Err(e) => return err_json(info_err_code(&e), e.to_string()),
+        };
+        let pm = PluginManager::new(dir);
+        if let Err(e) = ensure_board_contest_data_loaded_with_host(
+            &pm,
+            &svc,
+            &session.contest_id,
+            false,
+            http_client,
+            credentials,
+        ) {
+            return err_json(info_err_code(&e), e.to_string());
+        }
+        match svc.compute_vp_standings(
+            session_id,
+            group_filter.map(str::trim).filter(|s| !s.is_empty()),
+            team_query.map(str::trim).filter(|s| !s.is_empty()),
+            org_query.map(str::trim).filter(|s| !s.is_empty()),
+        ) {
+            Ok(standings) => ok_json(&standings),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_finish_vp(
+        &self,
+        session_id: &str,
+        elapsed_seconds: Option<u64>,
+    ) -> JsonReportResultJs {
+        self.info_finish_vp_with_host(
+            session_id,
+            elapsed_seconds,
+            Arc::new(UreqHttpClient::new()),
+            Arc::clone(&self.credentials),
+        )
+    }
+
+    pub fn info_finish_vp_with_host(
+        &self,
+        session_id: &str,
+        elapsed_seconds: Option<u64>,
+        http_client: Arc<dyn HttpClient>,
+        credentials: Arc<dyn CredentialStore>,
+    ) -> JsonReportResultJs {
+        let (dir, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        let session = match svc.get_vp_session(session_id) {
+            Ok(Some(s)) => s,
+            Ok(None) => {
+                return err_json("not_found", format!("VP session not found: {session_id}"));
+            }
+            Err(e) => return err_json(info_err_code(&e), e.to_string()),
+        };
+        let pm = PluginManager::new(dir);
+        if let Err(e) = ensure_board_contest_data_loaded_with_host(
+            &pm,
+            &svc,
+            &session.contest_id,
+            false,
+            http_client,
+            credentials,
+        ) {
+            return err_json(info_err_code(&e), e.to_string());
+        }
+        match svc.finish_vp(session_id, elapsed_seconds) {
+            Ok(summary) => ok_json(&summary),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_update_vp_notes(&self, session_id: &str, notes_md: &str) -> JsonReportResultJs {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.update_vp_notes(session_id, notes_md) {
+            Ok(session) => ok_json(&session),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_delete_vp_session(&self, session_id: &str) -> ActionResult {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return ActionResult::err(code, msg),
+        };
+        match svc.delete_vp_session(session_id) {
+            Ok(true) => ActionResult::ok(),
+            Ok(false) => {
+                ActionResult::err("not_found", format!("VP session not found: {session_id}"))
+            }
+            Err(e) => ActionResult::err(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_sync_vp_oj(&self, session_id: &str) -> JsonReportResultJs {
+        self.info_sync_vp_oj_with_host(
+            session_id,
+            Arc::new(UreqHttpClient::new()),
+            Arc::clone(&self.credentials),
+        )
+    }
+
+    pub fn info_sync_vp_oj_with_host(
+        &self,
+        session_id: &str,
+        http_client: Arc<dyn HttpClient>,
+        credentials: Arc<dyn CredentialStore>,
+    ) -> JsonReportResultJs {
+        let (dir, mut svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        let pm = PluginManager::new(dir);
+        match sync_vp_oj_with_host(&pm, &mut svc, session_id, http_client, credentials) {
+            Ok(report) => ok_json(&report),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_sync_vp_to_training(&self, session_id: &str) -> JsonReportResultJs {
+        let ws = {
+            let core = self.core.lock().unwrap();
+            core.workspace.clone()
+        };
+        let Some(ws) = ws else {
+            return err_json(
+                "no_workspace",
+                "no workspace is open; open a workspace before syncing VP to training logs",
+            );
+        };
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match sync_vp_to_training_workspace(&svc, &ws, session_id) {
+            Ok(report) => {
+                self.revision.fetch_add(1, Ordering::AcqRel);
+                ok_json(&report)
+            }
+            Err((code, msg)) => err_json(code, msg),
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// JSON input DTO for starting a local VP session.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct VpStartInput {
+    pub contest_id: String,
+    pub team_name: String,
+    #[serde(default = "default_true")]
+    pub apply_freeze: bool,
+    #[serde(default)]
+    pub rule_set: Option<String>,
+    #[serde(default)]
+    pub oj_bindings: Vec<VpOjBinding>,
+}
+
+/// JSON patch DTO for updating VP session settings.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct VpSettingsPatch {
+    #[serde(default)]
+    pub apply_freeze: Option<bool>,
+    #[serde(default)]
+    pub rule_set: Option<String>,
+    #[serde(default)]
+    pub oj_bindings: Option<Vec<VpOjBinding>>,
+}
+
+/// JSON input DTO for manually adding a VP run.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VpAddRunInput {
+    #[serde(default)]
+    pub problem_index: Option<usize>,
+    #[serde(default)]
+    pub problem_label: Option<String>,
+    pub timestamp_seconds: u64,
+    pub status: String,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub external_run_id: Option<String>,
+}
+
+/// JSON patch DTO for updating an existing VP run.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct VpUpdateRunPatch {
+    #[serde(default)]
+    pub problem_index: Option<usize>,
+    #[serde(default)]
+    pub timestamp_seconds: Option<u64>,
+    #[serde(default)]
+    pub status: Option<String>,
+}
+
+/// Report returned by `info_sync_vp_oj`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VpOjSyncReport {
+    pub session_id: String,
+    pub fetched: usize,
+    pub inserted: usize,
+    pub skipped: usize,
+    pub warnings: Vec<String>,
+}
+
+/// Report returned by `info_sync_vp_to_training`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VpTrainingSyncReport {
+    pub session_id: String,
+    pub workspace: String,
+    pub entries_appended: usize,
+    pub ac_count: usize,
+    pub attempted_count: usize,
+    pub todo_count: usize,
+}
+
+/// Ensures full `BoardContestData` (`meta + teams + runs`) is cached locally, lazily fetching
+/// either via native protocol parsers (`srk` / `xcpcio` / `clics`) or `PluginManager::fetch_board_contest`.
+pub fn ensure_board_contest_data_loaded_with_host(
+    pm: &PluginManager,
+    svc: &InfoService,
+    contest_id: &str,
+    force_fetch: bool,
+    http_client: Arc<dyn HttpClient>,
+    credentials: Arc<dyn CredentialStore>,
+) -> Result<BoardContestData, InfoError> {
+    let summary = svc
+        .get_board_contest_meta(contest_id)?
+        .ok_or_else(|| InfoError::NotFound(format!("board contest not found: {contest_id}")))?;
+
+    if !force_fetch
+        && summary.is_cached
+        && let Ok(cached) = svc.load_board_contest_data(contest_id, false)
+    {
+        return Ok(cached);
+    }
+
+    let source = svc
+        .get_source(&summary.source_id)?
+        .ok_or_else(|| InfoError::NotFound(format!("source not found: {}", summary.source_id)))?;
+
+    if source.kind != SourceKind::PluginBoard {
+        return svc.load_board_contest_data(contest_id, force_fetch);
+    }
+
+    let contest_key = contest_id
+        .split_once("::")
+        .map(|(_, k)| k)
+        .unwrap_or(contest_id);
+
+    // If the plugin index provided a direct open-protocol `data_url` + `protocol` (`srk|xcpcio|clics`),
+    // fetch and parse with Core's native open-protocol parser, then cache via `ingest_plugin_board_data`.
+    if let Some(data_url) = summary
+        .meta
+        .data_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        && let Some(proto) = summary
+            .meta
+            .extra
+            .get("protocol")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_lowercase())
+        && matches!(proto.as_str(), "srk" | "xcpcio" | "clics")
+    {
+        let fetcher = HttpFetcher::new();
+        let mut data = match proto.as_str() {
+            "srk" => {
+                let opts = FetchOptions {
+                    etag: None,
+                    last_modified: None,
+                    max_bytes: MAX_BOARD_BYTES,
+                };
+                let body = match fetcher.fetch(data_url, &opts)? {
+                    FetchOutcome::Ok { body, .. } => body,
+                    FetchOutcome::NotModified { .. } => {
+                        return Err(InfoError::Http(format!(
+                            "unexpected 304 for SRK fetch {data_url}"
+                        )));
+                    }
+                };
+                parse_srk_bytes(&body, &source.id, Some(contest_key))?
+            }
+            "xcpcio" => fetch_xcpcio_contest_remote(&fetcher, data_url, &source.id, contest_key)?,
+            "clics" => fetch_clics_contest_remote(&fetcher, data_url, &source.id)?,
+            _ => unreachable!(),
+        };
+        data.meta.id = summary.id.clone();
+        data.meta.source_id = summary.source_id.clone();
+        data.meta.data_url = Some(data_url.to_owned());
+        if data.meta.year.is_none() {
+            data.meta.year = summary.meta.year;
+        }
+        if data.meta.category.is_none() {
+            data.meta.category = summary.meta.category.clone();
+        }
+        for (k, v) in &summary.meta.extra {
+            data.meta
+                .extra
+                .entry(k.clone())
+                .or_insert_with(|| v.clone());
+        }
+        data.meta.ensure_problem_labels();
+        svc.ingest_plugin_board_data(&data)?;
+        return Ok(data);
+    }
+
+    // Otherwise invoke the plugin's `fetchBoardContest` export inside the QuickJS sandbox.
+    let (pid, board_source_id) = parse_plugin_source_id(&source.id).ok_or_else(|| {
+        InfoError::InvalidSource(format!("invalid plugin board source id: {}", source.id))
+    })?;
+    let ctx = PluginBoardContestContext {
+        board_source_id: board_source_id.to_owned(),
+        contest_id: contest_key.to_owned(),
+    };
+    let plugin_data = pm
+        .fetch_board_contest_with_host(pid, &ctx, http_client, credentials)
+        .map_err(|e| InfoError::Parse(format!("plugin fetchBoardContest failed: {e}")))?;
+    let data =
+        plugin_board_contest_to_data(&source.id, &summary.id, Some(&summary.meta), &plugin_data);
+    svc.ingest_plugin_board_data(&data)?;
+    Ok(data)
+}
+
+/// Fetches submissions from 1–3 bound `oj_source` plugins for a VP session, filters by
+/// `external_contest_id` and VP time window, maps problem labels & verdicts, and merges with dedup.
+pub fn sync_vp_oj_with_host(
+    pm: &PluginManager,
+    svc: &mut InfoService,
+    session_id: &str,
+    http_client: Arc<dyn HttpClient>,
+    credentials: Arc<dyn CredentialStore>,
+) -> Result<VpOjSyncReport, InfoError> {
+    let session = svc
+        .get_vp_session(session_id)?
+        .ok_or_else(|| InfoError::NotFound(format!("VP session not found: {session_id}")))?;
+    let summary = svc
+        .get_board_contest_meta(&session.contest_id)?
+        .ok_or_else(|| {
+            InfoError::NotFound(format!("board contest not found: {}", session.contest_id))
+        })?;
+    let mut meta = summary.meta;
+    meta.ensure_problem_labels();
+
+    if session.oj_bindings.is_empty() {
+        return Ok(VpOjSyncReport {
+            session_id: session.id,
+            fetched: 0,
+            inserted: 0,
+            skipped: 0,
+            warnings: vec!["no OJ bindings configured for this VP session".to_owned()],
+        });
+    }
+
+    let mut fetched = 0usize;
+    let mut all_inputs: Vec<VpRunInput> = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
+
+    for binding in session.oj_bindings.iter().take(MAX_VP_OJ_BINDINGS) {
+        let platform = binding.platform.trim();
+        let handle = binding.handle.trim();
+        let ext_cid = binding.external_contest_id.trim();
+        if platform.is_empty() || handle.is_empty() || ext_cid.is_empty() {
+            warnings.push(format!(
+                "skipped incomplete OJ binding (platform='{platform}', handle='{handle}', contest='{ext_cid}')"
+            ));
+            continue;
+        }
+
+        let loaded = match pm.load_plugin(platform) {
+            Ok(l) => l,
+            Err(e) => {
+                warnings.push(format!("{platform}/{handle}: {e}"));
+                continue;
+            }
+        };
+        if !loaded
+            .info
+            .manifest
+            .has_capability(PluginCapability::OjSource)
+        {
+            warnings.push(format!(
+                "{platform}/{handle}: plugin does not declare oj_source capability"
+            ));
+            continue;
+        }
+        let kv = match pm.kv_store(platform) {
+            Ok(store) => Arc::new(store),
+            Err(e) => {
+                warnings.push(format!("{platform}/{handle}: kv store error: {e}"));
+                continue;
+            }
+        };
+        let host_ctx = HostContext {
+            manifest: loaded.info.manifest.clone(),
+            http_client: Arc::clone(&http_client),
+            credentials: Arc::clone(&credentials),
+            kv,
+            workspace: None,
+            workspace_writer: None,
+            limits: SandboxLimits {
+                timeout: Duration::from_secs(60),
+                ..SandboxLimits::default()
+            },
+        };
+        let client = OjPluginClient::new(&loaded.entry_source, &host_ctx);
+        match client.supports("syncSubmissions") {
+            Ok(true) => {}
+            Ok(false) => {
+                warnings.push(format!(
+                    "{platform}/{handle}: plugin does not export syncSubmissions"
+                ));
+                continue;
+            }
+            Err(e) => {
+                warnings.push(format!("{platform}/{handle}: {e}"));
+                continue;
+            }
+        }
+
+        let oj_ctx = OjContext {
+            handle: handle.to_owned(),
+        };
+        let batch = match client.sync_submissions(&oj_ctx, None) {
+            Ok(b) => b,
+            Err(e) => {
+                warnings.push(format!("{platform}/{handle}: syncSubmissions failed: {e}"));
+                continue;
+            }
+        };
+        if batch.needs_login {
+            let reason = batch.status_reason.as_deref().unwrap_or("login_required");
+            warnings.push(format!("{platform}/{handle}: {reason}"));
+        }
+
+        let ext_cid_lower = ext_cid.to_ascii_lowercase();
+        let source_tag = format!("oj:{platform}:{handle}");
+
+        for sub in &batch.submissions {
+            // 1. Match external_contest_id
+            let matches_contest = match sub.contest_id.as_deref().map(str::trim) {
+                Some(cid) if !cid.is_empty() => cid.eq_ignore_ascii_case(ext_cid),
+                _ => sub
+                    .problem_key
+                    .trim()
+                    .to_ascii_lowercase()
+                    .starts_with(&ext_cid_lower),
+            };
+            if !matches_contest {
+                continue;
+            }
+
+            // 2. Filter by VP time window
+            if sub.submitted_at < session.started_at {
+                continue;
+            }
+            if let Some(ended_at) = session.ended_at
+                && sub.submitted_at > ended_at
+            {
+                continue;
+            }
+
+            // 3. Map problem label/index to contest meta.problem_labels
+            let problem_index = sub
+                .problem_index
+                .as_deref()
+                .and_then(|lbl| meta.resolve_problem_index(lbl))
+                .or_else(|| {
+                    let key_trimmed = sub.problem_key.trim();
+                    let lower_key = key_trimmed.to_ascii_lowercase();
+                    if lower_key.starts_with(&ext_cid_lower) {
+                        let suffix = key_trimmed[ext_cid.len()..]
+                            .trim_start_matches(['-', '_', '/', ':', ' ']);
+                        meta.resolve_problem_index(suffix)
+                    } else {
+                        None
+                    }
+                })
+                .or_else(|| meta.resolve_problem_index(&sub.problem_key));
+
+            let Some(problem_index) = problem_index else {
+                warnings.push(format!(
+                    "{platform}/{handle}: could not map problem '{}' (index={:?}) to contest labels",
+                    sub.problem_key, sub.problem_index
+                ));
+                continue;
+            };
+
+            fetched += 1;
+            let timestamp_seconds = (sub.submitted_at - session.started_at) as u64;
+            let status = BoardRunStatus::parse_lenient(&sub.verdict);
+            all_inputs.push(VpRunInput {
+                problem_index,
+                timestamp_seconds,
+                status,
+                source: source_tag.clone(),
+                external_run_id: Some(sub.submission_id.clone()),
+            });
+        }
+    }
+
+    let (inserted, skipped) = if all_inputs.is_empty() {
+        (0, 0)
+    } else {
+        svc.merge_vp_oj_runs(session_id, &all_inputs)?
+    };
+
+    Ok(VpOjSyncReport {
+        session_id: session.id,
+        fetched,
+        inserted,
+        skipped,
+        warnings,
+    })
+}
+
+/// Atomically appends a VP session's AC, attempted, and top recommended upsolve problems to the
+/// given workspace's `training/logs.jsonl`, respecting read-only mode, and marks the VP session
+/// as synced to that workspace.
+pub fn sync_vp_to_training_workspace(
+    svc: &InfoService,
+    ws: &Workspace,
+    session_id: &str,
+) -> Result<VpTrainingSyncReport, (String, String)> {
+    if ws.is_read_only() {
+        return Err((
+            "read_only".to_owned(),
+            "workspace is read-only; cannot sync VP results to training/logs.jsonl".to_owned(),
+        ));
+    }
+
+    let session = svc
+        .get_vp_session(session_id)
+        .map_err(|e| (info_err_code(&e).to_owned(), e.to_string()))?
+        .ok_or_else(|| {
+            (
+                "not_found".to_owned(),
+                format!("VP session not found: {session_id}"),
+            )
+        })?;
+    let runs = svc
+        .list_vp_runs(session_id)
+        .map_err(|e| (info_err_code(&e).to_owned(), e.to_string()))?;
+    let summary = svc
+        .get_board_contest_meta(&session.contest_id)
+        .map_err(|e| (info_err_code(&e).to_owned(), e.to_string()))?;
+    let mut meta = summary.as_ref().map(|s| s.meta.clone());
+    if let Some(ref mut m) = meta {
+        m.ensure_problem_labels();
+    }
+
+    let label_for = |idx: usize| -> String {
+        meta.as_ref()
+            .and_then(|m| m.problem_labels.get(idx).cloned())
+            .unwrap_or_else(|| default_problem_label(idx))
+    };
+    let contest_url = meta
+        .as_ref()
+        .and_then(|m| m.extra.get("url"))
+        .and_then(Value::as_str)
+        .map(ToOwned::to_owned);
+
+    // Aggregate per-problem VP runs
+    let mut ac_first_sec: BTreeMap<usize, u64> = BTreeMap::new();
+    let mut attempt_counts: BTreeMap<usize, u32> = BTreeMap::new();
+    for run in &runs {
+        *attempt_counts.entry(run.problem_index).or_insert(0) += 1;
+        if run.status.is_accepted() {
+            ac_first_sec
+                .entry(run.problem_index)
+                .and_modify(|prev| {
+                    if run.timestamp_seconds < *prev {
+                        *prev = run.timestamp_seconds;
+                    }
+                })
+                .or_insert(run.timestamp_seconds);
+        }
+    }
+
+    let now_ts = now_rfc3339_utc();
+    let mut entries: Vec<TrainingLogEntry> = Vec::new();
+    let mut ac_count = 0usize;
+    let mut attempted_count = 0usize;
+    let mut todo_count = 0usize;
+
+    // 1. AC problems
+    for (&prob_idx, &sec) in &ac_first_sec {
+        let label = label_for(prob_idx);
+        entries.push(TrainingLogEntry {
+            at: now_ts.clone(),
+            problem_id: None,
+            source: None,
+            status: TrainingLogStatus::Ac,
+            title: Some(format!("{} - Problem {label}", session.contest_title)),
+            url: contest_url.clone(),
+            platform: Some("vp".to_owned()),
+            rating: None,
+            tags: vec!["vp".to_owned()],
+            note: Some(format!(
+                "VP {} ({}) AC at {}m",
+                session.team_name,
+                session.id,
+                sec / 60
+            )),
+        });
+        ac_count += 1;
+    }
+
+    // 2. Attempted but unsolved problems
+    for (&prob_idx, &tries) in &attempt_counts {
+        if ac_first_sec.contains_key(&prob_idx) {
+            continue;
+        }
+        let label = label_for(prob_idx);
+        entries.push(TrainingLogEntry {
+            at: now_ts.clone(),
+            problem_id: None,
+            source: None,
+            status: TrainingLogStatus::Attempted,
+            title: Some(format!("{} - Problem {label}", session.contest_title)),
+            url: contest_url.clone(),
+            platform: Some("vp".to_owned()),
+            rating: None,
+            tags: vec!["vp".to_owned(), "upsolve".to_owned()],
+            note: Some(format!(
+                "VP {} ({}) attempted ({tries} tries)",
+                session.team_name, session.id
+            )),
+        });
+        attempted_count += 1;
+    }
+
+    // 3. Top unattempted recommended upsolve problems (when contest data is cached locally)
+    if summary.as_ref().is_some_and(|s| s.is_cached)
+        && let Ok(standings) = svc.compute_vp_standings(session_id, None, None, None)
+    {
+        for rec in standings
+            .upsolve_recommendations
+            .iter()
+            .filter(|r| {
+                !ac_first_sec.contains_key(&r.problem_index)
+                    && !attempt_counts.contains_key(&r.problem_index)
+                    && r.solve_rate > 0.0
+            })
+            .take(3)
+        {
+            entries.push(TrainingLogEntry {
+                at: now_ts.clone(),
+                problem_id: None,
+                source: None,
+                status: TrainingLogStatus::Todo,
+                title: Some(format!(
+                    "{} - Problem {}",
+                    session.contest_title, rec.problem_label
+                )),
+                url: contest_url.clone(),
+                platform: Some("vp".to_owned()),
+                rating: None,
+                tags: vec!["vp".to_owned(), "upsolve".to_owned()],
+                note: Some(format!(
+                    "VP {} ({}) recommended upsolve ({:.0}% solve rate)",
+                    session.team_name,
+                    session.id,
+                    rec.solve_rate * 100.0
+                )),
+            });
+            todo_count += 1;
+        }
+    }
+
+    for entry in &entries {
+        ws.append_training_log(entry)
+            .map_err(|e| (e.code().to_owned(), e.to_string()))?;
+    }
+
+    let ws_id = ws.root().display().to_string();
+    svc.mark_vp_synced_workspace(session_id, &ws_id)
+        .map_err(|e| (info_err_code(&e).to_owned(), e.to_string()))?;
+
+    Ok(VpTrainingSyncReport {
+        session_id: session.id,
+        workspace: ws_id,
+        entries_appended: entries.len(),
+        ac_count,
+        attempted_count,
+        todo_count,
+    })
 }
 
 #[cfg(test)]
@@ -1798,5 +3259,551 @@ tags = ["icpc", "qq"]
 
         let _ = std::fs::remove_dir_all(&data_dir);
         let _ = std::fs::remove_dir_all(&plugin_src);
+    }
+
+    const SAMPLE_SRK_JSON: &str = r#"{
+  "type": "general",
+  "version": "0.3.14",
+  "contest": {
+    "title": { "zh-CN": "2026 ICPC 测试赛站", "en": "2026 ICPC Test Regional" },
+    "startAt": "2026-05-01T01:00:00Z",
+    "duration": [5, "h"],
+    "frozenDuration": [1, "h"]
+  },
+  "problems": [
+    { "alias": "A" },
+    { "alias": "B" },
+    { "alias": "C" }
+  ],
+  "series": [
+    {
+      "title": "All",
+      "segments": [
+        { "title": "Gold", "count": 1, "style": "gold" },
+        { "title": "Silver", "count": 1, "style": "silver" },
+        { "title": "Bronze", "count": 1, "style": "bronze" }
+      ]
+    }
+  ],
+  "rows": [
+    {
+      "user": { "id": "t1", "name": "Alpha", "organization": "Tsinghua" },
+      "score": { "value": 3, "time": [120, "min"] },
+      "statuses": [
+        { "result": "FB", "time": [10, "min"], "tries": 1 },
+        { "result": "AC", "time": [40, "min"], "tries": 2 },
+        { "result": "AC", "time": [50, "min"], "tries": 1 }
+      ]
+    },
+    {
+      "user": { "id": "t2", "name": "Beta", "organization": "Peking" },
+      "score": { "value": 2, "time": [90, "min"] },
+      "statuses": [
+        { "result": "AC", "time": [20, "min"], "tries": 1 },
+        { "result": "AC", "time": [70, "min"], "tries": 1 },
+        { "result": "RJ", "tries": 2 }
+      ]
+    },
+    {
+      "user": { "id": "t3", "name": "Gamma", "organization": "Fudan" },
+      "score": { "value": 1, "time": [30, "min"] },
+      "statuses": [
+        { "result": "AC", "time": [30, "min"], "tries": 1 },
+        { "result": null },
+        { "result": null }
+      ]
+    }
+  ]
+}"#;
+
+    #[test]
+    fn board_plugin_sync_lazy_load_and_native_sources() {
+        let data_dir = temp_dir("xcpc-app-board-plugin-data");
+        let plugin_src = temp_dir("xcpc-app-board-plugin-src");
+        let srk_file = data_dir.join("local-test.srk.json");
+        std::fs::write(&srk_file, SAMPLE_SRK_JSON).unwrap();
+
+        let (srk_url, srk_server) =
+            spawn_single_http_server(SAMPLE_SRK_JSON, "application/json; charset=utf-8");
+
+        std::fs::write(
+            plugin_src.join("manifest.toml"),
+            r#"
+id = "mock-board-index"
+name = "Mock Board Index"
+version = "1.0.0"
+entry = "index.js"
+capabilities = ["info_source"]
+
+[permissions]
+domains = ["example.com"]
+
+[[board_sources]]
+id = "boards"
+name = { zh = "测试榜单", en = "Test Boards" }
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            plugin_src.join("index.js"),
+            format!(
+                r#"
+function fetchBoardIndex(ctx) {{
+  return {{
+    contests: [
+      {{
+        id: "srk-remote-1",
+        title: "Remote SRK Contest",
+        year: 2026,
+        category: "icpc",
+        problem_count: 3,
+        protocol: "srk",
+        data_url: "{srk_url}"
+      }},
+      {{
+        id: "plugin-custom-1",
+        title: "Plugin Custom Contest",
+        year: 2025,
+        category: "ccpc",
+        problem_count: 2,
+        protocol: "plugin"
+      }}
+    ]
+  }};
+}}
+
+function fetchBoardContest(ctx) {{
+  return {{
+    meta: {{
+      id: ctx.contestId,
+      title: "Plugin Custom Contest",
+      year: 2025,
+      category: "ccpc",
+      duration_seconds: 18000,
+      frozen_seconds: 3600,
+      problem_count: 2,
+      problem_labels: ["A", "B"],
+      penalty_minutes: 20,
+      medals: {{ gold: 1, silver: 1, bronze: 0 }},
+      groups: [{{ id: "official", name: "Official" }}]
+    }},
+    teams: [
+      {{ team_id: "p1", name: "PluginTeamA", organization: "ZJU", members: ["u1"], groups: ["official"] }},
+      {{ team_id: "p2", name: "PluginTeamB", organization: "SJTU", members: ["u2"], groups: ["official"] }}
+    ],
+    runs: [
+      {{ run_id: "r1", team_id: "p1", problem_index: 0, timestamp_seconds: 600, status: "AC" }},
+      {{ run_id: "r2", team_id: "p1", problem_index: 1, timestamp_seconds: 1800, status: "AC" }},
+      {{ run_id: "r3", team_id: "p2", problem_index: 0, timestamp_seconds: 1200, status: "AC" }}
+    ]
+  }};
+}}
+
+module.exports = {{ fetchBoardIndex, fetchBoardContest }};
+"#
+            ),
+        )
+        .unwrap();
+
+        let ctrl = AppController::new(Some(data_dir.display().to_string()));
+
+        // 1. Native add-board auto-detection & explicit kind.
+        let s1 = ctrl.info_add_board_source(
+            "https://board.xcpcio.com/index/contest_list.json".to_owned(),
+            None,
+            Some("XCPCIO".to_owned()),
+            None,
+        );
+        assert!(s1.ok, "{:?}", s1.error);
+        let s1_val: Value = serde_json::from_str(s1.report_json.as_deref().unwrap()).unwrap();
+        assert_eq!(s1_val["kind"], "xcpcio_board");
+
+        let s2 = ctrl.info_add_board_source(
+            "https://domjudge.example.com/api/v4".to_owned(),
+            None,
+            None,
+            None,
+        );
+        assert!(s2.ok, "{:?}", s2.error);
+        let s2_val: Value = serde_json::from_str(s2.report_json.as_deref().unwrap()).unwrap();
+        assert_eq!(s2_val["kind"], "clics_board");
+
+        let s3 = ctrl.info_add_board_source(
+            "https://cdn.example.com/2026.srk.json".to_owned(),
+            None,
+            None,
+            None,
+        );
+        assert!(s3.ok, "{:?}", s3.error);
+        let s3_val: Value = serde_json::from_str(s3.report_json.as_deref().unwrap()).unwrap();
+        assert_eq!(s3_val["kind"], "srk_board");
+
+        // 2. Local import + standings + timeline.
+        let imp = ctrl.info_import_local_board(srk_file.to_str().unwrap().to_owned());
+        assert!(imp.ok, "{:?}", imp.error);
+        let imp_val: Value = serde_json::from_str(imp.report_json.as_deref().unwrap()).unwrap();
+        let local_cid = imp_val["id"].as_str().unwrap().to_owned();
+        assert_eq!(imp_val["is_cached"], true);
+
+        let standings_res =
+            ctrl.info_get_board_standings(local_cid.clone(), None, false, None, None, None, None);
+        assert!(standings_res.ok, "{:?}", standings_res.error);
+        let st: Value =
+            serde_json::from_str(standings_res.report_json.as_deref().unwrap()).unwrap();
+        assert_eq!(st["total_teams"], 3);
+        assert_eq!(st["rows"][0]["team_name"], "Alpha");
+
+        let tl_res = ctrl.info_get_board_team_timeline(local_cid, "t1".to_owned(), None, false);
+        assert!(tl_res.ok, "{:?}", tl_res.error);
+        let tl: Vec<Value> = serde_json::from_str(tl_res.report_json.as_deref().unwrap()).unwrap();
+        assert!(!tl.is_empty());
+
+        // 3. Install & trust plugin board source, sync index, lazy-load both contests.
+        assert!(ctrl.state.install_plugin_from_path(&plugin_src, false).ok);
+        assert!(ctrl.state.trust_plugin("mock-board-index").ok);
+
+        let sync_res = ctrl.state.info_sync_with_host(
+            Some("plugin:mock-board-index/boards"),
+            true,
+            Arc::new(MockHttpClient::new(|_| {
+                Err(xcpc_plugin::PluginError::InvalidArgument(
+                    "no plugin network expected".to_owned(),
+                ))
+            })),
+            Arc::new(MemoryCredentialStore::default()),
+        );
+        assert!(sync_res.ok, "{:?}", sync_res.error);
+
+        let boards_res = ctrl.info_list_boards(
+            Some("plugin:mock-board-index/boards".to_owned()),
+            None,
+            None,
+            None,
+            false,
+            None,
+            None,
+        );
+        assert!(boards_res.ok, "{:?}", boards_res.error);
+        let boards: Vec<Value> =
+            serde_json::from_str(boards_res.report_json.as_deref().unwrap()).unwrap();
+        assert_eq!(boards.len(), 2);
+        assert!(boards.iter().all(|b| b["is_cached"] == false));
+
+        // 3a. Lazy-load plugin-protocol contest via fetchBoardContest.
+        let p_st_res = ctrl.state.info_get_board_standings_with_host(
+            "plugin:mock-board-index/boards::plugin-custom-1",
+            None,
+            false,
+            Some("ccpc2026"),
+            None,
+            None,
+            None,
+            Arc::new(MockHttpClient::new(|_| {
+                Err(xcpc_plugin::PluginError::InvalidArgument(
+                    "no network".to_owned(),
+                ))
+            })),
+            Arc::new(MemoryCredentialStore::default()),
+        );
+        assert!(p_st_res.ok, "{:?}", p_st_res.error);
+        let p_st: Value = serde_json::from_str(p_st_res.report_json.as_deref().unwrap()).unwrap();
+        assert_eq!(p_st["total_teams"], 2);
+        assert_eq!(p_st["rows"][0]["team_name"], "PluginTeamA");
+        assert_eq!(p_st["rule_set"], "ccpc2026");
+
+        // 3b. Lazy-load SRK-protocol contest via direct loopback data_url.
+        let srk_st_res = ctrl.info_get_board_standings(
+            "plugin:mock-board-index/boards::srk-remote-1".to_owned(),
+            None,
+            false,
+            None,
+            None,
+            None,
+            None,
+        );
+        assert!(srk_st_res.ok, "{:?}", srk_st_res.error);
+        let srk_st: Value =
+            serde_json::from_str(srk_st_res.report_json.as_deref().unwrap()).unwrap();
+        assert_eq!(srk_st["total_teams"], 3);
+        let _ = srk_server.join();
+
+        // 4. Clear cache removes cached files.
+        let cleared = ctrl.info_clear_board_cache();
+        assert!(cleared.ok, "{:?}", cleared.error);
+        let cleared_val: Value =
+            serde_json::from_str(cleared.report_json.as_deref().unwrap()).unwrap();
+        assert!(cleared_val["removed"].as_u64().unwrap() >= 3);
+
+        let _ = std::fs::remove_dir_all(&data_dir);
+        let _ = std::fs::remove_dir_all(&plugin_src);
+    }
+
+    #[test]
+    fn vp_lifecycle_oj_sync_dedup_and_training_log_guards() {
+        let data_dir = temp_dir("xcpc-app-vp-data");
+        let ws_dir = temp_dir("xcpc-app-vp-ws");
+        let oj_plugin_src = temp_dir("xcpc-app-vp-oj-plugin");
+        xcpc_storage::init_workspace(&ws_dir).unwrap();
+
+        let srk_file = data_dir.join("vp-test.srk.json");
+        std::fs::write(&srk_file, SAMPLE_SRK_JSON).unwrap();
+
+        // Create a mock oj_source plugin returning submissions for alice & bob.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        std::fs::write(
+            oj_plugin_src.join("manifest.toml"),
+            r#"
+id = "mock-oj"
+name = "Mock OJ"
+version = "1.0.0"
+entry = "index.js"
+capabilities = ["oj_source"]
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            oj_plugin_src.join("index.js"),
+            format!(
+                r#"
+function syncSummary(ctx) {{
+  return {{ handle: ctx.handle, solved_count: 1, solved_problem_keys: [] }};
+}}
+function syncSubmissions(ctx, cursor) {{
+  if (ctx.handle === "alice") {{
+    return {{
+      submissions: [
+        {{
+          submission_id: "sub-alice-old",
+          handle: "alice",
+          contest_id: "1999",
+          problem_index: "A",
+          problem_key: "1999A",
+          problem_title: "Old",
+          verdict: "AC",
+          submitted_at: {old_ts}
+        }},
+        {{
+          submission_id: "sub-alice-other",
+          handle: "alice",
+          contest_id: "9999",
+          problem_index: "A",
+          problem_key: "9999A",
+          problem_title: "Other Contest",
+          verdict: "AC",
+          submitted_at: {sub1_ts}
+        }},
+        {{
+          submission_id: "sub-alice-1",
+          handle: "alice",
+          contest_id: "1999",
+          problem_index: "A",
+          problem_key: "1999A",
+          problem_title: "Prob A",
+          verdict: "AC",
+          submitted_at: {sub1_ts}
+        }}
+      ]
+    }};
+  }}
+  return {{
+    submissions: [
+      {{
+        submission_id: "sub-bob-1",
+        handle: "bob",
+        contest_id: "1999",
+        problem_index: "B",
+        problem_key: "1999B",
+        problem_title: "Prob B",
+        verdict: "WA",
+        submitted_at: {sub2_ts}
+      }}
+    ]
+  }};
+}}
+module.exports = {{ syncSummary, syncSubmissions }};
+"#,
+                old_ts = now - 3600,
+                sub1_ts = now + 900,
+                sub2_ts = now + 1500,
+            ),
+        )
+        .unwrap();
+
+        let ctrl = AppController::new(Some(data_dir.display().to_string()));
+        assert!(
+            ctrl.state
+                .install_plugin_from_path(&oj_plugin_src, false)
+                .ok
+        );
+
+        let imp = ctrl.info_import_local_board(srk_file.to_str().unwrap().to_owned());
+        assert!(imp.ok, "{:?}", imp.error);
+        let contest_id = serde_json::from_str::<Value>(imp.report_json.as_deref().unwrap())
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        // 1. Start VP with 2 team members bound to mock-oj.
+        let start_res = ctrl.info_start_vp(
+            serde_json::json!({
+                "contest_id": contest_id,
+                "team_name": "DreamTeam",
+                "apply_freeze": true,
+                "rule_set": "icpc",
+                "oj_bindings": [
+                    { "platform": "mock-oj", "handle": "alice", "external_contest_id": "1999" },
+                    { "platform": "mock-oj", "handle": "bob", "external_contest_id": "1999" }
+                ]
+            })
+            .to_string(),
+        );
+        assert!(start_res.ok, "{:?}", start_res.error);
+        let session_id = serde_json::from_str::<Value>(start_res.report_json.as_deref().unwrap())
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        // 2. Manual run add (by label), update, delete, elapsed & settings update.
+        let add_run = ctrl.info_add_vp_run(
+            session_id.clone(),
+            serde_json::json!({
+                "problem_label": "C",
+                "timestamp_seconds": 600,
+                "status": "WA"
+            })
+            .to_string(),
+        );
+        assert!(add_run.ok, "{:?}", add_run.error);
+        let run_id = serde_json::from_str::<Value>(add_run.report_json.as_deref().unwrap())
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        let upd_run = ctrl.info_update_vp_run(
+            run_id.clone(),
+            serde_json::json!({ "status": "TLE", "timestamp_seconds": 720 }).to_string(),
+        );
+        assert!(upd_run.ok, "{:?}", upd_run.error);
+        assert!(ctrl.info_delete_vp_run(session_id.clone(), run_id).ok);
+
+        assert!(ctrl.info_update_vp_elapsed(session_id.clone(), 2400).ok);
+        let upd_set = ctrl.info_update_vp_settings(
+            session_id.clone(),
+            serde_json::json!({ "rule_set": "ccpc2026" }).to_string(),
+        );
+        assert!(upd_set.ok, "{:?}", upd_set.error);
+
+        // 3. OJ auto-sync merges 2 runs (alice A AC + bob B WA) and deduplicates on re-sync.
+        let oj_sync1 = ctrl.state.info_sync_vp_oj_with_host(
+            &session_id,
+            Arc::new(MockHttpClient::new(|_| {
+                Err(xcpc_plugin::PluginError::InvalidArgument(
+                    "no network".to_owned(),
+                ))
+            })),
+            Arc::new(MemoryCredentialStore::default()),
+        );
+        assert!(oj_sync1.ok, "{:?}", oj_sync1.error);
+        let r1: Value = serde_json::from_str(oj_sync1.report_json.as_deref().unwrap()).unwrap();
+        assert_eq!(r1["fetched"], 2);
+        assert_eq!(r1["inserted"], 2);
+        assert_eq!(r1["skipped"], 0);
+
+        let oj_sync2 = ctrl.state.info_sync_vp_oj_with_host(
+            &session_id,
+            Arc::new(MockHttpClient::new(|_| {
+                Err(xcpc_plugin::PluginError::InvalidArgument(
+                    "no network".to_owned(),
+                ))
+            })),
+            Arc::new(MemoryCredentialStore::default()),
+        );
+        assert!(oj_sync2.ok, "{:?}", oj_sync2.error);
+        let r2: Value = serde_json::from_str(oj_sync2.report_json.as_deref().unwrap()).unwrap();
+        assert_eq!(r2["fetched"], 2);
+        assert_eq!(r2["inserted"], 0);
+        assert_eq!(r2["skipped"], 2);
+
+        // 4. Live VP standings & finish & notes.
+        let vp_st = ctrl.info_compute_vp_standings(session_id.clone(), None, None, None);
+        assert!(vp_st.ok, "{:?}", vp_st.error);
+        let vp_st_val: Value = serde_json::from_str(vp_st.report_json.as_deref().unwrap()).unwrap();
+        assert_eq!(vp_st_val["virtual_row"]["team_name"], "DreamTeam");
+        assert_eq!(vp_st_val["virtual_row"]["solved"], 1);
+
+        let fin = ctrl.info_finish_vp(session_id.clone(), None);
+        assert!(fin.ok, "{:?}", fin.error);
+        let fin_val: Value = serde_json::from_str(fin.report_json.as_deref().unwrap()).unwrap();
+        assert_eq!(fin_val["session"]["solved_count"], 1);
+        assert!(fin_val["session"]["ended_at"].is_i64());
+        assert!(
+            !fin_val["upsolve_recommendations"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+
+        let notes =
+            ctrl.info_update_vp_notes(session_id.clone(), "Need to upsolve B & C".to_owned());
+        assert!(notes.ok, "{:?}", notes.error);
+
+        // 5. Training log sync guards: no_workspace, then read_only, then writable.
+        let no_ws = ctrl.info_sync_vp_to_training(session_id.clone());
+        assert!(!no_ws.ok);
+        assert_eq!(no_ws.code.as_deref(), Some("no_workspace"));
+
+        let ro_ws = xcpc_storage::Workspace::open(&ws_dir, true).unwrap();
+        ctrl.switch(ro_ws);
+        let ro_res = ctrl.info_sync_vp_to_training(session_id.clone());
+        assert!(!ro_res.ok);
+        assert_eq!(ro_res.code.as_deref(), Some("read_only"));
+
+        let rw_ws = xcpc_storage::Workspace::open(&ws_dir, false).unwrap();
+        ctrl.switch(rw_ws);
+        let rw_res = ctrl.info_sync_vp_to_training(session_id.clone());
+        assert!(rw_res.ok, "{:?}", rw_res.error);
+        let sync_rep: Value = serde_json::from_str(rw_res.report_json.as_deref().unwrap()).unwrap();
+        assert_eq!(sync_rep["ac_count"], 1);
+        assert_eq!(sync_rep["attempted_count"], 1);
+        assert_eq!(sync_rep["todo_count"], 1);
+        assert_eq!(sync_rep["entries_appended"], 3);
+
+        // Verify training/logs.jsonl actually has 3 valid entries.
+        let check_ws = xcpc_storage::Workspace::open(&ws_dir, true).unwrap();
+        let logs = check_ws.read_training_logs().unwrap();
+        assert_eq!(logs.len(), 3);
+        assert_eq!(logs[0].status, xcpc_domain::TrainingLogStatus::Ac);
+        assert_eq!(logs[1].status, xcpc_domain::TrainingLogStatus::Attempted);
+        assert_eq!(logs[2].status, xcpc_domain::TrainingLogStatus::Todo);
+
+        // Verify synced_workspace persisted and survives clear_board_cache.
+        assert!(ctrl.info_clear_board_cache().ok);
+        let got_sess = ctrl.info_get_vp_session(session_id.clone());
+        assert!(got_sess.ok);
+        let sess_val: Value =
+            serde_json::from_str(got_sess.report_json.as_deref().unwrap()).unwrap();
+        assert!(sess_val["synced_workspace"].is_string());
+        assert_eq!(sess_val["notes_md"], "Need to upsolve B & C");
+
+        // Delete VP session.
+        assert!(ctrl.info_delete_vp_session(session_id).ok);
+        let list_after: Vec<Value> = serde_json::from_str(
+            ctrl.info_list_vp_sessions(None, None)
+                .report_json
+                .as_deref()
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(list_after.is_empty());
+
+        let _ = std::fs::remove_dir_all(&data_dir);
+        let _ = std::fs::remove_dir_all(&ws_dir);
+        let _ = std::fs::remove_dir_all(&oj_plugin_src);
     }
 }

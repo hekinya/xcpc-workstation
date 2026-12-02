@@ -1,0 +1,890 @@
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io::Write;
+use std::sync::Arc;
+use std::time::Instant;
+
+use rusqlite::Connection;
+use tempfile::TempDir;
+use zip::write::SimpleFileOptions;
+
+use crate::board_cache::BOARD_CACHE_DIRNAME;
+use crate::board_engine::{StandingsOptions, VIRTUAL_TEAM_ID, compute_standings, team_timeline};
+use crate::board_model::{
+    BoardContestData, BoardContestMeta, BoardContestQuery, BoardMedal, BoardMedalConfig,
+    BoardProblemCellStatus, BoardRuleSet, BoardRun, BoardRunStatus, BoardTeam, VpOjBinding, VpRun,
+    VpRunInput,
+};
+use crate::board_parsers::{
+    import_local_board_from_path, normalize_run_timestamp_seconds, parse_clics_event_feed,
+    parse_srk_bytes, parse_xcpcio_contest, parse_xcpcio_contest_list,
+};
+use crate::db::{InfoDb, SCHEMA_VERSION};
+use crate::error::{InfoError, Result};
+use crate::fetch::{FetchOptions, FetchOutcome, Fetcher};
+use crate::model::{SourceKind, SyncStatus};
+use crate::security::sha256_hex;
+use crate::service::InfoService;
+
+struct MockFetcher {
+    routes: HashMap<String, Vec<u8>>,
+}
+
+impl MockFetcher {
+    fn new(pairs: Vec<(&str, &str)>) -> Self {
+        let mut routes = HashMap::new();
+        for (k, v) in pairs {
+            routes.insert(k.to_string(), v.as_bytes().to_vec());
+        }
+        Self { routes }
+    }
+}
+
+impl Fetcher for MockFetcher {
+    fn fetch(&self, url: &str, _opts: &FetchOptions) -> Result<FetchOutcome> {
+        let Some(body) = self.routes.get(url) else {
+            return Err(InfoError::Http(format!("404 mock not found: {url}")));
+        };
+        Ok(FetchOutcome::Ok {
+            body: body.clone(),
+            body_hash: sha256_hex(body),
+            content_type: Some("application/json".to_string()),
+            etag: None,
+            last_modified: None,
+            final_url: url.to_string(),
+        })
+    }
+}
+
+const SAMPLE_SRK_JSON: &str = r#"{
+  "type": "general",
+  "version": "0.3.14",
+  "customExtensionField": { "preserved": true },
+  "contest": {
+    "title": { "fallback": "2024 ICPC Nanjing Regional", "text": { "zh-CN": "2024 ICPC 南京区域赛" } },
+    "startAt": "2024-11-03T01:00:00Z",
+    "duration": [5, "h"],
+    "frozenDuration": [1, "h"],
+    "refLinks": [{ "title": "Official", "link": "https://example.org" }]
+  },
+  "problems": [
+    { "alias": "A" },
+    { "alias": "B" },
+    { "alias": "C" }
+  ],
+  "series": [
+    {
+      "title": "Official",
+      "segments": [
+        { "count": 1, "style": "gold", "title": "Gold" },
+        { "count": 1, "style": "silver", "title": "Silver" },
+        { "count": 1, "style": "bronze", "title": "Bronze" }
+      ]
+    }
+  ],
+  "markers": [
+    { "id": "girl", "label": "女队" }
+  ],
+  "rows": [
+    {
+      "user": {
+        "id": "t1",
+        "name": "Alpha",
+        "organization": "PKU",
+        "teamMembers": [{ "name": "Alice" }, { "name": "Bob" }],
+        "official": true
+      },
+      "statuses": [
+        { "result": "FB", "tries": 1, "time": [12, "min"] },
+        { "result": "AC", "tries": 3, "time": [80, "min"] },
+        { "result": "RJ", "tries": 2 }
+      ]
+    },
+    {
+      "user": {
+        "id": "t2",
+        "name": "Beta",
+        "organization": "THU",
+        "markers": ["girl"],
+        "official": true
+      },
+      "statuses": [
+        { "result": "AC", "tries": 1, "time": [20, "min"] },
+        { "result": "?", "tries": 1, "time": [260, "min"] },
+        null
+      ]
+    },
+    {
+      "user": {
+        "id": "t3",
+        "name": "Gamma",
+        "organization": "ZJU",
+        "official": true
+      },
+      "statuses": [
+        { "result": "AC", "tries": 2, "time": [50, "min"] },
+        null,
+        null
+      ]
+    }
+  ]
+}"#;
+
+#[test]
+fn parse_srk_v0314_preserves_unknown_fields_and_reconstructs_runs() {
+    let data = parse_srk_bytes(
+        SAMPLE_SRK_JSON.as_bytes(),
+        "local:boards",
+        Some("nanjing-2024"),
+    )
+    .expect("parse srk");
+
+    assert_eq!(data.meta.id, "local:boards::nanjing-2024");
+    assert_eq!(data.meta.title, "2024 ICPC 南京区域赛");
+    assert_eq!(data.meta.year, Some(2024));
+    assert_eq!(data.meta.category.as_deref(), Some("icpc"));
+    assert_eq!(data.meta.duration_seconds, 18_000);
+    assert_eq!(data.meta.frozen_seconds, 3_600);
+    assert_eq!(data.meta.problem_labels, vec!["A", "B", "C"]);
+    assert_eq!(
+        data.meta.medals,
+        Some(BoardMedalConfig::Count {
+            gold: 1,
+            silver: 1,
+            bronze: 1
+        })
+    );
+    assert!(data.meta.extra.contains_key("customExtensionField"));
+    assert_eq!(
+        data.meta.extra.get("srk_version").and_then(|v| v.as_str()),
+        Some("0.3.14")
+    );
+    assert_eq!(data.teams.len(), 3);
+    assert_eq!(data.teams[0].members, vec!["Alice", "Bob"]);
+    assert!(data.teams[1].groups.contains(&"girl".to_string()));
+
+    // Standings check: t1 has 2 solved (12 + 80 + 2*20 = 132 penalty), t2 has 1 solved (20m), t3 has 1 solved (50 + 20 = 70m)
+    let standings = compute_standings(&data, &StandingsOptions::default());
+    assert_eq!(standings.rows.len(), 3);
+    assert_eq!(standings.rows[0].team_id, "t1");
+    assert_eq!(standings.rows[0].solved, 2);
+    assert_eq!(standings.rows[0].penalty_minutes, 132);
+    assert_eq!(standings.rows[0].medal, Some(BoardMedal::Gold));
+    assert!(standings.rows[0].cells[0].is_first_blood);
+    assert_eq!(standings.rows[0].cells[1].attempts, 2);
+
+    assert_eq!(standings.rows[1].team_id, "t2");
+    assert_eq!(standings.rows[1].medal, Some(BoardMedal::Silver));
+    assert_eq!(
+        standings.rows[1].cells[1].status,
+        BoardProblemCellStatus::Frozen
+    );
+
+    assert_eq!(standings.rows[2].team_id, "t3");
+    assert_eq!(standings.rows[2].penalty_minutes, 70);
+    assert_eq!(standings.rows[2].medal, Some(BoardMedal::Bronze));
+}
+
+#[test]
+fn xcpcio_contest_list_and_lenient_dialect_parsing() {
+    let list_json = r#"{
+      "icpc": {
+        "2024": {
+          "nanjing": {
+            "config": {
+              "contest_name": "49th ICPC Nanjing",
+              "start_time": 1730595600,
+              "end_time": 1730613600,
+              "frozen_time": 3600,
+              "problem_quantity": 13
+            },
+            "board_link": "/icpc/2024/nanjing"
+          }
+        }
+      }
+    }"#;
+    let metas = parse_xcpcio_contest_list(
+        list_json.as_bytes(),
+        "xcpcio:abc",
+        Some("https://board.xcpcio.com/data/index/contest_list.json"),
+    )
+    .expect("parse contest_list");
+    assert_eq!(metas.len(), 1);
+    assert_eq!(metas[0].id, "xcpcio:abc::icpc/2024/nanjing");
+    assert_eq!(metas[0].year, Some(2024));
+    assert_eq!(metas[0].category.as_deref(), Some("icpc"));
+    assert_eq!(
+        metas[0].data_url.as_deref(),
+        Some("https://board.xcpcio.com/data/icpc/2024/nanjing")
+    );
+
+    // Dialect edge cases: ms timestamps, array team.json, status aliases, medal ratio, same-timestamp runs
+    let config_json = r#"{
+      "contest_name": { "zh_CN": "2025 CCPC 模拟赛" },
+      "start_time": 1730595600000,
+      "end_time": 1730613600000,
+      "frozen_time": 3600000,
+      "thaw_time": "2025-11-03T07:00:00Z",
+      "penalty": 1200,
+      "problem_id": ["A", "B", "C"],
+      "group": { "official": "正式队", "girl": { "name": "女队" } },
+      "medal": { "official": { "gold": 0.1, "silver": 0.2, "bronze": 0.3 } }
+    }"#;
+    let team_json = r#"[
+      { "team_id": 101, "name": "Team One", "organization": { "name": "FDU" }, "members": "A, B, C", "official": 1 },
+      { "id": "102", "name": "Team Two", "organization": "SJTU", "members": ["X", "Y"], "official": true, "girl": true }
+    ]"#;
+    let run_json = r#"[
+      { "submission_id": 1, "team_id": 101, "problem_id": "A", "timestamp": 600000, "status": "WRONG_ANSWER" },
+      { "submission_id": 2, "team_id": 101, "problem_id": 0, "timestamp": 600000, "status": "CORRECT" },
+      { "submission_id": 3, "team_id": "102", "problem_id": "B", "timestamp": 1730596800, "status": "COMPILATION_ERROR" },
+      { "submission_id": 4, "team_id": "102", "problem_id": "B", "timestamp": 1730597400000, "status": "ACCEPTED" },
+      { "submission_id": 5, "team_id": "102", "problem_id": "C", "timestamp": 15000, "status": "FROZEN" }
+    ]"#;
+
+    let data = parse_xcpcio_contest(
+        config_json.as_bytes(),
+        team_json.as_bytes(),
+        run_json.as_bytes(),
+        "xcpcio:abc",
+        "ccpc-2025",
+    )
+    .expect("parse xcpcio contest");
+
+    assert_eq!(data.meta.title, "2025 CCPC 模拟赛");
+    assert_eq!(data.meta.duration_seconds, 18_000);
+    assert_eq!(data.meta.frozen_seconds, 3_600);
+    assert_eq!(data.meta.penalty_minutes, 20);
+    assert_eq!(data.teams.len(), 2);
+    assert_eq!(data.teams[0].organization.as_deref(), Some("FDU"));
+    assert_eq!(data.teams[0].members, vec!["A", "B", "C"]);
+    assert_eq!(data.runs.len(), 5);
+    // Relative ms (600_000 -> 600s), same-timestamp order preserved (WA before AC)
+    assert_eq!(data.runs[0].timestamp_seconds, 600);
+    assert_eq!(data.runs[0].status, BoardRunStatus::Wa);
+    assert_eq!(data.runs[1].timestamp_seconds, 600);
+    assert_eq!(data.runs[1].status, BoardRunStatus::Ac);
+    // Absolute unix s & ms -> relative to start_time 1730595600
+    assert_eq!(data.runs[2].timestamp_seconds, 1200);
+    assert_eq!(data.runs[2].status, BoardRunStatus::Ce);
+    assert_eq!(data.runs[3].timestamp_seconds, 1800);
+    assert_eq!(data.runs[3].status, BoardRunStatus::Ac);
+    // Relative seconds + FROZEN -> Pending
+    assert_eq!(data.runs[4].timestamp_seconds, 15_000);
+    assert_eq!(data.runs[4].status, BoardRunStatus::Pending);
+
+    // Heuristic ns normalization
+    assert_eq!(
+        normalize_run_timestamp_seconds(3_600_000_000_000, Some(1_730_595_600), 18_000),
+        3_600
+    );
+
+    let standings = compute_standings(&data, &StandingsOptions::default());
+    // Team 101: 1 solved at 10m + 20m penalty = 30m
+    // Team 102: 1 solved at 30m + 0m CE penalty = 30m, but 101 has earlier last_ac_seconds (600 < 1800)
+    assert_eq!(standings.rows[0].team_id, "101");
+    assert_eq!(standings.rows[0].penalty_minutes, 30);
+    assert_eq!(standings.rows[1].team_id, "102");
+    assert_eq!(standings.rows[1].penalty_minutes, 30);
+}
+
+#[test]
+fn clics_remote_api_and_ndjson_event_feed() {
+    let base = "https://judge.example.org/api/v4";
+    let fetcher = Arc::new(MockFetcher::new(vec![
+        (
+            "https://judge.example.org/api/v4/contests",
+            r#"[{"id":"wf2025","formal_name":"ICPC World Finals 2025","start_time":"2025-09-01T08:00:00Z","duration":"5:00:00","scoreboard_freeze_duration":"1:00:00","penalty_time":20}]"#,
+        ),
+        (
+            "https://judge.example.org/api/v4/contests/wf2025",
+            r#"{"id":"wf2025","formal_name":"ICPC World Finals 2025","start_time":"2025-09-01T08:00:00Z","duration":"5:00:00","scoreboard_freeze_duration":"1:00:00","penalty_time":20}"#,
+        ),
+        (
+            "https://judge.example.org/api/v4/contests/wf2025/problems",
+            r#"[{"id":"p1","label":"A","ordinal":0},{"id":"p2","label":"B","ordinal":1}]"#,
+        ),
+        (
+            "https://judge.example.org/api/v4/contests/wf2025/groups",
+            r#"[{"id":"g1","name":"Official"}]"#,
+        ),
+        (
+            "https://judge.example.org/api/v4/contests/wf2025/organizations",
+            r#"[{"id":"o1","formal_name":"MIT"}]"#,
+        ),
+        (
+            "https://judge.example.org/api/v4/contests/wf2025/teams",
+            r#"[{"id":"t1","display_name":"MIT 1","organization_id":"o1","group_ids":["g1"]}]"#,
+        ),
+        (
+            "https://judge.example.org/api/v4/contests/wf2025/submissions",
+            r#"[{"id":"s1","team_id":"t1","problem_id":"p1","contest_time":"0:15:30.123"},{"id":"s2","team_id":"t1","problem_id":"p2","contest_time":"1:00:00.000"}]"#,
+        ),
+        (
+            "https://judge.example.org/api/v4/contests/wf2025/judgements",
+            r#"[{"id":"j1","submission_id":"s1","judgement_type_id":"WA","valid":false},{"id":"j2","submission_id":"s1","judgement_type_id":"AC","valid":true},{"id":"j3","submission_id":"s2","judgement_type_id":"TLE","valid":true}]"#,
+        ),
+    ]));
+
+    let db = InfoDb::open_in_memory().unwrap();
+    let mut svc = InfoService::with_fetcher(db, fetcher);
+    let src = svc
+        .add_board_source(SourceKind::ClicsBoard, base, Some("DOMjudge"), None)
+        .expect("add clics source");
+    let sync = svc.sync_source(&src.id, true).expect("sync clics");
+    assert_eq!(sync.status, SyncStatus::Updated);
+    assert_eq!(sync.items_upserted, 1);
+
+    let list = svc
+        .list_board_contests(&BoardContestQuery::default())
+        .expect("list contests");
+    assert_eq!(list.len(), 1);
+    let cid = &list[0].id;
+
+    let data = svc
+        .load_board_contest_data(cid, false)
+        .expect("lazy fetch clics");
+    assert_eq!(data.meta.title, "ICPC World Finals 2025");
+    assert_eq!(data.teams[0].organization.as_deref(), Some("MIT"));
+    assert_eq!(data.runs.len(), 2);
+    assert_eq!(data.runs[0].status, BoardRunStatus::Ac);
+    assert_eq!(data.runs[0].timestamp_seconds, 930);
+    assert_eq!(data.runs[1].status, BoardRunStatus::Tle);
+
+    // NDJSON event-feed fallback
+    let ndjson = concat!(
+        r#"{"type":"contest","id":"c1","data":{"id":"c1","name":"Campus 2026","duration":"5:00:00"}}"#,
+        "\n",
+        r#"{"type":"problems","id":"p1","data":{"id":"p1","label":"A","ordinal":0}}"#,
+        "\n",
+        r#"{"type":"teams","id":"t1","data":{"id":"t1","name":"LocalTeam"}}"#,
+        "\n",
+        r#"{"type":"teams","id":"t2","data":{"id":"t2","name":"DeletedTeam"}}"#,
+        "\n",
+        r#"{"type":"teams","id":"t2","op":"delete","data":null}"#,
+        "\n",
+        r#"{"type":"submissions","id":"s1","data":{"id":"s1","team_id":"t1","problem_id":"p1","contest_time":"0:10:00"}}"#,
+        "\n",
+        r#"{"type":"judgements","id":"j1","data":{"id":"j1","submission_id":"s1","judgement_type_id":"AC","valid":true}}"#,
+        "\n",
+    );
+    let parsed = parse_clics_event_feed(ndjson.as_bytes(), "local:boards").expect("parse ndjson");
+    assert_eq!(parsed.teams.len(), 1);
+    assert_eq!(parsed.teams[0].team_id, "t1");
+    assert_eq!(parsed.runs.len(), 1);
+    assert_eq!(parsed.runs[0].status, BoardRunStatus::Ac);
+}
+
+#[test]
+fn local_import_auto_detect_and_zip_slip_rejection() {
+    let tmp = TempDir::new().unwrap();
+
+    // 1. Safe XCPCIO ZIP with wrapper folder
+    let safe_zip = tmp.path().join("xcpcio-demo.zip");
+    {
+        let file = File::create(&safe_zip).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let opts = SimpleFileOptions::default();
+        zip.start_file("wrapper/config.json", opts).unwrap();
+        zip.write_all(br#"{"contest_name":"ZIP Demo","problem_id":["A","B"]}"#)
+            .unwrap();
+        zip.start_file("wrapper/team.json", opts).unwrap();
+        zip.write_all(br#"{"t1":{"name":"ZipTeam"}}"#).unwrap();
+        zip.start_file("wrapper/run.json", opts).unwrap();
+        zip.write_all(br#"[{"team_id":"t1","problem_id":0,"timestamp":300,"status":"AC"}]"#)
+            .unwrap();
+        zip.finish().unwrap();
+    }
+    let imported =
+        import_local_board_from_path(&safe_zip, "local:boards").expect("import safe zip");
+    assert_eq!(imported.meta.title, "ZIP Demo");
+    assert_eq!(imported.runs.len(), 1);
+
+    // 2. Zip Slip attack must be rejected!
+    let evil_zip = tmp.path().join("evil.zip");
+    {
+        let file = File::create(&evil_zip).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let opts = SimpleFileOptions::default();
+        zip.start_file("../escape.json", opts).unwrap();
+        zip.write_all(b"{}").unwrap();
+        zip.finish().unwrap();
+    }
+    let err = import_local_board_from_path(&evil_zip, "local:boards").unwrap_err();
+    assert!(
+        matches!(err, InfoError::Validation(_)),
+        "expected Validation error for Zip Slip, got {err:?}"
+    );
+
+    // 3. Direct .srk.json file import via InfoService
+    let srk_path = tmp.path().join("nanjing.srk.json");
+    fs::write(&srk_path, SAMPLE_SRK_JSON).unwrap();
+    let svc = InfoService::open(tmp.path().join("info.db")).unwrap();
+    let summary = svc.import_local_board(&srk_path).expect("import local srk");
+    assert!(summary.is_cached);
+    assert_eq!(summary.title, "2024 ICPC 南京区域赛");
+}
+
+#[test]
+fn standings_engine_freeze_rulesets_filters_and_virtual_team() {
+    let meta = BoardContestMeta {
+        id: "test::c1".to_string(),
+        source_id: "test".to_string(),
+        title: "Ruleset Test".to_string(),
+        year: Some(2026),
+        category: Some("ccpc".to_string()),
+        start_time: Some(1_700_000_000),
+        duration_seconds: 18_000,
+        frozen_seconds: 3_600,
+        problem_count: 3,
+        problem_labels: vec!["A".into(), "B".into(), "C".into()],
+        penalty_minutes: 15, // custom original penalty
+        medals: Some(BoardMedalConfig::Count {
+            gold: 1,
+            silver: 1,
+            bronze: 1,
+        }),
+        groups: Default::default(),
+        data_url: None,
+        extra: Default::default(),
+    };
+    let teams = vec![
+        BoardTeam {
+            team_id: "t1".into(),
+            name: "Alpha".into(),
+            organization: Some("PKU".into()),
+            members: vec![],
+            groups: vec!["official".into()],
+        },
+        BoardTeam {
+            team_id: "t2".into(),
+            name: "Beta".into(),
+            organization: Some("THU".into()),
+            members: vec![],
+            groups: vec!["official".into()],
+        },
+        BoardTeam {
+            team_id: "t3".into(),
+            name: "Star".into(),
+            organization: Some("PKU".into()),
+            members: vec![],
+            groups: vec!["unofficial".into()],
+        },
+    ];
+    // t1 solves A at 1m50s (110s) and B at 2m50s (170s) -> ICPC: 1 + 2 = 3m; CCPC2026: (110+170)/60 = 4m (280s)
+    // t2 solves A at 1m10s (70s) and B at 2m10s (130s) -> ICPC: 1 + 2 = 3m; CCPC2026: (70+130)/60 = 3m (200s)
+    // t2 also solves C during freeze at 15000s (>= 14400s)
+    let runs = vec![
+        BoardRun {
+            run_id: "r1".into(),
+            team_id: "t1".into(),
+            problem_index: 0,
+            timestamp_seconds: 110,
+            status: BoardRunStatus::Ac,
+        },
+        BoardRun {
+            run_id: "r2".into(),
+            team_id: "t1".into(),
+            problem_index: 1,
+            timestamp_seconds: 170,
+            status: BoardRunStatus::Ac,
+        },
+        BoardRun {
+            run_id: "r3".into(),
+            team_id: "t2".into(),
+            problem_index: 0,
+            timestamp_seconds: 70,
+            status: BoardRunStatus::Ac,
+        },
+        BoardRun {
+            run_id: "r4".into(),
+            team_id: "t2".into(),
+            problem_index: 1,
+            timestamp_seconds: 130,
+            status: BoardRunStatus::Ac,
+        },
+        BoardRun {
+            run_id: "r5".into(),
+            team_id: "t2".into(),
+            problem_index: 2,
+            timestamp_seconds: 15_000,
+            status: BoardRunStatus::Ac,
+        },
+        BoardRun {
+            run_id: "r6".into(),
+            team_id: "t3".into(),
+            problem_index: 0,
+            timestamp_seconds: 60,
+            status: BoardRunStatus::Ac,
+        },
+    ];
+    let data = BoardContestData { meta, teams, runs };
+
+    // 1. Freeze active at cutoff = 16000 (< 18000): t2's C submission at 15000 is frozen!
+    let frozen = compute_standings(
+        &data,
+        &StandingsOptions {
+            cutoff_seconds: Some(16_000),
+            apply_freeze: true,
+            rule_set: BoardRuleSet::Icpc,
+            group_filter: Some("official"),
+            ..Default::default()
+        },
+    );
+    assert!(frozen.is_frozen);
+    assert_eq!(frozen.total_teams, 2); // unofficial t3 excluded
+    let t2_row = frozen.rows.iter().find(|r| r.team_id == "t2").unwrap();
+    assert_eq!(t2_row.solved, 2);
+    assert_eq!(t2_row.cells[2].status, BoardProblemCellStatus::Frozen);
+    assert_eq!(t2_row.cells[2].pending_attempts, 1);
+
+    // 2. Compare ICPC vs CCPC 2026 penalty precision at cutoff = 1000
+    let icpc = compute_standings(
+        &data,
+        &StandingsOptions {
+            cutoff_seconds: Some(1000),
+            rule_set: BoardRuleSet::Icpc,
+            group_filter: Some("official"),
+            ..Default::default()
+        },
+    );
+    assert_eq!(icpc.rows[0].team_id, "t2"); // tie on 3m, broken by last_ac_seconds (130 < 170)
+    assert_eq!(icpc.rows[0].penalty_minutes, 3);
+    assert_eq!(icpc.rows[1].penalty_minutes, 3);
+
+    let ccpc2026 = compute_standings(
+        &data,
+        &StandingsOptions {
+            cutoff_seconds: Some(1000),
+            rule_set: BoardRuleSet::Ccpc2026,
+            group_filter: Some("official"),
+            ..Default::default()
+        },
+    );
+    assert_eq!(ccpc2026.rows[0].team_id, "t2");
+    assert_eq!(ccpc2026.rows[0].penalty_minutes, 3); // (70+130)/60 = 3
+    assert_eq!(ccpc2026.rows[1].team_id, "t1");
+    assert_eq!(ccpc2026.rows[1].penalty_minutes, 4); // (110+170)/60 = 4
+
+    // 3. Virtual team + display org filter preserves true rank
+    let vruns = vec![VpRun {
+        id: "v1".into(),
+        session_id: "s1".into(),
+        problem_index: 0,
+        timestamp_seconds: 120,
+        status: BoardRunStatus::Ac,
+        source: "manual".into(),
+        external_run_id: None,
+    }];
+    let with_vp = compute_standings(
+        &data,
+        &StandingsOptions {
+            cutoff_seconds: None,
+            apply_freeze: false,
+            rule_set: BoardRuleSet::Icpc,
+            group_filter: Some("official"),
+            org_query: Some("pku"),
+            virtual_team: Some(("MyVP", &vruns)),
+            ..Default::default()
+        },
+    );
+    // Display filter shows only PKU (t1), which is rank 2 behind THU (t2)
+    assert_eq!(with_vp.rows.len(), 1);
+    assert_eq!(with_vp.rows[0].team_id, "t1");
+    assert_eq!(with_vp.rows[0].rank, Some(2));
+
+    let vr = with_vp.virtual_row.as_ref().expect("virtual row");
+    assert_eq!(vr.team_id, VIRTUAL_TEAM_ID);
+    assert_eq!(vr.rank, Some(3));
+    assert_eq!(vr.medal, Some(BoardMedal::Bronze));
+    assert!(with_vp.virtual_next_medal.is_some());
+    // Unsolved problems B (solve_rate 1.0) and C (solve_rate 0.5) sorted DESC
+    assert_eq!(with_vp.upsolve_recommendations.len(), 2);
+    assert_eq!(with_vp.upsolve_recommendations[0].problem_label, "B");
+    assert_eq!(with_vp.upsolve_recommendations[1].problem_label, "C");
+
+    // 4. Team timeline
+    let tl = team_timeline(&data, "t2", Some(16_000), true);
+    assert_eq!(tl.len(), 3);
+    assert_eq!(tl[2].status, BoardRunStatus::Pending);
+}
+
+#[test]
+fn standings_engine_perf_500_teams_5000_runs_under_50ms_debug() {
+    let team_count = 500usize;
+    let problem_count = 13usize;
+    let run_count = 5_000usize;
+
+    let mut meta = BoardContestMeta {
+        id: "perf::c1".into(),
+        source_id: "perf".into(),
+        title: "Perf Contest".into(),
+        year: Some(2026),
+        category: Some("icpc".into()),
+        start_time: Some(1_700_000_000),
+        duration_seconds: 18_000,
+        frozen_seconds: 3_600,
+        problem_count,
+        problem_labels: Vec::new(),
+        penalty_minutes: 20,
+        medals: Some(BoardMedalConfig::Ratio {
+            gold: 0.1,
+            silver: 0.2,
+            bronze: 0.3,
+        }),
+        groups: Default::default(),
+        data_url: None,
+        extra: Default::default(),
+    };
+    meta.ensure_problem_labels();
+
+    let teams: Vec<BoardTeam> = (0..team_count)
+        .map(|i| BoardTeam {
+            team_id: format!("team-{i:04}"),
+            name: format!("Team {i}"),
+            organization: Some(format!("Univ {}", i % 80)),
+            members: Vec::new(),
+            groups: vec!["official".into()],
+        })
+        .collect();
+
+    let runs: Vec<BoardRun> = (0..run_count)
+        .map(|i| {
+            let team_idx = (i * 37) % team_count;
+            let prob_idx = (i * 13) % problem_count;
+            let ts = ((i as u64) * 18_000) / (run_count as u64);
+            let status = if i % 3 == 0 {
+                BoardRunStatus::Ac
+            } else if i % 7 == 0 {
+                BoardRunStatus::Ce
+            } else {
+                BoardRunStatus::Wa
+            };
+            BoardRun {
+                run_id: format!("r-{i}"),
+                team_id: format!("team-{team_idx:04}"),
+                problem_index: prob_idx,
+                timestamp_seconds: ts,
+                status,
+            }
+        })
+        .collect();
+
+    let data = BoardContestData { meta, teams, runs };
+    let start = Instant::now();
+    let standings = compute_standings(
+        &data,
+        &StandingsOptions {
+            cutoff_seconds: Some(16_200),
+            apply_freeze: true,
+            rule_set: BoardRuleSet::Icpc,
+            ..Default::default()
+        },
+    );
+    let elapsed = start.elapsed();
+
+    assert_eq!(standings.total_teams, 500);
+    assert_eq!(standings.problem_stats.len(), 13);
+    assert!(
+        elapsed.as_millis() < 50,
+        "500x5000 standings recomputation took {:?} (expected < 50ms in debug)",
+        elapsed
+    );
+}
+
+#[test]
+fn sqlite_migration_v5_to_v6_cache_clear_and_full_vp_lifecycle() {
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("info.db");
+
+    // Seed a v5 database first to verify clean v5 -> v6 migration
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            r#"
+            CREATE TABLE info_sources (
+                id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, url TEXT,
+                plugin_id TEXT, enabled INTEGER NOT NULL DEFAULT 1, ttl_seconds INTEGER NOT NULL DEFAULT 1800,
+                etag TEXT, last_modified TEXT, body_hash TEXT, last_synced_at INTEGER, last_error TEXT,
+                consecutive_failures INTEGER NOT NULL DEFAULT 0, next_retry_at INTEGER,
+                config_json TEXT, filter_json TEXT, created_at INTEGER NOT NULL
+            );
+            INSERT INTO info_sources (id, kind, name, url, created_at)
+            VALUES ('feed:legacy', 'feed_url', 'Legacy Feed', 'https://example.org/rss', 1700000000);
+            PRAGMA user_version = 5;
+            "#,
+        )
+        .unwrap();
+    }
+
+    let mut svc = InfoService::open(&db_path).expect("migrate v5 -> v6");
+    assert_eq!(svc.db().schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(SCHEMA_VERSION, 6);
+    assert!(svc.get_source("feed:legacy").unwrap().is_some());
+
+    // Register plugin board source and ingest index + full data
+    let psrc = svc
+        .upsert_plugin_source(
+            "official-rankland-xcpcio-index",
+            "rankland",
+            SourceKind::PluginBoard,
+            "RankLand Index",
+            Some(3600),
+            true,
+        )
+        .expect("register plugin board source");
+    let mut parsed = parse_srk_bytes(SAMPLE_SRK_JSON.as_bytes(), &psrc.id, Some("nj2024")).unwrap();
+    parsed.meta.source_id = psrc.id.clone();
+
+    let idx_sync = svc
+        .ingest_plugin_board_index(&psrc.id, std::slice::from_ref(&parsed.meta))
+        .expect("ingest plugin board index");
+    assert_eq!(idx_sync.items_upserted, 1);
+
+    let cached_summary = svc
+        .ingest_plugin_board_data(&parsed)
+        .expect("ingest plugin board data");
+    assert!(cached_summary.is_cached);
+    let cache_dir = tmp.path().join(BOARD_CACHE_DIRNAME);
+    assert!(cache_dir.is_dir());
+
+    // Start VP session (reject > 3 bindings first)
+    let too_many = vec![
+        VpOjBinding {
+            platform: "cf".into(),
+            handle: "a".into(),
+            external_contest_id: "1".into(),
+        },
+        VpOjBinding {
+            platform: "cf".into(),
+            handle: "b".into(),
+            external_contest_id: "1".into(),
+        },
+        VpOjBinding {
+            platform: "cf".into(),
+            handle: "c".into(),
+            external_contest_id: "1".into(),
+        },
+        VpOjBinding {
+            platform: "cf".into(),
+            handle: "d".into(),
+            external_contest_id: "1".into(),
+        },
+    ];
+    assert!(
+        svc.start_vp(
+            &cached_summary.id,
+            "MyTeam",
+            true,
+            BoardRuleSet::Ccpc2026,
+            too_many
+        )
+        .is_err()
+    );
+
+    let session = svc
+        .start_vp(
+            &cached_summary.id,
+            "MyTeam",
+            true,
+            BoardRuleSet::Icpc,
+            vec![VpOjBinding {
+                platform: "codeforces".into(),
+                handle: "tourist".into(),
+                external_contest_id: "105000".into(),
+            }],
+        )
+        .expect("start vp");
+    assert!(session.ended_at.is_none());
+    assert_eq!(session.rule_set, BoardRuleSet::Icpc);
+
+    // Update elapsed + manual run + edit + delete
+    let session = svc.update_vp_elapsed(&session.id, 6_000).unwrap();
+    assert_eq!(session.elapsed_seconds, 6_000);
+
+    let r1 = svc
+        .add_vp_run(&session.id, 0, 900, BoardRunStatus::Wa, None, None)
+        .unwrap();
+    let r2 = svc
+        .add_vp_run(&session.id, 0, 1_500, BoardRunStatus::Ac, None, None)
+        .unwrap();
+    let r2_updated = svc.update_vp_run(&r2.id, None, Some(1_200), None).unwrap();
+    assert_eq!(r2_updated.timestamp_seconds, 1_200);
+    let r_temp = svc
+        .add_vp_run(&session.id, 2, 2_000, BoardRunStatus::Ce, None, None)
+        .unwrap();
+    assert!(svc.delete_vp_run(&r_temp.id).unwrap());
+
+    // Merge OJ runs with dedup by external_run_id
+    let (ins1, skip1) = svc
+        .merge_vp_oj_runs(
+            &session.id,
+            &[
+                VpRunInput {
+                    problem_index: 1,
+                    timestamp_seconds: 5_000,
+                    status: BoardRunStatus::Ac,
+                    source: "oj:codeforces:tourist".into(),
+                    external_run_id: Some("cf-999".into()),
+                },
+                VpRunInput {
+                    problem_index: 1,
+                    timestamp_seconds: 5_000,
+                    status: BoardRunStatus::Ac,
+                    source: "oj:codeforces:tourist".into(),
+                    external_run_id: Some("cf-999".into()),
+                },
+            ],
+        )
+        .unwrap();
+    assert_eq!((ins1, skip1), (1, 1));
+    assert_eq!(svc.list_vp_runs(&session.id).unwrap().len(), 3);
+    assert_eq!(r1.problem_index, 0);
+
+    // Live VP standings at elapsed=6000
+    let live = svc
+        .compute_vp_standings(&session.id, None, None, None)
+        .unwrap();
+    assert_eq!(live.cutoff_seconds, 6_000);
+    let live_vr = live.virtual_row.as_ref().unwrap();
+    assert_eq!(live_vr.solved, 2);
+
+    // Finish VP -> unfreezes, locks rank/medal/solved/penalty, returns upsolve recommendations
+    let finished = svc.finish_vp(&session.id, Some(18_000)).unwrap();
+    assert!(finished.session.ended_at.is_some());
+    assert!(!finished.session.apply_freeze);
+    assert_eq!(finished.session.solved_count, 2);
+    assert_eq!(finished.session.final_rank, Some(1)); // 2 solved at (20+20) + 83 = 123m < t1's 132m!
+    assert_eq!(finished.session.final_medal, Some(BoardMedal::Gold));
+    assert_eq!(finished.upsolve_recommendations.len(), 1);
+    assert_eq!(finished.upsolve_recommendations[0].problem_label, "C");
+
+    // Notes & synced workspace
+    let noted = svc
+        .update_vp_notes(&session.id, "Need to upsolve C (segment tree).")
+        .unwrap();
+    assert_eq!(noted.notes_md, "Need to upsolve C (segment tree).");
+    let synced = svc
+        .mark_vp_synced_workspace(&session.id, "/home/user/ws")
+        .unwrap();
+    assert_eq!(synced.synced_workspace.as_deref(), Some("/home/user/ws"));
+
+    // Clear board cache: removes .json.gz files & resets DB cache flags, but preserves VP history!
+    let cleared = svc.clear_board_cache().unwrap();
+    assert!(cleared >= 1);
+    let meta_after = svc
+        .get_board_contest_meta(&cached_summary.id)
+        .unwrap()
+        .unwrap();
+    assert!(!meta_after.is_cached);
+    assert!(meta_after.data_cached_at.is_none());
+
+    let vp_after = svc.get_vp_session(&session.id).unwrap().unwrap();
+    assert_eq!(vp_after.final_rank, Some(1));
+    assert_eq!(svc.list_vp_runs(&session.id).unwrap().len(), 3);
+
+    // Delete VP session cascades vp_runs
+    assert!(svc.delete_vp_session(&session.id).unwrap());
+    assert!(svc.list_vp_sessions(None, None).unwrap().is_empty());
+    assert!(svc.list_vp_runs(&session.id).unwrap().is_empty());
+}

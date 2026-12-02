@@ -1394,7 +1394,7 @@ fn fonts(cli: &Cli) -> FontOptions {
     fonts
 }
 
-fn open_workspace(cli: &Cli) -> Result<Workspace, Fatal> {
+pub(crate) fn open_workspace(cli: &Cli) -> Result<Workspace, Fatal> {
     let ws = match (&cli.workspace, std::env::var_os("XCPC_WORKSPACE")) {
         (Some(dir), _) => Workspace::open(dir, cli.read_only)?,
         (None, Some(dir)) => Workspace::open(dir, cli.read_only)?,

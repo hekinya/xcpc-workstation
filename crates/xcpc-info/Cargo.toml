@@ -10,6 +10,7 @@ base64.workspace = true
 image = { workspace = true, features = ["ico", "gif"] }
 chrono.workspace = true
 encoding_rs.workspace = true
+flate2.workspace = true
 quick-xml.workspace = true
 rusqlite.workspace = true
 scraper.workspace = true
@@ -20,6 +21,7 @@ thiserror.workspace = true
 toml.workspace = true
 ureq.workspace = true
 url.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

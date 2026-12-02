@@ -1,8 +1,21 @@
-use std::path::Path;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use url::Url;
 
+use crate::board_cache::{BOARD_CACHE_DIRNAME, BoardCache};
+use crate::board_engine::{StandingsOptions, compute_standings, team_timeline};
+use crate::board_model::{
+    BoardContestData, BoardContestMeta, BoardContestQuery, BoardContestSummary, BoardRuleSet,
+    BoardRunStatus, BoardStandings, MAX_VP_OJ_BINDINGS, TeamTimelineEntry, VpFinishSummary,
+    VpOjBinding, VpRun, VpRunInput, VpSession,
+};
+use crate::board_parsers::{
+    fetch_clics_contest_remote, fetch_xcpcio_contest_remote, import_local_board_from_path,
+    parse_clics_contests_list, parse_srk_bytes, parse_xcpcio_contest_list,
+};
 use crate::date::now_unix_secs;
 use crate::db::InfoDb;
 use crate::declarative::{
@@ -19,27 +32,41 @@ use crate::model::{
 use crate::nav::parse_nav_manifest;
 use crate::opml::{export_opml, parse_opml};
 use crate::security::{
-    MAX_DECLARATIVE_RESPONSE_BYTES, MAX_FEED_BYTES, MAX_NAV_BYTES, native_source_id,
-    plugin_source_id, sha256_hex, validate_source_url,
+    MAX_BOARD_BYTES, MAX_DECLARATIVE_RESPONSE_BYTES, MAX_FEED_BYTES, MAX_NAV_BYTES,
+    native_source_id, plugin_source_id, sha256_hex, short_hash, validate_source_url,
 };
 
 /// Default concurrency cap for silent/manual multi-source network refreshes (§4.3).
 pub const MAX_SYNC_CONCURRENCY: usize = 4;
+
+/// Built-in source ID for locally imported board contests.
+pub const LOCAL_BOARD_SOURCE_ID: &str = "local:boards";
+
+static VP_ID_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 /// High-level facade for `xcpc-app`, `xcpc-mcp`, and CLI consumers.
 pub struct InfoService {
     db: InfoDb,
     fetcher: Arc<dyn Fetcher>,
     retention_limit: usize,
+    board_cache: Option<BoardCache>,
+    mem_board_cache: Mutex<HashMap<String, BoardContestData>>,
 }
 
 impl InfoService {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
         let db = InfoDb::open(path)?;
+        let cache_dir = path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join(BOARD_CACHE_DIRNAME);
         Ok(Self {
             db,
             fetcher: Arc::new(HttpFetcher::new()),
             retention_limit: DEFAULT_RETENTION_LIMIT,
+            board_cache: Some(BoardCache::new(cache_dir)),
+            mem_board_cache: Mutex::new(HashMap::new()),
         })
     }
 
@@ -49,6 +76,8 @@ impl InfoService {
             db,
             fetcher: Arc::new(HttpFetcher::new()),
             retention_limit: DEFAULT_RETENTION_LIMIT,
+            board_cache: None,
+            mem_board_cache: Mutex::new(HashMap::new()),
         })
     }
 
@@ -57,7 +86,14 @@ impl InfoService {
             db,
             fetcher,
             retention_limit: DEFAULT_RETENTION_LIMIT,
+            board_cache: None,
+            mem_board_cache: Mutex::new(HashMap::new()),
         }
+    }
+
+    pub fn with_board_cache_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.board_cache = Some(BoardCache::new(dir));
+        self
     }
 
     pub fn with_retention_limit(mut self, limit: usize) -> Self {
@@ -359,8 +395,8 @@ impl InfoService {
         let mut to_fetch = Vec::new();
 
         for src in all_sources {
-            if src.kind.is_plugin() {
-                continue; // Tier-3 QuickJS plugins are orchestrated by xcpc-app
+            if src.kind.is_plugin() || src.kind == SourceKind::LocalBoard {
+                continue; // Tier-3 QuickJS plugins are orchestrated by xcpc-app; local boards are imported on demand
             }
             if !Self::should_sync_source(&src, now, force) {
                 results.push(SyncResult {
@@ -482,66 +518,104 @@ impl InfoService {
                 // keep syncing the rest instead of aborting the whole round with `?`.
                 let mut apply = || -> Result<(usize, usize, Vec<String>, Option<LocalizedText>)> {
                     match source.kind {
-                    SourceKind::FeedUrl => {
-                        let parsed = parse_feed(
-                            &body,
-                            content_type.as_deref(),
-                            final_url.as_deref().or(source.url.as_deref()),
-                        )?;
-                        let base = parsed
-                            .link
-                            .as_deref()
-                            .or(final_url.as_deref())
-                            .or(source.url.as_deref())
-                            .and_then(|u| Url::parse(u).ok());
-                        let (upserted, pruned) = self.db.upsert_feed_items(
-                            &source.id,
-                            &parsed.items,
-                            now,
-                            self.retention_limit,
-                            base.as_ref(),
-                        )?;
-                        Ok((upserted, pruned, parsed.warnings, parsed.title.map(LocalizedText::Plain)))
-                    }
-                    SourceKind::NavUrl => {
-                        let mut parsed = parse_nav_manifest(&body, hint_ext.as_deref())?;
-                        let manifest_loc = final_url.as_deref().or(source.url.as_deref());
-                        for entry in &mut parsed.payload.entries {
-                            entry.icon = entry
-                                .icon
-                                .take()
-                                .and_then(|icon| resolve_manifest_icon(manifest_loc, &icon));
-                        }
-                        let count = self.db.replace_source_nav(&source.id, &parsed.payload)?;
-                        Ok((count, 0, parsed.warnings, Some(parsed.name)))
-                    }
-                    SourceKind::DeclarativeFeed => {
-                        let raw_cfg = source.config_json.as_deref().ok_or_else(|| {
-                            InfoError::InvalidSource(format!(
-                                "declarative source '{}' missing config_json",
-                                source.id
+                        SourceKind::FeedUrl => {
+                            let parsed = parse_feed(
+                                &body,
+                                content_type.as_deref(),
+                                final_url.as_deref().or(source.url.as_deref()),
+                            )?;
+                            let base = parsed
+                                .link
+                                .as_deref()
+                                .or(final_url.as_deref())
+                                .or(source.url.as_deref())
+                                .and_then(|u| Url::parse(u).ok());
+                            let (upserted, pruned) = self.db.upsert_feed_items(
+                                &source.id,
+                                &parsed.items,
+                                now,
+                                self.retention_limit,
+                                base.as_ref(),
+                            )?;
+                            Ok((
+                                upserted,
+                                pruned,
+                                parsed.warnings,
+                                parsed.title.map(LocalizedText::Plain),
                             ))
-                        })?;
-                        let spec: DeclarativeFeedSpec = serde_json::from_str(raw_cfg)?;
-                        let (items, warnings) =
-                            extract_declarative_items(&spec, &body, content_type.as_deref())?;
-                        let base = Url::parse(&spec.url).ok();
-                        let (upserted, pruned) = self.db.upsert_feed_items(
-                            &source.id,
-                            &items,
-                            now,
-                            self.retention_limit,
-                            base.as_ref(),
-                        )?;
-                        Ok((upserted, pruned, warnings, None))
-                    }
-                    SourceKind::PluginFeed | SourceKind::PluginNav => {
-                        Err(InfoError::InvalidSource(
-                            "plugin sources must be ingested via ingest_plugin_feed / ingest_plugin_nav"
+                        }
+                        SourceKind::NavUrl => {
+                            let mut parsed = parse_nav_manifest(&body, hint_ext.as_deref())?;
+                            let manifest_loc = final_url.as_deref().or(source.url.as_deref());
+                            for entry in &mut parsed.payload.entries {
+                                entry.icon = entry
+                                    .icon
+                                    .take()
+                                    .and_then(|icon| resolve_manifest_icon(manifest_loc, &icon));
+                            }
+                            let count = self.db.replace_source_nav(&source.id, &parsed.payload)?;
+                            Ok((count, 0, parsed.warnings, Some(parsed.name)))
+                        }
+                        SourceKind::DeclarativeFeed => {
+                            let raw_cfg = source.config_json.as_deref().ok_or_else(|| {
+                                InfoError::InvalidSource(format!(
+                                    "declarative source '{}' missing config_json",
+                                    source.id
+                                ))
+                            })?;
+                            let spec: DeclarativeFeedSpec = serde_json::from_str(raw_cfg)?;
+                            let (items, warnings) =
+                                extract_declarative_items(&spec, &body, content_type.as_deref())?;
+                            let base = Url::parse(&spec.url).ok();
+                            let (upserted, pruned) = self.db.upsert_feed_items(
+                                &source.id,
+                                &items,
+                                now,
+                                self.retention_limit,
+                                base.as_ref(),
+                            )?;
+                            Ok((upserted, pruned, warnings, None))
+                        }
+                        SourceKind::XcpcioBoard => {
+                            let base_url = final_url.as_deref().or(source.url.as_deref());
+                            let contests = parse_xcpcio_contest_list(&body, &source.id, base_url)?;
+                            let count = self.db.upsert_board_contests_batch(&contests)?;
+                            Ok((count, 0, Vec::new(), None))
+                        }
+                        SourceKind::ClicsBoard => {
+                            let api_base =
+                                final_url.as_deref().or(source.url.as_deref()).map(|u| {
+                                    u.trim_end_matches('/')
+                                        .strip_suffix("/contests")
+                                        .unwrap_or(u.trim_end_matches('/'))
+                                });
+                            let contests = parse_clics_contests_list(&body, &source.id, api_base)?;
+                            let count = self.db.upsert_board_contests_batch(&contests)?;
+                            Ok((count, 0, Vec::new(), None))
+                        }
+                        SourceKind::SrkBoard => {
+                            let url_ref = final_url.as_deref().or(source.url.as_deref());
+                            let key_hint = url_ref.map(default_source_name);
+                            let mut data = parse_srk_bytes(&body, &source.id, key_hint.as_deref())?;
+                            data.meta.data_url = url_ref.map(ToOwned::to_owned);
+                            self.store_board_contest_data(&data, now)?;
+                            Ok((
+                                1,
+                                0,
+                                Vec::new(),
+                                Some(LocalizedText::Plain(data.meta.title)),
+                            ))
+                        }
+                        SourceKind::LocalBoard => Err(InfoError::InvalidSource(
+                            "local board sources are populated via import_local_board".to_string(),
+                        )),
+                        SourceKind::PluginFeed
+                        | SourceKind::PluginNav
+                        | SourceKind::PluginBoard => Err(InfoError::InvalidSource(
+                            "plugin sources must be ingested via ingest_plugin_* methods"
                                 .to_string(),
-                        ))
+                        )),
                     }
-                }
                 };
                 let apply_result = apply();
 
@@ -749,6 +823,555 @@ impl InfoService {
             title.unwrap_or("XCPC Workstation Feeds"),
         ))
     }
+
+    // -----------------------------------------------------------------------
+    // Board Sources, Cache & Standings (Phase 9B)
+    // -----------------------------------------------------------------------
+
+    /// Add a native remote board source (`XcpcioBoard`, `ClicsBoard`, or `SrkBoard`).
+    pub fn add_board_source(
+        &self,
+        kind: SourceKind,
+        url: &str,
+        name: Option<&str>,
+        ttl_seconds: Option<i64>,
+    ) -> Result<InfoSource> {
+        if !kind.is_native_remote_board() {
+            return Err(InfoError::InvalidSource(format!(
+                "expected xcpcio_board, clics_board, or srk_board, got {kind}"
+            )));
+        }
+        let parsed = validate_source_url(url)?;
+        let normalized_url = parsed.to_string();
+        let prefix = match kind {
+            SourceKind::XcpcioBoard => "xcpcio",
+            SourceKind::ClicsBoard => "clics",
+            SourceKind::SrkBoard => "srk",
+            _ => "board",
+        };
+        let id = native_source_id(prefix, &normalized_url);
+        let display_name = name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| default_source_name(&normalized_url));
+
+        let source = InfoSource {
+            id,
+            kind,
+            name: LocalizedText::Plain(display_name),
+            url: Some(normalized_url),
+            plugin_id: None,
+            enabled: true,
+            ttl_seconds: ttl_seconds.unwrap_or(DEFAULT_TTL_SECONDS * 2).max(60),
+            etag: None,
+            last_modified: None,
+            body_hash: None,
+            last_synced_at: None,
+            last_error: None,
+            consecutive_failures: 0,
+            next_retry_at: None,
+            config_json: None,
+            filter: SourceFilter::default(),
+            created_at: now_unix_secs(),
+        };
+        self.db.upsert_source(&source)?;
+        Ok(self.db.get_source(&source.id)?.unwrap_or(source))
+    }
+
+    /// Ensure the built-in `"local:boards"` source exists for locally imported contests.
+    pub fn ensure_local_board_source(&self) -> Result<InfoSource> {
+        if let Some(existing) = self.db.get_source(LOCAL_BOARD_SOURCE_ID)? {
+            return Ok(existing);
+        }
+        let source = InfoSource {
+            id: LOCAL_BOARD_SOURCE_ID.to_string(),
+            kind: SourceKind::LocalBoard,
+            name: LocalizedText::Map {
+                zh: Some("本地导入榜单".to_string()),
+                en: Some("Local Imported Boards".to_string()),
+            },
+            url: None,
+            plugin_id: None,
+            enabled: true,
+            ttl_seconds: 0,
+            etag: None,
+            last_modified: None,
+            body_hash: None,
+            last_synced_at: None,
+            last_error: None,
+            consecutive_failures: 0,
+            next_retry_at: None,
+            config_json: None,
+            filter: SourceFilter::default(),
+            created_at: now_unix_secs(),
+        };
+        self.db.upsert_source(&source)?;
+        Ok(self.db.get_source(&source.id)?.unwrap_or(source))
+    }
+
+    /// Upsert plugin-provided `BoardContestMeta` index entries for a `plugin_board` source.
+    pub fn ingest_plugin_board_index(
+        &mut self,
+        source_id: &str,
+        contests: &[BoardContestMeta],
+    ) -> Result<SyncResult> {
+        let _source = self
+            .db
+            .get_source(source_id)?
+            .ok_or_else(|| InfoError::NotFound(format!("source not found: {source_id}")))?;
+        let now = now_unix_secs();
+        let normalized: Vec<BoardContestMeta> = contests
+            .iter()
+            .cloned()
+            .map(|mut m| {
+                m.source_id = source_id.to_string();
+                if !m.id.contains("::") {
+                    m.id = format!("{source_id}::{}", m.id);
+                }
+                m.ensure_problem_labels();
+                m
+            })
+            .collect();
+        let upserted = self.db.upsert_board_contests_batch(&normalized)?;
+        self.db
+            .record_sync_success(source_id, now, None, None, None)?;
+        Ok(SyncResult {
+            source_id: source_id.to_string(),
+            status: SyncStatus::Updated,
+            items_upserted: upserted,
+            items_pruned: 0,
+            warnings: Vec::new(),
+            error: None,
+        })
+    }
+
+    /// Cache full plugin-provided `BoardContestData` to disk (or memory) and update DB metadata.
+    pub fn ingest_plugin_board_data(&self, data: &BoardContestData) -> Result<BoardContestSummary> {
+        let now = now_unix_secs();
+        self.store_board_contest_data(data, now)?;
+        let (summary, _) = self.db.get_board_contest(&data.meta.id)?.ok_or_else(|| {
+            InfoError::NotFound(format!("board contest not found: {}", data.meta.id))
+        })?;
+        Ok(summary)
+    }
+
+    /// Import a local board file (`.srk.json`, `.zip`) or directory (XCPCIO / CLICS) into the DB & cache.
+    pub fn import_local_board(&self, path: impl AsRef<Path>) -> Result<BoardContestSummary> {
+        let local_source = self.ensure_local_board_source()?;
+        let data = import_local_board_from_path(path.as_ref(), &local_source.id)?;
+        let now = now_unix_secs();
+        self.store_board_contest_data(&data, now)?;
+        let (summary, _) = self.db.get_board_contest(&data.meta.id)?.ok_or_else(|| {
+            InfoError::NotFound(format!("board contest not found: {}", data.meta.id))
+        })?;
+        Ok(summary)
+    }
+
+    /// List indexed board contests matching the query.
+    pub fn list_board_contests(
+        &self,
+        query: &BoardContestQuery,
+    ) -> Result<Vec<BoardContestSummary>> {
+        self.db.list_board_contests(query)
+    }
+
+    /// Fetch indexed metadata for a single board contest.
+    pub fn get_board_contest_meta(&self, contest_id: &str) -> Result<Option<BoardContestSummary>> {
+        Ok(self.db.get_board_contest(contest_id)?.map(|(s, _)| s))
+    }
+
+    /// Load full `BoardContestData` (`meta + teams + runs`) from cache, or fetch lazily from
+    /// native remote sources (`XcpcioBoard`, `ClicsBoard`, `SrkBoard`) if not yet cached.
+    pub fn load_board_contest_data(
+        &self,
+        contest_id: &str,
+        force_fetch: bool,
+    ) -> Result<BoardContestData> {
+        let (summary, blob_path) = self
+            .db
+            .get_board_contest(contest_id)?
+            .ok_or_else(|| InfoError::NotFound(format!("board contest not found: {contest_id}")))?;
+
+        if !force_fetch && let Some(ref bp) = blob_path {
+            if bp.starts_with("mem://") {
+                if let Ok(guard) = self.mem_board_cache.lock()
+                    && let Some(cached) = guard.get(contest_id)
+                {
+                    return Ok(cached.clone());
+                }
+            } else if let Some(ref cache) = self.board_cache {
+                let path = Path::new(bp);
+                if path.is_file() {
+                    return cache.read(path);
+                }
+            }
+        }
+
+        // Lazy remote fetch for native board sources
+        let source = self.db.get_source(&summary.source_id)?.ok_or_else(|| {
+            InfoError::NotFound(format!("source not found: {}", summary.source_id))
+        })?;
+
+        let data_url = summary.meta.data_url.as_deref().ok_or_else(|| {
+            InfoError::NotFound(format!(
+                "contest '{contest_id}' is not cached locally and has no remote data_url"
+            ))
+        })?;
+
+        let contest_key = contest_id
+            .split_once("::")
+            .map(|(_, k)| k)
+            .unwrap_or(contest_id);
+
+        let fetched = match source.kind {
+            SourceKind::XcpcioBoard => fetch_xcpcio_contest_remote(
+                self.fetcher.as_ref(),
+                data_url,
+                &source.id,
+                contest_key,
+            )?,
+            SourceKind::ClicsBoard => {
+                fetch_clics_contest_remote(self.fetcher.as_ref(), data_url, &source.id)?
+            }
+            SourceKind::SrkBoard => {
+                let opts = FetchOptions {
+                    etag: None,
+                    last_modified: None,
+                    max_bytes: MAX_BOARD_BYTES,
+                };
+                let body = match self.fetcher.fetch(data_url, &opts)? {
+                    FetchOutcome::Ok { body, .. } => body,
+                    FetchOutcome::NotModified { .. } => {
+                        return Err(InfoError::Http(format!(
+                            "unexpected 304 for SRK fetch {data_url}"
+                        )));
+                    }
+                };
+                let mut d = parse_srk_bytes(&body, &source.id, Some(contest_key))?;
+                d.meta.data_url = Some(data_url.to_string());
+                d
+            }
+            _ => {
+                return Err(InfoError::NotFound(format!(
+                    "contest '{contest_id}' must be fetched via plugin or re-imported locally"
+                )));
+            }
+        };
+
+        self.store_board_contest_data(&fetched, now_unix_secs())?;
+        Ok(fetched)
+    }
+
+    /// Recompute standings for a contest (loading from cache or fetching lazily).
+    pub fn compute_board_standings(
+        &self,
+        contest_id: &str,
+        opts: &StandingsOptions<'_>,
+    ) -> Result<BoardStandings> {
+        let data = self.load_board_contest_data(contest_id, false)?;
+        Ok(compute_standings(&data, opts))
+    }
+
+    /// Extract a single team's submission timeline for a contest.
+    pub fn get_team_timeline(
+        &self,
+        contest_id: &str,
+        team_id: &str,
+        cutoff_seconds: Option<u64>,
+        apply_freeze: bool,
+    ) -> Result<Vec<TeamTimelineEntry>> {
+        let data = self.load_board_contest_data(contest_id, false)?;
+        Ok(team_timeline(&data, team_id, cutoff_seconds, apply_freeze))
+    }
+
+    /// Clear all cached board contest payloads from disk/memory and reset DB cache columns.
+    /// Does NOT touch `vp_sessions` or `vp_runs`.
+    pub fn clear_board_cache(&self) -> Result<usize> {
+        let blob_paths = self.db.clear_board_contest_cache_refs()?;
+        let mut removed = 0usize;
+        if let Some(ref cache) = self.board_cache {
+            removed += cache.clear_all()?;
+            for bp in &blob_paths {
+                if !bp.starts_with("mem://") {
+                    let p = Path::new(bp);
+                    if p.exists() && cache.remove_file(p)? {
+                        removed += 1;
+                    }
+                }
+            }
+        }
+        if let Ok(mut guard) = self.mem_board_cache.lock() {
+            removed += guard.len();
+            guard.clear();
+        }
+        Ok(removed)
+    }
+
+    fn store_board_contest_data(&self, data: &BoardContestData, now: i64) -> Result<()> {
+        let mut meta = data.meta.clone();
+        meta.ensure_problem_labels();
+        self.db.upsert_board_contest(&meta)?;
+
+        let blob_path = if let Some(ref cache) = self.board_cache {
+            let p = cache.write(&meta.id, data)?;
+            p.to_string_lossy().into_owned()
+        } else {
+            if let Ok(mut guard) = self.mem_board_cache.lock() {
+                guard.insert(meta.id.clone(), data.clone());
+            }
+            format!("mem://{}", sha256_hex(meta.id.as_bytes()))
+        };
+
+        self.db.set_board_contest_cache(&meta.id, now, &blob_path)?;
+        Ok(())
+    }
+
+    // -----------------------------------------------------------------------
+    // Local VP Lifecycle (Phase 9B)
+    // -----------------------------------------------------------------------
+
+    /// Start a new local Virtual Participation (VP) session for an indexed contest.
+    pub fn start_vp(
+        &self,
+        contest_id: &str,
+        team_name: &str,
+        apply_freeze: bool,
+        rule_set: BoardRuleSet,
+        oj_bindings: Vec<VpOjBinding>,
+    ) -> Result<VpSession> {
+        let trimmed_team = team_name.trim();
+        if trimmed_team.is_empty() {
+            return Err(InfoError::Validation(
+                "VP team_name must not be empty".to_string(),
+            ));
+        }
+        if oj_bindings.len() > MAX_VP_OJ_BINDINGS {
+            return Err(InfoError::Validation(format!(
+                "VP session supports at most {MAX_VP_OJ_BINDINGS} OJ bindings"
+            )));
+        }
+
+        let (summary, _) = self
+            .db
+            .get_board_contest(contest_id)?
+            .ok_or_else(|| InfoError::NotFound(format!("board contest not found: {contest_id}")))?;
+
+        let now = now_unix_secs();
+        let seq = VP_ID_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let id = format!(
+            "vp:{}",
+            short_hash(&format!("{contest_id}:{trimmed_team}:{now}:{seq}"))
+        );
+
+        let session = VpSession {
+            id,
+            contest_id: summary.id,
+            contest_title: summary.title,
+            team_name: trimmed_team.to_string(),
+            started_at: now,
+            ended_at: None,
+            elapsed_seconds: 0,
+            apply_freeze,
+            rule_set,
+            oj_bindings,
+            final_rank: None,
+            final_medal: None,
+            solved_count: 0,
+            penalty_minutes: 0,
+            notes_md: String::new(),
+            synced_workspace: None,
+        };
+        self.db.insert_vp_session(&session)?;
+        Ok(session)
+    }
+
+    pub fn get_vp_session(&self, session_id: &str) -> Result<Option<VpSession>> {
+        self.db.get_vp_session(session_id)
+    }
+
+    pub fn list_vp_sessions(
+        &self,
+        contest_id: Option<&str>,
+        limit: Option<usize>,
+    ) -> Result<Vec<VpSession>> {
+        self.db.list_vp_sessions(contest_id, limit)
+    }
+
+    pub fn list_vp_runs(&self, session_id: &str) -> Result<Vec<VpRun>> {
+        self.db.list_vp_runs(session_id)
+    }
+
+    pub fn update_vp_elapsed(&self, session_id: &str, elapsed_seconds: u64) -> Result<VpSession> {
+        self.db.update_vp_elapsed(session_id, elapsed_seconds)
+    }
+
+    pub fn update_vp_settings(
+        &self,
+        session_id: &str,
+        apply_freeze: Option<bool>,
+        rule_set: Option<BoardRuleSet>,
+        oj_bindings: Option<&[VpOjBinding]>,
+    ) -> Result<VpSession> {
+        self.db
+            .update_vp_settings(session_id, apply_freeze, rule_set, oj_bindings)
+    }
+
+    pub fn add_vp_run(
+        &self,
+        session_id: &str,
+        problem_index: usize,
+        timestamp_seconds: u64,
+        status: BoardRunStatus,
+        source: Option<&str>,
+        external_run_id: Option<&str>,
+    ) -> Result<VpRun> {
+        if self.db.get_vp_session(session_id)?.is_none() {
+            return Err(InfoError::NotFound(format!(
+                "VP session not found: {session_id}"
+            )));
+        }
+        let seq = VP_ID_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let run_id = format!(
+            "vprun:{}",
+            short_hash(&format!(
+                "{session_id}:{problem_index}:{timestamp_seconds}:{}:{seq}",
+                now_unix_secs()
+            ))
+        );
+        let run = VpRun {
+            id: run_id,
+            session_id: session_id.to_string(),
+            problem_index,
+            timestamp_seconds,
+            status,
+            source: source.unwrap_or("manual").to_string(),
+            external_run_id: external_run_id.map(ToOwned::to_owned),
+        };
+        self.db.add_vp_run(&run)
+    }
+
+    pub fn update_vp_run(
+        &self,
+        run_id: &str,
+        problem_index: Option<usize>,
+        timestamp_seconds: Option<u64>,
+        status: Option<BoardRunStatus>,
+    ) -> Result<VpRun> {
+        self.db
+            .update_vp_run(run_id, problem_index, timestamp_seconds, status)
+    }
+
+    pub fn delete_vp_run(&self, run_id: &str) -> Result<bool> {
+        self.db.delete_vp_run(run_id)
+    }
+
+    pub fn merge_vp_oj_runs(
+        &mut self,
+        session_id: &str,
+        runs: &[VpRunInput],
+    ) -> Result<(usize, usize)> {
+        self.db.merge_vp_oj_runs(session_id, runs)
+    }
+
+    /// Recompute live (or finished) standings for a VP session with the virtual team injected.
+    pub fn compute_vp_standings(
+        &self,
+        session_id: &str,
+        group_filter: Option<&str>,
+        team_query: Option<&str>,
+        org_query: Option<&str>,
+    ) -> Result<BoardStandings> {
+        let session = self
+            .db
+            .get_vp_session(session_id)?
+            .ok_or_else(|| InfoError::NotFound(format!("VP session not found: {session_id}")))?;
+        let runs = self.db.list_vp_runs(session_id)?;
+        let data = self.load_board_contest_data(&session.contest_id, false)?;
+
+        let is_finished = session.ended_at.is_some();
+        let opts = StandingsOptions {
+            cutoff_seconds: if is_finished {
+                None
+            } else {
+                Some(session.elapsed_seconds)
+            },
+            apply_freeze: !is_finished && session.apply_freeze,
+            rule_set: session.rule_set,
+            group_filter,
+            team_query,
+            org_query,
+            virtual_team: Some((session.team_name.as_str(), runs.as_slice())),
+        };
+        Ok(compute_standings(&data, &opts))
+    }
+
+    /// Finish a VP session: unfreeze standings, lock final rank/medal/solved/penalty,
+    /// and return upsolve recommendations sorted by real contest solve rate descending.
+    pub fn finish_vp(
+        &self,
+        session_id: &str,
+        elapsed_seconds: Option<u64>,
+    ) -> Result<VpFinishSummary> {
+        let session = self
+            .db
+            .get_vp_session(session_id)?
+            .ok_or_else(|| InfoError::NotFound(format!("VP session not found: {session_id}")))?;
+        let runs = self.db.list_vp_runs(session_id)?;
+        let data = self.load_board_contest_data(&session.contest_id, false)?;
+
+        let final_elapsed =
+            elapsed_seconds.unwrap_or(session.elapsed_seconds.max(data.meta.duration_seconds));
+        let opts = StandingsOptions {
+            cutoff_seconds: None,
+            apply_freeze: false,
+            rule_set: session.rule_set,
+            group_filter: None,
+            team_query: None,
+            org_query: None,
+            virtual_team: Some((session.team_name.as_str(), runs.as_slice())),
+        };
+        let standings = compute_standings(&data, &opts);
+
+        let (final_rank, final_medal, solved_count, penalty_minutes) = standings
+            .virtual_row
+            .as_ref()
+            .map(|vr| (vr.rank, vr.medal, vr.solved, vr.penalty_minutes))
+            .unwrap_or((None, None, 0, 0));
+
+        let updated = self.db.finish_vp_session(
+            session_id,
+            now_unix_secs(),
+            final_elapsed,
+            final_rank,
+            final_medal,
+            solved_count,
+            penalty_minutes,
+        )?;
+
+        let upsolve_recommendations = standings.upsolve_recommendations.clone();
+        Ok(VpFinishSummary {
+            session: updated,
+            standings,
+            upsolve_recommendations,
+        })
+    }
+
+    pub fn update_vp_notes(&self, session_id: &str, notes_md: &str) -> Result<VpSession> {
+        self.db.update_vp_notes(session_id, notes_md)
+    }
+
+    pub fn mark_vp_synced_workspace(
+        &self,
+        session_id: &str,
+        workspace_id: &str,
+    ) -> Result<VpSession> {
+        self.db.mark_vp_synced_workspace(session_id, workspace_id)
+    }
+
+    pub fn delete_vp_session(&self, session_id: &str) -> Result<bool> {
+        self.db.delete_vp_session(session_id)
+    }
 }
 
 enum FetchedPayload {
@@ -803,11 +1426,28 @@ fn fetch_source_payload(source: &InfoSource, fetcher: &dyn Fetcher) -> Result<Fe
         SourceKind::FeedUrl => MAX_FEED_BYTES,
         SourceKind::NavUrl => MAX_NAV_BYTES,
         SourceKind::DeclarativeFeed => MAX_DECLARATIVE_RESPONSE_BYTES,
-        SourceKind::PluginFeed | SourceKind::PluginNav => {
+        SourceKind::XcpcioBoard | SourceKind::ClicsBoard | SourceKind::SrkBoard => MAX_BOARD_BYTES,
+        SourceKind::LocalBoard => {
+            return Err(InfoError::InvalidSource(
+                "local board sources cannot be fetched via HttpFetcher".to_string(),
+            ));
+        }
+        SourceKind::PluginFeed | SourceKind::PluginNav | SourceKind::PluginBoard => {
             return Err(InfoError::InvalidSource(
                 "plugin sources cannot be fetched directly by HttpFetcher".to_string(),
             ));
         }
+    };
+
+    let fetch_url = if source.kind == SourceKind::ClicsBoard {
+        let trimmed = loc.trim_end_matches('/');
+        if trimmed.ends_with("/contests") {
+            trimmed.to_string()
+        } else {
+            format!("{trimmed}/contests")
+        }
+    } else {
+        loc.to_string()
     };
 
     let opts = FetchOptions {
@@ -816,7 +1456,7 @@ fn fetch_source_payload(source: &InfoSource, fetcher: &dyn Fetcher) -> Result<Fe
         max_bytes,
     };
 
-    match fetcher.fetch(loc, &opts)? {
+    match fetcher.fetch(&fetch_url, &opts)? {
         FetchOutcome::NotModified {
             etag,
             last_modified,

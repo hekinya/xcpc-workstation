@@ -520,7 +520,7 @@
 4. **外部独立插件联调与验收**：
    - 以独立外部第三方插件仓库完成真实生态数据源联调（`xcpc-plugin-xcpc-link`、`xcpc-plugin-acmer-info`、`xcpc-plugin-official-notices`、`xcpc-plugin-junjie-updates`）；完成 9A 的 linux-cua 实机走查、UI 精修（见 [specs/info/9a-polish.md](./specs/info/9a-polish.md)）、文档与双语 `website/` 同步，通过全量本地门禁后切出 **`v0.9.0-beta.0`**。
 
-### Phase 9B：离线看榜与本地 VP 模拟赛（目标：`v0.9.0-beta.2`）
+### Phase 9B：离线看榜与本地 VP 模拟赛（实现收尾中，待实机 QA 与发布；目标：`v0.9.0-beta.2`）
 
 1. **三大开放协议与榜单缓存（`crates/xcpc-info`、`crates/xcpc-plugin`）**：
    - Core 原生内置 **RankLand（`.srk.json` v0.3.14）**、**XCPCIO 静态协议**（宽容反序列化，编码前直接审计 `board-data` 真实样例）与 **CLICS Contest API**（DOMjudge `/api/v4` 及本地 Contest Package），大体积赛站数据压缩缓存于 `<dataDir>/board_cache/`（支持一键清理）；

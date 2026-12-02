@@ -5904,6 +5904,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "encoding_rs",
+ "flate2",
  "image",
  "quick-xml 0.38.4",
  "rusqlite",
@@ -5916,6 +5917,7 @@ dependencies = [
  "toml 1.2.1+spec-1.1.0",
  "ureq",
  "url",
+ "zip",
 ]
 
 [[package]]

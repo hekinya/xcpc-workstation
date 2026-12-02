@@ -66,7 +66,7 @@ xcpc plugin init ./my-template --kind template
 # 5. 训练成长包插件（纯声明式，零 JS，生成 manifest.toml + trees/starter.toml + achievements/starter.toml）
 xcpc plugin init ./my-training-pack --kind training-pack
 
-# 6. 信息源插件（默认生成纯声明式导航包 manifest.toml + nav/starter.toml；也可扩展 [[declarative_feeds]] 或 QuickJS [[info_feeds]]）
+# 6. 信息源插件（默认生成纯声明式导航包 manifest.toml + nav/starter.toml；也可扩展 [[declarative_feeds]]、QuickJS [[info_feeds]] 或 [[board_sources]]）
 xcpc plugin init ./my-info-source --kind info-source
 ```
 

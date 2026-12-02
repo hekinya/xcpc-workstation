@@ -3168,6 +3168,15 @@ pub fn check_plugin_dir(dir: &Path) -> PluginCheckReport {
                                             "info_source capability declaring nav_dynamic = true requires exported function 'fetchInfoNav'".into(),
                                         );
                                     }
+                                    if !manifest.board_sources.is_empty()
+                                        && !has_fn("fetchBoardIndex")
+                                    {
+                                        push_err(
+                                            &mut issues,
+                                            "MISSING_EXPORT",
+                                            "info_source capability declaring [[board_sources]] requires exported function 'fetchBoardIndex'".into(),
+                                        );
+                                    }
                                 }
                                 PluginCapability::Credentials
                                 | PluginCapability::Template

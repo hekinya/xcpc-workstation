@@ -452,7 +452,7 @@ const digestBin = host.crypto.sha256(zipB64, "base64");
 
 ## 4. 信息源插件（`info_source`） {#info-source}
 
-在 `manifest.toml` 中声明 `capabilities = ["info_source"]`，可向「信息」空间提供资源导航包、纯声明式公告提取规则或 QuickJS 动态抓取源（上述形态可自由组合，且至少声明 `[[nav_packs]]`、`[[declarative_feeds]]`、`[[info_feeds]]` 或 `nav_dynamic = true` 之一）。
+在 `manifest.toml` 中声明 `capabilities = ["info_source"]`，可向「信息」空间提供资源导航包、纯声明式公告提取规则、QuickJS 动态抓取源或赛站榜单数据源（上述形态可自由组合，且至少声明 `[[nav_packs]]`、`[[declarative_feeds]]`、`[[info_feeds]]`、`[[board_sources]]` 或 `nav_dynamic = true` 之一）。
 
 ### 形态 A：纯声明式导航包与声明式提取（零 JS、免信任弹窗）
 
@@ -526,6 +526,93 @@ module.exports = { fetchInfoFeed };
 ```
 
 > 插件返回的 `content`（`content_format` 支持 `"markdown"`、`"html"`、`"text"`）与链接均由 Rust Core 统一清洗与协议校验（仅允许 `http://`/`https://`，远程图片不自动拉取）。
+
+### 形态 C：QuickJS 榜单数据源（`[[board_sources]]`）
+
+如需为「信息 → 榜单」提供在线赛站目录索引（例如指向公开 RankLand `.srk.json` / XCPCIO / CLICS 镜像）或接入非标准外榜，可在 `manifest.toml` 中声明 `[[board_sources]]` 与 `[permissions].domains`（触发 `pending_trust`，需执行 `xcpc plugin trust <id>`）：
+
+```toml
+id = "my-board-source"
+name = "Regional Board Index"
+version = "0.1.0"
+entry = "index.js"
+capabilities = ["info_source"]
+
+[permissions]
+domains = ["boards.example.org"]
+
+[[board_sources]]
+id = "regional"
+name = { zh = "区域赛榜单", en = "Regional Standings" }
+```
+
+在 `index.js` 中必须导出 `fetchBoardIndex(ctx)`（`xcpc plugin check` 会强制校验），并可按需导出 `fetchBoardContest(ctx)`（完整类型定义见 `packages/plugin-sdk/host.d.ts` 中的 `InfoSourcePlugin`、`BoardIndexResult` 与 `BoardContestData`）：
+
+```js
+// 1. 必需：返回赛站目录索引（ctx = { boardSourceId }）
+function fetchBoardIndex(ctx) {
+  const res = host.http.fetch({
+    url: `https://boards.example.org/index/${encodeURIComponent(ctx.boardSourceId)}.json`,
+  });
+  if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+  const rows = JSON.parse(res.body);
+  return {
+    contests: rows.map((row) => ({
+      id: String(row.id),
+      title: String(row.title),
+      year: row.year,
+      category: row.category, // "icpc" | "ccpc" | "provincial" | "invitational" | "custom"
+      start_time: row.start_time,
+      duration_seconds: row.duration_seconds ?? 18000,
+      frozen_seconds: row.frozen_seconds ?? 3600,
+      problem_count: row.problem_count,
+      protocol: row.protocol ?? "plugin", // "srk" | "xcpcio" | "clics" | "plugin"
+      data_url: row.data_url,             // 可选：直连 HTTPS 数据地址（由 Core 原生解析）
+      url: row.url,
+      tags: row.tags || [],
+    })),
+  };
+}
+
+// 2. 可选：当 protocol === "plugin" 时返回归一化榜单数据（ctx = { boardSourceId, contestId }）
+function fetchBoardContest(ctx) {
+  const res = host.http.fetch({
+    url: `https://boards.example.org/contests/${encodeURIComponent(ctx.contestId)}.json`,
+  });
+  if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+  const raw = JSON.parse(res.body);
+  return {
+    meta: {
+      id: String(raw.id),
+      title: String(raw.title),
+      duration_seconds: raw.duration_seconds ?? 18000,
+      frozen_seconds: raw.frozen_seconds ?? 3600,
+      problem_labels: raw.problem_labels,
+      penalty_minutes: raw.penalty_minutes ?? 20,
+      medals: raw.medals,
+      groups: raw.groups,
+    },
+    teams: raw.teams.map((t) => ({
+      team_id: String(t.id),
+      name: String(t.name),
+      organization: t.org,
+      members: t.members || [],
+      groups: t.groups || ["official"],
+    })),
+    runs: raw.runs.map((r) => ({
+      run_id: String(r.id),
+      team_id: String(r.team_id),
+      problem_index: Number(r.problem_index),
+      timestamp_seconds: Number(r.timestamp_seconds),
+      status: r.status, // "AC" | "WA" | "TLE" | "MLE" | "RE" | "CE" | "PENDING" | "REJECTED"
+    })),
+  };
+}
+
+module.exports = { fetchBoardIndex, fetchBoardContest };
+```
+
+> 索引条目中的 `data_url` 仅允许 `https://`（本地回环豁免）；若 `protocol` 为 `"srk"`、`"xcpcio"` 或 `"clics"` 且提供了 `data_url`，Core 会直接调用原生解析器按需下载并压缩缓存，无需在插件内实现 `fetchBoardContest`。
 
 ---
 

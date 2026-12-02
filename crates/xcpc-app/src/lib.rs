@@ -1916,6 +1916,193 @@ impl AppController {
         self.state.info_export_opml(title.as_deref())
     }
 
+    // ---- Phase 9B: Boards & Local VP ---------------------------------------------------
+
+    /// Adds a native remote board source (`xcpcio` | `clics` | `srk`; auto-detected when `kind` is `None`).
+    pub fn info_add_board_source(
+        &self,
+        url: String,
+        kind: Option<String>,
+        name: Option<String>,
+        ttl_seconds: Option<i64>,
+    ) -> JsonReportResultJs {
+        self.state
+            .info_add_board_source(&url, kind.as_deref(), name.as_deref(), ttl_seconds)
+    }
+
+    /// Imports a local board file (`.srk.json`, `.zip`) or directory (XCPCIO / CLICS).
+    pub fn info_import_local_board(&self, path: String) -> JsonReportResultJs {
+        self.state.info_import_local_board(&path)
+    }
+
+    /// Clears all cached board contest payloads without touching VP session history.
+    pub fn info_clear_board_cache(&self) -> JsonReportResultJs {
+        self.state.info_clear_board_cache()
+    }
+
+    /// Lists indexed board contests with optional source, keyword, year, category, and cache filters.
+    #[allow(clippy::too_many_arguments)]
+    pub fn info_list_boards(
+        &self,
+        source_id: Option<String>,
+        query: Option<String>,
+        year: Option<i32>,
+        category: Option<String>,
+        cached_only: bool,
+        limit: Option<u32>,
+        offset: Option<u32>,
+    ) -> JsonReportResultJs {
+        self.state.info_list_boards(
+            source_id.as_deref(),
+            query.as_deref(),
+            year,
+            category.as_deref(),
+            cached_only,
+            limit,
+            offset,
+        )
+    }
+
+    /// Recomputes standings for a contest, lazily fetching contest data on demand if uncached.
+    #[allow(clippy::too_many_arguments)]
+    pub fn info_get_board_standings(
+        &self,
+        contest_id: String,
+        cutoff_seconds: Option<u64>,
+        apply_freeze: bool,
+        rule_set: Option<String>,
+        group_filter: Option<String>,
+        team_query: Option<String>,
+        org_query: Option<String>,
+    ) -> JsonReportResultJs {
+        self.state.info_get_board_standings(
+            &contest_id,
+            cutoff_seconds,
+            apply_freeze,
+            rule_set.as_deref(),
+            group_filter.as_deref(),
+            team_query.as_deref(),
+            org_query.as_deref(),
+        )
+    }
+
+    /// Returns a single team's chronological submission timeline for a contest.
+    pub fn info_get_board_team_timeline(
+        &self,
+        contest_id: String,
+        team_id: String,
+        cutoff_seconds: Option<u64>,
+        apply_freeze: bool,
+    ) -> JsonReportResultJs {
+        self.state
+            .info_get_board_team_timeline(&contest_id, &team_id, cutoff_seconds, apply_freeze)
+    }
+
+    /// Starts a new local Virtual Participation (VP) session (`VpStartInput` JSON).
+    pub fn info_start_vp(&self, input_json: String) -> JsonReportResultJs {
+        self.state.info_start_vp(&input_json)
+    }
+
+    /// Fetches a single VP session by ID.
+    pub fn info_get_vp_session(&self, session_id: String) -> JsonReportResultJs {
+        self.state.info_get_vp_session(&session_id)
+    }
+
+    /// Lists persisted VP sessions, optionally filtered by `contest_id` and `limit`.
+    pub fn info_list_vp_sessions(
+        &self,
+        contest_id: Option<String>,
+        limit: Option<u32>,
+    ) -> JsonReportResultJs {
+        self.state
+            .info_list_vp_sessions(contest_id.as_deref(), limit)
+    }
+
+    /// Lists all recorded runs (manual + OJ-synced) for a VP session.
+    pub fn info_list_vp_runs(&self, session_id: String) -> JsonReportResultJs {
+        self.state.info_list_vp_runs(&session_id)
+    }
+
+    /// Updates a VP session's accumulated elapsed timer in seconds.
+    pub fn info_update_vp_elapsed(
+        &self,
+        session_id: String,
+        elapsed_seconds: u64,
+    ) -> JsonReportResultJs {
+        self.state
+            .info_update_vp_elapsed(&session_id, elapsed_seconds)
+    }
+
+    /// Updates a VP session's settings (`apply_freeze`, `rule_set`, `oj_bindings`) via `VpSettingsPatch` JSON.
+    pub fn info_update_vp_settings(
+        &self,
+        session_id: String,
+        patch_json: String,
+    ) -> JsonReportResultJs {
+        self.state.info_update_vp_settings(&session_id, &patch_json)
+    }
+
+    /// Adds a manual (or custom) submission run to a VP session (`VpAddRunInput` JSON).
+    pub fn info_add_vp_run(&self, session_id: String, input_json: String) -> JsonReportResultJs {
+        self.state.info_add_vp_run(&session_id, &input_json)
+    }
+
+    /// Updates an existing VP run (`VpUpdateRunPatch` JSON).
+    pub fn info_update_vp_run(&self, run_id: String, patch_json: String) -> JsonReportResultJs {
+        self.state.info_update_vp_run(&run_id, &patch_json)
+    }
+
+    /// Deletes a VP run by ID (scoped to `session_id` when non-empty).
+    pub fn info_delete_vp_run(&self, session_id: String, run_id: String) -> ActionResult {
+        self.state.info_delete_vp_run(&session_id, &run_id)
+    }
+
+    /// Recomputes live (or finished) standings for a VP session with the virtual team injected.
+    pub fn info_compute_vp_standings(
+        &self,
+        session_id: String,
+        group_filter: Option<String>,
+        team_query: Option<String>,
+        org_query: Option<String>,
+    ) -> JsonReportResultJs {
+        self.state.info_compute_vp_standings(
+            &session_id,
+            group_filter.as_deref(),
+            team_query.as_deref(),
+            org_query.as_deref(),
+        )
+    }
+
+    /// Finishes a VP session, locking final rank/medal/solved/penalty and returning upsolve recommendations.
+    pub fn info_finish_vp(
+        &self,
+        session_id: String,
+        elapsed_seconds: Option<u64>,
+    ) -> JsonReportResultJs {
+        self.state.info_finish_vp(&session_id, elapsed_seconds)
+    }
+
+    /// Updates post-contest Markdown review notes for a VP session.
+    pub fn info_update_vp_notes(&self, session_id: String, notes_md: String) -> JsonReportResultJs {
+        self.state.info_update_vp_notes(&session_id, &notes_md)
+    }
+
+    /// Deletes a VP session and its runs.
+    pub fn info_delete_vp_session(&self, session_id: String) -> ActionResult {
+        self.state.info_delete_vp_session(&session_id)
+    }
+
+    /// Fetches submissions from 1–3 bound `oj_source` plugins and merges them into the VP session.
+    pub fn info_sync_vp_oj(&self, session_id: String) -> JsonReportResultJs {
+        self.state.info_sync_vp_oj(&session_id)
+    }
+
+    /// Syncs a VP session's AC / attempted / recommended upsolve problems to the active workspace's
+    /// `training/logs.jsonl` (requires an open writable workspace).
+    pub fn info_sync_vp_to_training(&self, session_id: String) -> JsonReportResultJs {
+        self.state.info_sync_vp_to_training(&session_id)
+    }
+
     /// Makes `ws` the active workspace: cancels in-flight renders, swaps watcher outside
     /// the mutex, refreshes the index, and returns the new [`WorkspaceInfo`].
     pub fn switch(&self, ws: Workspace) -> WorkspaceInfo {

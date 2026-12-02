@@ -32,8 +32,24 @@ import {
   fitNavTableColumns,
   NAV_PINNED,
   navTableRequiredWidth,
+  evaluateTrainingSyncGuard,
+  extractBoardCategories,
+  extractBoardYears,
+  filterBoardContests,
+  formatBoardCellPrimary,
+  formatClockHms,
+  formatRunTimestamp,
+  formatSolveRate,
+  hasRefreshableBoardSources,
+  isBoardSourceKind,
+  isVpFinished,
+  isVpStandingsSpoilerSafe,
+  normalizeVpOjBindings,
+  resolveProblemLabels,
+  validateVpStartForm,
+  vpRemainingSeconds,
 } from "./info/infoLogic";
-import type { InfoSource, NavCategoryGroup, NavEntry } from "./info/types";
+import type { BoardContestSummary, InfoSource, NavCategoryGroup, NavEntry } from "./info/types";
 import { shortcutForSpace, spaceName, visibleSpaces } from "./logic";
 import { infoSubTab } from "./store";
 
@@ -492,3 +508,172 @@ function gridEntryFor(title: string): NavEntry {
     is_custom: false,
   };
 }
+
+function makeBoardContest(partial: Partial<BoardContestSummary> & Pick<BoardContestSummary, "id" | "title">): BoardContestSummary {
+  return {
+    source_id: "xcpcio:1",
+    year: 2025,
+    category: "icpc",
+    start_time: 1740000000,
+    duration_seconds: 18000,
+    frozen_seconds: 3600,
+    problem_count: 13,
+    meta: {
+      id: partial.id,
+      source_id: partial.source_id ?? "xcpcio:1",
+      title: partial.title,
+      year: partial.year ?? 2025,
+      category: partial.category ?? "icpc",
+      duration_seconds: 18000,
+      frozen_seconds: 3600,
+      problem_count: 13,
+      problem_labels: ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"],
+      penalty_minutes: 20,
+    },
+    data_cached_at: null,
+    is_cached: false,
+    ...partial,
+  };
+}
+
+describe("Phase 9B Boards & Local VP logic", () => {
+  test("classifies board source kinds and refreshability", () => {
+    expect(isBoardSourceKind("xcpcio_board")).toBe(true);
+    expect(isBoardSourceKind("clics_board")).toBe(true);
+    expect(isBoardSourceKind("srk_board")).toBe(true);
+    expect(isBoardSourceKind("local_board")).toBe(true);
+    expect(isBoardSourceKind("plugin_board")).toBe(true);
+    expect(isBoardSourceKind("feed_url")).toBe(false);
+    expect(isPluginSourceKind("plugin_board")).toBe(true);
+
+    const localSrc = makeSource({ id: "local:1", kind: "local_board", name: "Local" });
+    const xcpcioSrc = makeSource({ id: "xcpcio:1", kind: "xcpcio_board", name: "XCPCIO" });
+    expect(hasRefreshableBoardSources([localSrc])).toBe(false);
+    expect(hasRefreshableBoardSources([localSrc, xcpcioSrc])).toBe(true);
+  });
+
+  test("filters board contests by query, year, category, and cache state", () => {
+    const list = [
+      makeBoardContest({ id: "c1", title: "ICPC Nanjing 2025", year: 2025, category: "icpc", is_cached: true }),
+      makeBoardContest({ id: "c2", title: "CCPC Harbin 2024", year: 2024, category: "ccpc", is_cached: false }),
+      makeBoardContest({ id: "c3", title: "Zhejiang Provincial 2025", year: 2025, category: "provincial", is_cached: true }),
+    ];
+
+    expect(extractBoardYears(list)).toEqual([2025, 2024]);
+    expect(extractBoardCategories(list)).toEqual(["ccpc", "icpc", "provincial"]);
+    expect(filterBoardContests(list, { year: 2025 }).map((c) => c.id)).toEqual(["c1", "c3"]);
+    expect(filterBoardContests(list, { category: "ccpc" }).map((c) => c.id)).toEqual(["c2"]);
+    expect(filterBoardContests(list, { query: "nanjing" }).map((c) => c.id)).toEqual(["c1"]);
+    expect(filterBoardContests(list, { cachedOnly: true }).map((c) => c.id)).toEqual(["c1", "c3"]);
+  });
+
+  test("formats VP clocks, run timestamps, solve rates, and problem cells", () => {
+    expect(formatClockHms(18000)).toBe("05:00:00");
+    expect(formatClockHms(3661)).toBe("01:01:01");
+    expect(formatClockHms(-10)).toBe("00:00:00");
+    expect(vpRemainingSeconds(3600, 18000)).toBe(14400);
+    expect(vpRemainingSeconds(20000, 18000)).toBe(0);
+    expect(formatRunTimestamp(2520)).toBe("42'");
+    expect(formatSolveRate(0.426)).toBe("43%");
+    expect(resolveProblemLabels(undefined, 4)).toEqual(["A", "B", "C", "D"]);
+
+    expect(
+      formatBoardCellPrimary({
+        problem_index: 0,
+        status: "first_blood",
+        attempts: 1,
+        pending_attempts: 0,
+        is_first_blood: true,
+      }),
+    ).toBe("+");
+    expect(
+      formatBoardCellPrimary({
+        problem_index: 1,
+        status: "accepted",
+        attempts: 3,
+        pending_attempts: 0,
+        is_first_blood: false,
+      }),
+    ).toBe("+2");
+    expect(
+      formatBoardCellPrimary({
+        problem_index: 2,
+        status: "attempted",
+        attempts: 2,
+        pending_attempts: 0,
+        is_first_blood: false,
+      }),
+    ).toBe("-2");
+    expect(
+      formatBoardCellPrimary({
+        problem_index: 3,
+        status: "frozen",
+        attempts: 1,
+        pending_attempts: 2,
+        is_first_blood: false,
+      }),
+    ).toBe("?3");
+  });
+
+  test("enforces anti-spoiler guard during active VP and unlocks once finished", () => {
+    const activeSession = { ended_at: null, elapsed_seconds: 15000, apply_freeze: true };
+    expect(
+      isVpStandingsSpoilerSafe(activeSession, { cutoff_seconds: 15000, duration_seconds: 18000, is_frozen: true }),
+    ).toBe(true);
+    // Rejects standings whose cutoff is ahead of elapsed_seconds
+    expect(
+      isVpStandingsSpoilerSafe(activeSession, { cutoff_seconds: 18000, duration_seconds: 18000, is_frozen: true }),
+    ).toBe(false);
+    // Rejects unfrozen standings inside the final hour when apply_freeze is true
+    expect(
+      isVpStandingsSpoilerSafe(activeSession, { cutoff_seconds: 15000, duration_seconds: 18000, is_frozen: false }),
+    ).toBe(false);
+
+    // Finished sessions allow unfrozen final standings
+    const finishedSession = { ended_at: 1750000000, elapsed_seconds: 18000, apply_freeze: true };
+    expect(isVpFinished(finishedSession)).toBe(true);
+    expect(
+      isVpStandingsSpoilerSafe(finishedSession, { cutoff_seconds: 18000, duration_seconds: 18000, is_frozen: false }),
+    ).toBe(true);
+  });
+
+  test("validates Start VP form, normalizes OJ bindings, and guards training sync", () => {
+    expect(validateVpStartForm("  ", [])).toBe("team_required");
+    expect(
+      validateVpStartForm("Alpha", [{ platform: "cf", handle: "tourist", external_contest_id: "" }]),
+    ).toBe("binding_incomplete");
+    expect(
+      validateVpStartForm("Alpha", [{ platform: "cf", handle: "tourist", external_contest_id: "104002" }]),
+    ).toBeNull();
+
+    expect(
+      normalizeVpOjBindings([
+        { platform: " ", handle: "", external_contest_id: "" },
+        { platform: " cf ", handle: " alice ", external_contest_id: " 123 " },
+        { platform: "cf", handle: "bob", external_contest_id: "123" },
+        { platform: "cf", handle: "carol", external_contest_id: "123" },
+        { platform: "cf", handle: "dave", external_contest_id: "123" },
+      ]),
+    ).toHaveLength(3);
+
+    expect(evaluateTrainingSyncGuard("", false)).toEqual({ allowed: false, reason: "no_workspace" });
+    expect(evaluateTrainingSyncGuard("/tmp/ws", true)).toEqual({ allowed: false, reason: "read_only" });
+    expect(evaluateTrainingSyncGuard("/tmp/ws", false)).toEqual({ allowed: true });
+  });
+
+  test("has complete zh-CN and en i18n coverage for Phase 9B board & VP keys", () => {
+    const keys = Object.keys(zhCN).filter(
+      (k) => k.startsWith("info.board.") || k.startsWith("info.vp.") || k === "info.tab.board" || k === "palette.action.infoBoard",
+    );
+    expect(keys.length).toBeGreaterThan(80);
+    for (const k of keys) {
+      const zhVal = zhCN[k as keyof typeof zhCN];
+      const enVal = en[k as keyof typeof en];
+      expect(zhVal).toBeTruthy();
+      expect(enVal).toBeTruthy();
+      // Anti-pattern guard: no `·` or `|` separators in UI strings
+      expect(zhVal.includes("·")).toBe(false);
+      expect(enVal.includes("·")).toBe(false);
+    }
+  });
+});

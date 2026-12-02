@@ -9,12 +9,13 @@ use std::sync::Arc;
 use clap::Subcommand;
 use serde_json::json;
 use xcpc_info::{
-    CustomNavInput, DB_FILENAME, FeedQuery, InfoError, InfoService,
-    LocalizedText as InfoLocalizedText, NavEntry, NavQuery, SourceKind,
+    BoardContestQuery, BoardRuleSet, BoardRunStatus, CustomNavInput, DB_FILENAME, FeedQuery,
+    InfoError, InfoService, LocalizedText as InfoLocalizedText, NavEntry, NavQuery, SourceKind,
+    StandingsOptions, compute_standings,
 };
 use xcpc_plugin::{PluginManager, SystemKeyringStore, UreqHttpClient};
 
-use crate::{Cli, Fatal, resolve_data_dir};
+use crate::{Cli, Fatal, open_workspace, resolve_data_dir};
 
 #[derive(Subcommand)]
 pub(crate) enum InfoCommand {
@@ -46,6 +47,16 @@ pub(crate) enum InfoCommand {
     Opml {
         #[command(subcommand)]
         action: InfoOpmlCommand,
+    },
+    /// Browse and manage contest scoreboards and local board imports.
+    Board {
+        #[command(subcommand)]
+        action: InfoBoardCommand,
+    },
+    /// Run and manage local Virtual Participation (VP) sessions.
+    Vp {
+        #[command(subcommand)]
+        action: InfoVpCommand,
     },
 }
 
@@ -81,6 +92,21 @@ pub(crate) enum InfoSourcesCommand {
         #[arg(long)]
         name: Option<String>,
         /// Refresh TTL in seconds (default 1800, minimum 60).
+        #[arg(long)]
+        ttl: Option<i64>,
+    },
+    /// Add a native remote board source (`xcpcio` | `clics` | `srk`; auto-detected when omitted).
+    #[command(name = "add-board")]
+    AddBoard {
+        /// HTTPS board URL (loopback http:// allowed for local testing).
+        url: String,
+        /// Optional explicit protocol kind (`xcpcio`, `clics`, or `srk`).
+        #[arg(long)]
+        kind: Option<String>,
+        /// Optional display name.
+        #[arg(long)]
+        name: Option<String>,
+        /// Refresh TTL in seconds (default 3600, minimum 60).
         #[arg(long)]
         ttl: Option<i64>,
     },
@@ -241,6 +267,119 @@ pub(crate) enum InfoOpmlCommand {
     },
 }
 
+#[derive(Subcommand)]
+pub(crate) enum InfoBoardCommand {
+    /// List indexed board contests.
+    List {
+        /// Optional keyword search across contest title and ID.
+        #[arg(long)]
+        query: Option<String>,
+        /// Optional year filter (e.g. `2025`).
+        #[arg(long)]
+        year: Option<i32>,
+        /// Optional category filter (`icpc`, `ccpc`, `provincial`, `invitational`, `custom`).
+        #[arg(long)]
+        category: Option<String>,
+        /// Filter by source ID.
+        #[arg(long)]
+        source: Option<String>,
+        /// Show only contests whose full data is cached locally.
+        #[arg(long)]
+        cached_only: bool,
+        /// Maximum number of contests to return.
+        #[arg(long)]
+        limit: Option<usize>,
+    },
+    /// Show computed standings for a contest (lazily fetching remote data if uncached).
+    Show {
+        /// Contest ID (`<source_id>::<contest_key>`).
+        contest_id: String,
+        /// Optional time cutoff in minutes from contest start.
+        #[arg(long)]
+        at: Option<u64>,
+        /// Filter rows by team name substring.
+        #[arg(long)]
+        team: Option<String>,
+        /// Filter rows by organization/school substring.
+        #[arg(long)]
+        org: Option<String>,
+        /// Filter rows by group ID (e.g. `official`, `unofficial`, `girl`).
+        #[arg(long)]
+        group: Option<String>,
+        /// Scoring ruleset (`original`, `icpc`, `ccpc2026`).
+        #[arg(long = "rule-set")]
+        rule_set: Option<String>,
+        /// Do not apply contest freeze (show unfrozen results).
+        #[arg(long)]
+        no_freeze: bool,
+    },
+    /// Import a local board file (`.srk.json`, `.zip`) or directory (XCPCIO / CLICS).
+    #[command(name = "import-local")]
+    ImportLocal {
+        /// Path to `.srk.json`, `.zip`, or contest directory.
+        path: PathBuf,
+    },
+    /// Clear all cached board contest payloads (preserves VP history).
+    #[command(name = "clear-cache")]
+    ClearCache,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum InfoVpCommand {
+    /// Start a new local Virtual Participation (VP) session.
+    Start {
+        /// Indexed contest ID.
+        contest_id: String,
+        /// Virtual team display name (default: `Virtual Team`).
+        #[arg(long, default_value = "Virtual Team")]
+        team: String,
+        /// Disable last-hour scoreboard freeze simulation.
+        #[arg(long)]
+        no_freeze: bool,
+        /// Scoring ruleset (`original`, `icpc`, `ccpc2026`).
+        #[arg(long = "rule-set")]
+        rule_set: Option<String>,
+    },
+    /// Record a manual submission run in an active VP session.
+    Submit {
+        /// VP session ID.
+        session_id: String,
+        /// Problem label (e.g. `A`, `B`) or 0-based index.
+        problem_label: String,
+        /// Submission verdict (`AC`, `WA`, `TLE`, `MLE`, `RE`, `CE`).
+        status: String,
+        /// Timestamp in minutes since VP start (defaults to session elapsed time).
+        #[arg(long)]
+        at: Option<u64>,
+    },
+    /// Fetch and merge submissions from bound `oj_source` plugins for a VP session.
+    #[command(name = "sync-oj")]
+    SyncOj {
+        /// VP session ID.
+        session_id: String,
+    },
+    /// Finish a VP session, locking final rank/medal and returning upsolve recommendations.
+    Finish {
+        /// VP session ID.
+        session_id: String,
+    },
+    /// List persisted local VP sessions.
+    List {
+        /// Optional contest ID filter.
+        #[arg(long)]
+        contest: Option<String>,
+        /// Maximum number of sessions to return.
+        #[arg(long)]
+        limit: Option<usize>,
+    },
+    /// Sync a VP session's AC / attempted / recommended upsolve problems to workspace `training/logs.jsonl`.
+    #[command(name = "sync-training")]
+    SyncTraining {
+        /// VP session ID.
+        session_id: String,
+    },
+}
+
 fn info_fatal(err: InfoError) -> Fatal {
     let code = match &err {
         InfoError::NotFound(_) => "not_found",
@@ -368,6 +507,34 @@ pub(crate) fn run_info(cli: &Cli, action: &InfoCommand) -> Result<ExitCode, Fata
                     );
                 } else {
                     println!("Added nav source {} ({})", source.id, source.name);
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            InfoSourcesCommand::AddBoard {
+                url,
+                kind,
+                name,
+                ttl,
+            } => {
+                let resolved_kind = xcpc_app::info::resolve_board_source_kind(url, kind.as_deref())
+                    .map_err(info_fatal)?;
+                let source = svc
+                    .add_board_source(resolved_kind, url, name.as_deref(), *ttl)
+                    .map_err(info_fatal)?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "ok": true,
+                            "source": source,
+                        }))
+                        .expect("serializable")
+                    );
+                } else {
+                    println!(
+                        "Added board source {} ({}, kind={})",
+                        source.id, source.name, source.kind
+                    );
                 }
                 Ok(ExitCode::SUCCESS)
             }
@@ -873,6 +1040,412 @@ pub(crate) fn run_info(cli: &Cli, action: &InfoCommand) -> Result<ExitCode, Fata
                     );
                 } else {
                     println!("Exported OPML to {}", file.display());
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+        },
+        InfoCommand::Board { action } => match action {
+            InfoBoardCommand::List {
+                query,
+                year,
+                category,
+                source,
+                cached_only,
+                limit,
+            } => {
+                let _ = xcpc_app::info::sync_plugins_into_info_service(&pm, &mut svc);
+                let contests = svc
+                    .list_board_contests(&BoardContestQuery {
+                        source_id: source.clone(),
+                        query: query.clone(),
+                        year: *year,
+                        category: category.clone(),
+                        cached_only: *cached_only,
+                        limit: *limit,
+                        offset: None,
+                    })
+                    .map_err(info_fatal)?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "ok": true,
+                            "contests": contests,
+                        }))
+                        .expect("serializable")
+                    );
+                } else if contests.is_empty() {
+                    println!("No board contests found.");
+                } else {
+                    for c in &contests {
+                        let cached_mark = if c.is_cached { "cached" } else { "index" };
+                        let year_str = c
+                            .year
+                            .map(|y| y.to_string())
+                            .unwrap_or_else(|| "-".to_owned());
+                        let cat_str = c.category.as_deref().unwrap_or("-");
+                        println!(
+                            "{}\t{}\t{}\t{}\t{}",
+                            c.id, year_str, cat_str, cached_mark, c.title
+                        );
+                    }
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            InfoBoardCommand::Show {
+                contest_id,
+                at,
+                team,
+                org,
+                group,
+                rule_set,
+                no_freeze,
+            } => {
+                let parsed_rule = match rule_set.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                {
+                    Some(raw) => BoardRuleSet::from_str(raw).map_err(info_fatal)?,
+                    None => BoardRuleSet::Original,
+                };
+                let data = xcpc_app::info::ensure_board_contest_data_loaded_with_host(
+                    &pm,
+                    &svc,
+                    contest_id,
+                    false,
+                    Arc::new(UreqHttpClient::new()),
+                    Arc::new(SystemKeyringStore::new()),
+                )
+                .map_err(info_fatal)?;
+                let cutoff_seconds = at.map(|m| m.saturating_mul(60));
+                let apply_freeze = !*no_freeze && cutoff_seconds.is_some();
+                let standings = compute_standings(
+                    &data,
+                    &StandingsOptions {
+                        cutoff_seconds,
+                        apply_freeze,
+                        rule_set: parsed_rule,
+                        group_filter: group.as_deref(),
+                        team_query: team.as_deref(),
+                        org_query: org.as_deref(),
+                        virtual_team: None,
+                    },
+                );
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "ok": true,
+                            "standings": standings,
+                        }))
+                        .expect("serializable")
+                    );
+                } else {
+                    println!(
+                        "{} (teams={}, rule={}, frozen={})",
+                        standings.title,
+                        standings.total_teams,
+                        standings.rule_set,
+                        standings.is_frozen
+                    );
+                    for row in standings.rows.iter().take(50) {
+                        let rank = row
+                            .rank
+                            .map(|r| r.to_string())
+                            .unwrap_or_else(|| "*".to_owned());
+                        let medal = row.medal.map(|m| m.as_str()).unwrap_or("-");
+                        let org_name = row.organization.as_deref().unwrap_or("-");
+                        println!(
+                            "#{rank}\t{}\t{}\t{}\t{} ({})",
+                            row.team_name, org_name, medal, row.solved, row.penalty_minutes
+                        );
+                    }
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            InfoBoardCommand::ImportLocal { path } => {
+                let summary = svc.import_local_board(path).map_err(info_fatal)?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "ok": true,
+                            "contest": summary,
+                        }))
+                        .expect("serializable")
+                    );
+                } else {
+                    println!("Imported board contest {} ({})", summary.id, summary.title);
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            InfoBoardCommand::ClearCache => {
+                let removed = svc.clear_board_cache().map_err(info_fatal)?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "ok": true,
+                            "removed": removed,
+                        }))
+                        .expect("serializable")
+                    );
+                } else {
+                    println!("Cleared {removed} cached board file(s).");
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+        },
+        InfoCommand::Vp { action } => match action {
+            InfoVpCommand::Start {
+                contest_id,
+                team,
+                no_freeze,
+                rule_set,
+            } => {
+                let parsed_rule = match rule_set.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                {
+                    Some(raw) => BoardRuleSet::from_str(raw).map_err(info_fatal)?,
+                    None => BoardRuleSet::Original,
+                };
+                let session = svc
+                    .start_vp(contest_id, team, !*no_freeze, parsed_rule, Vec::new())
+                    .map_err(info_fatal)?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "ok": true,
+                            "session": session,
+                        }))
+                        .expect("serializable")
+                    );
+                } else {
+                    println!(
+                        "Started VP session {} for {} (team={})",
+                        session.id, session.contest_title, session.team_name
+                    );
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            InfoVpCommand::Submit {
+                session_id,
+                problem_label,
+                status,
+                at,
+            } => {
+                let parsed_status = BoardRunStatus::from_str(status).map_err(info_fatal)?;
+                let session = svc
+                    .get_vp_session(session_id)
+                    .map_err(info_fatal)?
+                    .ok_or_else(|| Fatal {
+                        code: "not_found",
+                        message: format!("VP session not found: {session_id}"),
+                        human: None,
+                        exit_code: 2,
+                    })?;
+                let summary = svc
+                    .get_board_contest_meta(&session.contest_id)
+                    .map_err(info_fatal)?
+                    .ok_or_else(|| Fatal {
+                        code: "not_found",
+                        message: format!("board contest not found: {}", session.contest_id),
+                        human: None,
+                        exit_code: 2,
+                    })?;
+                let mut meta = summary.meta;
+                meta.ensure_problem_labels();
+                let problem_index =
+                    meta.resolve_problem_index(problem_label)
+                        .ok_or_else(|| Fatal {
+                            code: "validation",
+                            message: format!(
+                                "unknown problem label '{problem_label}' for contest {}",
+                                summary.id
+                            ),
+                            human: None,
+                            exit_code: 2,
+                        })?;
+                let timestamp_seconds = at
+                    .map(|m| m.saturating_mul(60))
+                    .unwrap_or(session.elapsed_seconds);
+                let run = svc
+                    .add_vp_run(
+                        session_id,
+                        problem_index,
+                        timestamp_seconds,
+                        parsed_status,
+                        Some("manual"),
+                        None,
+                    )
+                    .map_err(info_fatal)?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "ok": true,
+                            "run": run,
+                        }))
+                        .expect("serializable")
+                    );
+                } else {
+                    println!(
+                        "Recorded VP run {} ({} {} at {}m)",
+                        run.id,
+                        problem_label,
+                        run.status,
+                        run.timestamp_seconds / 60
+                    );
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            InfoVpCommand::SyncOj { session_id } => {
+                let report = xcpc_app::info::sync_vp_oj_with_host(
+                    &pm,
+                    &mut svc,
+                    session_id,
+                    Arc::new(UreqHttpClient::new()),
+                    Arc::new(SystemKeyringStore::new()),
+                )
+                .map_err(info_fatal)?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "ok": true,
+                            "report": report,
+                        }))
+                        .expect("serializable")
+                    );
+                } else {
+                    println!(
+                        "Synced OJ runs for {}: fetched={}, inserted={}, skipped={}",
+                        report.session_id, report.fetched, report.inserted, report.skipped
+                    );
+                    for w in &report.warnings {
+                        eprintln!("warning: {w}");
+                    }
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            InfoVpCommand::Finish { session_id } => {
+                let session = svc
+                    .get_vp_session(session_id)
+                    .map_err(info_fatal)?
+                    .ok_or_else(|| Fatal {
+                        code: "not_found",
+                        message: format!("VP session not found: {session_id}"),
+                        human: None,
+                        exit_code: 2,
+                    })?;
+                let _ = xcpc_app::info::ensure_board_contest_data_loaded_with_host(
+                    &pm,
+                    &svc,
+                    &session.contest_id,
+                    false,
+                    Arc::new(UreqHttpClient::new()),
+                    Arc::new(SystemKeyringStore::new()),
+                )
+                .map_err(info_fatal)?;
+                let summary = svc.finish_vp(session_id, None).map_err(info_fatal)?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "ok": true,
+                            "summary": summary,
+                        }))
+                        .expect("serializable")
+                    );
+                } else {
+                    let rank = summary
+                        .session
+                        .final_rank
+                        .map(|r| format!("#{r}"))
+                        .unwrap_or_else(|| "-".to_owned());
+                    let medal = summary
+                        .session
+                        .final_medal
+                        .map(|m| m.as_str())
+                        .unwrap_or("none");
+                    println!(
+                        "Finished VP {} ({}) — rank={}, medal={}, solved={}, penalty={}m",
+                        summary.session.id,
+                        summary.session.contest_title,
+                        rank,
+                        medal,
+                        summary.session.solved_count,
+                        summary.session.penalty_minutes
+                    );
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            InfoVpCommand::List { contest, limit } => {
+                let sessions = svc
+                    .list_vp_sessions(contest.as_deref(), *limit)
+                    .map_err(info_fatal)?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "ok": true,
+                            "sessions": sessions,
+                        }))
+                        .expect("serializable")
+                    );
+                } else if sessions.is_empty() {
+                    println!("No VP sessions found.");
+                } else {
+                    for s in &sessions {
+                        let status = if s.ended_at.is_some() {
+                            "finished"
+                        } else {
+                            "active"
+                        };
+                        let rank = s
+                            .final_rank
+                            .map(|r| format!("#{r}"))
+                            .unwrap_or_else(|| "-".to_owned());
+                        let medal = s.final_medal.map(|m| m.as_str()).unwrap_or("-");
+                        println!(
+                            "{}\t{}\t{}\t{}\t{}\t{} ({})",
+                            s.id, status, s.contest_title, s.team_name, rank, s.solved_count, medal
+                        );
+                    }
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            InfoVpCommand::SyncTraining { session_id } => {
+                let ws = open_workspace(cli)?;
+                let report = xcpc_app::info::sync_vp_to_training_workspace(&svc, &ws, session_id)
+                    .map_err(|(code, message)| Fatal {
+                    code: match code.as_str() {
+                        "read_only" => "read_only",
+                        "not_found" => "not_found",
+                        "validation" => "validation",
+                        _ => "error",
+                    },
+                    message,
+                    human: None,
+                    exit_code: 2,
+                })?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "ok": true,
+                            "report": report,
+                        }))
+                        .expect("serializable")
+                    );
+                } else {
+                    println!(
+                        "Synced VP {} to {} (appended={}, ac={}, attempted={}, todo={})",
+                        report.session_id,
+                        report.workspace,
+                        report.entries_appended,
+                        report.ac_count,
+                        report.attempted_count,
+                        report.todo_count
+                    );
                 }
                 Ok(ExitCode::SUCCESS)
             }

@@ -33,8 +33,12 @@ pub use info::{
     LoadedInfoPacks, LoadedNavPack, LoadedSingleInfoPack, MAX_DECLARATIVE_FEED_BYTES,
     MAX_NAV_COPY_VALUE_CHARS, MAX_NAV_DETAIL_CHARS, MAX_NAV_PACK_CATEGORIES, MAX_NAV_PACK_ENTRIES,
     MAX_NAV_PACKS_TOTAL_BYTES, NavColumnLabels, NavPackCategory, NavPackDocument, NavPackEntry,
-    load_declarative_feed_file, load_info_pack_from_dir, load_nav_pack_file,
-    validate_declarative_feed_descriptor, validate_info_nav_result, validate_nav_pack_document,
+    PluginBoardContestContext, PluginBoardContestData, PluginBoardContestMeta, PluginBoardGroup,
+    PluginBoardIndexContext, PluginBoardIndexEntry, PluginBoardIndexResult, PluginBoardMedals,
+    PluginBoardRun, PluginBoardTeam, RegisteredBoardSource, load_declarative_feed_file,
+    load_info_pack_from_dir, load_nav_pack_file, validate_board_contest_data,
+    validate_board_index_result, validate_declarative_feed_descriptor, validate_info_nav_result,
+    validate_nav_pack_document,
 };
 pub use io_ext::{
     ContestDraft, DraftSample, ExportContext, ExportFileEntry, ExportOutput, ImportAppliedReport,
@@ -56,12 +60,12 @@ pub use manager::{
     test_plugin_dir_with_writer, validate_plugin_package_limits, validate_repo_url,
 };
 pub use manifest::{
-    AchievementPackSpec, CommandContext, CommandSpec, CredentialFieldSpec, DeclarativeFeedSpec,
-    DifficultyKind, DifficultySpec, DifficultyTierSpec, ExporterSpec, ImporterSpec, InfoFeedSpec,
-    NavPackSpec, OjMetaSpec, OjPluginMetadata, OjWebLoginSpec, PluginCapability, PluginManifest,
-    PluginPermissionSummary, PluginPermissions, ProblemSheetSpec, RatingSpec, RatingTierSpec,
-    SkillTreeMode, SkillTreeSpec, TemplateSpec, ToolInputSpec, ToolSpec, is_domain_allowed,
-    requires_trust,
+    AchievementPackSpec, BoardSourceDecl, CommandContext, CommandSpec, CredentialFieldSpec,
+    DeclarativeFeedSpec, DifficultyKind, DifficultySpec, DifficultyTierSpec, ExporterSpec,
+    ImporterSpec, InfoFeedSpec, NavPackSpec, OjMetaSpec, OjPluginMetadata, OjWebLoginSpec,
+    PluginCapability, PluginManifest, PluginPermissionSummary, PluginPermissions, ProblemSheetSpec,
+    RatingSpec, RatingTierSpec, SkillTreeMode, SkillTreeSpec, TemplateSpec, ToolInputSpec,
+    ToolSpec, is_domain_allowed, requires_trust,
 };
 pub use oj::{
     OjAccountSync, OjContest, OjContext, OjPluginClient, OjProblemDetail, OjRatingChange, OjSample,

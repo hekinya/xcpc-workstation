@@ -19,6 +19,11 @@ pub enum SourceKind {
     DeclarativeFeed,
     PluginFeed,
     PluginNav,
+    XcpcioBoard,
+    ClicsBoard,
+    SrkBoard,
+    LocalBoard,
+    PluginBoard,
 }
 
 impl SourceKind {
@@ -29,6 +34,11 @@ impl SourceKind {
             Self::DeclarativeFeed => "declarative_feed",
             Self::PluginFeed => "plugin_feed",
             Self::PluginNav => "plugin_nav",
+            Self::XcpcioBoard => "xcpcio_board",
+            Self::ClicsBoard => "clics_board",
+            Self::SrkBoard => "srk_board",
+            Self::LocalBoard => "local_board",
+            Self::PluginBoard => "plugin_board",
         }
     }
 
@@ -43,8 +53,23 @@ impl SourceKind {
         matches!(self, Self::NavUrl | Self::PluginNav)
     }
 
+    pub fn is_board(self) -> bool {
+        matches!(
+            self,
+            Self::XcpcioBoard
+                | Self::ClicsBoard
+                | Self::SrkBoard
+                | Self::LocalBoard
+                | Self::PluginBoard
+        )
+    }
+
+    pub fn is_native_remote_board(self) -> bool {
+        matches!(self, Self::XcpcioBoard | Self::ClicsBoard | Self::SrkBoard)
+    }
+
     pub fn is_plugin(self) -> bool {
-        matches!(self, Self::PluginFeed | Self::PluginNav)
+        matches!(self, Self::PluginFeed | Self::PluginNav | Self::PluginBoard)
     }
 }
 
@@ -64,6 +89,11 @@ impl FromStr for SourceKind {
             "declarative_feed" => Ok(Self::DeclarativeFeed),
             "plugin_feed" => Ok(Self::PluginFeed),
             "plugin_nav" => Ok(Self::PluginNav),
+            "xcpcio_board" => Ok(Self::XcpcioBoard),
+            "clics_board" => Ok(Self::ClicsBoard),
+            "srk_board" => Ok(Self::SrkBoard),
+            "local_board" => Ok(Self::LocalBoard),
+            "plugin_board" => Ok(Self::PluginBoard),
             other => Err(InfoError::InvalidSource(format!(
                 "unknown source kind: {other}"
             ))),

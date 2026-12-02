@@ -83,9 +83,9 @@ All security boundaries are enforced inside the Rust Core rather than relying on
 
 ---
 
-## Complete MCP Tool Reference (56 Tools)
+## Complete MCP Tool Reference (59 Tools)
 
-The tables below list all 56 tools exposed by `xcpc mcp`, grouped by functional domain. The **Read-Only** column reflects each tool's `readOnlyHint` annotation and `--read-only` policy.
+The tables below list all 59 tools exposed by `xcpc mcp`, grouped by functional domain. The **Read-Only** column reflects each tool's `readOnlyHint` annotation and `--read-only` policy.
 
 ### 1. Typesetting, Preview & Templates (6 Tools)
 
@@ -169,16 +169,19 @@ The tables below list all 56 tools exposed by `xcpc mcp`, grouped by functional 
 | `compose_trd` | No | Create or update TRD chapters and metadata (`id`, `chapters`, optional `name`, `author`, `date`, `template`); rejects edits to finalized TRDs |
 | `freeze_trd` | No | Validate, export PDF, archive source and template snapshots, and finalize a TRD (`id`, optional `strict: true` requiring all code snippets to pass verification) |
 
-### 7. Info Hub Read-Only Queries (4 Tools)
+### 7. Info Hub Read-Only Queries (7 Tools)
 
-All Info Hub tools are strictly read-only: they query the local `<dataDir>/info.db` cache without modifying sources or initiating unauthorized network requests, and remain available under `--read-only`.
+All Info Hub tools are strictly read-only: they query the local `<dataDir>/info.db` and `<dataDir>/board_cache/` caches without modifying sources or initiating unauthorized network requests, and remain available under `--read-only`.
 
 | Tool Name | Read-Only | Description & Core Parameters |
 | :--- | :---: | :--- |
-| `info_list_sources` | Yes | List configured native and plugin information sources (name, kind, enabled status, last sync time; optional `kind: "feed_url" \| "nav_url" \| "declarative_feed" \| "plugin_feed" \| "plugin_nav"`, `enabled_only`) |
+| `info_list_sources` | Yes | List configured native and plugin information sources (name, kind, enabled status, last sync time; optional `kind: "feed_url" \| "nav_url" \| "declarative_feed" \| "plugin_feed" \| "plugin_nav" \| "xcpcio_board" \| "clics_board" \| "srk_board" \| "local_board" \| "plugin_board"`, `enabled_only`) |
 | `info_list_items` | Yes | List cached dynamic feed item summaries (omits full Markdown body to keep context compact; optional `source_id`, `unread_only`, `starred_only`, `query` for FTS5 search, `limit` default 20, max 100) |
 | `info_get_item` | Yes | Look up a single feed item by `id` (`<source_id>::<stable_item_key>`), returning full metadata and sanitized Markdown `content_md` |
 | `info_list_nav` | Yes | Return aggregated directory categories (including `layout`, `column_labels`), entries (including `url`, `copy_value`, `copy_label`, `meta`, `note`, `detail`), personal entries, and pinned markers (optional `category`, `query`, `pinned_only`) |
+| `info_list_boards` | Yes | Search indexed contest scoreboards (title, year, category, problem count, local cache status; optional `source_id`, `query`, `year`, `category`, `cached_only`, `limit` default 20, max 100). Never performs network requests |
+| `info_get_board_summary` | Yes | Read-only offline summary of a locally cached contest scoreboard: Gold/Silver/Bronze medal cutoff lines, per-problem solve statistics and First Bloods, and top or filtered team/organization rankings (required `contest_id`; optional `team_query`, `org_query`, `group_filter`, `rule_set: "original" \| "icpc" \| "ccpc2026"`, `cutoff_minutes`, `apply_freeze`, `top_n` default 10, max 50). Returns `not_cached` if standings payload is not cached locally |
+| `info_list_vp_sessions` | Yes | List local Virtual Participation (VP) history including contest title, team name, final rank/medal, solved count, penalty, and post-contest Markdown review notes (optional `contest_id`, `limit` default 20, max 100) |
 
 ---
 

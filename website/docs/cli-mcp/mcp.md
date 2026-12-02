@@ -83,9 +83,9 @@ title: MCP 服务接入
 
 ---
 
-## 完整 MCP 工具清单（共 56 个）
+## 完整 MCP 工具清单（共 59 个）
 
-下表列出 `xcpc mcp` 当前暴露的全部 56 个工具，按功能模块分组；「只读」列对应工具的 `readOnlyHint` 声明与 `--read-only` 放行策略。
+下表列出 `xcpc mcp` 当前暴露的全部 59 个工具，按功能模块分组；「只读」列对应工具的 `readOnlyHint` 声明与 `--read-only` 放行策略。
 
 ### 1. 排版、预览与模板（6 个）
 
@@ -169,16 +169,19 @@ title: MCP 服务接入
 | `compose_trd` | 否 | 创建或更新 TRD 章节列表与元数据（`id`, `chapters`, 可选 `name`, `author`, `date`, `template`），拒绝修改已冻结 TRD |
 | `freeze_trd` | 否 | 校验、导出 PDF、归档源码与模板快照并冻结 TRD（`id`, 可选 `strict: true` 要求全部代码模板已通过验证） |
 
-### 7. 信息中心只读查询（4 个）
+### 7. 信息中心只读查询（7 个）
 
-全部为只读工具，仅查询用户全局本地缓存 `<dataDir>/info.db`，不修改订阅配置，也不会触发非授权外网请求；在 `--read-only` 模式下同样放行。
+全部为只读工具，仅查询用户全局本地缓存 `<dataDir>/info.db` 与 `<dataDir>/board_cache/`，不修改订阅配置，也不会触发非授权外网请求；在 `--read-only` 模式下同样放行。
 
 | 工具名 | 只读 | 说明与核心参数 |
 | :--- | :---: | :--- |
-| `info_list_sources` | 是 | 列出已配置的原生源与插件信息源（含名称、类型、启用状态、上次同步时间；可选 `kind: "feed_url" \| "nav_url" \| "declarative_feed" \| "plugin_feed" \| "plugin_nav"`、`enabled_only`） |
+| `info_list_sources` | 是 | 列出已配置的原生源与插件信息源（含名称、类型、启用状态、上次同步时间；可选 `kind: "feed_url" \| "nav_url" \| "declarative_feed" \| "plugin_feed" \| "plugin_nav" \| "xcpcio_board" \| "clics_board" \| "srk_board" \| "local_board" \| "plugin_board"`、`enabled_only`） |
 | `info_list_items` | 是 | 列出缓存的动态条目摘要（不含完整正文以控制上下文体积；可选 `source_id`、`unread_only`、`starred_only`、`query` FTS5 全文检索、`limit` 默认 20、上限 100） |
 | `info_get_item` | 是 | 按条目 `id`（`<source_id>::<stable_item_key>`）读取单条动态的完整元数据与清洗后的安全 Markdown 正文（`content_md`） |
 | `info_list_nav` | 是 | 读取聚合后的导航分类（含 `layout`、`column_labels`）、条目（含 `url`、`copy_value`、`copy_label`、`meta`、`note`、`detail`）、个人条目与置顶标记（可选 `category`、`query`、`pinned_only`） |
+| `info_list_boards` | 是 | 检索已索引赛站榜单列表（含标题、年份、类别、题数与本地缓存状态；可选 `source_id`、`query`、`year`、`category`、`cached_only`、`limit` 默认 20、上限 100），绝不发起外网请求 |
+| `info_get_board_summary` | 是 | 离线查询单场已缓存赛站的奖牌线（金/银/铜）、逐题过题统计与一血、以及前 N 名或指定学校/队伍排名（必填 `contest_id`，可选 `team_query`、`org_query`、`group_filter`、`rule_set: "original" \| "icpc" \| "ccpc2026"`、`cutoff_minutes`、`apply_freeze`、`top_n` 默认 10、上限 50）；未缓存时返回 `not_cached` |
+| `info_list_vp_sessions` | 是 | 查询本地历史 VP 会话记录（含赛站标题、虚拟队名、最终排名与奖牌、过题数、罚时与 Markdown 复盘笔记；可选 `contest_id`、`limit` 默认 20、上限 100） |
 
 ---
 

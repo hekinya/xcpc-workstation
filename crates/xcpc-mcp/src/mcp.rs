@@ -193,6 +193,9 @@ impl Server {
             "info_list_items" => self.tool_info_list_items(obj),
             "info_get_item" => self.tool_info_get_item(obj),
             "info_list_nav" => self.tool_info_list_nav(obj),
+            "info_list_boards" => self.tool_info_list_boards(obj),
+            "info_get_board_summary" => self.tool_info_get_board_summary(obj),
+            "info_list_vp_sessions" => self.tool_info_list_vp_sessions(obj),
             _ => Err(None),
         }
     }
@@ -2253,6 +2256,9 @@ fn is_known_tool(name: &str) -> bool {
             | "info_list_items"
             | "info_get_item"
             | "info_list_nav"
+            | "info_list_boards"
+            | "info_get_board_summary"
+            | "info_list_vp_sessions"
     )
 }
 
@@ -3477,6 +3483,9 @@ mod tests {
                 "info_list_items",
                 "info_get_item",
                 "info_list_nav",
+                "info_list_boards",
+                "info_get_board_summary",
+                "info_list_vp_sessions",
             ]
         );
         assert!(

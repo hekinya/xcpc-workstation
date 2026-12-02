@@ -65,6 +65,7 @@ fn minimal_manifest(id: &str, domains: &[&str], workspace_read: bool) -> PluginM
         nav_packs: Vec::new(),
         declarative_feeds: Vec::new(),
         info_feeds: Vec::new(),
+        board_sources: Vec::new(),
         nav_dynamic: None,
         difficulty: None,
         rating: None,
@@ -4961,6 +4962,410 @@ module.exports = { fetchInfoNav };
 "#;
     let err = crate::InfoPluginClient::new(missing_target_js, &host_ctx)
         .fetch_info_nav()
+        .unwrap_err();
+    assert_eq!(err.code(), "INVALID_PACKAGE");
+}
+
+#[test]
+fn board_sources_manifest_validation_rules() {
+    // Valid [[board_sources]] under info_source requires script entry.
+    let valid = PluginManifest::from_toml_str(
+        r#"id = "board-idx"
+name = "Board Index"
+version = "1.0.0"
+capabilities = ["info_source"]
+
+[permissions]
+domains = ["board.example.com"]
+
+[[board_sources]]
+id = "rankland"
+name = { zh = "RankLand 榜单", en = "RankLand Standings" }
+
+[[board_sources]]
+id = "xcpcio"
+name = "XCPCIO"
+"#,
+    )
+    .unwrap();
+    assert_eq!(valid.board_sources.len(), 2);
+    assert!(valid.requires_script_entry());
+    assert!(valid.requires_trust());
+
+    // [[board_sources]] without info_source capability fails.
+    let missing_cap = PluginManifest::from_toml_str(
+        r#"id = "board-no-cap"
+name = "Board No Cap"
+version = "1.0.0"
+capabilities = ["tool"]
+
+[[board_sources]]
+id = "rankland"
+name = "RankLand"
+"#,
+    )
+    .unwrap_err();
+    assert_eq!(missing_cap.code(), "INVALID_MANIFEST");
+
+    // Duplicate board_source id fails.
+    let dup_id = PluginManifest::from_toml_str(
+        r#"id = "board-dup"
+name = "Board Dup"
+version = "1.0.0"
+capabilities = ["info_source"]
+
+[[board_sources]]
+id = "same-id"
+name = "First"
+
+[[board_sources]]
+id = "same-id"
+name = "Second"
+"#,
+    )
+    .unwrap_err();
+    assert_eq!(dup_id.code(), "INVALID_MANIFEST");
+
+    // Invalid (empty/uppercase) board_source id fails.
+    let bad_id = PluginManifest::from_toml_str(
+        r#"id = "board-bad-id"
+name = "Board Bad ID"
+version = "1.0.0"
+capabilities = ["info_source"]
+
+[[board_sources]]
+id = "UPPER"
+name = "Bad"
+"#,
+    )
+    .unwrap_err();
+    assert_eq!(bad_id.code(), "INVALID_MANIFEST");
+
+    // Empty name fails.
+    let empty_name = PluginManifest::from_toml_str(
+        r#"id = "board-empty-name"
+name = "Board Empty Name"
+version = "1.0.0"
+capabilities = ["info_source"]
+
+[[board_sources]]
+id = "rankland"
+name = "   "
+"#,
+    )
+    .unwrap_err();
+    assert_eq!(empty_name.code(), "INVALID_MANIFEST");
+}
+
+#[test]
+fn board_sources_quickjs_fetch_index_contest_trust_gate_and_domain_whitelist() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let plugin_dir = tmp.path().join("iccpc-board");
+    std::fs::create_dir_all(&plugin_dir).unwrap();
+
+    std::fs::write(
+        plugin_dir.join("manifest.toml"),
+        r#"id = "iccpc-board"
+name = "ICCPC Board"
+version = "1.0.0"
+entry = "index.js"
+capabilities = ["info_source"]
+
+[permissions]
+domains = ["board.example.com"]
+
+[[board_sources]]
+id = "iccpc-rank"
+name = { zh = "ICCPC 外榜", en = "ICCPC Standings" }
+"#,
+    )
+    .unwrap();
+
+    // Missing fetchBoardIndex fails check_plugin_dir.
+    std::fs::write(plugin_dir.join("index.js"), "module.exports = {};\n").unwrap();
+    let bad_report = crate::check_plugin_dir(&plugin_dir);
+    assert!(!bad_report.ok);
+    assert!(
+        bad_report
+            .issues
+            .iter()
+            .any(|i| i.code == "MISSING_EXPORT" && i.message.contains("fetchBoardIndex"))
+    );
+
+    // Provide full fetchBoardIndex & fetchBoardContest implementation.
+    std::fs::write(
+        plugin_dir.join("index.js"),
+        r#"function fetchBoardIndex(ctx) {
+  const res = host.http.fetch({
+    url: "https://board.example.com/index/" + ctx.boardSourceId + ".json",
+  });
+  const list = JSON.parse(res.body);
+  return {
+    contests: list.map((c) => ({
+      id: c.id,
+      title: c.title,
+      year: c.year,
+      category: c.category,
+      start_time: c.start_time,
+      duration_seconds: 18000,
+      frozen_seconds: 3600,
+      problem_count: c.problem_count,
+      protocol: c.protocol,
+      data_url: c.data_url,
+      url: c.url,
+      tags: c.tags || [],
+    })),
+  };
+}
+
+function fetchBoardContest(ctx) {
+  if (ctx.contestId === "blocked") {
+    host.http.fetch({ url: "https://evil.example.org/board.json" });
+  }
+  const res = host.http.fetch({
+    url: "https://board.example.com/contest/" + ctx.contestId + ".json",
+  });
+  return JSON.parse(res.body);
+}
+
+module.exports = { fetchBoardIndex, fetchBoardContest };
+"#,
+    )
+    .unwrap();
+
+    let report = crate::check_plugin_dir(&plugin_dir);
+    assert!(report.ok, "unexpected check issues: {:?}", report.issues);
+
+    let data_dir = tmp.path().join("data");
+    let pm = PluginManager::new(&data_dir);
+    let installed = pm.link_plugin_dir(&plugin_dir).unwrap();
+    // Declares domains permission -> MUST require trust.
+    assert!(installed.pending_trust);
+    // Untrusted plugins are excluded from list_board_sources().
+    assert!(pm.list_board_sources().is_empty());
+
+    let mock_http = Arc::new(MockHttpClient::new(|req| {
+        if req.url == "https://board.example.com/index/iccpc-rank.json" {
+            return ok_json(
+                r#"[
+  {
+    "id": "ccpc-2025-jinan",
+    "title": "2025 CCPC Jinan",
+    "year": 2025,
+    "category": "ccpc",
+    "start_time": 1761440400,
+    "problem_count": 13,
+    "protocol": "srk",
+    "data_url": "https://board.example.com/data/ccpc-2025-jinan.srk.json",
+    "url": "https://board.example.com/view/ccpc-2025-jinan",
+    "tags": ["ccpc", "2025"]
+  }
+]"#,
+            );
+        }
+        if req.url == "https://board.example.com/contest/ccpc-2025-jinan.json" {
+            return ok_json(
+                r#"{
+  "meta": {
+    "id": "ccpc-2025-jinan",
+    "title": "2025 CCPC Jinan",
+    "year": 2025,
+    "category": "ccpc",
+    "start_time": 1761440400,
+    "problem_count": 3,
+    "problem_labels": ["A", "B", "C"],
+    "medals": { "gold": 30, "silver": 60, "bronze": 90 },
+    "groups": [{ "id": "official", "name": "正式队" }]
+  },
+  "teams": [
+    {
+      "team_id": "t1",
+      "name": "Team Alpha",
+      "organization": "Example Univ",
+      "members": ["Alice", "Bob", "Carol"],
+      "groups": ["official"]
+    }
+  ],
+  "runs": [
+    {
+      "run_id": "r1",
+      "team_id": "t1",
+      "problem_index": 0,
+      "timestamp_seconds": 420,
+      "status": "AC"
+    }
+  ]
+}"#,
+            );
+        }
+        panic!("unexpected mock url: {}", req.url);
+    }));
+    let creds = Arc::new(MemoryCredentialStore::new());
+
+    let idx_ctx = crate::PluginBoardIndexContext {
+        board_source_id: "iccpc-rank".to_string(),
+    };
+    let contest_ctx = crate::PluginBoardContestContext {
+        board_source_id: "iccpc-rank".to_string(),
+        contest_id: "ccpc-2025-jinan".to_string(),
+    };
+
+    // Untrusted plugin is rejected by trust gate.
+    assert_eq!(
+        pm.fetch_board_index_with_host("iccpc-board", &idx_ctx, mock_http.clone(), creds.clone())
+            .unwrap_err()
+            .code(),
+        "PLUGIN_UNTRUSTED"
+    );
+    assert_eq!(
+        pm.fetch_board_contest_with_host(
+            "iccpc-board",
+            &contest_ctx,
+            mock_http.clone(),
+            creds.clone()
+        )
+        .unwrap_err()
+        .code(),
+        "PLUGIN_UNTRUSTED"
+    );
+
+    // Trust plugin -> list_board_sources and both hooks work.
+    pm.trust_plugin("iccpc-board").unwrap();
+    let registered = pm.list_board_sources();
+    assert_eq!(registered.len(), 1);
+    assert_eq!(registered[0].plugin_id, "iccpc-board");
+    assert_eq!(registered[0].source.id, "iccpc-rank");
+
+    let index_res = pm
+        .fetch_board_index_with_host("iccpc-board", &idx_ctx, mock_http.clone(), creds.clone())
+        .unwrap();
+    assert_eq!(index_res.contests.len(), 1);
+    assert_eq!(index_res.contests[0].id, "ccpc-2025-jinan");
+    assert_eq!(index_res.contests[0].protocol.as_deref(), Some("srk"));
+    assert_eq!(
+        index_res.contests[0].data_url.as_deref(),
+        Some("https://board.example.com/data/ccpc-2025-jinan.srk.json")
+    );
+
+    let contest_res = pm
+        .fetch_board_contest_with_host(
+            "iccpc-board",
+            &contest_ctx,
+            mock_http.clone(),
+            creds.clone(),
+        )
+        .unwrap();
+    assert_eq!(contest_res.meta.id, "ccpc-2025-jinan");
+    assert_eq!(contest_res.meta.duration_seconds, 18_000);
+    assert_eq!(contest_res.meta.frozen_seconds, 3_600);
+    assert_eq!(contest_res.meta.penalty_minutes, 20);
+    assert_eq!(contest_res.teams.len(), 1);
+    assert_eq!(contest_res.runs.len(), 1);
+    assert_eq!(contest_res.runs[0].status, "AC");
+
+    // Unknown board_source_id is rejected before entering QuickJS.
+    let unknown_ctx = crate::PluginBoardIndexContext {
+        board_source_id: "nonexistent".to_string(),
+    };
+    assert_eq!(
+        pm.fetch_board_index_with_host(
+            "iccpc-board",
+            &unknown_ctx,
+            mock_http.clone(),
+            creds.clone()
+        )
+        .unwrap_err()
+        .code(),
+        "INVALID_ARGUMENT"
+    );
+
+    // Domain whitelist enforced inside fetchBoardContest.
+    let blocked_ctx = crate::PluginBoardContestContext {
+        board_source_id: "iccpc-rank".to_string(),
+        contest_id: "blocked".to_string(),
+    };
+    assert_eq!(
+        pm.fetch_board_contest_with_host(
+            "iccpc-board",
+            &blocked_ctx,
+            mock_http.clone(),
+            creds.clone()
+        )
+        .unwrap_err()
+        .code(),
+        "DOMAIN_NOT_ALLOWED"
+    );
+}
+
+#[test]
+fn board_sources_response_validation_rejects_bad_urls_protocols_and_statuses() {
+    let manifest = PluginManifest::from_toml_str(
+        r#"id = "board-val"
+name = "Board Validation"
+version = "1.0.0"
+capabilities = ["info_source"]
+
+[[board_sources]]
+id = "src"
+name = "Source"
+"#,
+    )
+    .unwrap();
+    let host_ctx = HostContext {
+        manifest,
+        http_client: Arc::new(MockHttpClient::new(|_| ok_json("{}"))),
+        credentials: Arc::new(MemoryCredentialStore::new()),
+        kv: Arc::new(KvStore::in_memory()),
+        workspace: None,
+        workspace_writer: None,
+        limits: SandboxLimits::default(),
+    };
+
+    let bad_http_js = r#"
+function fetchBoardIndex() {
+  return {
+    contests: [{ id: "c1", title: "C1", protocol: "srk", data_url: "http://example.com/a.srk.json" }]
+  };
+}
+module.exports = { fetchBoardIndex };
+"#;
+    let err = crate::InfoPluginClient::new(bad_http_js, &host_ctx)
+        .fetch_board_index(&crate::PluginBoardIndexContext {
+            board_source_id: "src".into(),
+        })
+        .unwrap_err();
+    assert_eq!(err.code(), "HTTP_NOT_ALLOWED");
+
+    let bad_proto_js = r#"
+function fetchBoardIndex() {
+  return {
+    contests: [{ id: "c1", title: "C1", protocol: "unknown" }]
+  };
+}
+module.exports = { fetchBoardIndex };
+"#;
+    let err = crate::InfoPluginClient::new(bad_proto_js, &host_ctx)
+        .fetch_board_index(&crate::PluginBoardIndexContext {
+            board_source_id: "src".into(),
+        })
+        .unwrap_err();
+    assert_eq!(err.code(), "INVALID_PACKAGE");
+
+    let bad_status_js = r#"
+function fetchBoardContest() {
+  return {
+    meta: { id: "c1", title: "C1" },
+    teams: [{ team_id: "t1", name: "T1" }],
+    runs: [{ run_id: "r1", team_id: "t1", problem_index: 0, timestamp_seconds: 10, status: "BOGUS" }]
+  };
+}
+module.exports = { fetchBoardContest };
+"#;
+    let err = crate::InfoPluginClient::new(bad_status_js, &host_ctx)
+        .fetch_board_contest(&crate::PluginBoardContestContext {
+            board_source_id: "src".into(),
+            contest_id: "c1".into(),
+        })
         .unwrap_err();
     assert_eq!(err.code(), "INVALID_PACKAGE");
 }

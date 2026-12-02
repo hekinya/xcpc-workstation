@@ -20,8 +20,9 @@ import {
   preview,
 } from "../store";
 import { showToast } from "../Toast";
+import { BoardView } from "./BoardView";
 import { FeedView } from "./FeedView";
-import { hasEnabledFeedSources, hasRefreshableNavSources, parseInfoReport } from "./infoLogic";
+import { hasEnabledFeedSources, hasRefreshableBoardSources, hasRefreshableNavSources, parseInfoReport } from "./infoLogic";
 import { NavView } from "./NavView";
 import { SourceManagerModal, type AddMode } from "./SourceManagerModal";
 import type { InfoSource, OpmlImportReport, SyncResult } from "./types";
@@ -58,7 +59,7 @@ export function InfoView(props: { active: boolean }) {
             showToast({
               tone: "issues",
               text: t("info.sync.failedCount", { count: failed }),
-              action: { label: t("info.sync.view"), run: () => openManager(infoSubTab() === "feed" ? "feed" : "nav") },
+              action: { label: t("info.sync.view"), run: () => openManager(infoSubTab()) },
             });
           } else {
             refreshedFlag.trigger();
@@ -135,7 +136,12 @@ export function InfoView(props: { active: boolean }) {
     }
   });
 
-  const canRefresh = computed(() => hasEnabledFeedSources(sources()) || hasRefreshableNavSources(sources()));
+  const canRefresh = computed(
+    () =>
+      hasEnabledFeedSources(sources()) ||
+      hasRefreshableNavSources(sources()) ||
+      hasRefreshableBoardSources(sources()),
+  );
 
   return (
     <View style={{ flex: 1, flexDirection: "column", minHeight: 0 }} class="bg-card" testID="info-view">
@@ -145,6 +151,7 @@ export function InfoView(props: { active: boolean }) {
           items={[
             { value: "nav" as const, label: t("info.tab.nav"), testID: "info-tab-nav" },
             { value: "feed" as const, label: t("info.tab.feed"), testID: "info-tab-feed" },
+            { value: "board" as const, label: t("info.tab.board"), testID: "info-tab-board" },
           ]}
           value={infoSubTab()}
           onChange={(v) => infoSubTab.set(v)}
@@ -172,15 +179,27 @@ export function InfoView(props: { active: boolean }) {
           variant="outline"
           icon="plus"
           label={t("info.action.add")}
-          tooltip={tip(infoSubTab() === "feed" ? t("info.action.addFeed") : t("info.action.addLink"))}
-          onPress={() => (infoSubTab() === "feed" ? openManager("feed") : addLinkOpen.set(true))}
+          tooltip={tip(
+            infoSubTab() === "feed"
+              ? t("info.action.addFeed")
+              : infoSubTab() === "board"
+                ? t("info.action.addBoardSource")
+                : t("info.action.addLink"),
+          )}
+          onPress={() =>
+            infoSubTab() === "feed"
+              ? openManager("feed")
+              : infoSubTab() === "board"
+                ? openManager("board")
+                : addLinkOpen.set(true)
+          }
         />
         <Btn
           testID="info-toolbar-manage-sources"
           variant="outline"
           icon="slidersHorizontal"
           label={t("info.action.manageSources")}
-          onPress={() => openManager(infoSubTab() === "feed" ? "feed" : "nav")}
+          onPress={() => openManager(infoSubTab())}
         />
       </Toolbar>
 
@@ -201,6 +220,13 @@ export function InfoView(props: { active: boolean }) {
             addLinkOpen={addLinkOpen()}
             onCloseAddLink={() => addLinkOpen.set(false)}
             onOpenAddLink={() => addLinkOpen.set(true)}
+            onBrowsePacks={() => openToolsCatalog("info_source")}
+          />
+        </If>
+        <If when={infoSubTab() === "board"}>
+          <BoardView
+            active={props.active && infoSubTab() === "board"}
+            onOpenSourceManager={() => openManager("board")}
             onBrowsePacks={() => openToolsCatalog("info_source")}
           />
         </If>

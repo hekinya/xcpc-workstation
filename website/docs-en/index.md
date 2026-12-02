@@ -49,7 +49,7 @@ A local-first personal XCPC workstation built on an open-directory problem libra
   </a>
   <a class="xcpc-card" href="info/">
     <div class="xcpc-card-title">Info Hub</div>
-    <p class="xcpc-card-desc">Unifies a curated resource Directory (with grid &amp; table layouts, one-click copy, and inline detail expansion) and an opt-in Feed reader with native RSS / Atom / JSON Feed, OPML 2.0, remote/local navigation manifests, pure declarative feed descriptors, and <code>info_source</code> plugins.</p>
+    <p class="xcpc-card-desc">Unifies a curated resource Directory, an opt-in Feed reader, and an offline Standings &amp; anti-spoiler 5-hour local VP workbench with native RSS / Atom / JSON Feed, OPML 2.0, RankLand / XCPCIO / CLICS board protocols, and <code>info_source</code> plugins.</p>
   </a>
   <a class="xcpc-card" href="cli-mcp/cli/">
     <div class="xcpc-card-title">CLI & AI Agent</div>

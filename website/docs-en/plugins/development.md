@@ -66,7 +66,7 @@ xcpc plugin init ./my-template --kind template
 # 5. Training pack plugin (declarative, zero JS; generates manifest.toml + trees/starter.toml + achievements/starter.toml)
 xcpc plugin init ./my-training-pack --kind training-pack
 
-# 6. Info source plugin (generates declarative nav pack manifest.toml + nav/starter.toml; extensible with [[declarative_feeds]] or QuickJS [[info_feeds]])
+# 6. Info source plugin (generates declarative nav pack manifest.toml + nav/starter.toml; extensible with [[declarative_feeds]], QuickJS [[info_feeds]], or [[board_sources]])
 xcpc plugin init ./my-info-source --kind info-source
 ```
 

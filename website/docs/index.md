@@ -49,7 +49,7 @@ hide:
   </a>
   <a class="xcpc-card" href="info/">
     <div class="xcpc-card-title">信息中心</div>
-    <p class="xcpc-card-desc">聚合精选资源导航（支持网格与表格双布局、一键复制与行内详情展开）与按需订阅的动态资讯流，原生支持 RSS / Atom / JSON Feed、OPML 2.0、远程与本地导航清单、纯声明式提取规则及 <code>info_source</code> 插件扩展。</p>
+    <p class="xcpc-card-desc">聚合精选资源导航、按需订阅的动态资讯流以及离线看榜与 5 小时防剧透本地 VP 工作台，原生支持 RSS / Atom / JSON Feed、OPML 2.0、RankLand / XCPCIO / CLICS 榜单协议及 <code>info_source</code> 插件扩展。</p>
   </a>
   <a class="xcpc-card" href="cli-mcp/cli/">
     <div class="xcpc-card-title">CLI 与 AI Agent</div>

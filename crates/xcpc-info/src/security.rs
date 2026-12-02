@@ -11,6 +11,12 @@ pub const MAX_OPML_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_DECLARATIVE_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 /// Maximum size of a Tier-2 declarative feed descriptor (256 KiB).
 pub const MAX_DECLARATIVE_DESCRIPTOR_BYTES: usize = 256 * 1024;
+/// Maximum response body / single file size for board protocol payloads (16 MiB).
+pub const MAX_BOARD_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum total decompressed size for local board ZIP packages (64 MiB).
+pub const MAX_BOARD_ZIP_UNCOMPRESSED_BYTES: usize = 64 * 1024 * 1024;
+/// Maximum number of entries allowed in a local board ZIP archive.
+pub const MAX_BOARD_ZIP_ENTRIES: usize = 512;
 /// Maximum HTTP redirect hops allowed.
 pub const MAX_REDIRECT_HOPS: usize = 5;
 

@@ -50,6 +50,12 @@ pub struct InfoFeedSpec {
     pub default_exclude_keywords: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BoardSourceDecl {
+    pub id: String,
+    pub name: xcpc_domain::LocalizedText,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SkillTreeMode {
@@ -367,6 +373,8 @@ pub struct PluginManifest {
     pub declarative_feeds: Vec<DeclarativeFeedSpec>,
     #[serde(default)]
     pub info_feeds: Vec<InfoFeedSpec>,
+    #[serde(default)]
+    pub board_sources: Vec<BoardSourceDecl>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nav_dynamic: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -419,6 +427,7 @@ impl PluginManifest {
             || !self.importers.is_empty()
             || !self.exporters.is_empty()
             || !self.info_feeds.is_empty()
+            || !self.board_sources.is_empty()
             || self.nav_dynamic.unwrap_or(false)
             || self.ui_entry.is_some()
     }
@@ -555,10 +564,16 @@ impl PluginManifest {
             && self.nav_packs.is_empty()
             && self.declarative_feeds.is_empty()
             && self.info_feeds.is_empty()
+            && self.board_sources.is_empty()
             && !self.nav_dynamic.unwrap_or(false)
         {
             return Err(PluginError::ManifestInvalid(
-                "info_source capability requires at least one [[nav_packs]], [[declarative_feeds]], [[info_feeds]], or nav_dynamic = true".into(),
+                "info_source capability requires at least one [[nav_packs]], [[declarative_feeds]], [[info_feeds]], [[board_sources]], or nav_dynamic = true".into(),
+            ));
+        }
+        if !self.board_sources.is_empty() && !self.has_capability(PluginCapability::InfoSource) {
+            return Err(PluginError::ManifestInvalid(
+                "[[board_sources]] requires the 'info_source' capability".into(),
             ));
         }
         let mut seen_nav_pack_ids = std::collections::HashSet::new();
@@ -628,6 +643,22 @@ impl PluginManifest {
                 return Err(PluginError::ManifestInvalid(format!(
                     "info_feed '{}' ttl_seconds must be greater than 0",
                     feed.id
+                )));
+            }
+        }
+        let mut seen_board_source_ids = std::collections::HashSet::new();
+        for bs in &self.board_sources {
+            validate_plugin_id(&bs.id)?;
+            if !seen_board_source_ids.insert(bs.id.as_str()) {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "duplicate board_source id '{}' in plugin '{}'",
+                    bs.id, self.id
+                )));
+            }
+            if bs.name.resolve("en").trim().is_empty() {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "board_source '{}' name cannot be empty",
+                    bs.id
                 )));
             }
         }

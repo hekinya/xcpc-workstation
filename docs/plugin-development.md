@@ -59,7 +59,7 @@
 
 - 在 `manifest.toml` 中声明 `capabilities = ["info_source"]`，支持两种可组合形态：
   - **纯声明式（零 JS、免信任弹窗）**：声明 `[[nav_packs]]`（`.toml` 或 `.json` 精选资源导航清单）与/或 `[[declarative_feeds]]`（Tier-2 非图灵完备 HTML/JSON 提取描述符），**无需提供 `index.js`**，未声明敏感权限时**不触发** `pending_trust`。
-  - **QuickJS 动态信息源**：声明 `[[info_feeds]]`（需导出 `fetchInfoFeed(ctx)`）与/或 `nav_dynamic = true`（需导出 `fetchInfoNav()`），需要 `entry = "index.js"`；若声明 `[permissions].domains` / `[[credentials]]` / `workspace_*`，一律进入 `pending_trust = true` 信任门。
+  - **QuickJS 动态信息源**：声明 `[[info_feeds]]`（需导出 `fetchInfoFeed(ctx)`）、`nav_dynamic = true`（需导出 `fetchInfoNav()`）与/或 `[[board_sources]]`（需导出 `fetchBoardIndex(ctx)` 与可选 `fetchBoardContest(ctx)`），需要 `entry = "index.js"`；若声明 `[permissions].domains` / `[[credentials]]` / `workspace_*`，一律进入 `pending_trust = true` 信任门。
 - Core 在加载与 `xcpc plugin check` 阶段强制执行安全护栏：仅读取插件目录内 UTF-8 `.toml` / `.json` 文件（拒绝 `..` 路径穿越与任何符号链接）；单插件所有 `nav_packs` 总大小 `≤ 2 MiB`，单包 `≤ 64` 分类、`≤ 1000` 条目、ID 唯一；分类 `layout` 仅允许 `"grid"`（默认）或 `"table"`（支持 `column_labels.{copy, meta, note}`）；每条导航项至少包含非空 `url`（仅允许 `http://`/`https://`）或 `copy_value`（`≤ 256` 字符），可选 `copy_label` / `meta` / `note` / `detail`（`≤ 4096` 字符）与 `icon`（导航包内相对路径的 `.png` / `.svg` / `.ico` / `.jpg` / `.webp` / `.gif` 文件，`≤ 256 KiB`，不得越出插件目录；或 `https://` 图标地址；QuickJS `fetchInfoNav()` 只接受 `https://`）。省略 `icon` 时，桌面端直接从条目网址所在站点获取 favicon（不经第三方服务、不带 `Referer`，缓存于 `<dataDir>/favicons/`），取不到时显示首字母徽标；单个 `declarative_feeds` 描述符 `≤ 256 KiB`、`schema_version = 1`、URL 强制 `https://`（本地回环豁免）、`mode` 仅限 `"html"` 或 `"json"`。
 - 导出契约见 [`InfoSourcePlugin`](../packages/plugin-sdk/host.d.ts)。
 
@@ -649,6 +649,99 @@ function fetchInfoFeed(ctx) {
 
 module.exports = { fetchInfoFeed };
 ```
+
+#### 形态 3：QuickJS 榜单数据源（`[[board_sources]]`）
+
+目录结构：`my-board-source/{manifest.toml, index.js}`；声明 `[permissions].domains` 后需执行 `xcpc plugin trust my-board-source`。`xcpc plugin check` 会强制校验 `[[board_sources]]` 非空时 `index.js` 必须导出 `fetchBoardIndex`：
+
+`manifest.toml`：
+
+```toml
+id = "my-board-source"
+name = "My Board Index"
+version = "0.1.0"
+entry = "index.js"
+capabilities = ["info_source"]
+
+[permissions]
+domains = ["boards.example.org"]
+
+[[board_sources]]
+id = "regional"
+name = { zh = "区域赛榜单", en = "Regional Standings" }
+```
+
+`index.js`：
+
+```js
+// 1. 必需：返回赛站目录索引（BoardIndexResult）
+//    ctx: { boardSourceId: string }
+//    每条记录可提供开放协议 protocol ("srk" | "xcpcio" | "clics") + data_url（由 Core 原生拉取解析），
+//    或设 protocol = "plugin" 由下方 fetchBoardContest 返回归一化榜单数据。
+function fetchBoardIndex(ctx) {
+  const res = host.http.fetch({
+    url: `https://boards.example.org/index/${encodeURIComponent(ctx.boardSourceId)}.json`,
+  });
+  if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+  const rows = JSON.parse(res.body);
+  return {
+    contests: rows.map((row) => ({
+      id: String(row.id),
+      title: String(row.title),
+      year: row.year,
+      category: row.category, // "icpc" | "ccpc" | "provincial" | "invitational" | "custom"
+      start_time: row.start_time,
+      duration_seconds: row.duration_seconds ?? 18000,
+      frozen_seconds: row.frozen_seconds ?? 3600,
+      problem_count: row.problem_count,
+      protocol: row.protocol ?? "plugin", // "srk" | "xcpcio" | "clics" | "plugin"
+      data_url: row.data_url,             // 可选：直连 HTTPS 数据地址
+      url: row.url,                       // 可选：人类可读网页地址
+      tags: row.tags || [],
+    })),
+  };
+}
+
+// 2. 可选：当协议为 "plugin"（非标准外榜）时，返回归一化 BoardContestData
+//    ctx: { boardSourceId: string, contestId: string }
+function fetchBoardContest(ctx) {
+  const res = host.http.fetch({
+    url: `https://boards.example.org/contests/${encodeURIComponent(ctx.contestId)}.json`,
+  });
+  if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+  const raw = JSON.parse(res.body);
+  return {
+    meta: {
+      id: String(raw.id),
+      title: String(raw.title),
+      duration_seconds: raw.duration_seconds ?? 18000,
+      frozen_seconds: raw.frozen_seconds ?? 3600,
+      problem_labels: raw.problem_labels,
+      penalty_minutes: raw.penalty_minutes ?? 20,
+      medals: raw.medals, // { gold?, silver?, bronze?, gold_ratio?, silver_ratio?, bronze_ratio? }
+      groups: raw.groups, // [{ id, name }]
+    },
+    teams: raw.teams.map((t) => ({
+      team_id: String(t.id),
+      name: String(t.name),
+      organization: t.org,
+      members: t.members || [],
+      groups: t.groups || ["official"],
+    })),
+    runs: raw.runs.map((r) => ({
+      run_id: String(r.id),
+      team_id: String(r.team_id),
+      problem_index: Number(r.problem_index),
+      timestamp_seconds: Number(r.timestamp_seconds),
+      status: r.status, // "AC" | "WA" | "TLE" | "MLE" | "RE" | "CE" | "PENDING" | "REJECTED"
+    })),
+  };
+}
+
+module.exports = { fetchBoardIndex, fetchBoardContest };
+```
+
+> 完整 TypeScript 契约（`BoardIndexContext`、`BoardContestContext`、`BoardIndexEntry`、`BoardIndexResult`、`BoardContestMeta`、`BoardTeam`、`BoardRun`、`BoardContestData`）见 [`packages/plugin-sdk/host.d.ts`](../packages/plugin-sdk/host.d.ts)，清单字段约束见 [`packages/plugin-sdk/manifest.schema.json`](../packages/plugin-sdk/manifest.schema.json)。
 
 ---
 

@@ -8,7 +8,10 @@
 use std::str::FromStr;
 
 use serde_json::{Map, Value, json};
-use xcpc_info::{DB_FILENAME, FeedQuery, InfoService, NavListResult, NavQuery, SourceKind};
+use xcpc_info::{
+    BoardContestQuery, BoardRuleSet, DB_FILENAME, FeedQuery, InfoService, NavListResult, NavQuery,
+    SourceKind, StandingsOptions, compute_standings,
+};
 
 use crate::mcp::{
     Server, ToolErr, fail, opt_bool, opt_str, reject_unknown_keys, req_str, structured,
@@ -36,6 +39,29 @@ fn opt_usize(args: &Map<String, Value>, key: &str) -> Result<Option<usize>, Stri
     }
 }
 
+fn opt_i32(args: &Map<String, Value>, key: &str) -> Result<Option<i32>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n
+            .as_i64()
+            .and_then(|v| i32::try_from(v).ok())
+            .map(Some)
+            .ok_or_else(|| format!("'{key}' must be an integer")),
+        Some(_) => Err(format!("'{key}' must be an integer")),
+    }
+}
+
+fn opt_u64(args: &Map<String, Value>, key: &str) -> Result<Option<u64>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n
+            .as_u64()
+            .map(Some)
+            .ok_or_else(|| format!("'{key}' must be a non-negative integer")),
+        Some(_) => Err(format!("'{key}' must be a non-negative integer")),
+    }
+}
+
 impl Server {
     pub(crate) fn tool_info_list_sources(
         &mut self,
@@ -53,7 +79,7 @@ impl Server {
                 fail(
                     "invalid_arguments",
                     format!(
-                        "{e} (expected feed_url|nav_url|declarative_feed|plugin_feed|plugin_nav)"
+                        "{e} (expected feed_url|nav_url|declarative_feed|plugin_feed|plugin_nav|xcpcio_board|clics_board|srk_board|local_board|plugin_board)"
                     ),
                 )
             })?),
@@ -180,6 +206,201 @@ impl Server {
             "categories": nav.categories,
         })))
     }
+
+    pub(crate) fn tool_info_list_boards(
+        &mut self,
+        args: &Map<String, Value>,
+    ) -> Result<Value, ToolErr> {
+        reject_unknown_keys(
+            args,
+            &[
+                "source_id",
+                "query",
+                "year",
+                "category",
+                "cached_only",
+                "limit",
+            ],
+            "info_list_boards",
+        )
+        .map_err(|m| fail("invalid_arguments", m))?;
+        let source_id = opt_str(args, "source_id")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let query = opt_str(args, "query")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let year = opt_i32(args, "year").map_err(|m| fail("invalid_arguments", m))?;
+        let category = opt_str(args, "category")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let cached_only = opt_bool(args, "cached_only")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .unwrap_or(false);
+        let limit = opt_usize(args, "limit")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .unwrap_or(20)
+            .clamp(1, 100);
+
+        let db_path = resolve_info_db_path()?;
+        if !db_path.exists() {
+            return Ok(structured(json!({ "contests": [] })));
+        }
+        let svc = InfoService::open(&db_path).map_err(|e| fail("db", e.to_string()))?;
+        let contests = svc
+            .list_board_contests(&BoardContestQuery {
+                source_id,
+                query,
+                year,
+                category,
+                cached_only,
+                limit: Some(limit),
+                offset: None,
+            })
+            .map_err(|e| fail("db", e.to_string()))?;
+        Ok(structured(json!({ "contests": contests })))
+    }
+
+    pub(crate) fn tool_info_get_board_summary(
+        &mut self,
+        args: &Map<String, Value>,
+    ) -> Result<Value, ToolErr> {
+        reject_unknown_keys(
+            args,
+            &[
+                "contest_id",
+                "team_query",
+                "org_query",
+                "group_filter",
+                "rule_set",
+                "cutoff_minutes",
+                "apply_freeze",
+                "top_n",
+            ],
+            "info_get_board_summary",
+        )
+        .map_err(|m| fail("invalid_arguments", m))?;
+        let contest_id = req_str(args, "contest_id").map_err(|m| fail("invalid_arguments", m))?;
+        let team_query = opt_str(args, "team_query")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let org_query = opt_str(args, "org_query")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let group_filter = opt_str(args, "group_filter")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let rule_set_str = opt_str(args, "rule_set").map_err(|m| fail("invalid_arguments", m))?;
+        let rule_set = match rule_set_str
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(raw) => {
+                BoardRuleSet::from_str(raw).map_err(|e| fail("invalid_arguments", e.to_string()))?
+            }
+            None => BoardRuleSet::Original,
+        };
+        let cutoff_minutes =
+            opt_u64(args, "cutoff_minutes").map_err(|m| fail("invalid_arguments", m))?;
+        let apply_freeze = opt_bool(args, "apply_freeze")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .unwrap_or(false);
+        let top_n = opt_usize(args, "top_n")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .unwrap_or(10)
+            .clamp(1, 50);
+
+        let db_path = resolve_info_db_path()?;
+        if !db_path.exists() {
+            return Err(fail(
+                "not_found",
+                format!("board contest not found: {contest_id}"),
+            ));
+        }
+        let svc = InfoService::open(&db_path).map_err(|e| fail("db", e.to_string()))?;
+        let summary = svc
+            .get_board_contest_meta(&contest_id)
+            .map_err(|e| fail("db", e.to_string()))?
+            .ok_or_else(|| {
+                fail(
+                    "not_found",
+                    format!("board contest not found: {contest_id}"),
+                )
+            })?;
+        if !summary.is_cached {
+            return Err(fail(
+                "not_cached",
+                format!(
+                    "contest '{contest_id}' is indexed but its full standings data is not cached locally (MCP tools are strictly offline/read-only)"
+                ),
+            ));
+        }
+        let data = svc
+            .load_board_contest_data(&contest_id, false)
+            .map_err(|e| fail("db", e.to_string()))?;
+        let standings = compute_standings(
+            &data,
+            &StandingsOptions {
+                cutoff_seconds: cutoff_minutes.map(|m| m.saturating_mul(60)),
+                apply_freeze,
+                rule_set,
+                group_filter: group_filter.as_deref(),
+                team_query: team_query.as_deref(),
+                org_query: org_query.as_deref(),
+                virtual_team: None,
+            },
+        );
+        let matched_count = standings.rows.len();
+        let matched_rows: Vec<_> = standings.rows.into_iter().take(top_n).collect();
+        Ok(structured(json!({
+            "contest_id": standings.contest_id,
+            "title": standings.title,
+            "year": summary.year,
+            "category": summary.category,
+            "rule_set": standings.rule_set,
+            "cutoff_seconds": standings.cutoff_seconds,
+            "duration_seconds": standings.duration_seconds,
+            "is_frozen": standings.is_frozen,
+            "total_teams": standings.total_teams,
+            "medal_lines": standings.medal_lines,
+            "problem_stats": standings.problem_stats,
+            "matched_count": matched_count,
+            "matched_rows": matched_rows,
+        })))
+    }
+
+    pub(crate) fn tool_info_list_vp_sessions(
+        &mut self,
+        args: &Map<String, Value>,
+    ) -> Result<Value, ToolErr> {
+        reject_unknown_keys(args, &["contest_id", "limit"], "info_list_vp_sessions")
+            .map_err(|m| fail("invalid_arguments", m))?;
+        let contest_id = opt_str(args, "contest_id")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let limit = opt_usize(args, "limit")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .unwrap_or(20)
+            .clamp(1, 100);
+
+        let db_path = resolve_info_db_path()?;
+        if !db_path.exists() {
+            return Ok(structured(json!({ "sessions": [] })));
+        }
+        let svc = InfoService::open(&db_path).map_err(|e| fail("db", e.to_string()))?;
+        let sessions = svc
+            .list_vp_sessions(contest_id.as_deref(), Some(limit))
+            .map_err(|e| fail("db", e.to_string()))?;
+        Ok(structured(json!({ "sessions": sessions })))
+    }
 }
 
 pub(crate) fn info_tools() -> Value {
@@ -193,7 +414,18 @@ pub(crate) fn info_tools() -> Value {
                 "properties": {
                     "kind": {
                         "type": "string",
-                        "enum": ["feed_url", "nav_url", "declarative_feed", "plugin_feed", "plugin_nav"],
+                        "enum": [
+                            "feed_url",
+                            "nav_url",
+                            "declarative_feed",
+                            "plugin_feed",
+                            "plugin_nav",
+                            "xcpcio_board",
+                            "clics_board",
+                            "srk_board",
+                            "local_board",
+                            "plugin_board"
+                        ],
                         "description": "Optional source kind filter."
                     },
                     "enabled_only": {
@@ -274,6 +506,115 @@ pub(crate) fn info_tools() -> Value {
                     "pinned_only": {
                         "type": "boolean",
                         "description": "When true, return only pinned entries."
+                    }
+                },
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true }
+        },
+        {
+            "name": "info_list_boards",
+            "title": "List indexed contest boards",
+            "description": "Read-only search over indexed contest scoreboards in `<dataDir>/info.db` (title, year, category, problem count, local cache status). Never performs network requests.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "source_id": {
+                        "type": "string",
+                        "description": "Optional board source ID filter."
+                    },
+                    "query": {
+                        "type": "string",
+                        "description": "Optional keyword filter across contest title and ID."
+                    },
+                    "year": {
+                        "type": "integer",
+                        "description": "Optional contest year filter (e.g. 2025)."
+                    },
+                    "category": {
+                        "type": "string",
+                        "description": "Optional contest category filter (`icpc`, `ccpc`, `provincial`, `invitational`, `custom`)."
+                    },
+                    "cached_only": {
+                        "type": "boolean",
+                        "description": "When true, return only contests whose full standings payload is cached locally."
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100,
+                        "description": "Maximum number of contests to return (default 20, max 100)."
+                    }
+                },
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true }
+        },
+        {
+            "name": "info_get_board_summary",
+            "title": "Get contest board summary",
+            "description": "Read-only offline summary of a locally cached contest scoreboard: medal cutoff lines (gold/silver/bronze), per-problem solve statistics and first bloods, and top or filtered team/organization rankings.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "contest_id": {
+                        "type": "string",
+                        "description": "Indexed contest ID (`<source_id>::<contest_key>`)."
+                    },
+                    "team_query": {
+                        "type": "string",
+                        "description": "Optional substring filter on team name."
+                    },
+                    "org_query": {
+                        "type": "string",
+                        "description": "Optional substring filter on organization/school."
+                    },
+                    "group_filter": {
+                        "type": "string",
+                        "description": "Optional group ID filter (e.g. `official`, `unofficial`, `girl`)."
+                    },
+                    "rule_set": {
+                        "type": "string",
+                        "enum": ["original", "icpc", "ccpc2026"],
+                        "description": "Optional scoring ruleset override (default `original`)."
+                    },
+                    "cutoff_minutes": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Optional cutoff time in minutes from contest start."
+                    },
+                    "apply_freeze": {
+                        "type": "boolean",
+                        "description": "When true, apply contest freeze window."
+                    },
+                    "top_n": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 50,
+                        "description": "Maximum number of matched team rows to include (default 10, max 50)."
+                    }
+                },
+                "required": ["contest_id"],
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true }
+        },
+        {
+            "name": "info_list_vp_sessions",
+            "title": "List local VP sessions",
+            "description": "Read-only list of local Virtual Participation (VP) history from `<dataDir>/info.db`, including contest title, team name, final rank/medal, solved count, penalty, and post-contest Markdown review notes.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "contest_id": {
+                        "type": "string",
+                        "description": "Optional contest ID filter."
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100,
+                        "description": "Maximum number of VP sessions to return (default 20, max 100)."
                     }
                 },
                 "additionalProperties": false
