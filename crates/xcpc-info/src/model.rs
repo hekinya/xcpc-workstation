@@ -1,0 +1,373 @@
+use std::fmt;
+use std::str::FromStr;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{InfoError, Result};
+
+pub const DEFAULT_TTL_SECONDS: i64 = 1800;
+pub const DEFAULT_RETENTION_LIMIT: usize = 200;
+
+/// Kind of information source stored in `info_sources`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceKind {
+    FeedUrl,
+    NavUrl,
+    DeclarativeFeed,
+    PluginFeed,
+    PluginNav,
+}
+
+impl SourceKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::FeedUrl => "feed_url",
+            Self::NavUrl => "nav_url",
+            Self::DeclarativeFeed => "declarative_feed",
+            Self::PluginFeed => "plugin_feed",
+            Self::PluginNav => "plugin_nav",
+        }
+    }
+
+    pub fn is_feed(self) -> bool {
+        matches!(
+            self,
+            Self::FeedUrl | Self::DeclarativeFeed | Self::PluginFeed
+        )
+    }
+
+    pub fn is_nav(self) -> bool {
+        matches!(self, Self::NavUrl | Self::PluginNav)
+    }
+
+    pub fn is_plugin(self) -> bool {
+        matches!(self, Self::PluginFeed | Self::PluginNav)
+    }
+}
+
+impl fmt::Display for SourceKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for SourceKind {
+    type Err = InfoError;
+
+    fn from_str(s: &str) -> Result<Self> {
+        match s {
+            "feed_url" => Ok(Self::FeedUrl),
+            "nav_url" => Ok(Self::NavUrl),
+            "declarative_feed" => Ok(Self::DeclarativeFeed),
+            "plugin_feed" => Ok(Self::PluginFeed),
+            "plugin_nav" => Ok(Self::PluginNav),
+            other => Err(InfoError::InvalidSource(format!(
+                "unknown source kind: {other}"
+            ))),
+        }
+    }
+}
+
+/// Text that can be represented either as a plain string or a bilingual `{ zh?, en? }` map.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum LocalizedText {
+    Plain(String),
+    Map {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        zh: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        en: Option<String>,
+    },
+}
+
+impl Default for LocalizedText {
+    fn default() -> Self {
+        Self::Plain(String::new())
+    }
+}
+
+impl LocalizedText {
+    pub fn plain(s: impl Into<String>) -> Self {
+        Self::Plain(s.into())
+    }
+
+    pub fn resolve(&self, locale: &str) -> String {
+        match self {
+            Self::Plain(s) => s.clone(),
+            Self::Map { zh, en } => {
+                let prefers_zh = locale.to_ascii_lowercase().starts_with("zh");
+                if prefers_zh {
+                    zh.clone()
+                        .filter(|s| !s.trim().is_empty())
+                        .or_else(|| en.clone().filter(|s| !s.trim().is_empty()))
+                        .unwrap_or_default()
+                } else {
+                    en.clone()
+                        .filter(|s| !s.trim().is_empty())
+                        .or_else(|| zh.clone().filter(|s| !s.trim().is_empty()))
+                        .unwrap_or_default()
+                }
+            }
+        }
+    }
+
+    pub fn default_text(&self) -> String {
+        self.resolve("zh")
+    }
+
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Self::Plain(s) => s.trim().is_empty(),
+            Self::Map { zh, en } => {
+                zh.as_deref().map(str::trim).unwrap_or("").is_empty()
+                    && en.as_deref().map(str::trim).unwrap_or("").is_empty()
+            }
+        }
+    }
+
+    /// Encode into a SQLite TEXT column: plain strings stay plain, bilingual maps serialize as JSON.
+    pub fn to_storage_string(&self) -> String {
+        match self {
+            Self::Plain(s) => s.clone(),
+            Self::Map { .. } => serde_json::to_string(self).unwrap_or_default(),
+        }
+    }
+
+    /// Decode from a SQLite TEXT column.
+    pub fn from_storage_string(raw: &str) -> Self {
+        let trimmed = raw.trim();
+        if trimmed.starts_with('{')
+            && trimmed.ends_with('}')
+            && let Ok(parsed @ Self::Map { .. }) = serde_json::from_str::<Self>(trimmed)
+        {
+            return parsed;
+        }
+        Self::Plain(raw.to_string())
+    }
+}
+
+impl From<String> for LocalizedText {
+    fn from(value: String) -> Self {
+        Self::Plain(value)
+    }
+}
+
+impl From<&str> for LocalizedText {
+    fn from(value: &str) -> Self {
+        Self::Plain(value.to_string())
+    }
+}
+
+/// Content format for feed items prior to sanitization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContentFormat {
+    #[default]
+    Html,
+    Markdown,
+    Text,
+}
+
+/// Configured native or plugin information source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoSource {
+    pub id: String,
+    pub kind: SourceKind,
+    pub name: String,
+    pub url: Option<String>,
+    pub plugin_id: Option<String>,
+    pub enabled: bool,
+    pub ttl_seconds: i64,
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
+    pub body_hash: Option<String>,
+    pub last_synced_at: Option<i64>,
+    pub last_error: Option<String>,
+    pub consecutive_failures: i64,
+    pub next_retry_at: Option<i64>,
+    pub config_json: Option<String>,
+    pub created_at: i64,
+}
+
+/// Full dynamic feed item including sanitized Markdown content.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoItem {
+    pub id: String,
+    pub source_id: String,
+    pub source_name: Option<String>,
+    pub external_id: String,
+    pub title: String,
+    pub url: String,
+    pub author: Option<String>,
+    pub published_at: Option<i64>,
+    pub fetched_at: i64,
+    pub summary_md: String,
+    pub content_md: String,
+    pub tags: Vec<String>,
+    pub is_read: bool,
+    pub is_starred: bool,
+}
+
+/// Lightweight feed item summary without full Markdown body (for lists and MCP).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoItemSummary {
+    pub id: String,
+    pub source_id: String,
+    pub source_name: Option<String>,
+    pub external_id: String,
+    pub title: String,
+    pub url: String,
+    pub author: Option<String>,
+    pub published_at: Option<i64>,
+    pub fetched_at: i64,
+    pub summary_md: String,
+    pub tags: Vec<String>,
+    pub is_read: bool,
+    pub is_starred: bool,
+}
+
+/// Query parameters for listing dynamic feed items.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FeedQuery {
+    pub source_id: Option<String>,
+    pub unread_only: bool,
+    pub starred_only: bool,
+    pub query: Option<String>,
+    pub limit: Option<usize>,
+    pub offset: Option<usize>,
+}
+
+/// Aggregated navigation entry (from remote manifest, plugin nav, or custom nav).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NavEntry {
+    pub id: String,
+    pub source_id: Option<String>,
+    pub source_name: Option<String>,
+    pub category: String,
+    pub category_label: LocalizedText,
+    pub title: String,
+    pub url: String,
+    pub description: LocalizedText,
+    pub tags: Vec<String>,
+    pub sort_order: i64,
+    pub is_pinned: bool,
+    pub is_custom: bool,
+}
+
+/// User-created custom navigation link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomNavEntry {
+    pub id: String,
+    pub category: String,
+    pub title: String,
+    pub url: String,
+    pub description: String,
+    pub tags: Vec<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// Query parameters for listing navigation entries.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct NavQuery {
+    pub category: Option<String>,
+    pub query: Option<String>,
+    pub pinned_only: bool,
+}
+
+/// Navigation category group for UI / CLI / MCP presentation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NavCategoryGroup {
+    pub id: String,
+    pub label: LocalizedText,
+    pub order: i64,
+    pub entries: Vec<NavEntry>,
+}
+
+/// Aggregated navigation view containing pinned entries and categorized groups.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NavListResult {
+    pub pinned: Vec<NavEntry>,
+    pub categories: Vec<NavCategoryGroup>,
+}
+
+/// Outcome of syncing a single source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncStatus {
+    Updated,
+    NotModified,
+    UnchangedHash,
+    SkippedCooldown,
+    Error,
+}
+
+/// Result of syncing a single source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncResult {
+    pub source_id: String,
+    pub status: SyncStatus,
+    pub items_upserted: usize,
+    pub items_pruned: usize,
+    pub warnings: Vec<String>,
+    pub error: Option<String>,
+}
+
+/// Normalized feed item ready for storage upsert (internal or from plugin ingestion).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FeedItemInput {
+    pub id: Option<String>,
+    pub title: String,
+    pub url: String,
+    pub author: Option<String>,
+    pub published_at: Option<i64>,
+    pub summary: Option<String>,
+    pub content: Option<String>,
+    #[serde(default)]
+    pub content_format: ContentFormat,
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+/// Input category for plugin navigation ingestion.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NavCategoryInput {
+    pub id: String,
+    pub name: LocalizedText,
+    #[serde(default)]
+    pub order: i64,
+}
+
+/// Input entry for plugin navigation ingestion.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NavEntryInput {
+    pub id: String,
+    pub category: String,
+    pub title: String,
+    pub url: String,
+    #[serde(default)]
+    pub description: LocalizedText,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub sort_order: Option<i64>,
+}
+
+/// Input payload for plugin navigation ingestion.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NavPayloadInput {
+    #[serde(default)]
+    pub categories: Vec<NavCategoryInput>,
+    #[serde(default)]
+    pub entries: Vec<NavEntryInput>,
+}
+
+/// Report returned by OPML import.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpmlImportReport {
+    pub added: Vec<InfoSource>,
+    pub skipped_duplicates: usize,
+    pub warnings: Vec<String>,
+}

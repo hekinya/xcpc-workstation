@@ -1,0 +1,1134 @@
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
+use std::str::FromStr;
+
+use rusqlite::{Connection, OptionalExtension, params};
+use url::Url;
+
+use crate::date::now_unix_secs;
+use crate::error::{InfoError, Result};
+use crate::model::{
+    CustomNavEntry, FeedItemInput, FeedQuery, InfoItem, InfoItemSummary, InfoSource, LocalizedText,
+    NavCategoryGroup, NavEntry, NavListResult, NavPayloadInput, NavQuery, SourceKind,
+};
+use crate::sanitize::{build_summary, sanitize_content};
+use crate::security::{compute_stable_item_key, short_hash, validate_external_url};
+
+pub const DB_FILENAME: &str = "info.db";
+pub const SCHEMA_VERSION: i32 = 1;
+
+const MIGRATION_V1_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS info_sources (
+    id                   TEXT PRIMARY KEY,
+    kind                 TEXT NOT NULL,
+    name                 TEXT NOT NULL,
+    url                  TEXT,
+    plugin_id            TEXT,
+    enabled              INTEGER NOT NULL DEFAULT 1,
+    ttl_seconds          INTEGER NOT NULL DEFAULT 1800,
+    etag                 TEXT,
+    last_modified        TEXT,
+    body_hash            TEXT,
+    last_synced_at       INTEGER,
+    last_error           TEXT,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    next_retry_at        INTEGER,
+    config_json          TEXT,
+    created_at           INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS info_items (
+    id              TEXT PRIMARY KEY,
+    source_id       TEXT NOT NULL REFERENCES info_sources(id) ON DELETE CASCADE,
+    external_id     TEXT NOT NULL,
+    title           TEXT NOT NULL,
+    url             TEXT NOT NULL,
+    author          TEXT,
+    published_at    INTEGER,
+    fetched_at      INTEGER NOT NULL,
+    summary_md      TEXT NOT NULL DEFAULT '',
+    content_md      TEXT NOT NULL DEFAULT '',
+    tags_json       TEXT NOT NULL DEFAULT '[]',
+    is_read         INTEGER NOT NULL DEFAULT 0,
+    is_starred      INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_info_items_feed ON info_items(source_id, published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_info_items_state ON info_items(is_read, is_starred, published_at DESC);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS info_items_fts USING fts5(
+    title, summary_md, content_md, tags_json,
+    content='info_items', content_rowid='rowid'
+);
+
+CREATE TRIGGER IF NOT EXISTS info_items_ai AFTER INSERT ON info_items BEGIN
+    INSERT INTO info_items_fts(rowid, title, summary_md, content_md, tags_json)
+    VALUES (new.rowid, new.title, new.summary_md, new.content_md, new.tags_json);
+END;
+
+CREATE TRIGGER IF NOT EXISTS info_items_ad AFTER DELETE ON info_items BEGIN
+    INSERT INTO info_items_fts(info_items_fts, rowid, title, summary_md, content_md, tags_json)
+    VALUES ('delete', old.rowid, old.title, old.summary_md, old.content_md, old.tags_json);
+END;
+
+CREATE TRIGGER IF NOT EXISTS info_items_au AFTER UPDATE ON info_items BEGIN
+    INSERT INTO info_items_fts(info_items_fts, rowid, title, summary_md, content_md, tags_json)
+    VALUES ('delete', old.rowid, old.title, old.summary_md, old.content_md, old.tags_json);
+    INSERT INTO info_items_fts(rowid, title, summary_md, content_md, tags_json)
+    VALUES (new.rowid, new.title, new.summary_md, new.content_md, new.tags_json);
+END;
+
+CREATE TABLE IF NOT EXISTS info_nav_entries (
+    id              TEXT PRIMARY KEY,
+    source_id       TEXT NOT NULL REFERENCES info_sources(id) ON DELETE CASCADE,
+    category        TEXT NOT NULL,
+    category_label  TEXT NOT NULL,
+    title           TEXT NOT NULL,
+    url             TEXT NOT NULL,
+    description     TEXT NOT NULL DEFAULT '',
+    tags_json       TEXT NOT NULL DEFAULT '[]',
+    sort_order      INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_info_nav_cat ON info_nav_entries(category, sort_order);
+
+CREATE TABLE IF NOT EXISTS info_nav_pins (
+    entry_id        TEXT PRIMARY KEY,
+    pinned_at       INTEGER NOT NULL,
+    sort_order      INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS info_custom_nav (
+    id              TEXT PRIMARY KEY,
+    category        TEXT NOT NULL DEFAULT 'custom',
+    title           TEXT NOT NULL,
+    url             TEXT NOT NULL,
+    description     TEXT NOT NULL DEFAULT '',
+    tags_json       TEXT NOT NULL DEFAULT '[]',
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL
+);
+"#;
+
+/// SQLite persistence layer for `<dataDir>/info.db`.
+pub struct InfoDb {
+    conn: Connection,
+}
+
+impl InfoDb {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let conn = Connection::open(path)?;
+        let mut db = Self { conn };
+        db.init()?;
+        Ok(db)
+    }
+
+    pub fn open_in_memory() -> Result<Self> {
+        let conn = Connection::open_in_memory()?;
+        let mut db = Self { conn };
+        db.init()?;
+        Ok(db)
+    }
+
+    fn init(&mut self) -> Result<()> {
+        self.conn.execute_batch(
+            "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
+        )?;
+
+        let version: i32 = self
+            .conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))?;
+
+        if version < SCHEMA_VERSION {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(MIGRATION_V1_SQL)?;
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            tx.commit()?;
+        }
+
+        Ok(())
+    }
+
+    pub fn schema_version(&self) -> Result<i32> {
+        Ok(self
+            .conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))?)
+    }
+
+    // -----------------------------------------------------------------------
+    // Sources CRUD & sync metadata
+    // -----------------------------------------------------------------------
+
+    pub fn upsert_source(&self, source: &InfoSource) -> Result<()> {
+        self.conn.execute(
+            r#"
+            INSERT INTO info_sources (
+                id, kind, name, url, plugin_id, enabled, ttl_seconds,
+                etag, last_modified, body_hash, last_synced_at, last_error,
+                consecutive_failures, next_retry_at, config_json, created_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+            ON CONFLICT(id) DO UPDATE SET
+                kind = excluded.kind,
+                name = excluded.name,
+                url = excluded.url,
+                plugin_id = excluded.plugin_id,
+                enabled = excluded.enabled,
+                ttl_seconds = excluded.ttl_seconds,
+                config_json = excluded.config_json
+            "#,
+            params![
+                source.id,
+                source.kind.as_str(),
+                source.name,
+                source.url,
+                source.plugin_id,
+                i32::from(source.enabled),
+                source.ttl_seconds,
+                source.etag,
+                source.last_modified,
+                source.body_hash,
+                source.last_synced_at,
+                source.last_error,
+                source.consecutive_failures,
+                source.next_retry_at,
+                source.config_json,
+                source.created_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_source(&self, id: &str) -> Result<Option<InfoSource>> {
+        let row = self
+            .conn
+            .query_row(
+                r#"
+                SELECT id, kind, name, url, plugin_id, enabled, ttl_seconds,
+                       etag, last_modified, body_hash, last_synced_at, last_error,
+                       consecutive_failures, next_retry_at, config_json, created_at
+                FROM info_sources WHERE id = ?1
+                "#,
+                params![id],
+                row_to_source,
+            )
+            .optional()?;
+        row.transpose()
+    }
+
+    pub fn list_sources(
+        &self,
+        kind: Option<SourceKind>,
+        enabled_only: bool,
+    ) -> Result<Vec<InfoSource>> {
+        let mut sql = String::from(
+            r#"
+            SELECT id, kind, name, url, plugin_id, enabled, ttl_seconds,
+                   etag, last_modified, body_hash, last_synced_at, last_error,
+                   consecutive_failures, next_retry_at, config_json, created_at
+            FROM info_sources WHERE 1=1
+            "#,
+        );
+        let mut params_vec: Vec<rusqlite::types::Value> = Vec::new();
+        if let Some(k) = kind {
+            sql.push_str(" AND kind = ?");
+            params_vec.push(rusqlite::types::Value::Text(k.as_str().to_string()));
+        }
+        if enabled_only {
+            sql.push_str(" AND enabled = 1");
+        }
+        sql.push_str(" ORDER BY created_at ASC, id ASC");
+
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(params_vec), row_to_source)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r??);
+        }
+        Ok(out)
+    }
+
+    pub fn update_source(
+        &self,
+        id: &str,
+        name: Option<&str>,
+        ttl_seconds: Option<i64>,
+        enabled: Option<bool>,
+    ) -> Result<InfoSource> {
+        let mut src = self
+            .get_source(id)?
+            .ok_or_else(|| InfoError::NotFound(format!("source not found: {id}")))?;
+        if let Some(n) = name {
+            src.name = n.trim().to_string();
+        }
+        if let Some(ttl) = ttl_seconds {
+            src.ttl_seconds = ttl.max(60);
+        }
+        if let Some(en) = enabled {
+            src.enabled = en;
+        }
+        self.conn.execute(
+            "UPDATE info_sources SET name = ?1, ttl_seconds = ?2, enabled = ?3 WHERE id = ?4",
+            params![src.name, src.ttl_seconds, i32::from(src.enabled), id],
+        )?;
+        Ok(src)
+    }
+
+    pub fn remove_source(&self, id: &str) -> Result<bool> {
+        let changed = self
+            .conn
+            .execute("DELETE FROM info_sources WHERE id = ?1", params![id])?;
+        Ok(changed > 0)
+    }
+
+    pub fn record_sync_success(
+        &self,
+        source_id: &str,
+        now: i64,
+        etag: Option<&str>,
+        last_modified: Option<&str>,
+        body_hash: Option<&str>,
+    ) -> Result<()> {
+        self.conn.execute(
+            r#"
+            UPDATE info_sources
+            SET last_synced_at = ?1,
+                etag = COALESCE(?2, etag),
+                last_modified = COALESCE(?3, last_modified),
+                body_hash = COALESCE(?4, body_hash),
+                last_error = NULL,
+                consecutive_failures = 0,
+                next_retry_at = NULL
+            WHERE id = ?5
+            "#,
+            params![now, etag, last_modified, body_hash, source_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn record_sync_failure(
+        &self,
+        source_id: &str,
+        now: i64,
+        error: &str,
+    ) -> Result<(i64, i64)> {
+        let prev_failures: i64 = self
+            .conn
+            .query_row(
+                "SELECT consecutive_failures FROM info_sources WHERE id = ?1",
+                params![source_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+        let failures = prev_failures.saturating_add(1);
+        let backoff_secs = compute_backoff_seconds(failures);
+        let next_retry_at = now.saturating_add(backoff_secs);
+
+        self.conn.execute(
+            r#"
+            UPDATE info_sources
+            SET last_error = ?1,
+                consecutive_failures = ?2,
+                next_retry_at = ?3
+            WHERE id = ?4
+            "#,
+            params![error, failures, next_retry_at, source_id],
+        )?;
+        Ok((failures, next_retry_at))
+    }
+
+    // -----------------------------------------------------------------------
+    // Dynamic Feed Items (Upsert, Retention, Query, Read/Star)
+    // -----------------------------------------------------------------------
+
+    /// Upsert sanitized feed items for `source_id`, preserving existing `is_read` and `is_starred`
+    /// flags, and prune unstarred items beyond `retention_limit` (starred items are never pruned).
+    pub fn upsert_feed_items(
+        &mut self,
+        source_id: &str,
+        items: &[FeedItemInput],
+        fetched_at: i64,
+        retention_limit: usize,
+        channel_base_url: Option<&Url>,
+    ) -> Result<(usize, usize)> {
+        let tx = self.conn.transaction()?;
+        let mut upserted = 0usize;
+
+        {
+            let mut stmt = tx.prepare(
+                r#"
+                INSERT INTO info_items (
+                    id, source_id, external_id, title, url, author,
+                    published_at, fetched_at, summary_md, content_md, tags_json,
+                    is_read, is_starred
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, 0)
+                ON CONFLICT(id) DO UPDATE SET
+                    external_id = excluded.external_id,
+                    title = excluded.title,
+                    url = excluded.url,
+                    author = excluded.author,
+                    published_at = COALESCE(excluded.published_at, info_items.published_at),
+                    fetched_at = excluded.fetched_at,
+                    summary_md = excluded.summary_md,
+                    content_md = excluded.content_md,
+                    tags_json = excluded.tags_json
+                "#,
+            )?;
+
+            for item in items {
+                let valid_url = match validate_external_url(&item.url) {
+                    Ok(u) => u,
+                    Err(_) => continue,
+                };
+                let item_base = Some(&valid_url).or(channel_base_url);
+
+                let content_md = item
+                    .content
+                    .as_deref()
+                    .map(|c| sanitize_content(c, item.content_format, item_base))
+                    .unwrap_or_default();
+                let summary_md = build_summary(item.summary.as_deref(), &content_md, item_base);
+
+                let stable_key = compute_stable_item_key(
+                    item.id.as_deref(),
+                    valid_url.as_str(),
+                    &item.title,
+                    item.published_at,
+                    &summary_md,
+                );
+                let id = format!("{source_id}::{stable_key}");
+                let published_at = item.published_at.unwrap_or(fetched_at);
+                let tags_json = serde_json::to_string(&item.tags)?;
+
+                stmt.execute(params![
+                    id,
+                    source_id,
+                    stable_key,
+                    item.title.trim(),
+                    valid_url.as_str(),
+                    item.author
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty()),
+                    published_at,
+                    fetched_at,
+                    summary_md,
+                    content_md,
+                    tags_json,
+                ])?;
+                upserted += 1;
+            }
+        }
+
+        // Prune unstarred items beyond retention_limit; starred items are NEVER pruned (§4.3).
+        let pruned = tx.execute(
+            r#"
+            DELETE FROM info_items
+            WHERE id IN (
+                SELECT id FROM info_items
+                WHERE source_id = ?1 AND is_starred = 0
+                ORDER BY COALESCE(published_at, fetched_at) DESC, rowid DESC
+                LIMIT -1 OFFSET ?2
+            )
+            "#,
+            params![source_id, retention_limit as i64],
+        )?;
+
+        tx.commit()?;
+        Ok((upserted, pruned))
+    }
+
+    pub fn list_items(&self, query: &FeedQuery) -> Result<Vec<InfoItemSummary>> {
+        let limit = query.limit.unwrap_or(50).clamp(1, 200) as i64;
+        let offset = query.offset.unwrap_or(0) as i64;
+
+        let fts_query = query
+            .query
+            .as_deref()
+            .map(build_fts5_query)
+            .filter(|q| !q.is_empty());
+
+        let mut sql = String::from(
+            r#"
+            SELECT i.id, i.source_id, s.name, i.external_id, i.title, i.url,
+                   i.author, i.published_at, i.fetched_at, i.summary_md,
+                   i.tags_json, i.is_read, i.is_starred
+            FROM info_items i
+            LEFT JOIN info_sources s ON s.id = i.source_id
+            "#,
+        );
+        let mut params_vec: Vec<rusqlite::types::Value> = Vec::new();
+
+        if let Some(ref fts) = fts_query {
+            sql.push_str(
+                " INNER JOIN info_items_fts f ON f.rowid = i.rowid WHERE info_items_fts MATCH ?",
+            );
+            params_vec.push(rusqlite::types::Value::Text(fts.clone()));
+        } else {
+            sql.push_str(" WHERE 1=1");
+        }
+
+        if let Some(ref src_id) = query.source_id {
+            sql.push_str(" AND i.source_id = ?");
+            params_vec.push(rusqlite::types::Value::Text(src_id.clone()));
+        }
+        if query.unread_only {
+            sql.push_str(" AND i.is_read = 0");
+        }
+        if query.starred_only {
+            sql.push_str(" AND i.is_starred = 1");
+        }
+
+        sql.push_str(
+            " ORDER BY COALESCE(i.published_at, i.fetched_at) DESC, i.rowid DESC LIMIT ? OFFSET ?",
+        );
+        params_vec.push(rusqlite::types::Value::Integer(limit));
+        params_vec.push(rusqlite::types::Value::Integer(offset));
+
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(params_vec), |row| {
+            let tags_raw: String = row.get(10)?;
+            let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
+            Ok(InfoItemSummary {
+                id: row.get(0)?,
+                source_id: row.get(1)?,
+                source_name: row.get(2)?,
+                external_id: row.get(3)?,
+                title: row.get(4)?,
+                url: row.get(5)?,
+                author: row.get(6)?,
+                published_at: row.get(7)?,
+                fetched_at: row.get(8)?,
+                summary_md: row.get(9)?,
+                tags,
+                is_read: row.get::<_, i64>(11)? != 0,
+                is_starred: row.get::<_, i64>(12)? != 0,
+            })
+        })?;
+
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    pub fn get_item(&self, id: &str) -> Result<Option<InfoItem>> {
+        let row = self
+            .conn
+            .query_row(
+                r#"
+                SELECT i.id, i.source_id, s.name, i.external_id, i.title, i.url,
+                       i.author, i.published_at, i.fetched_at, i.summary_md,
+                       i.content_md, i.tags_json, i.is_read, i.is_starred
+                FROM info_items i
+                LEFT JOIN info_sources s ON s.id = i.source_id
+                WHERE i.id = ?1
+                "#,
+                params![id],
+                |row| {
+                    let tags_raw: String = row.get(11)?;
+                    let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
+                    Ok(InfoItem {
+                        id: row.get(0)?,
+                        source_id: row.get(1)?,
+                        source_name: row.get(2)?,
+                        external_id: row.get(3)?,
+                        title: row.get(4)?,
+                        url: row.get(5)?,
+                        author: row.get(6)?,
+                        published_at: row.get(7)?,
+                        fetched_at: row.get(8)?,
+                        summary_md: row.get(9)?,
+                        content_md: row.get(10)?,
+                        tags,
+                        is_read: row.get::<_, i64>(12)? != 0,
+                        is_starred: row.get::<_, i64>(13)? != 0,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(row)
+    }
+
+    pub fn set_item_read(&self, id: &str, is_read: bool) -> Result<bool> {
+        let changed = self.conn.execute(
+            "UPDATE info_items SET is_read = ?1 WHERE id = ?2",
+            params![i32::from(is_read), id],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn mark_all_read(&self, source_id: Option<&str>) -> Result<usize> {
+        let changed = match source_id {
+            Some(sid) => self.conn.execute(
+                "UPDATE info_items SET is_read = 1 WHERE source_id = ?1 AND is_read = 0",
+                params![sid],
+            )?,
+            None => self
+                .conn
+                .execute("UPDATE info_items SET is_read = 1 WHERE is_read = 0", [])?,
+        };
+        Ok(changed)
+    }
+
+    pub fn set_item_starred(&self, id: &str, is_starred: bool) -> Result<bool> {
+        let changed = self.conn.execute(
+            "UPDATE info_items SET is_starred = ?1 WHERE id = ?2",
+            params![i32::from(is_starred), id],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn toggle_item_starred(&self, id: &str) -> Result<bool> {
+        let current: i64 = self
+            .conn
+            .query_row(
+                "SELECT is_starred FROM info_items WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| InfoError::NotFound(format!("item not found: {id}")))?;
+        let next = current == 0;
+        self.set_item_starred(id, next)?;
+        Ok(next)
+    }
+
+    // -----------------------------------------------------------------------
+    // Navigation Entries, Pins & Custom Nav
+    // -----------------------------------------------------------------------
+
+    pub fn replace_source_nav(
+        &mut self,
+        source_id: &str,
+        payload: &NavPayloadInput,
+    ) -> Result<usize> {
+        let cat_labels: HashMap<&str, &LocalizedText> = payload
+            .categories
+            .iter()
+            .map(|c| (c.id.as_str(), &c.name))
+            .collect();
+        let cat_orders: HashMap<&str, i64> = payload
+            .categories
+            .iter()
+            .map(|c| (c.id.as_str(), c.order))
+            .collect();
+
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "DELETE FROM info_nav_entries WHERE source_id = ?1",
+            params![source_id],
+        )?;
+
+        let mut inserted = 0usize;
+        {
+            let mut stmt = tx.prepare(
+                r#"
+                INSERT INTO info_nav_entries (
+                    id, source_id, category, category_label, title, url,
+                    description, tags_json, sort_order
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                "#,
+            )?;
+
+            for (idx, entry) in payload.entries.iter().enumerate() {
+                let valid_url = match validate_external_url(&entry.url) {
+                    Ok(u) => u,
+                    Err(_) => continue,
+                };
+                let id = format!("{source_id}::{}", entry.id.trim());
+                let cat_label = cat_labels
+                    .get(entry.category.as_str())
+                    .map(|l| l.to_storage_string())
+                    .unwrap_or_else(|| entry.category.clone());
+                let sort_order = entry.sort_order.unwrap_or_else(|| {
+                    let base = cat_orders
+                        .get(entry.category.as_str())
+                        .copied()
+                        .unwrap_or(0);
+                    base * 1000 + idx as i64
+                });
+                let desc = entry.description.to_storage_string();
+                let tags_json = serde_json::to_string(&entry.tags)?;
+
+                stmt.execute(params![
+                    id,
+                    source_id,
+                    entry.category.trim(),
+                    cat_label,
+                    entry.title.trim(),
+                    valid_url.as_str(),
+                    desc,
+                    tags_json,
+                    sort_order,
+                ])?;
+                inserted += 1;
+            }
+        }
+
+        tx.commit()?;
+        Ok(inserted)
+    }
+
+    pub fn list_nav(&self, query: &NavQuery) -> Result<NavListResult> {
+        let mut pin_order: HashMap<String, (i64, i64)> = HashMap::new();
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT entry_id, sort_order, pinned_at FROM info_nav_pins")?;
+            let rows = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            })?;
+            for r in rows {
+                let (eid, so, pa) = r?;
+                pin_order.insert(eid, (so, pa));
+            }
+        }
+
+        let mut all_entries: Vec<NavEntry> = Vec::new();
+
+        // 1. Entries from enabled nav sources
+        {
+            let mut stmt = self.conn.prepare(
+                r#"
+                SELECT e.id, e.source_id, s.name, e.category, e.category_label,
+                       e.title, e.url, e.description, e.tags_json, e.sort_order
+                FROM info_nav_entries e
+                INNER JOIN info_sources s ON s.id = e.source_id
+                WHERE s.enabled = 1
+                ORDER BY e.sort_order ASC, e.title ASC
+                "#,
+            )?;
+            let rows = stmt.query_map([], |row| {
+                let id: String = row.get(0)?;
+                let tags_raw: String = row.get(8)?;
+                let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
+                let cat_label_raw: String = row.get(4)?;
+                let desc_raw: String = row.get(7)?;
+                Ok(NavEntry {
+                    is_pinned: pin_order.contains_key(&id),
+                    id,
+                    source_id: Some(row.get(1)?),
+                    source_name: Some(row.get(2)?),
+                    category: row.get(3)?,
+                    category_label: LocalizedText::from_storage_string(&cat_label_raw),
+                    title: row.get(5)?,
+                    url: row.get(6)?,
+                    description: LocalizedText::from_storage_string(&desc_raw),
+                    tags,
+                    sort_order: row.get(9)?,
+                    is_custom: false,
+                })
+            })?;
+            for r in rows {
+                all_entries.push(r?);
+            }
+        }
+
+        // 2. Custom user nav links
+        {
+            let mut stmt = self.conn.prepare(
+                r#"
+                SELECT id, category, title, url, description, tags_json, created_at
+                FROM info_custom_nav
+                ORDER BY created_at ASC
+                "#,
+            )?;
+            let rows = stmt.query_map([], |row| {
+                let id: String = row.get(0)?;
+                let category: String = row.get(1)?;
+                let tags_raw: String = row.get(5)?;
+                let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
+                let desc_raw: String = row.get(4)?;
+                let created_at: i64 = row.get(6)?;
+                Ok(NavEntry {
+                    is_pinned: pin_order.contains_key(&id),
+                    id,
+                    source_id: None,
+                    source_name: None,
+                    category_label: if category == "custom" {
+                        LocalizedText::Map {
+                            zh: Some("个人链接".to_string()),
+                            en: Some("Personal Links".to_string()),
+                        }
+                    } else {
+                        LocalizedText::Plain(category.clone())
+                    },
+                    category,
+                    title: row.get(2)?,
+                    url: row.get(3)?,
+                    description: LocalizedText::Plain(desc_raw),
+                    tags,
+                    sort_order: created_at,
+                    is_custom: true,
+                })
+            })?;
+            for r in rows {
+                all_entries.push(r?);
+            }
+        }
+
+        // Filter
+        let needle = query
+            .query
+            .as_deref()
+            .map(|q| q.trim().to_ascii_lowercase())
+            .filter(|q| !q.is_empty());
+
+        let filtered: Vec<NavEntry> = all_entries
+            .into_iter()
+            .filter(|e| {
+                if query.pinned_only && !e.is_pinned {
+                    return false;
+                }
+                if let Some(ref cat) = query.category
+                    && !e.category.eq_ignore_ascii_case(cat)
+                {
+                    return false;
+                }
+                if let Some(ref q) = needle {
+                    let in_title = e.title.to_ascii_lowercase().contains(q);
+                    let in_url = e.url.to_ascii_lowercase().contains(q);
+                    let in_desc = e
+                        .description
+                        .to_storage_string()
+                        .to_ascii_lowercase()
+                        .contains(q);
+                    let in_tags = e.tags.iter().any(|t| t.to_ascii_lowercase().contains(q));
+                    if !(in_title || in_url || in_desc || in_tags) {
+                        return false;
+                    }
+                }
+                true
+            })
+            .collect();
+
+        // Pinned section
+        let mut pinned: Vec<NavEntry> = filtered.iter().filter(|e| e.is_pinned).cloned().collect();
+        pinned.sort_by_key(|e| {
+            pin_order
+                .get(&e.id)
+                .copied()
+                .unwrap_or((i64::MAX, i64::MAX))
+        });
+
+        // Category grouping
+        let mut grouped: BTreeMap<String, NavCategoryGroup> = BTreeMap::new();
+        for entry in filtered {
+            let group = grouped
+                .entry(entry.category.clone())
+                .or_insert_with(|| NavCategoryGroup {
+                    id: entry.category.clone(),
+                    label: entry.category_label.clone(),
+                    order: if entry.is_custom && entry.category == "custom" {
+                        i64::MAX / 2
+                    } else {
+                        entry.sort_order / 1000
+                    },
+                    entries: Vec::new(),
+                });
+            group.entries.push(entry);
+        }
+
+        let mut categories: Vec<NavCategoryGroup> = grouped.into_values().collect();
+        categories.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id)));
+
+        Ok(NavListResult { pinned, categories })
+    }
+
+    pub fn add_custom_nav(
+        &self,
+        title: &str,
+        url: &str,
+        category: Option<&str>,
+        description: Option<&str>,
+        tags: &[String],
+    ) -> Result<CustomNavEntry> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(InfoError::Validation(
+                "custom nav title must not be empty".to_string(),
+            ));
+        }
+        let valid_url = validate_external_url(url)?.to_string();
+        let category = category
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("custom")
+            .to_string();
+        let description = description.unwrap_or("").trim().to_string();
+        let now = now_unix_secs();
+        let id = format!(
+            "custom::{}",
+            short_hash(&format!("{valid_url}:{title}:{now}"))
+        );
+        let tags_vec: Vec<String> = tags
+            .iter()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .collect();
+        let tags_json = serde_json::to_string(&tags_vec)?;
+
+        self.conn.execute(
+            r#"
+            INSERT INTO info_custom_nav (id, category, title, url, description, tags_json, created_at, updated_at)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            "#,
+            params![id, category, title, valid_url, description, tags_json, now, now],
+        )?;
+
+        Ok(CustomNavEntry {
+            id,
+            category,
+            title: title.to_string(),
+            url: valid_url,
+            description,
+            tags: tags_vec,
+            created_at: now,
+            updated_at: now,
+        })
+    }
+
+    pub fn update_custom_nav(
+        &self,
+        id: &str,
+        title: Option<&str>,
+        url: Option<&str>,
+        category: Option<&str>,
+        description: Option<&str>,
+        tags: Option<&[String]>,
+    ) -> Result<CustomNavEntry> {
+        let existing: Option<CustomNavEntry> = self
+            .conn
+            .query_row(
+                "SELECT id, category, title, url, description, tags_json, created_at, updated_at FROM info_custom_nav WHERE id = ?1",
+                params![id],
+                |r| {
+                    let tags_raw: String = r.get(5)?;
+                    Ok(CustomNavEntry {
+                        id: r.get(0)?,
+                        category: r.get(1)?,
+                        title: r.get(2)?,
+                        url: r.get(3)?,
+                        description: r.get(4)?,
+                        tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
+                        created_at: r.get(6)?,
+                        updated_at: r.get(7)?,
+                    })
+                },
+            )
+            .optional()?;
+
+        let mut entry =
+            existing.ok_or_else(|| InfoError::NotFound(format!("custom nav not found: {id}")))?;
+
+        if let Some(t) = title {
+            let trimmed = t.trim();
+            if trimmed.is_empty() {
+                return Err(InfoError::Validation(
+                    "custom nav title must not be empty".to_string(),
+                ));
+            }
+            entry.title = trimmed.to_string();
+        }
+        if let Some(u) = url {
+            entry.url = validate_external_url(u)?.to_string();
+        }
+        if let Some(c) = category {
+            let trimmed = c.trim();
+            if !trimmed.is_empty() {
+                entry.category = trimmed.to_string();
+            }
+        }
+        if let Some(d) = description {
+            entry.description = d.trim().to_string();
+        }
+        if let Some(ts) = tags {
+            entry.tags = ts
+                .iter()
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty())
+                .collect();
+        }
+        entry.updated_at = now_unix_secs();
+        let tags_json = serde_json::to_string(&entry.tags)?;
+
+        self.conn.execute(
+            r#"
+            UPDATE info_custom_nav
+            SET category = ?1, title = ?2, url = ?3, description = ?4, tags_json = ?5, updated_at = ?6
+            WHERE id = ?7
+            "#,
+            params![
+                entry.category,
+                entry.title,
+                entry.url,
+                entry.description,
+                tags_json,
+                entry.updated_at,
+                id
+            ],
+        )?;
+        Ok(entry)
+    }
+
+    pub fn remove_custom_nav(&self, id: &str) -> Result<bool> {
+        let changed = self
+            .conn
+            .execute("DELETE FROM info_custom_nav WHERE id = ?1", params![id])?;
+        if changed > 0 {
+            let _ = self
+                .conn
+                .execute("DELETE FROM info_nav_pins WHERE entry_id = ?1", params![id]);
+        }
+        Ok(changed > 0)
+    }
+
+    pub fn pin_nav(&self, entry_id: &str) -> Result<()> {
+        let now = now_unix_secs();
+        let next_order: i64 = self.conn.query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM info_nav_pins",
+            [],
+            |r| r.get(0),
+        )?;
+        self.conn.execute(
+            r#"
+            INSERT INTO info_nav_pins (entry_id, pinned_at, sort_order)
+            VALUES (?1, ?2, ?3)
+            ON CONFLICT(entry_id) DO NOTHING
+            "#,
+            params![entry_id, now, next_order],
+        )?;
+        Ok(())
+    }
+
+    pub fn unpin_nav(&self, entry_id: &str) -> Result<bool> {
+        let changed = self.conn.execute(
+            "DELETE FROM info_nav_pins WHERE entry_id = ?1",
+            params![entry_id],
+        )?;
+        Ok(changed > 0)
+    }
+
+    // -----------------------------------------------------------------------
+    // Plugin lifecycle (§4.3)
+    // -----------------------------------------------------------------------
+
+    /// Enable or disable all sources belonging to a plugin without deleting cached/starred items.
+    pub fn set_plugin_enabled(&self, plugin_id: &str, enabled: bool) -> Result<usize> {
+        let changed = self.conn.execute(
+            "UPDATE info_sources SET enabled = ?1 WHERE plugin_id = ?2",
+            params![i32::from(enabled), plugin_id],
+        )?;
+        Ok(changed)
+    }
+
+    /// Uninstall a plugin: remove `plugin_nav` sources and their cached entries; for `plugin_feed`
+    /// and plugin-owned `declarative_feed` sources, delete unstarred items and remove sources that
+    /// have no starred items remaining (sources with starred items are disabled to preserve stars).
+    pub fn uninstall_plugin_sources(&mut self, plugin_id: &str) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut affected = 0usize;
+
+        // 1. Delete plugin_nav sources (CASCADE deletes info_nav_entries)
+        affected += tx.execute(
+            "DELETE FROM info_sources WHERE plugin_id = ?1 AND kind = 'plugin_nav'",
+            params![plugin_id],
+        )?;
+
+        // 2. For feed sources owned by this plugin, delete unstarred items first
+        let feed_ids: Vec<String> = {
+            let mut stmt = tx.prepare(
+                "SELECT id FROM info_sources WHERE plugin_id = ?1 AND kind != 'plugin_nav'",
+            )?;
+            let rows = stmt.query_map(params![plugin_id], |r| r.get(0))?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()?
+        };
+
+        let mut orphaned_pins: HashSet<String> = HashSet::new();
+        for sid in feed_ids {
+            tx.execute(
+                "DELETE FROM info_items WHERE source_id = ?1 AND is_starred = 0",
+                params![sid],
+            )?;
+            let starred_left: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM info_items WHERE source_id = ?1 AND is_starred = 1",
+                params![sid],
+                |r| r.get(0),
+            )?;
+            if starred_left == 0 {
+                affected += tx.execute("DELETE FROM info_sources WHERE id = ?1", params![sid])?;
+            } else {
+                affected += tx.execute(
+                    "UPDATE info_sources SET enabled = 0 WHERE id = ?1",
+                    params![sid],
+                )?;
+            }
+            orphaned_pins.insert(sid);
+        }
+
+        // Clean up pins pointing to deleted nav entries
+        tx.execute(
+            r#"
+            DELETE FROM info_nav_pins
+            WHERE entry_id NOT LIKE 'custom::%'
+              AND entry_id NOT IN (SELECT id FROM info_nav_entries)
+            "#,
+            [],
+        )?;
+
+        tx.commit()?;
+        Ok(affected)
+    }
+}
+
+fn row_to_source(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<InfoSource>> {
+    let kind_str: String = row.get(1)?;
+    let kind = match SourceKind::from_str(&kind_str) {
+        Ok(k) => k,
+        Err(e) => return Ok(Err(e)),
+    };
+    Ok(Ok(InfoSource {
+        id: row.get(0)?,
+        kind,
+        name: row.get(2)?,
+        url: row.get(3)?,
+        plugin_id: row.get(4)?,
+        enabled: row.get::<_, i64>(5)? != 0,
+        ttl_seconds: row.get(6)?,
+        etag: row.get(7)?,
+        last_modified: row.get(8)?,
+        body_hash: row.get(9)?,
+        last_synced_at: row.get(10)?,
+        last_error: row.get(11)?,
+        consecutive_failures: row.get(12)?,
+        next_retry_at: row.get(13)?,
+        config_json: row.get(14)?,
+        created_at: row.get(15)?,
+    }))
+}
+
+/// Exponential backoff schedule in seconds: 5m, 10m, 20m, 40m, 80m, capped at 6 hours.
+pub fn compute_backoff_seconds(consecutive_failures: i64) -> i64 {
+    let exp = (consecutive_failures.saturating_sub(1)).clamp(0, 10) as u32;
+    let secs = 300i64.saturating_mul(1i64 << exp);
+    secs.min(6 * 3600)
+}
+
+/// Sanitize user search text into a safe FTS5 MATCH query (phrase-quoted terms joined by AND).
+pub fn build_fts5_query(raw: &str) -> String {
+    let tokens: Vec<String> = raw
+        .split_whitespace()
+        .map(|tok| tok.replace('"', "\"\""))
+        .filter(|tok| !tok.is_empty())
+        .map(|tok| format!("\"{tok}\""))
+        .collect();
+    tokens.join(" AND ")
+}

@@ -269,6 +269,7 @@ pub enum ScaffoldKind {
     Tool,
     Template,
     TrainingPack,
+    InfoSource,
 }
 
 /// A validated skill tree preset (`mode = "preset"`) loaded from an enabled `training_pack` plugin.
@@ -2099,9 +2100,14 @@ pub fn init_plugin_scaffold(dir: &Path, kind: ScaffoldKind) -> Result<()> {
     if kind == ScaffoldKind::TrainingPack {
         return init_training_pack_scaffold(dir, &id, &display_name);
     }
+    if kind == ScaffoldKind::InfoSource {
+        return init_info_source_scaffold(dir, &id, &display_name);
+    }
 
     let (manifest, index_js, ui_html) = match kind {
-        ScaffoldKind::Template | ScaffoldKind::TrainingPack => unreachable!(),
+        ScaffoldKind::Template | ScaffoldKind::TrainingPack | ScaffoldKind::InfoSource => {
+            unreachable!()
+        }
         ScaffoldKind::Oj => (
             format!(
                 r#"id = "{id}"
@@ -2506,6 +2512,68 @@ preset = "plugin:{id}/starter"
     Ok(())
 }
 
+fn init_info_source_scaffold(dir: &Path, id: &str, display_name: &str) -> Result<()> {
+    std::fs::create_dir_all(dir.join("nav"))?;
+
+    let manifest = format!(
+        r#"id = "{id}"
+name = "{display_name}"
+version = "0.1.0"
+description = "Declarative info source plugin (nav packs and/or declarative feeds)."
+capabilities = ["info_source"]
+
+[[nav_packs]]
+id = "starter"
+name = {{ zh = "{display_name} 导航", en = "{display_name} Directory" }}
+entry = "nav/starter.toml"
+"#
+    );
+
+    let starter_nav = format!(
+        r#"schema_version = 1
+name = {{ zh = "{display_name} 导航", en = "{display_name} Directory" }}
+
+[[categories]]
+id = "oj"
+name = {{ zh = "评测平台", en = "Online Judges" }}
+order = 10
+
+[[entries]]
+id = "codeforces"
+category = "oj"
+title = "Codeforces"
+url = "https://codeforces.com"
+description = {{ zh = "高频算法竞赛与题库平台", en = "Competitive programming contests and problemset" }}
+tags = ["contest", "rating"]
+"#
+    );
+
+    let readme = format!(
+        r#"# {display_name}
+
+Declarative `info_source` plugin for XCPC Workstation (zero JavaScript, no trust prompt required).
+
+## Quick Check & Local Link
+
+```bash
+xcpc plugin check .
+xcpc plugin link .
+```
+
+## Extending
+
+- Add curated link collections in `[[nav_packs]]` (`.toml` or `.json`, `schema_version = 1`).
+- Add Tier-2 declarative feed extractors in `[[declarative_feeds]]` (`.toml` or `.json`, `schema_version = 1`, `https://` URL, `mode = "html" | "json"`).
+- For dynamic API aggregation, add `entry = "index.js"`, `[permissions].domains`, and `[[info_feeds]]` (exporting `fetchInfoFeed`) or `nav_dynamic = true` (exporting `fetchInfoNav`).
+"#
+    );
+
+    write_atomic(&dir.join("manifest.toml"), manifest.as_bytes())?;
+    write_atomic(&dir.join("nav/starter.toml"), starter_nav.as_bytes())?;
+    write_atomic(&dir.join("README.md"), readme.as_bytes())?;
+    Ok(())
+}
+
 /// Runs an exported action directly against a local plugin directory without installing it.
 pub fn test_plugin_dir(
     dir: &Path,
@@ -2733,6 +2801,46 @@ export function syncSummary(ctx: OjContext): OjSummarySync {
 
 export function parseProblemUrl(_url: string): ParsedProblemUrl | null {
   return null;
+}
+"#
+            .to_string(),
+            None,
+        ),
+        ScaffoldKind::InfoSource => (
+            format!(
+                r#"# yaml-language-server: $schema=./node_modules/@xcpc-workstation/plugin-sdk/manifest.schema.json
+id = "{id}"
+name = "{display_name}"
+version = "0.1.0"
+description = "Dynamic info source plugin."
+entry = "index.js"
+capabilities = ["info_source"]
+
+[permissions]
+domains = ["example.com"]
+workspace_read = false
+
+[[info_feeds]]
+id = "announcements"
+name = {{ zh = "赛事公告", en = "Announcements" }}
+ttl_seconds = 3600
+"#
+            ),
+            r#"import type { InfoFeedFetchContext, InfoFeedFetchResult } from "@xcpc-workstation/plugin-sdk/host";
+
+export function fetchInfoFeed(ctx: InfoFeedFetchContext): InfoFeedFetchResult {
+  return {
+    items: [
+      {
+        id: `${ctx.feedId}-welcome`,
+        title: "Example Announcement",
+        url: "https://example.com/announcements/welcome",
+        summary: "Replace this stub with host.http.fetch calls against your whitelisted domains.",
+        content_format: "markdown",
+        tags: ["announcement"],
+      },
+    ],
+  };
 }
 "#
             .to_string(),
@@ -3043,6 +3151,24 @@ pub fn check_plugin_dir(dir: &Path) -> PluginCheckReport {
                                         );
                                     }
                                 }
+                                PluginCapability::InfoSource => {
+                                    if !manifest.info_feeds.is_empty() && !has_fn("fetchInfoFeed") {
+                                        push_err(
+                                            &mut issues,
+                                            "MISSING_EXPORT",
+                                            "info_source capability declaring [[info_feeds]] requires exported function 'fetchInfoFeed'".into(),
+                                        );
+                                    }
+                                    if manifest.nav_dynamic.unwrap_or(false)
+                                        && !has_fn("fetchInfoNav")
+                                    {
+                                        push_err(
+                                            &mut issues,
+                                            "MISSING_EXPORT",
+                                            "info_source capability declaring nav_dynamic = true requires exported function 'fetchInfoNav'".into(),
+                                        );
+                                    }
+                                }
                                 PluginCapability::Credentials
                                 | PluginCapability::Template
                                 | PluginCapability::TrainingPack => {}
@@ -3132,6 +3258,11 @@ pub fn check_plugin_dir(dir: &Path) -> PluginCheckReport {
                     push_err(&mut issues, e.code(), e.detail());
                 }
             }
+        }
+        if (!manifest.nav_packs.is_empty() || !manifest.declarative_feeds.is_empty())
+            && let Err(e) = crate::info::load_info_pack_from_dir(dir, &manifest)
+        {
+            push_err(&mut issues, e.code(), e.detail());
         }
     }
 
@@ -3223,6 +3354,12 @@ pub fn pack_plugin_dir(dir: &Path, out_zip: Option<&Path>) -> Result<PluginPackR
     }
     for ps in &manifest.problem_sheets {
         push_if_safe(&ps.entry)?;
+    }
+    for np in &manifest.nav_packs {
+        push_if_safe(&np.entry)?;
+    }
+    for df in &manifest.declarative_feeds {
+        push_if_safe(&df.entry)?;
     }
     // For template plugins, recursively pack template files, companion assets, and font_dirs
     // while skipping hidden/temporary/build artifacts.

@@ -60,7 +60,8 @@
           "exporter",
           "credentials",
           "template",
-          "training_pack"
+          "training_pack",
+          "info_source"
         ]
       },
       "description": "Declared extension points implemented by this plugin."
@@ -224,6 +225,112 @@
         }
       },
       "description": "Declarative curated problem sheets provided by a training_pack plugin."
+    },
+    "nav_packs": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "entry"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "description": "Unique navigation pack identifier within this plugin."
+          },
+          "name": {
+            "oneOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": { "type": "string", "minLength": 1 }
+              }
+            ],
+            "description": "Display name (plain string or locale map such as { zh = \"...\", en = \"...\" })."
+          },
+          "entry": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\.(toml|json)$",
+            "description": "Relative path to the UTF-8 TOML or JSON navigation pack file inside the plugin directory."
+          }
+        }
+      },
+      "description": "Declarative navigation resource packs provided by an info_source plugin (zero JavaScript, no trust prompt)."
+    },
+    "declarative_feeds": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "entry"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "description": "Unique declarative feed identifier within this plugin."
+          },
+          "name": {
+            "oneOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": { "type": "string", "minLength": 1 }
+              }
+            ],
+            "description": "Display name (plain string or locale map such as { zh = \"...\", en = \"...\" })."
+          },
+          "entry": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\.(toml|json)$",
+            "description": "Relative path to the UTF-8 TOML or JSON Tier-2 declarative feed extractor descriptor inside the plugin directory."
+          }
+        }
+      },
+      "description": "Tier-2 non-Turing-complete declarative feed descriptors provided by an info_source plugin (zero JavaScript, no trust prompt)."
+    },
+    "info_feeds": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "required": ["id", "name"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "description": "Unique dynamic info feed identifier passed as ctx.feedId to fetchInfoFeed."
+          },
+          "name": {
+            "oneOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": { "type": "string", "minLength": 1 }
+              }
+            ],
+            "description": "Display name (plain string or locale map such as { zh = \"...\", en = \"...\" })."
+          },
+          "ttl_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Optional refresh cooldown in seconds."
+          }
+        }
+      },
+      "description": "Dynamic QuickJS-backed info feeds provided by an info_source plugin (requires entry script exporting fetchInfoFeed)."
+    },
+    "nav_dynamic": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true, indicates this info_source plugin dynamically produces navigation entries via fetchInfoNav() in its QuickJS entry script."
     },
     "permissions": {
       "type": "object",

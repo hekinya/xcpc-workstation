@@ -62,6 +62,10 @@ fn minimal_manifest(id: &str, domains: &[&str], workspace_read: bool) -> PluginM
         skill_trees: Vec::new(),
         achievement_packs: Vec::new(),
         problem_sheets: Vec::new(),
+        nav_packs: Vec::new(),
+        declarative_feeds: Vec::new(),
+        info_feeds: Vec::new(),
+        nav_dynamic: None,
         difficulty: None,
         rating: None,
         oj: None,
@@ -4136,4 +4140,640 @@ fn builtin_atcoder_and_codeforces_fetch_problem_parse_statements_and_samples() {
         )
         .unwrap();
     assert!(blocked.is_none());
+}
+
+// ---- Phase 9A Stage B: `info_source` plugin capability tests ----
+
+#[test]
+fn info_source_pure_declarative_nav_packs_and_feeds_no_trust_required() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let plugin_dir = tmp.path().join("xcpc-starter-info");
+    std::fs::create_dir_all(plugin_dir.join("nav")).unwrap();
+    std::fs::create_dir_all(plugin_dir.join("feeds")).unwrap();
+
+    std::fs::write(
+        plugin_dir.join("manifest.toml"),
+        r#"id = "xcpc-starter-info"
+name = "XCPC Starter Info"
+version = "1.0.0"
+capabilities = ["info_source"]
+
+[[nav_packs]]
+id = "core-nav"
+name = { zh = "常用入口", en = "Essentials" }
+entry = "nav/core.toml"
+
+[[nav_packs]]
+id = "tools-nav"
+name = "Tools Nav"
+entry = "nav/tools.json"
+
+[[declarative_feeds]]
+id = "qoj-news"
+name = { zh = "QOJ 公告", en = "QOJ News" }
+entry = "feeds/qoj.toml"
+
+[[declarative_feeds]]
+id = "local-json"
+name = "Local JSON Feed"
+entry = "feeds/local.json"
+"#,
+    )
+    .unwrap();
+
+    std::fs::write(
+        plugin_dir.join("nav/core.toml"),
+        r#"schema_version = 1
+name = { zh = "核心导航", en = "Core Nav" }
+
+[[categories]]
+id = "oj"
+name = { zh = "评测平台", en = "Online Judges" }
+order = 10
+
+[[entries]]
+id = "codeforces"
+category = "oj"
+title = "Codeforces"
+url = "https://codeforces.com"
+description = { zh = "算法竞赛平台", en = "Competitive programming platform" }
+tags = ["contest", "rating"]
+"#,
+    )
+    .unwrap();
+
+    std::fs::write(
+        plugin_dir.join("nav/tools.json"),
+        r#"{
+  "schema_version": 1,
+  "name": "Tools",
+  "categories": [{ "id": "tools", "name": "Tools", "order": 20 }],
+  "entries": [
+    {
+      "id": "oi-wiki",
+      "category": "tools",
+      "title": "OI Wiki",
+      "url": "https://oi-wiki.org",
+      "description": "Algorithm wiki",
+      "tags": ["wiki"]
+    }
+  ]
+}"#,
+    )
+    .unwrap();
+
+    std::fs::write(
+        plugin_dir.join("feeds/qoj.toml"),
+        r#"schema_version = 1
+id = "qoj-news"
+name = { zh = "QOJ 首页公告", en = "QOJ Announcements" }
+url = "https://qoj.ac/"
+mode = "html"
+ttl_seconds = 3600
+
+[extract]
+item_selector = "table.table tbody tr"
+title = "td:nth-child(1) a"
+url = "td:nth-child(1) a@href"
+published_at = "td:nth-child(2)"
+"#,
+    )
+    .unwrap();
+
+    std::fs::write(
+        plugin_dir.join("feeds/local.json"),
+        r#"{
+  "schema_version": 1,
+  "url": "http://127.0.0.1:8080/news.json",
+  "mode": "json",
+  "extract": {
+    "item_selector": "items",
+    "title": "title",
+    "url": "url"
+  }
+}"#,
+    )
+    .unwrap();
+
+    let manifest = PluginManifest::from_file(&plugin_dir.join("manifest.toml")).unwrap();
+    assert!(manifest.has_capability(PluginCapability::InfoSource));
+    assert!(!manifest.requires_script_entry());
+    assert!(!manifest.requires_trust());
+
+    // Static check passes with zero JS.
+    let report = crate::check_plugin_dir(&plugin_dir);
+    assert!(report.ok, "unexpected issues: {:?}", report.issues);
+
+    // Packing includes nav_packs and declarative_feeds entries.
+    let zip_path = tmp.path().join("out.zip");
+    let pack = crate::pack_plugin_dir(&plugin_dir, Some(&zip_path)).unwrap();
+    assert!(pack.files.contains(&"nav/core.toml".to_string()));
+    assert!(pack.files.contains(&"nav/tools.json".to_string()));
+    assert!(pack.files.contains(&"feeds/qoj.toml".to_string()));
+    assert!(pack.files.contains(&"feeds/local.json".to_string()));
+
+    // Linked via PluginManager: must NOT trigger pending_trust and loads cleanly.
+    let data_dir = tmp.path().join("data");
+    let pm = PluginManager::new(&data_dir);
+    let installed = pm.link_plugin_dir(&plugin_dir).unwrap();
+    assert!(!installed.pending_trust);
+    assert!(installed.enabled);
+
+    let loaded = pm.load_info_packs();
+    assert!(loaded.errors.is_empty(), "errors: {:?}", loaded.errors);
+    assert_eq!(loaded.nav_packs.len(), 2);
+    assert_eq!(loaded.nav_packs[0].pack_id, "core-nav");
+    assert_eq!(loaded.nav_packs[0].document.entries.len(), 1);
+    assert_eq!(loaded.nav_packs[1].pack_id, "tools-nav");
+    assert_eq!(loaded.nav_packs[1].document.entries[0].id, "oi-wiki");
+
+    assert_eq!(loaded.declarative_feeds.len(), 2);
+    assert_eq!(loaded.declarative_feeds[0].feed_id, "qoj-news");
+    assert_eq!(
+        loaded.declarative_feeds[0].descriptor.mode,
+        crate::DeclarativeFeedMode::Html
+    );
+    assert_eq!(loaded.declarative_feeds[1].feed_id, "local-json");
+    assert_eq!(
+        loaded.declarative_feeds[1].descriptor.mode,
+        crate::DeclarativeFeedMode::Json
+    );
+    assert_eq!(
+        loaded.declarative_feeds[1].descriptor.id.as_deref(),
+        Some("local-json")
+    );
+}
+
+#[test]
+fn info_source_manifest_validation_rules() {
+    // Empty info_source (no nav_packs, declarative_feeds, info_feeds, or nav_dynamic)
+    let err = PluginManifest::from_toml_str(
+        r#"id = "empty-info"
+name = "Empty Info"
+version = "0.1.0"
+capabilities = ["info_source"]
+"#,
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "INVALID_MANIFEST");
+
+    // info_feeds requires script entry
+    let m = PluginManifest::from_toml_str(
+        r#"id = "dyn-feed"
+name = "Dyn Feed"
+version = "0.1.0"
+capabilities = ["info_source"]
+
+[[info_feeds]]
+id = "news"
+name = "News"
+ttl_seconds = 600
+"#,
+    )
+    .unwrap();
+    assert!(m.requires_script_entry());
+
+    // nav_dynamic = true requires script entry
+    let m2 = PluginManifest::from_toml_str(
+        r#"id = "dyn-nav"
+name = "Dyn Nav"
+version = "0.1.0"
+capabilities = ["info_source"]
+nav_dynamic = true
+"#,
+    )
+    .unwrap();
+    assert!(m2.requires_script_entry());
+
+    // Invalid file extension for nav_packs
+    let err = PluginManifest::from_toml_str(
+        r#"id = "bad-ext"
+name = "Bad Ext"
+version = "0.1.0"
+capabilities = ["info_source"]
+
+[[nav_packs]]
+id = "p"
+name = "P"
+entry = "nav/list.txt"
+"#,
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "INVALID_MANIFEST");
+
+    // Path traversal in manifest entry
+    let err = PluginManifest::from_toml_str(
+        r#"id = "bad-path"
+name = "Bad Path"
+version = "0.1.0"
+capabilities = ["info_source"]
+
+[[declarative_feeds]]
+id = "f"
+name = "F"
+entry = "../secret.toml"
+"#,
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "INVALID_MANIFEST");
+}
+
+#[test]
+fn info_source_guardrails_path_traversal_symlink_size_and_urls() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let plugin_dir = tmp.path().join("guardrail-plugin");
+    std::fs::create_dir_all(plugin_dir.join("nav")).unwrap();
+    std::fs::create_dir_all(plugin_dir.join("feeds")).unwrap();
+
+    // Direct loader rejects path traversal
+    let err = crate::load_nav_pack_file(&plugin_dir, "../escape.toml").unwrap_err();
+    assert_eq!(err.code(), "ZIP_SLIP");
+    let err = crate::load_declarative_feed_file(&plugin_dir, "../escape.json").unwrap_err();
+    assert_eq!(err.code(), "ZIP_SLIP");
+
+    // Symlink rejection (Unix)
+    #[cfg(unix)]
+    {
+        let outside = tmp.path().join("outside.toml");
+        std::fs::write(&outside, "schema_version = 1\n").unwrap();
+        std::os::unix::fs::symlink(&outside, plugin_dir.join("nav/link.toml")).unwrap();
+        let err = crate::load_nav_pack_file(&plugin_dir, "nav/link.toml").unwrap_err();
+        assert_eq!(err.code(), "SYMLINK_ESCAPE");
+
+        std::os::unix::fs::symlink(&outside, plugin_dir.join("feeds/link.toml")).unwrap();
+        let err = crate::load_declarative_feed_file(&plugin_dir, "feeds/link.toml").unwrap_err();
+        assert_eq!(err.code(), "SYMLINK_ESCAPE");
+    }
+
+    // Declarative feed > 256 KiB rejected
+    let big_feed = format!(
+        "schema_version = 1\nurl = \"https://example.com\"\nmode = \"html\"\n[extract]\nitem_selector = \"li\"\ntitle = \"a\"\nurl = \"a@href\"\n# {}\n",
+        "x".repeat(crate::MAX_DECLARATIVE_FEED_BYTES + 64)
+    );
+    std::fs::write(plugin_dir.join("feeds/big.toml"), big_feed).unwrap();
+    let err = crate::load_declarative_feed_file(&plugin_dir, "feeds/big.toml").unwrap_err();
+    assert_eq!(err.code(), "INVALID_PACKAGE");
+
+    // Declarative feed non-HTTPS non-loopback rejected
+    std::fs::write(
+        plugin_dir.join("feeds/http.toml"),
+        r#"schema_version = 1
+url = "http://example.com/news"
+mode = "html"
+[extract]
+item_selector = "li"
+title = "a"
+url = "a@href"
+"#,
+    )
+    .unwrap();
+    let err = crate::load_declarative_feed_file(&plugin_dir, "feeds/http.toml").unwrap_err();
+    assert_eq!(err.code(), "HTTP_NOT_ALLOWED");
+
+    // Declarative feed wrong schema_version rejected
+    std::fs::write(
+        plugin_dir.join("feeds/v2.toml"),
+        r#"schema_version = 2
+url = "https://example.com/news"
+mode = "html"
+[extract]
+item_selector = "li"
+title = "a"
+url = "a@href"
+"#,
+    )
+    .unwrap();
+    let err = crate::load_declarative_feed_file(&plugin_dir, "feeds/v2.toml").unwrap_err();
+    assert_eq!(err.code(), "INVALID_PACKAGE");
+
+    // Declarative feed invalid mode rejected
+    std::fs::write(
+        plugin_dir.join("feeds/badmode.toml"),
+        r#"schema_version = 1
+url = "https://example.com/news"
+mode = "xml"
+[extract]
+item_selector = "li"
+title = "a"
+url = "a@href"
+"#,
+    )
+    .unwrap();
+    let err = crate::load_declarative_feed_file(&plugin_dir, "feeds/badmode.toml").unwrap_err();
+    assert_eq!(err.code(), "INVALID_PACKAGE");
+
+    // Nav pack: non-http(s) URL rejected
+    std::fs::write(
+        plugin_dir.join("nav/badurl.toml"),
+        r#"schema_version = 1
+[[entries]]
+id = "xss"
+category = "oj"
+title = "Evil"
+url = "javascript:alert(1)"
+"#,
+    )
+    .unwrap();
+    let err = crate::load_nav_pack_file(&plugin_dir, "nav/badurl.toml").unwrap_err();
+    assert_eq!(err.code(), "INVALID_PACKAGE");
+
+    // Nav pack: duplicate entry IDs rejected
+    std::fs::write(
+        plugin_dir.join("nav/dup.toml"),
+        r#"schema_version = 1
+[[entries]]
+id = "same"
+category = "oj"
+title = "A"
+url = "https://a.example.com"
+[[entries]]
+id = "same"
+category = "oj"
+title = "B"
+url = "https://b.example.com"
+"#,
+    )
+    .unwrap();
+    let err = crate::load_nav_pack_file(&plugin_dir, "nav/dup.toml").unwrap_err();
+    assert_eq!(err.code(), "INVALID_PACKAGE");
+
+    // Nav pack: > 64 categories rejected
+    let mut too_many_cats = String::from("schema_version = 1\n");
+    for i in 0..=crate::MAX_NAV_PACK_CATEGORIES {
+        too_many_cats.push_str(&format!(
+            "[[categories]]\nid = \"c{i}\"\nname = \"Cat {i}\"\n"
+        ));
+    }
+    std::fs::write(plugin_dir.join("nav/cats.toml"), too_many_cats).unwrap();
+    let err = crate::load_nav_pack_file(&plugin_dir, "nav/cats.toml").unwrap_err();
+    assert_eq!(err.code(), "INVALID_PACKAGE");
+
+    // Nav pack: > 1000 entries rejected
+    let mut too_many_entries = String::from("schema_version = 1\n");
+    for i in 0..=crate::MAX_NAV_PACK_ENTRIES {
+        too_many_entries.push_str(&format!(
+            "[[entries]]\nid = \"e{i}\"\ncategory = \"oj\"\ntitle = \"E{i}\"\nurl = \"https://e.example.com/{i}\"\n"
+        ));
+    }
+    std::fs::write(plugin_dir.join("nav/entries.toml"), too_many_entries).unwrap();
+    let err = crate::load_nav_pack_file(&plugin_dir, "nav/entries.toml").unwrap_err();
+    assert_eq!(err.code(), "INVALID_PACKAGE");
+
+    // Total nav_packs size > 2 MiB across two files rejected
+    let half_plus = format!(
+        "schema_version = 1\n# {}\n",
+        "a".repeat(crate::MAX_NAV_PACKS_TOTAL_BYTES / 2 + 1024)
+    );
+    std::fs::write(plugin_dir.join("nav/part1.toml"), &half_plus).unwrap();
+    std::fs::write(plugin_dir.join("nav/part2.toml"), &half_plus).unwrap();
+    let big_manifest = PluginManifest::from_toml_str(
+        r#"id = "big-nav"
+name = "Big Nav"
+version = "0.1.0"
+capabilities = ["info_source"]
+
+[[nav_packs]]
+id = "p1"
+name = "Part 1"
+entry = "nav/part1.toml"
+
+[[nav_packs]]
+id = "p2"
+name = "Part 2"
+entry = "nav/part2.toml"
+"#,
+    )
+    .unwrap();
+    let err = crate::load_info_pack_from_dir(&plugin_dir, &big_manifest).unwrap_err();
+    assert_eq!(err.code(), "INVALID_PACKAGE");
+}
+
+#[test]
+fn info_source_quickjs_fetch_feed_nav_trust_gate_and_domain_whitelist() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let plugin_dir = tmp.path().join("icpc-news");
+    std::fs::create_dir_all(&plugin_dir).unwrap();
+
+    std::fs::write(
+        plugin_dir.join("manifest.toml"),
+        r#"id = "icpc-news"
+name = "ICPC News"
+version = "1.0.0"
+entry = "index.js"
+capabilities = ["info_source"]
+nav_dynamic = true
+
+[permissions]
+domains = ["news.example.com"]
+
+[[info_feeds]]
+id = "announcements"
+name = { zh = "赛事公告", en = "Announcements" }
+ttl_seconds = 3600
+"#,
+    )
+    .unwrap();
+
+    std::fs::write(
+        plugin_dir.join("index.js"),
+        r#"function fetchInfoFeed(ctx) {
+  if (ctx.feedId === "blocked") {
+    host.http.fetch({ url: "https://evil.example.org/data.json" });
+  }
+  const res = host.http.fetch({
+    url: "https://news.example.com/api/" + ctx.feedId + "?since=" + (ctx.since || 0),
+  });
+  const payload = JSON.parse(res.body);
+  return {
+    items: payload.items.map((it) => ({
+      id: it.id,
+      title: it.title,
+      url: it.url,
+      published_at: it.published_at,
+      summary: it.summary,
+      content: it.content,
+      content_format: "markdown",
+      tags: it.tags,
+    })),
+  };
+}
+
+function fetchInfoNav() {
+  return {
+    categories: [{ id: "official", name: { zh = "官网", en = "Official" }, order: 1 }],
+    entries: [
+      {
+        id: "icpc",
+        category: "official",
+        title: "ICPC Global",
+        url: "https://icpc.global",
+        description: { zh: "ICPC 官网", en: "ICPC Homepage" },
+        tags: ["icpc"],
+      },
+    ],
+  };
+}
+
+module.exports = { fetchInfoFeed, fetchInfoNav };
+"#
+        .replace(
+            "{ zh = \"官网\", en = \"Official\" }",
+            "{ zh: \"官网\", en: \"Official\" }",
+        ),
+    )
+    .unwrap();
+
+    // check_plugin_dir succeeds when both exports exist.
+    let report = crate::check_plugin_dir(&plugin_dir);
+    assert!(report.ok, "unexpected check issues: {:?}", report.issues);
+
+    let data_dir = tmp.path().join("data");
+    let pm = PluginManager::new(&data_dir);
+    let installed = pm.link_plugin_dir(&plugin_dir).unwrap();
+    // Has domains permission -> MUST require trust!
+    assert!(installed.pending_trust);
+
+    let mock_http = Arc::new(MockHttpClient::new(|req| {
+        assert!(
+            req.url
+                .starts_with("https://news.example.com/api/announcements?since=1700000000")
+        );
+        ok_json(
+            r##"{
+  "items": [
+    {
+      "id": "ann-1",
+      "title": "ICPC Finals Schedule",
+      "url": "https://news.example.com/finals",
+      "published_at": 1700001234,
+      "summary": "Schedule published",
+      "content": "# Finals\nSee details.",
+      "tags": ["icpc", "finals"]
+    }
+  ]
+}"##,
+        )
+    }));
+    let creds = Arc::new(MemoryCredentialStore::new());
+
+    // Untrusted plugin is rejected by trust gate.
+    let ctx = crate::InfoFeedFetchContext {
+        feed_id: "announcements".to_string(),
+        since: Some(1_700_000_000),
+    };
+    let err = pm
+        .fetch_info_feed_with_host("icpc-news", &ctx, mock_http.clone(), creds.clone())
+        .unwrap_err();
+    assert_eq!(err.code(), "PLUGIN_UNTRUSTED");
+    let err = pm
+        .fetch_info_nav_with_host("icpc-news", mock_http.clone(), creds.clone())
+        .unwrap_err();
+    assert_eq!(err.code(), "PLUGIN_UNTRUSTED");
+
+    // Trust the plugin and execute both hooks.
+    pm.trust_plugin("icpc-news").unwrap();
+
+    let feed_res = pm
+        .fetch_info_feed_with_host("icpc-news", &ctx, mock_http.clone(), creds.clone())
+        .unwrap();
+    assert_eq!(feed_res.items.len(), 1);
+    assert_eq!(feed_res.items[0].id, "ann-1");
+    assert_eq!(feed_res.items[0].title, "ICPC Finals Schedule");
+    assert_eq!(feed_res.items[0].published_at, Some(1_700_001_234));
+    assert_eq!(
+        feed_res.items[0].content_format.as_deref(),
+        Some("markdown")
+    );
+
+    let nav_res = pm
+        .fetch_info_nav_with_host("icpc-news", mock_http.clone(), creds.clone())
+        .unwrap();
+    assert_eq!(nav_res.categories.len(), 1);
+    assert_eq!(nav_res.categories[0].id, "official");
+    assert_eq!(nav_res.entries.len(), 1);
+    assert_eq!(nav_res.entries[0].id, "icpc");
+
+    // Domain whitelist enforced inside fetchInfoFeed.
+    let blocked_ctx = crate::InfoFeedFetchContext {
+        feed_id: "blocked".to_string(),
+        since: None,
+    };
+    let err = pm
+        .fetch_info_feed_with_host("icpc-news", &blocked_ctx, mock_http, creds)
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("DOMAIN_NOT_ALLOWED"),
+        "expected DOMAIN_NOT_ALLOWED, got: {err}"
+    );
+}
+
+#[test]
+fn info_source_check_reports_missing_exports() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let plugin_dir = tmp.path().join("missing-exports");
+    std::fs::create_dir_all(&plugin_dir).unwrap();
+
+    std::fs::write(
+        plugin_dir.join("manifest.toml"),
+        r#"id = "missing-exports"
+name = "Missing Exports"
+version = "0.1.0"
+entry = "index.js"
+capabilities = ["info_source"]
+nav_dynamic = true
+
+[[info_feeds]]
+id = "f1"
+name = "Feed 1"
+"#,
+    )
+    .unwrap();
+    std::fs::write(plugin_dir.join("index.js"), "module.exports = {};\n").unwrap();
+
+    let report = crate::check_plugin_dir(&plugin_dir);
+    assert!(!report.ok);
+    let missing_count = report
+        .issues
+        .iter()
+        .filter(|i| i.code == "MISSING_EXPORT")
+        .count();
+    assert_eq!(missing_count, 2, "issues: {:?}", report.issues);
+}
+
+#[test]
+fn info_source_scaffold_plain_and_vite() {
+    let tmp = tempfile::TempDir::new().unwrap();
+
+    // Plain scaffold: pure declarative nav pack, zero JS, no trust required, passes check.
+    let plain_dir = tmp.path().join("my-info-pack");
+    init_plugin_scaffold(&plain_dir, ScaffoldKind::InfoSource).unwrap();
+    assert!(plain_dir.join("manifest.toml").is_file());
+    assert!(plain_dir.join("nav/starter.toml").is_file());
+    assert!(plain_dir.join("README.md").is_file());
+    assert!(!plain_dir.join("index.js").exists());
+
+    let manifest = PluginManifest::from_file(&plain_dir.join("manifest.toml")).unwrap();
+    assert!(manifest.has_capability(PluginCapability::InfoSource));
+    assert!(!manifest.requires_script_entry());
+    assert!(!manifest.requires_trust());
+
+    let report = crate::check_plugin_dir(&plain_dir);
+    assert!(
+        report.ok,
+        "plain scaffold check failed: {:?}",
+        report.issues
+    );
+
+    // Vite scaffold: dynamic TypeScript info_source plugin.
+    let vite_dir = tmp.path().join("my-info-vite");
+    crate::init_plugin_scaffold_vite(&vite_dir, ScaffoldKind::InfoSource).unwrap();
+    assert!(vite_dir.join("manifest.toml").is_file());
+    assert!(vite_dir.join("package.json").is_file());
+    assert!(vite_dir.join("vite.config.ts").is_file());
+    assert!(vite_dir.join("src/index.ts").is_file());
+
+    let vite_manifest = PluginManifest::from_file(&vite_dir.join("manifest.toml")).unwrap();
+    assert!(vite_manifest.has_capability(PluginCapability::InfoSource));
+    assert!(vite_manifest.requires_script_entry());
+    assert!(vite_manifest.requires_trust());
 }

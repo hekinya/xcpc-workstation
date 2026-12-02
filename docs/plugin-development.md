@@ -10,17 +10,18 @@
 
 ---
 
-## 1. 插件架构与五种开发模式
+## 1. 插件架构与六种开发模式
 
 无论使用免构建手写文件还是 Vite 工程化构建，宿主始终只识别单一、自包含的插件目录结构：
 
-- `manifest.toml`（必需）：插件元数据、能力声明、权限与工具/命令/模板/成长包定义。
-- `index.js`（默认入口；纯声明式 `template` / `training_pack` 插件无需提供）：运行在 Core **QuickJS 沙箱** 中的无头逻辑，桌面端、CLI 与 MCP 共用。
+- `manifest.toml`（必需）：插件元数据、能力声明、权限与工具/命令/模板/成长包/信息源定义。
+- `index.js`（默认入口；纯声明式 `template` / `training_pack` / 纯声明式 `info_source` 插件无需提供）：运行在 Core **QuickJS 沙箱** 中的无头逻辑，桌面端、CLI 与 MCP 共用。
 - `ui.html`（可选，由 `ui_entry = "ui.html"` 声明）：运行在桌面端 **纯 Web `<WebView>` 沙箱** 中的自定义界面，必须是单文件自包含 HTML（JS/CSS/资源全部内联）。
 - `templates/*.typ`、`assets/*` 与可选 `font_dirs`（排版模板插件声明）：纯声明式 Typst 模板与配套字体资源。
 - `trees/*.toml`、`sheets/*.toml` 与 `achievements/*.toml`（训练成长包插件声明）：纯声明式算法技能树（预设或叠加）、精选训练题单与里程碑成就包。
+- `nav/*.{toml,json}` 与 `feeds/*.{toml,json}`（信息源插件声明）：纯声明式资源导航包与 Tier-2 非图灵完备提取描述符。
 
-基于上述产物，插件主要有五种形态：
+基于上述产物，插件主要有六种形态：
 
 ### 模式 A：OJ 数据源插件（`oj_source`）
 
@@ -54,7 +55,15 @@
 - `mode = "preset"` 提供可独立切换的技能树预设（引用名 `plugin:<plugin-id>/<tree-id>`，可在工作区 `training/progression.toml` 中通过 `preset = "plugin:<plugin-id>/<tree-id>"` 或桌面端预设选择器启用）；`mode = "overlay"`、`[[problem_sheets]]` 与 `[[achievement_packs]]` 按插件 ID 字典序确定性加载叠加。题单章节可通过 `skill_nodes = ["..."]` 绑定技能节点，技能节点亦可通过 `sheet_sections = ["<sheet_id>/<section_id>"]` 反向绑定，由引擎合并为双向索引驱动 0–100 统一熟练度。
 - Core 在加载与 `xcpc plugin check` 阶段强制执行安全护栏：仅读取插件目录内的 UTF-8 `.toml` 文件（拒绝 `..` 路径穿越与任何符号链接），单包总文件大小 `≤ 2 MiB`，单棵技能树 `≤ 16` 领域与 `≤ 256` 节点并执行 DAG 拓扑排序环检测，单份题单 `≤ 256` 章节与 `≤ 2000` 条目且链接仅允许 `http://`/`https://`（未知 `skill_nodes` 仅输出 warning 不阻断加载），单包成就 `≤ 128` 项并校验图标白名单与 27 种声明式 `metric` 原语合法性；校验失败的成长包会被记录结构化错误并安全跳过，不影响其他插件与内置图谱。
 
-> 除上述五种主形态外，`manifest.toml` 还支持 `commands`、`importer`、`exporter`、`credentials` 扩展点。宿主侧同时为 QuickJS 与 WebView 统一提供完整的工作区只读投影（题目、比赛、算法模板、TRD）、受控工作区写接口（`workspace_write`）、纯内存无磁盘 `renderTypst` / `renderMath` 渲染，以及 QuickJS 内存 ZIP（`host.archive.*`）、`host.crypto.sha256` 与 WebView `files.{saveBinary, pickFiles}`，详见 [`manifest.schema.json`](../packages/plugin-sdk/manifest.schema.json)、[`host.d.ts`](../packages/plugin-sdk/host.d.ts) 与 [`ui.d.ts`](../packages/plugin-sdk/ui.d.ts)。
+### 模式 F：信息源插件（`info_source`）
+
+- 在 `manifest.toml` 中声明 `capabilities = ["info_source"]`，支持两种可组合形态：
+  - **纯声明式（零 JS、免信任弹窗）**：声明 `[[nav_packs]]`（`.toml` 或 `.json` 精选资源导航清单）与/或 `[[declarative_feeds]]`（Tier-2 非图灵完备 HTML/JSON 提取描述符），**无需提供 `index.js`**，未声明敏感权限时**不触发** `pending_trust`。
+  - **QuickJS 动态信息源**：声明 `[[info_feeds]]`（需导出 `fetchInfoFeed(ctx)`）与/或 `nav_dynamic = true`（需导出 `fetchInfoNav()`），需要 `entry = "index.js"`；若声明 `[permissions].domains` / `[[credentials]]` / `workspace_*`，一律进入 `pending_trust = true` 信任门。
+- Core 在加载与 `xcpc plugin check` 阶段强制执行安全护栏：仅读取插件目录内 UTF-8 `.toml` / `.json` 文件（拒绝 `..` 路径穿越与任何符号链接）；单插件所有 `nav_packs` 总大小 `≤ 2 MiB`，单包 `≤ 64` 分类、`≤ 1000` 条目、ID 唯一且链接仅允许 `http://`/`https://`；单个 `declarative_feeds` 描述符 `≤ 256 KiB`、`schema_version = 1`、URL 强制 `https://`（本地回环豁免）、`mode` 仅限 `"html"` 或 `"json"`。
+- 导出契约见 [`InfoSourcePlugin`](../packages/plugin-sdk/host.d.ts)。
+
+> 除上述六种主形态外，`manifest.toml` 还支持 `commands`、`importer`、`exporter`、`credentials` 扩展点。宿主侧同时为 QuickJS 与 WebView 统一提供完整的工作区只读投影（题目、比赛、算法模板、TRD）、受控工作区写接口（`workspace_write`）、纯内存无磁盘 `renderTypst` / `renderMath` 渲染，以及 QuickJS 内存 ZIP（`host.archive.*`）、`host.crypto.sha256` 与 WebView `files.{saveBinary, pickFiles}`，详见 [`manifest.schema.json`](../packages/plugin-sdk/manifest.schema.json)、[`host.d.ts`](../packages/plugin-sdk/host.d.ts) 与 [`ui.d.ts`](../packages/plugin-sdk/ui.d.ts)。
 
 ---
 
@@ -69,7 +78,7 @@
   - `[permissions].workspace_read = true`（只读访问当前工作区题目、比赛、算法模板与 TRD，绝不暴露宿主机绝对路径）
   - `[permissions].workspace_write = true`（受控领域级写入：`createProblem` / `updateProblem` / `setSamples` / `upsertSnippet`；禁止删除题目/模板与比赛解冻，严格遵守 `--read-only`、原子写入与冻结保护）
   - `[[credentials]]` 非空（读取凭据）
-- 纯声明式插件（仅声明 `template` 与/或 `training_pack` 且无上述敏感权限）免信任弹窗，安装即可在模板选择器或训练成长视图中使用。
+- 纯声明式插件（仅声明 `template`、`training_pack` 与/或纯声明式 `info_source` 且无上述敏感权限）免信任弹窗，安装即可使用。
 - 用户必须在桌面端确认弹窗中放行，或执行 `xcpc plugin trust <id>` 后方可执行。
 - Core 记录每个已安装插件的 `source_repo`：发生跨仓库覆写或升级时权限范围扩大，都会自动重置为 `pending_trust = true`。
 
@@ -119,6 +128,9 @@ xcpc plugin init ./my-template --kind template
 
 # 免构建训练成长包插件（生成 manifest.toml + trees/starter.toml + achievements/starter.toml）
 xcpc plugin init ./my-training-pack --kind training-pack
+
+# 免构建信息源插件（生成 manifest.toml + nav/starter.toml）
+xcpc plugin init ./my-info-source --kind info-source
 
 # 2. Vite + TypeScript 轨道（自动配置 @xcpc-workstation/plugin-sdk/vite 单文件打包）
 xcpc plugin init ./my-tool --kind tool --vite
@@ -524,6 +536,94 @@ module.exports = { verify, syncSummary };
 > **原生难度与三层优先级**：自 SDK `v0.4.0` 起已移除 `normalizeRating`，插件只需在 `manifest.toml` 声明 `[difficulty]`（连续 `kind = "rating"` 或离散 `kind = "tiers"`）与可选 `[rating]`，并在 `OjSubmission` / `OjProblemDetail` 中原样上报 `raw_rating`。桌面端始终使用平台原生标签与颜色展示难度，不暴露优先级配置或单题覆写界面；Core、CLI（`xcpc training priority` / `submissions --sort-by`）与 MCP 仍按 **单题覆写（`oj_sync.db`）→ 用户平台级覆写（`sync_config.json`）→ 插件 `[difficulty]` 默认值** 解析整数权重 `effective_priority`，用于跨平台排序、热力图当日最难题判定与成就难度阈值（绝不作为换算分展示，也不写入工作区内容文件）。
 >
 > 完整 OJ 导出钩子（`verify` / `syncAccount` / `syncSummary` / `syncSubmissions` / `fetchContests` / `parseProblemUrl` / `fetchProblem`）、`[difficulty]` / `[rating]` / `[oj]` 清单说明，以及 `commands`、`importer`、`exporter`、`workspace_read`/`workspace_write`、`host.render`、`host.archive` 参考见 [`website/docs/plugins/oj-and-extensions.md`](../website/docs/plugins/oj-and-extensions.md)。
+
+### 4.6 信息源插件（`info_source`）
+
+#### 形态 1：纯声明式导航包（零 JS、免信任弹窗）
+
+目录结构：`my-info-nav/{manifest.toml, nav/starter.toml}`：
+
+`manifest.toml`：
+
+```toml
+id = "my-info-nav"
+name = "My XCPC Directory"
+version = "0.1.0"
+capabilities = ["info_source"]
+
+[[nav_packs]]
+id = "starter"
+name = { zh = "常用入口", en = "Essentials" }
+entry = "nav/starter.toml"
+```
+
+`nav/starter.toml`：
+
+```toml
+schema_version = 1
+name = { zh = "常用入口", en = "Essentials" }
+
+[[categories]]
+id = "oj"
+name = { zh = "评测平台", en = "Online Judges" }
+order = 10
+
+[[entries]]
+id = "codeforces"
+category = "oj"
+title = "Codeforces"
+url = "https://codeforces.com"
+description = { zh = "高频算法竞赛与题库平台", en = "Competitive programming contests and problemset" }
+tags = ["contest", "rating"]
+```
+
+#### 形态 2：QuickJS 动态信息源（`[[info_feeds]]` / `nav_dynamic`）
+
+目录结构：`my-info-feed/{manifest.toml, index.js}`；声明 `[permissions].domains` 后需执行 `xcpc plugin trust my-info-feed`：
+
+`manifest.toml`：
+
+```toml
+id = "my-info-feed"
+name = "Contest News"
+version = "0.1.0"
+entry = "index.js"
+capabilities = ["info_source"]
+
+[permissions]
+domains = ["api.example.org"]
+
+[[info_feeds]]
+id = "announcements"
+name = { zh = "赛事公告", en = "Announcements" }
+ttl_seconds = 3600
+```
+
+`index.js`：
+
+```js
+function fetchInfoFeed(ctx) {
+  const res = host.http.fetch({
+    url: `https://api.example.org/feeds/${encodeURIComponent(ctx.feedId)}.json`,
+  });
+  if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+  const data = JSON.parse(res.body);
+  return {
+    items: (data.items || []).map((item) => ({
+      id: String(item.id),
+      title: String(item.title),
+      url: String(item.url),
+      published_at: item.published_at,
+      summary: item.summary,
+      content: item.content,
+      content_format: "markdown",
+      tags: item.tags || [],
+    })),
+  };
+}
+
+module.exports = { fetchInfoFeed };
+```
 
 ---
 

@@ -5897,6 +5897,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "xcpc-info"
+version = "0.8.0"
+dependencies = [
+ "chrono",
+ "encoding_rs",
+ "quick-xml 0.38.4",
+ "rusqlite",
+ "scraper",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "toml 1.2.1+spec-1.1.0",
+ "ureq",
+ "url",
+]
+
+[[package]]
 name = "xcpc-judge"
 version = "0.8.0"
 dependencies = [

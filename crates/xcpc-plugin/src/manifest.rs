@@ -23,6 +23,29 @@ pub enum PluginCapability {
     Credentials,
     Template,
     TrainingPack,
+    InfoSource,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NavPackSpec {
+    pub id: String,
+    pub name: xcpc_domain::LocalizedText,
+    pub entry: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclarativeFeedSpec {
+    pub id: String,
+    pub name: xcpc_domain::LocalizedText,
+    pub entry: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoFeedSpec {
+    pub id: String,
+    pub name: xcpc_domain::LocalizedText,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ttl_seconds: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -336,6 +359,14 @@ pub struct PluginManifest {
     pub achievement_packs: Vec<AchievementPackSpec>,
     #[serde(default)]
     pub problem_sheets: Vec<ProblemSheetSpec>,
+    #[serde(default)]
+    pub nav_packs: Vec<NavPackSpec>,
+    #[serde(default)]
+    pub declarative_feeds: Vec<DeclarativeFeedSpec>,
+    #[serde(default)]
+    pub info_feeds: Vec<InfoFeedSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nav_dynamic: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub difficulty: Option<DifficultySpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -367,8 +398,9 @@ impl PluginManifest {
     }
 
     /// Returns `true` when the plugin declares any QuickJS-backed capability and therefore
-    /// requires a script `entry` file on disk. Pure declarative `template` and/or `training_pack`
-    /// plugins do not need `index.js`.
+    /// requires a script `entry` file on disk. Pure declarative `template`, `training_pack`,
+    /// and declarative-only `info_source` (`[[nav_packs]]` / `[[declarative_feeds]]`) plugins
+    /// do not need `index.js`.
     pub fn requires_script_entry(&self) -> bool {
         if self.capabilities.is_empty() {
             return true;
@@ -376,12 +408,16 @@ impl PluginManifest {
         self.capabilities.iter().any(|c| {
             !matches!(
                 c,
-                PluginCapability::Template | PluginCapability::TrainingPack
+                PluginCapability::Template
+                    | PluginCapability::TrainingPack
+                    | PluginCapability::InfoSource
             )
         }) || !self.tools.is_empty()
             || !self.commands.is_empty()
             || !self.importers.is_empty()
             || !self.exporters.is_empty()
+            || !self.info_feeds.is_empty()
+            || self.nav_dynamic.unwrap_or(false)
             || self.ui_entry.is_some()
     }
 
@@ -510,6 +546,86 @@ impl PluginManifest {
                 return Err(PluginError::ManifestInvalid(format!(
                     "problem sheet '{}' entry '{}' must end with '.toml'",
                     ps.id, ps.entry
+                )));
+            }
+        }
+        if self.has_capability(PluginCapability::InfoSource)
+            && self.nav_packs.is_empty()
+            && self.declarative_feeds.is_empty()
+            && self.info_feeds.is_empty()
+            && !self.nav_dynamic.unwrap_or(false)
+        {
+            return Err(PluginError::ManifestInvalid(
+                "info_source capability requires at least one [[nav_packs]], [[declarative_feeds]], [[info_feeds]], or nav_dynamic = true".into(),
+            ));
+        }
+        let mut seen_nav_pack_ids = std::collections::HashSet::new();
+        for np in &self.nav_packs {
+            validate_plugin_id(&np.id)?;
+            if !seen_nav_pack_ids.insert(np.id.as_str()) {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "duplicate nav_pack id '{}' in plugin '{}'",
+                    np.id, self.id
+                )));
+            }
+            if np.name.resolve("en").trim().is_empty() {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "nav_pack '{}' name cannot be empty",
+                    np.id
+                )));
+            }
+            validate_relative_entry(&np.entry, "nav_packs[].entry")?;
+            let lower = np.entry.to_ascii_lowercase();
+            if !lower.ends_with(".toml") && !lower.ends_with(".json") {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "nav_pack '{}' entry '{}' must end with '.toml' or '.json'",
+                    np.id, np.entry
+                )));
+            }
+        }
+        let mut seen_decl_feed_ids = std::collections::HashSet::new();
+        for df in &self.declarative_feeds {
+            validate_plugin_id(&df.id)?;
+            if !seen_decl_feed_ids.insert(df.id.as_str()) {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "duplicate declarative_feed id '{}' in plugin '{}'",
+                    df.id, self.id
+                )));
+            }
+            if df.name.resolve("en").trim().is_empty() {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "declarative_feed '{}' name cannot be empty",
+                    df.id
+                )));
+            }
+            validate_relative_entry(&df.entry, "declarative_feeds[].entry")?;
+            let lower = df.entry.to_ascii_lowercase();
+            if !lower.ends_with(".toml") && !lower.ends_with(".json") {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "declarative_feed '{}' entry '{}' must end with '.toml' or '.json'",
+                    df.id, df.entry
+                )));
+            }
+        }
+        let mut seen_info_feed_ids = std::collections::HashSet::new();
+        for feed in &self.info_feeds {
+            validate_plugin_id(&feed.id)?;
+            if !seen_info_feed_ids.insert(feed.id.as_str()) {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "duplicate info_feed id '{}' in plugin '{}'",
+                    feed.id, self.id
+                )));
+            }
+            if feed.name.resolve("en").trim().is_empty() {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "info_feed '{}' name cannot be empty",
+                    feed.id
+                )));
+            }
+            if feed.ttl_seconds == Some(0) {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "info_feed '{}' ttl_seconds must be greater than 0",
+                    feed.id
                 )));
             }
         }

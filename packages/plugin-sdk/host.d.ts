@@ -553,8 +553,66 @@ export interface ExporterPlugin {
   ): ExportOutput | Promise<ExportOutput>;
 }
 
+// ---- Info Hub (`info_source`) Types (Phase 9A) ----
+
+export interface InfoFeedItemInput {
+  id: string;
+  title: string;
+  url: string;
+  author?: string;
+  /** Unix timestamp in seconds. */
+  published_at?: number;
+  summary?: string;
+  /** Raw HTML, Markdown, or plain text; sanitized by Core. */
+  content?: string;
+  content_format?: "markdown" | "html" | "text";
+  tags?: string[];
+}
+
+export interface InfoFeedFetchContext {
+  feedId: string;
+  /** Last sync Unix timestamp in seconds for incremental fetching. */
+  since?: number;
+}
+
+export interface InfoFeedFetchResult {
+  items: InfoFeedItemInput[];
+}
+
+export interface InfoNavCategoryInput {
+  id: string;
+  name: string | { zh?: string; en?: string };
+  order?: number;
+}
+
+export interface InfoNavEntryInput {
+  id: string;
+  category: string;
+  title: string;
+  url: string;
+  description?: string | { zh?: string; en?: string };
+  tags?: string[];
+}
+
+export interface InfoNavFetchResult {
+  categories?: InfoNavCategoryInput[];
+  entries: InfoNavEntryInput[];
+}
+
+export interface InfoSourcePlugin {
+  fetchInfoFeed?(
+    ctx: InfoFeedFetchContext,
+  ): InfoFeedFetchResult | Promise<InfoFeedFetchResult>;
+  fetchInfoNav?(): InfoNavFetchResult | Promise<InfoNavFetchResult>;
+}
+
 export type PluginModuleExports = Partial<
-  OjSourcePlugin & ToolPlugin & CommandPlugin & ImporterPlugin & ExporterPlugin
+  OjSourcePlugin &
+    ToolPlugin &
+    CommandPlugin &
+    ImporterPlugin &
+    ExporterPlugin &
+    InfoSourcePlugin
 >;
 
 // ---- Declarative Training Pack (`training_pack`) Types (Phase 8C) ----
