@@ -429,9 +429,9 @@
 
 **不做**：CMS / IOI TPS 等新外部 OJ 导出格式、CMS 专用命名管道 / FIFO `argv` 协议、C++ 以外语言的函数式 ABI 联编、自动将 `grader/*.h` 签名注入 `statement.md`、提交答案题与自定义 Judger。
 
-## Phase 8：个人训练成长体系、三层题单与插件原生难度（进行中，v0.8.0-beta.2 已发布，目标 v0.8.0）
+## Phase 8：个人训练成长体系、三层题单与插件原生难度（已完成，v0.8.0）
 
-2026-11-29 `/grill-me` 对齐确认并正式排期（在 `v0.7.1` 函数式交互题完全闭环后集中推进），详细规格见 [specs/training-progression-skill-tree-and-achievements.md](./archive/specs/training-progression-skill-tree-and-achievements.md)、[specs/phase-8c-problem-sheets-and-proficiency.md](./archive/specs/phase-8c-problem-sheets-and-proficiency.md)、[specs/phase-8d-progression-ui-polish.md](./archive/specs/phase-8d-progression-ui-polish.md) 与 [specs/oj-native-difficulty-and-luogu-nowcoder.md](./archive/specs/oj-native-difficulty-and-luogu-nowcoder.md)。**8A–8D** 已随 `v0.8.0-beta.1` / `v0.8.0-beta.2` 落地，**8E** 为 `v0.8.0` 正式版收口阶段：
+2026-11-29 `/grill-me` 对齐确认并正式排期（在 `v0.7.1` 函数式交互题完全闭环后集中推进），详细规格见 [specs/training-progression-skill-tree-and-achievements.md](./archive/specs/training-progression-skill-tree-and-achievements.md)、[specs/phase-8c-problem-sheets-and-proficiency.md](./archive/specs/phase-8c-problem-sheets-and-proficiency.md)、[specs/phase-8d-progression-ui-polish.md](./archive/specs/phase-8d-progression-ui-polish.md)、[specs/oj-native-difficulty-and-luogu-nowcoder.md](./archive/specs/oj-native-difficulty-and-luogu-nowcoder.md)、[specs/phase-8e-ui-convergence.md](./archive/specs/phase-8e-ui-convergence.md)、[specs/phase-8f-ui-refinement.md](./archive/specs/phase-8f-ui-refinement.md) 与 [specs/theme-presets.md](./archive/specs/theme-presets.md)。**8A–8G** 已全部完成并随 **`v0.8.0`** 正式收口：
 
 ### Phase 8A：Core 引擎、默认图谱与 CLI / MCP（已完成，v0.8.0-beta.1）
 
@@ -457,7 +457,7 @@
 
 2026-11-30 linux-cua 实机走查 + `/grill-me` 对齐，规格见 [specs/phase-8d-progression-ui-polish.md](./archive/specs/phase-8d-progression-ui-polish.md)：推荐单一归属（删除顶部推荐条）、删除 `col` 改为自动分层布局、节点卡只留名字与熟练度细条、检查器重排、题单统一题目行与去线、由后续技能推断熟练、加载失败结构化降级、成就文案与铜阶配色收敛。
 
-### Phase 8E：插件原生难度与优先级体系（含 Luogu / NowCoder 外部插件）（待实施，目标 v0.8.0-beta.3 → v0.8.0）
+### Phase 8E：插件原生难度与优先级体系（含 Luogu / NowCoder 外部插件）（已完成，v0.8.0-beta.3 / v0.8.0）
 
 2026-11-30 `/grill-me` 规格与排期双对齐，详细规格见 [specs/oj-native-difficulty-and-luogu-nowcoder.md](./archive/specs/oj-native-difficulty-and-luogu-nowcoder.md)。在 `v0.8.0` 正式版前完成 `oj_source` 跨平台难度模型收敛（移除 `normalizeRating` 破坏性变更），并打通 `builtin:sfoi-luogu` 题单与牛客竞赛同步。按 **8E-1 → 8E-2 → 8E-3** 三步推进：
 
@@ -473,11 +473,11 @@
    - 在独立仓库 `../xcpc-plugins` 按「**先 `luogu`**（验证 `tiers` 模式与 `builtin:sfoi-luogu` 题单自动点亮）→ **后 `nowcoder`**（验证 `tiers` 难度 + `[rating]` 账号色阶双段）」顺序实现完整 `oj_source` 插件（均配离线 Fixture 单测与可选 `cookie` 凭据）；
    - 登记至 `registry.toml`，同步更新 `xcpc-plugins/README.md` 与 `xcpc-plugin-sdk.tgz`（`v0.4.0`），两款插件均完成端到端安装、同步与 UI 实机验收后，同步发布 `xcpc-plugins` 与主仓库 **`v0.8.0` 正式版**。
 
-### Phase 8E-UI：训练区口径统一、难度按平台展示与首次上手收敛（待实施，`v0.8.0-beta.3` 前）
+### Phase 8E-UI：训练区口径统一、难度按平台展示与首次上手收敛（已完成，v0.8.0-beta.3）
 
 2026-11-30 linux-cua 双环境实机走查（`tourist` 数据副本 + 空数据目录首次上手）+ `/grill-me` 对齐，规格见 [specs/phase-8e-ui-convergence.md](./archive/specs/phase-8e-ui-convergence.md)：修复洛谷网页登录窗口白屏（P0）；点亮 / 熟练度单一口径（推断与自评全局计入，档位文案改为入门 / 熟悉 / 熟练，领域栏只留「点亮 x / 110」，题单只数题，领域一键标为熟练）；界面去除「优先级」，难度按平台原生展示（「难度」卡合并、删除热力图最高难度模式、时间范围除热力图外全部跟随、KPI 段位色数字、提交列表一行工具栏、`[[source]].difficulty`）；首次上手收敛（OJ 账号区块「添加 OJ」、单卡空状态、验证即同步与单槽 Toast、未登录如实提示、新建工作区「刷题 / 出题」分流）。完成后与 8E-2 一并切 `v0.8.0-beta.3`；`xcpc-plugins` 发布前须重新生成 `index.json` 哈希并加校验。
 
-### Phase 8F-Refine：训练总览重构与全站精致度收敛（已实施，待验收）
+### Phase 8F-Refine：训练总览重构与全站精致度收敛（已完成，v0.8.0-beta.4）
 
 2026-12-01 linux-cua 独立实机走查 + `/grill-me` 对齐，规格见 [specs/phase-8f-ui-refinement.md](./archive/specs/phase-8f-ui-refinement.md)。按 **全局规则 → 训练总览 → 各页修正** 三层推进：
 
@@ -485,7 +485,7 @@
 2. **训练总览**：头部只放统一数据（过题 / 连续 / 今日，固定口径，不再跟随时间窗口——推翻 8E-UI 对应条目）；恢复「点亮 · 下一题 · 成就」进度带；热力图周一开始、自适应分档；难度按平台原生口径（维持 8E-UI），趋势改为中位数 + P25–P75 色带，标签表去掉「均难」与阈值筛选；OJ 指标标签页 + 真实时间轴 Rating 曲线 + 段位色带；去掉横线，统一节标题。
 3. **各页修正**：提交单行表格 + 标签别名映射；成就阶位色 OKLCH 重校准；比赛迷你难度柱 + 侧栏底部操作行；算法库校验哈希移入代码区；设置拆出「编辑器」页、「跟随系统」统一排第一。
 
-### Phase 8G：内置主题配色预设（已完成，目标 v0.8.0-rc.0）
+### Phase 8G：内置主题配色预设（已完成，v0.8.0-rc.0）
 
 2026-12-01 `/grill-me` 规格与排期对齐，详细规格见 [specs/theme-presets.md](./archive/specs/theme-presets.md)。在保持 `<dataDir>/theme.toml` 为单一配置源的前提下，提供 9 套成套浅/深双模式柔和染底预设与全站品牌色联动。按 **8G-1 → 8G-2 → 8G-3** 三步推进：
 
