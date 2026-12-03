@@ -30,6 +30,7 @@ import {
   activeToolPayload,
   activeToolPluginId,
   cachedPluginsOverview,
+  goInfoWiki,
   notifyPluginsChanged,
   pluginsRevision,
   preview,
@@ -944,7 +945,9 @@ export function ToolsView(props: { active?: boolean }) {
                     <Icon name="wrench" size="lg" tone="muted-foreground" />
                     <Text style={{ fontSize: FONT_SIZE.caption, textAlign: "center", maxWidth: 380, lineHeight: LINE_HEIGHT.body }} class="text-secondary-foreground">
                       {toolsCatalogCapability() !== null && unifiedRows().length > 0
-                        ? zhEn("订阅的仓库里暂时没有信息源插件。", "No info source plugins in the subscribed repositories yet.")
+                        ? toolsCatalogCapability() === "knowledge_pack"
+                          ? zhEn("订阅的仓库里暂时没有知识包插件。", "No knowledge pack plugins in the subscribed repositories yet.")
+                          : zhEn("订阅的仓库里暂时没有信息源插件。", "No info source plugins in the subscribed repositories yet.")
                         : repoErrors().length > 0
                         ? showRepoMgr()
                           ? zhEn(
@@ -981,7 +984,9 @@ export function ToolsView(props: { active?: boolean }) {
                 <If when={toolsCatalogCapability() !== null}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
                     <Text style={TYPE.caption} class="text-secondary-foreground">
-                      {zhEn("只显示信息源插件", "Showing info source plugins only")}
+                      {toolsCatalogCapability() === "knowledge_pack"
+                        ? zhEn("只显示知识包插件", "Showing knowledge pack plugins only")
+                        : zhEn("只显示信息源插件", "Showing info source plugins only")}
                     </Text>
                     <Btn
                       testID="tools-catalog-clear-capability"
@@ -1093,6 +1098,15 @@ export function ToolsView(props: { active?: boolean }) {
                                             size="sm"
                                             label={zhEn("打开", "Open")}
                                             onPress={() => openInstalledTool(row().id)}
+                                          />
+                                        </If>
+                                        <If when={Boolean(!isOpenableTool() && inst()?.enabled && inst()!.capabilities.includes("knowledge_pack"))}>
+                                          <Btn
+                                            testID={`open-wiki-${row().id}`}
+                                            variant="outline"
+                                            size="sm"
+                                            label={zhEn("打开百科", "Open Wiki")}
+                                            onPress={() => goInfoWiki({ pluginId: row().id })}
                                           />
                                         </If>
                                         <Switch

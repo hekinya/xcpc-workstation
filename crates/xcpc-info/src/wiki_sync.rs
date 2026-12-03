@@ -511,8 +511,9 @@ pub fn sync_wiki_pack(
         now_unix_secs(),
     )?;
 
-    // Seed built-in `skill_wiki_links` for matched docs in this pack
+    // Seed built-in `skill_wiki_links` and sync pack-declared `skill_map_file` / `xcpc-skills.toml`
     seed_builtin_skill_links(info_db, &pack.pack_id, &active_path_to_uid)?;
+    sync_pack_skill_map(info_db, &pack.pack_id, pack_root, &active_path_to_uid)?;
 
     // Step 4: Idle gentle FTS5 segment merge
     if report.files_parsed > 0 || !deleted_paths.is_empty() {
@@ -735,6 +736,119 @@ fn seed_builtin_skill_links(
                 origin: "builtin".to_string(),
             })?;
         }
+    }
+    Ok(())
+}
+
+#[derive(serde::Deserialize)]
+struct SkillMapFile {
+    #[serde(default)]
+    links: Vec<SkillMapEntry>,
+}
+
+#[derive(serde::Deserialize)]
+struct SkillMapEntry {
+    skill: String,
+    path: String,
+    #[serde(default)]
+    anchor: Option<String>,
+    #[serde(default)]
+    kind: Option<String>,
+}
+
+fn resolve_safe_pack_file(pack_root: &Path, rel: &str) -> Option<PathBuf> {
+    let trimmed = rel.trim();
+    if trimmed.is_empty() || trimmed.starts_with('/') || trimmed.contains('\\') {
+        return None;
+    }
+    let rel_path = Path::new(trimmed);
+    if rel_path.is_absolute()
+        || rel_path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return None;
+    }
+    let canon_root = fs::canonicalize(pack_root).ok()?;
+    let candidate = canon_root.join(rel_path);
+    let canon_file = fs::canonicalize(&candidate).ok()?;
+    if !canon_file.starts_with(&canon_root) || !canon_file.is_file() {
+        return None;
+    }
+    Some(canon_file)
+}
+
+fn sync_pack_skill_map(
+    info_db: &InfoDb,
+    pack_id: &str,
+    pack_root: &Path,
+    active_path_to_uid: &HashMap<String, String>,
+) -> Result<()> {
+    // Always clear previous pack-declared links for this pack; `origin = 'user'` and `'builtin'` are untouched.
+    info_db.delete_skill_wiki_links_by_origin(pack_id, "pack")?;
+
+    let mut skill_map_rel: Option<String> = None;
+    let pack_toml_path = pack_root.join("pack.toml");
+    if pack_toml_path.is_file()
+        && let Ok(raw) = fs::read_to_string(&pack_toml_path)
+        && let Ok(manifest) = toml::from_str::<KpackManifest>(&raw)
+    {
+        skill_map_rel = manifest
+            .skill_map_file
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+    }
+
+    let map_path = if let Some(ref rel) = skill_map_rel {
+        resolve_safe_pack_file(pack_root, rel)
+    } else {
+        resolve_safe_pack_file(pack_root, "xcpc-skills.toml")
+    };
+
+    let Some(map_path) = map_path else {
+        return Ok(());
+    };
+    let Ok(raw) = fs::read_to_string(&map_path) else {
+        return Ok(());
+    };
+    let Ok(parsed) = toml::from_str::<SkillMapFile>(&raw) else {
+        return Ok(());
+    };
+
+    for entry in parsed.links {
+        let skill_node_id = entry.skill.trim();
+        let raw_path = entry.path.trim();
+        if skill_node_id.is_empty() || raw_path.is_empty() {
+            continue;
+        }
+        let (path_only, path_anchor) = match raw_path.split_once('#') {
+            Some((p, a)) => (p, Some(a.trim().to_string()).filter(|s| !s.is_empty())),
+            None => (raw_path, None),
+        };
+        let norm_path = normalize_rel_path(path_only);
+        let Some(doc_uid) = active_path_to_uid.get(&norm_path) else {
+            continue;
+        };
+        let anchor_hint = entry
+            .anchor
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .or(path_anchor);
+        let link_kind = match entry.kind.as_deref().map(str::trim) {
+            Some(k) if k.eq_ignore_ascii_case("reference") => "reference",
+            _ => "primary",
+        };
+        info_db.upsert_skill_wiki_link(&SkillWikiLink {
+            skill_node_id: skill_node_id.to_string(),
+            pack_id: pack_id.to_string(),
+            target_doc_uid: doc_uid.clone(),
+            fallback_path: Some(norm_path),
+            anchor_hint,
+            link_kind: link_kind.to_string(),
+            origin: "pack".to_string(),
+        })?;
     }
     Ok(())
 }

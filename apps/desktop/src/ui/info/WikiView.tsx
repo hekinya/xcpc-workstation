@@ -9,7 +9,6 @@
 
 import {
   cleanup,
-  Clipboard,
   computed,
   effect,
   keymap,
@@ -36,6 +35,8 @@ import {
   info,
   infoRevision,
   jumpToSnippet,
+  openToolsCatalog,
+  pluginsRevision,
   preview,
   pushWikiRecent,
   setSidebarOpen,
@@ -45,7 +46,7 @@ import {
   wikiManagerOpen,
   wikiRecent,
 } from "../store";
-import { MONO, popoverShadow } from "../theme";
+import { popoverShadow } from "../theme";
 import { dismissToast, showToast } from "../Toast";
 import { colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, ROW, SPACE, TYPE } from "../tokens";
 import { fetchTrainingProgression } from "../training/progressionBridge";
@@ -58,6 +59,7 @@ import {
   wikiGetNav,
   wikiGetSkillLinksForDoc,
   wikiImportKpackDialog,
+  wikiLinkSkill,
   wikiListPacks,
   wikiMountLocalDialog,
   wikiProgress,
@@ -67,6 +69,7 @@ import {
   wikiSaveSnippetDraft,
   wikiSearch,
   wikiSyncPack,
+  wikiUnlinkSkill,
   type WikiPackDialogResult,
 } from "./wikiBridge";
 import {
@@ -86,8 +89,6 @@ import {
 const SIDEBAR_WIDTH = 268;
 /** The reading column keeps at least this width beside a docked sidebar (9c-polish S-2). */
 const READING_MIN_WIDTH = 560;
-/** The clone command offered when nothing is mounted (P-8). */
-const CLONE_COMMAND = "git clone --depth=1 https://github.com/OI-wiki/OI-wiki";
 
 /** Packs sync quietly once per app session, the first time the wiki is shown. */
 let backgroundSyncDone = false;
@@ -281,53 +282,30 @@ function SearchHitRow(props: { hit: WikiSearchHit; query: string; showPack: bool
 
 // ── Empty states ─────────────────────────────────────────────────────────────
 
-function NoPacksState(props: { onMount: () => void; onImport: () => void }) {
+function NoPacksState(props: { onBrowseExtensions: () => void; onMount: () => void }) {
   return (
     <EmptyState
       icon="bookOpen"
       title={t("info.wiki.empty.title")}
       hint={t("info.wiki.empty.desc")}
       action={
-        <View style={{ alignItems: "center", gap: SPACE[16] }}>
-          <View
-            testID="wiki-empty-clone"
-            class="bg-muted"
-            style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], height: CONTROL.lg, paddingLeft: SPACE[12], paddingRight: SPACE[4], borderRadius: RADIUS.md }}
-          >
-            <Text style={{ fontSize: FONT_SIZE.caption, fontFamily: MONO, numberOfLines: 1 }} class="text-secondary-foreground">
-              {CLONE_COMMAND}
-            </Text>
-            <CopyButton text={CLONE_COMMAND} />
-          </View>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: SPACE[8] }}>
-            <Btn testID="wiki-empty-mount-local" variant="primary" icon="folderPlus" label={t("info.wiki.mountLocal")} onPress={props.onMount} />
-            <Btn testID="wiki-empty-import-kpack" variant="ghost" icon="upload" label={t("info.wiki.importKpack")} onPress={props.onImport} />
-          </View>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: SPACE[8] }}>
+          <Btn
+            testID="wiki-empty-browse-extensions"
+            variant="primary"
+            icon="wrench"
+            label={t("info.wiki.browseExtensions")}
+            onPress={props.onBrowseExtensions}
+          />
+          <Btn
+            testID="wiki-empty-mount-local"
+            variant="outline"
+            icon="folderPlus"
+            label={t("info.wiki.mountLocal")}
+            onPress={props.onMount}
+          />
         </View>
       }
-    />
-  );
-}
-
-function CopyButton(props: { text: string }) {
-  const copied = signal(false);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  cleanup(() => clearTimeout(timer));
-  return (
-    <IconBtn
-      size="sm"
-      icon={copied() ? "check" : "copy"}
-      tone="muted-foreground"
-      tooltip={tip(copied() ? t("common.copied") : t("info.feed.copyCode"))}
-      onPress={() => {
-        void Clipboard.writeText(props.text)
-          .then(() => {
-            copied.set(true);
-            clearTimeout(timer);
-            timer = setTimeout(() => copied.set(false), 1400);
-          })
-          .catch(() => {});
-      }}
     />
   );
 }
@@ -751,10 +729,35 @@ export function WikiView(props: { active: boolean }) {
     }
   }
 
+  function handleLinkSkill(skillNodeId: string) {
+    const doc = currentDoc();
+    if (!doc) return;
+    const res = wikiLinkSkill(skillNodeId, doc.doc_uid);
+    if (res.ok) {
+      docSkillLinks.set(wikiGetSkillLinksForDoc(doc.doc_uid));
+      bumpInfoRevision();
+    } else {
+      showToast({ tone: "issues", text: res.error ?? t("info.wiki.error.generic") });
+    }
+  }
+
+  function handleUnlinkSkill(skillNodeId: string) {
+    const doc = currentDoc();
+    if (!doc) return;
+    const res = wikiUnlinkSkill(skillNodeId, doc.doc_uid);
+    if (res.ok) {
+      docSkillLinks.set(wikiGetSkillLinksForDoc(doc.doc_uid));
+      bumpInfoRevision();
+    } else {
+      showToast({ tone: "issues", text: res.error ?? t("info.wiki.error.generic") });
+    }
+  }
+
   // Packs and workspace context when the wiki is shown; one quiet background sync per session.
   effect(() => {
     if (!props.active) return;
     void infoRevision();
+    void pluginsRevision();
     loadPacks();
     if (!backgroundSyncDone && untracked(packs).length > 0) {
       backgroundSyncDone = true;
@@ -806,6 +809,13 @@ export function WikiView(props: { active: boolean }) {
       } else if (req.packId) {
         activePackId.set(req.packId);
         loadNavForPack(req.packId);
+      } else if (req.pluginId) {
+        loadPacks();
+        const match = untracked(packs).find((p) => p.plugin_id === req.pluginId);
+        if (match) {
+          activePackId.set(match.pack_id);
+          loadNavForPack(match.pack_id);
+        }
       }
     });
   });
@@ -1004,7 +1014,15 @@ export function WikiView(props: { active: boolean }) {
       class="bg-card"
       onLayout={(e) => viewWidth.set(e.bounds.size.width)}
     >
-      <If when={packs().length > 0} else={<NoPacksState onMount={() => void handleMountLocal()} onImport={() => void handleImportKpack()} />}>
+      <If
+        when={packs().length > 0}
+        else={
+          <NoPacksState
+            onBrowseExtensions={() => openToolsCatalog("knowledge_pack")}
+            onMount={() => void handleMountLocal()}
+          />
+        }
+      >
         <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
           <If when={docked() && sidebarShown()}>{renderSidebar()}</If>
 
@@ -1094,6 +1112,8 @@ export function WikiView(props: { active: boolean }) {
               findRequest={findRequest()}
               canSaveSnippet={Boolean(info().root && info().snippetsEnabled && !info().readOnly)}
               onOpenSnippet={(slug) => jumpToSnippet(slug)}
+              onLinkSkill={handleLinkSkill}
+              onUnlinkSkill={handleUnlinkSkill}
               onOpenAncestor={openAncestor}
               onOpenPage={openPage}
               onOpenWikiLink={(packId, relPath, anchor) => openByPath(packId, relPath, anchor)}
@@ -1122,6 +1142,7 @@ export function WikiView(props: { active: boolean }) {
         packs={packs()}
         busyPackId={busyPackId()}
         justSynced={justSynced()}
+        onBrowseExtensions={() => openToolsCatalog("knowledge_pack")}
         onMount={() => void handleMountLocal()}
         onImport={() => void handleImportKpack()}
         onSync={(p) => void handleSync(p)}

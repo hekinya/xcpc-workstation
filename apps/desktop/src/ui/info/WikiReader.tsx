@@ -286,36 +286,181 @@ function SkillLinksRow(props: {
   nodes: Map<string, SkillNodeState>;
   snippets: WikiLinkedSnippet[];
   onOpenSnippet: (slug: string) => void;
+  onLinkSkill?: (skillNodeId: string) => void;
+  onUnlinkSkill?: (skillNodeId: string) => void;
 }) {
+  const picking = signal(false);
+  const query = signal("");
+  let inputRef: InputRef | null = null;
+
+  const linkedIds = computed(() => new Set(props.links.map((l) => l.skill_node_id)));
+  const candidates = computed(() => {
+    const q = query().trim().toLowerCase();
+    const linked = linkedIds();
+    const out: SkillNodeState[] = [];
+    for (const node of props.nodes.values()) {
+      if (linked.has(node.id)) continue;
+      if (!q) {
+        out.push(node);
+      } else {
+        const name = (resolveLocalized(node.name) || "").toLowerCase();
+        if (name.includes(q) || node.id.toLowerCase().includes(q) || (node.domain ?? "").toLowerCase().includes(q)) {
+          out.push(node);
+        }
+      }
+      if (out.length >= 8) break;
+    }
+    return out;
+  });
+
+  function openPicker() {
+    query.set("");
+    picking.set(true);
+    setTimeout(() => inputRef?.focus(), 0);
+  }
+
+  function closePicker() {
+    picking.set(false);
+    query.set("");
+  }
+
   return (
-    <View testID="wiki-doc-meta" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: SPACE[16], rowGap: SPACE[6] }}>
-      <Each of={props.links} key={(lk) => lk.skill_node_id}>
-        {(lk) => {
-          const node = () => props.nodes.get(lk().skill_node_id);
-          const name = () => (node() ? resolveLocalized(node()!.name) || lk().skill_node_id : lk().skill_node_id);
-          const proficiency = () => Math.round(node()?.proficiency ?? 0);
-          return (
-            <View
-              testID={`wiki-skill-badge-${lk().skill_node_id}`}
-              onPress={() => jumpToSkillNode(lk().skill_node_id, node()?.domain)}
-              class={`group ${FOCUS_RING}`}
-              style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], height: CONTROL.sm }}
-            >
-              <Icon name="activity" size="sm" tone="secondary-foreground" />
-              <Text style={{ ...TYPE.caption, numberOfLines: 1 }} class="text-secondary-foreground group-hover:text-foreground">
-                {name()}
-              </Text>
-              <If when={proficiency() > 0}>
-                <Text style={{ ...TYPE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-                  {`${proficiency()}%`}
-                </Text>
-              </If>
+    <View style={{ gap: SPACE[8] }}>
+      <View testID="wiki-doc-meta" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: SPACE[16], rowGap: SPACE[6] }}>
+        <Each of={props.links} key={(lk) => lk.skill_node_id}>
+          {(lk) => {
+            const node = () => props.nodes.get(lk().skill_node_id);
+            const name = () => (node() ? resolveLocalized(node()!.name) || lk().skill_node_id : lk().skill_node_id);
+            const proficiency = () => Math.round(node()?.proficiency ?? 0);
+            const isUser = () => lk().origin === "user";
+            return (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4], height: CONTROL.sm }}>
+                <View
+                  testID={`wiki-skill-badge-${lk().skill_node_id}`}
+                  onPress={() => jumpToSkillNode(lk().skill_node_id, node()?.domain)}
+                  class={`group ${FOCUS_RING}`}
+                  style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], height: CONTROL.sm }}
+                >
+                  <Icon name="activity" size="sm" tone="secondary-foreground" />
+                  <Text style={{ ...TYPE.caption, numberOfLines: 1 }} class="text-secondary-foreground group-hover:text-foreground">
+                    {name()}
+                  </Text>
+                  <If when={proficiency() > 0}>
+                    <Text style={{ ...TYPE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
+                      {`${proficiency()}%`}
+                    </Text>
+                  </If>
+                </View>
+                <If when={isUser() && Boolean(props.onUnlinkSkill)}>
+                  <IconBtn
+                    testID={`wiki-skill-unlink-${lk().skill_node_id}`}
+                    size="sm"
+                    icon="x"
+                    tone="muted-foreground"
+                    tooltip={tip(t("info.wiki.skillUnlink"))}
+                    onPress={() => props.onUnlinkSkill?.(lk().skill_node_id)}
+                  />
+                </If>
+              </View>
+            );
+          }}
+        </Each>
+        <If when={props.snippets.length > 0}>
+          <SnippetsEntry snippets={props.snippets} onOpenSnippet={props.onOpenSnippet} />
+        </If>
+        <If when={props.nodes.size > 0 && Boolean(props.onLinkSkill)}>
+          <View
+            testID="wiki-skill-link-add"
+            onPress={() => (picking() ? closePicker() : openPicker())}
+            class={`group ${FOCUS_RING}`}
+            style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4], height: CONTROL.sm }}
+          >
+            <Icon name="plus" size="sm" tone="muted-foreground" />
+            <Text style={{ ...TYPE.caption, numberOfLines: 1 }} class="text-muted-foreground group-hover:text-foreground">
+              {t("info.wiki.skillLinkAdd")}
+            </Text>
+          </View>
+        </If>
+      </View>
+
+      <If when={picking()}>
+        <View
+          testID="wiki-skill-picker"
+          class="bg-popover border-border"
+          style={{
+            borderWidth: 1,
+            borderRadius: RADIUS.md,
+            padding: SPACE[8],
+            gap: SPACE[6],
+            maxWidth: 360,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Input
+                ref={(r) => {
+                  inputRef = r;
+                }}
+                testID="wiki-skill-picker-input"
+                value={query()}
+                onChange={(e) => query.set(e.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") closePicker();
+                  else if (e.key === "Enter") {
+                    const first = candidates()[0];
+                    if (first) {
+                      props.onLinkSkill?.(first.id);
+                      closePicker();
+                    }
+                  }
+                }}
+                placeholder={t("info.wiki.skillLinkPlaceholder")}
+                class="bg-transparent text-foreground"
+                style={{ fontSize: FONT_SIZE.caption, height: CONTROL.sm }}
+              />
             </View>
-          );
-        }}
-      </Each>
-      <If when={props.snippets.length > 0}>
-        <SnippetsEntry snippets={props.snippets} onOpenSnippet={props.onOpenSnippet} />
+            <IconBtn size="sm" icon="x" tone="muted-foreground" tooltip={tip(t("common.close"))} onPress={closePicker} />
+          </View>
+          <If
+            when={candidates().length > 0}
+            else={
+              <Text style={{ ...TYPE.caption, paddingHorizontal: SPACE[6], paddingVertical: SPACE[4] }} class="text-muted-foreground">
+                {t("info.wiki.skillLinkEmpty")}
+              </Text>
+            }
+          >
+            <View style={{ gap: SPACE[2] }}>
+              <Each of={candidates()} key={(n) => n.id}>
+                {(n) => (
+                  <View
+                    testID={`wiki-skill-pick-${n().id}`}
+                    onPress={() => {
+                      props.onLinkSkill?.(n().id);
+                      closePicker();
+                    }}
+                    class={`hover:bg-accent ${FOCUS_RING}`}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: SPACE[8],
+                      height: CONTROL.sm,
+                      paddingHorizontal: SPACE[8],
+                      borderRadius: RADIUS.sm,
+                    }}
+                  >
+                    <Text style={{ ...TYPE.caption, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-foreground">
+                      {resolveLocalized(n().name) || n().id}
+                    </Text>
+                    <Text style={{ ...TYPE.caption, flexShrink: 0, numberOfLines: 1 }} class="text-muted-foreground">
+                      {n().id}
+                    </Text>
+                  </View>
+                )}
+              </Each>
+            </View>
+          </If>
+        </View>
       </If>
     </View>
   );
@@ -541,6 +686,8 @@ export interface WikiReaderProps {
   findRequest: number;
   canSaveSnippet: boolean;
   onOpenSnippet: (slug: string) => void;
+  onLinkSkill?: (skillNodeId: string) => void;
+  onUnlinkSkill?: (skillNodeId: string) => void;
   onOpenAncestor: (crumb: WikiBreadcrumb) => void;
   onOpenPage: (page: WikiNavPage) => void;
   onOpenWikiLink: (packId: string, relPath: string, anchor: string | null) => void;
@@ -823,12 +970,14 @@ export function WikiReader(props: WikiReaderProps) {
             >
               {props.doc!.title}
             </Text>
-            <If when={props.skillLinks.length > 0 || props.snippets.length > 0}>
+            <If when={props.skillLinks.length > 0 || props.snippets.length > 0 || (props.skillNodes.size > 0 && Boolean(props.onLinkSkill))}>
               <SkillLinksRow
                 links={props.skillLinks}
                 nodes={props.skillNodes}
                 snippets={props.snippets}
                 onOpenSnippet={props.onOpenSnippet}
+                onLinkSkill={props.onLinkSkill}
+                onUnlinkSkill={props.onUnlinkSkill}
               />
             </If>
           </View>

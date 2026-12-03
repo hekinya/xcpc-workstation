@@ -1007,3 +1007,116 @@ fn render_parses_admonition_titles_as_inline_markdown() {
     let title = &blocks[1]["children"][0]["content"][0]["content"];
     assert_eq!(title[1]["type"], "math");
 }
+
+#[test]
+fn skill_map_file_and_user_links_respect_priority_and_pruning() {
+    let dir = TempDir::new().unwrap();
+    let wiki_dir = dir.path().join("notes");
+    fs::create_dir_all(wiki_dir.join("ds")).unwrap();
+    fs::write(
+        wiki_dir.join("ds/seg.md"),
+        "# 线段树\n\n## 懒标记\n\n区间修改。\n",
+    )
+    .unwrap();
+    fs::write(wiki_dir.join("ds/bit.md"), "# 树状数组\n\n单点修改。\n").unwrap();
+    // Local dir convention: `xcpc-skills.toml`
+    fs::write(
+        wiki_dir.join("xcpc-skills.toml"),
+        r#"
+[[links]]
+skill = "segtree"
+path = "ds/seg.md"
+anchor = "lazy-tag"
+kind = "reference"
+
+[[links]]
+skill = "custom-node"
+path = "ds/bit.md"
+"#,
+    )
+    .unwrap();
+
+    let mut svc = InfoService::open(dir.path().join("info.db")).unwrap();
+    let (pack, _) = svc.wiki_mount_local(&wiki_dir, Some("My Notes")).unwrap();
+    let nav = svc.wiki_get_pack_nav(&pack.pack_id).unwrap();
+    let seg_uid = nav
+        .iter()
+        .flat_map(|n| std::iter::once(n).chain(n.children.iter()))
+        .find(|n| n.rel_path.as_deref() == Some("ds/seg.md"))
+        .and_then(|n| n.doc_uid.clone())
+        .unwrap();
+    let bit_uid = nav
+        .iter()
+        .flat_map(|n| std::iter::once(n).chain(n.children.iter()))
+        .find(|n| n.rel_path.as_deref() == Some("ds/bit.md"))
+        .and_then(|n| n.doc_uid.clone())
+        .unwrap();
+
+    // `pack` overrides `builtin` for `segtree` (has anchor + kind=reference + origin=pack).
+    let seg_links = svc.wiki_get_skill_links_for_doc(&seg_uid).unwrap();
+    let seg_link = seg_links
+        .iter()
+        .find(|l| l.skill_node_id == "segtree")
+        .unwrap();
+    assert_eq!(seg_link.origin, "pack");
+    assert_eq!(seg_link.anchor_hint.as_deref(), Some("lazy-tag"));
+    assert_eq!(seg_link.link_kind, "reference");
+
+    // `custom-node` linked to `ds/bit.md` via `origin = "pack"`.
+    let bit_links = svc.wiki_get_skill_links_for_doc(&bit_uid).unwrap();
+    assert!(
+        bit_links
+            .iter()
+            .any(|l| l.skill_node_id == "custom-node" && l.origin == "pack")
+    );
+
+    // User manually binds `segtree` (overriding pack) and adds `my-custom-skill`.
+    let user_override = svc
+        .wiki_link_skill("segtree", &seg_uid, Some("custom-sec"), Some("primary"))
+        .unwrap();
+    assert_eq!(user_override.origin, "user");
+    svc.wiki_link_skill("my-custom-skill", &bit_uid, None, None)
+        .unwrap();
+
+    // Remove `custom-node` from `xcpc-skills.toml` and re-sync:
+    // - `custom-node` (pack) is pruned
+    // - `segtree` (user) is NOT overwritten by pack
+    // - `my-custom-skill` (user) is preserved
+    fs::write(
+        wiki_dir.join("xcpc-skills.toml"),
+        r#"
+[[links]]
+skill = "segtree"
+path = "ds/seg.md"
+anchor = "pack-again"
+kind = "reference"
+"#,
+    )
+    .unwrap();
+    svc.wiki_sync(Some(&pack.pack_id), true).unwrap();
+
+    let seg_links_after = svc.wiki_get_skill_links_for_doc(&seg_uid).unwrap();
+    let seg_after = seg_links_after
+        .iter()
+        .find(|l| l.skill_node_id == "segtree")
+        .unwrap();
+    assert_eq!(seg_after.origin, "user");
+    assert_eq!(seg_after.anchor_hint.as_deref(), Some("custom-sec"));
+    assert_eq!(seg_after.link_kind, "primary");
+
+    let bit_links_after = svc.wiki_get_skill_links_for_doc(&bit_uid).unwrap();
+    assert!(
+        !bit_links_after
+            .iter()
+            .any(|l| l.skill_node_id == "custom-node")
+    );
+    assert!(
+        bit_links_after
+            .iter()
+            .any(|l| l.skill_node_id == "my-custom-skill" && l.origin == "user")
+    );
+
+    // Unlink removes user links, but does not delete builtin/pack links.
+    assert!(svc.wiki_unlink_skill("my-custom-skill", &bit_uid).unwrap());
+    assert!(!svc.wiki_unlink_skill("my-custom-skill", &bit_uid).unwrap());
+}

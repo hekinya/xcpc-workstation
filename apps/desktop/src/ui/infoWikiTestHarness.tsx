@@ -33,6 +33,19 @@ const SAMPLE_PACK: WikiPack = {
   created_at: 1700000000,
 };
 
+const SAMPLE_PLUGIN_PACK: WikiPack = {
+  pack_id: "cp-algorithms",
+  name: "CP-Algorithms",
+  kind: "plugin_pack",
+  plugin_id: "cp-algorithms",
+  layout_flavor: "mkdocs",
+  root_path: "/tmp/plugins/cp-algorithms",
+  docs_dir: "src",
+  license: "CC BY-SA 4.0",
+  doc_count: 168,
+  created_at: 1700000010,
+};
+
 const SAMPLE_NAV: WikiNavNode[] = [
   {
     title: "数据结构",
@@ -147,7 +160,7 @@ const mountedMode = signal(false);
 const notesStore: WikiNote[] = [];
 
 setWikiBridgeOverride({
-  infoWikiListPacks: () => ({ ok: true, reportJson: JSON.stringify(mountedMode() ? [SAMPLE_PACK] : []) }),
+  infoWikiListPacks: () => ({ ok: true, reportJson: JSON.stringify(mountedMode() ? [SAMPLE_PACK, SAMPLE_PLUGIN_PACK] : []) }),
   infoWikiGetNav: () => ({ ok: true, reportJson: JSON.stringify(SAMPLE_NAV) }),
   infoWikiGetDoc: (docUid) => ({
     ok: true,

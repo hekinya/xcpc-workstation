@@ -2413,8 +2413,17 @@ impl InfoDb {
             ON CONFLICT(skill_node_id, target_doc_uid) DO UPDATE SET
                 pack_id = excluded.pack_id,
                 fallback_path = COALESCE(excluded.fallback_path, skill_wiki_links.fallback_path),
-                anchor_hint = COALESCE(excluded.anchor_hint, skill_wiki_links.anchor_hint),
-                link_kind = excluded.link_kind
+                anchor_hint = CASE
+                    WHEN excluded.origin = 'user' THEN excluded.anchor_hint
+                    ELSE COALESCE(excluded.anchor_hint, skill_wiki_links.anchor_hint)
+                END,
+                link_kind = excluded.link_kind,
+                origin = excluded.origin
+            WHERE (
+                CASE excluded.origin WHEN 'user' THEN 3 WHEN 'pack' THEN 2 ELSE 1 END
+            ) >= (
+                CASE skill_wiki_links.origin WHEN 'user' THEN 3 WHEN 'pack' THEN 2 ELSE 1 END
+            )
             "#,
             params![
                 link.skill_node_id,
@@ -2427,6 +2436,26 @@ impl InfoDb {
             ],
         )?;
         Ok(())
+    }
+
+    pub fn delete_skill_wiki_links_by_origin(&self, pack_id: &str, origin: &str) -> Result<usize> {
+        let changed = self.conn.execute(
+            "DELETE FROM skill_wiki_links WHERE pack_id = ?1 AND origin = ?2",
+            params![pack_id, origin],
+        )?;
+        Ok(changed)
+    }
+
+    pub fn delete_user_skill_wiki_link(
+        &self,
+        skill_node_id: &str,
+        target_doc_uid: &str,
+    ) -> Result<bool> {
+        let changed = self.conn.execute(
+            "DELETE FROM skill_wiki_links WHERE skill_node_id = ?1 AND target_doc_uid = ?2 AND origin = 'user'",
+            params![skill_node_id, target_doc_uid],
+        )?;
+        Ok(changed > 0)
     }
 
     pub fn list_skill_wiki_links_for_skill(

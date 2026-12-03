@@ -2230,6 +2230,31 @@ impl AppController {
         )
     }
 
+    /// Manually links a skill node ID to a wiki document (`origin = "user"`).
+    pub fn info_wiki_link_skill(
+        &self,
+        skill_node_id: String,
+        doc_uid: String,
+        anchor_hint: Option<String>,
+        link_kind: Option<String>,
+    ) -> JsonReportResultJs {
+        self.state.info_wiki_link_skill(
+            &skill_node_id,
+            &doc_uid,
+            anchor_hint.as_deref(),
+            link_kind.as_deref(),
+        )
+    }
+
+    /// Removes a user-created skill-to-wiki link (`origin = "user"`).
+    pub fn info_wiki_unlink_skill(
+        &self,
+        skill_node_id: String,
+        doc_uid: String,
+    ) -> JsonReportResultJs {
+        self.state.info_wiki_unlink_skill(&skill_node_id, &doc_uid)
+    }
+
     /// Makes `ws` the active workspace: cancels in-flight renders, swaps watcher outside
     /// the mutex, refreshes the index, and returns the new [`WorkspaceInfo`].
     pub fn switch(&self, ws: Workspace) -> WorkspaceInfo {

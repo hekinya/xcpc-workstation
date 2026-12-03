@@ -535,14 +535,14 @@
 
 ### Phase 9C：离线算法百科引擎与 `v0.9.0` 正式收口（已完成实现，目标：`v0.9.0-beta.2` → `v0.9.0`）
 
-1. **纯 Rust 五阶段解析管线与本地直挂一等公民**：
-   - 实现容错 `mkdocs.yml` + `zensical.toml` + `literate-nav` 解析与五阶段纯 Rust 管线（Frontmatter 剥离、`--8<--` 防穿越展开、`!!!`/`???`/`???+`/`===` 递归缩进状态机、`mitex` 兼容 Preamble 与逐公式降级、本地配图沙箱与外链图拦截）；在本地 `git clone --depth=1` 的 OI-wiki 与 CP-Algorithms 全量仓库通过零 Panic 回归测试。
+1. **纯 Rust 五阶段解析管线与 `TextView` 原生渲染**：
+   - 实现容错 `mkdocs.yml` + `zensical.toml` + `literate-nav` 解析与五阶段纯 Rust 管线（Frontmatter 剥离、`--8<--` 防穿越展开、`!!!`/`???`/`???+`/`===` 递归缩进状态机、多行公式规范化、本地配图沙箱与外链图拦截），按 H2/H3 分节输出 NSH `TextViewDocument`（原生 KaTeX 排版、syntect 代码高亮、`alert`/`details`、脚注与联动选项卡）；在本地 `git clone --depth=1` 的 OI-wiki 与 CP-Algorithms 全量仓库通过零 Panic 回归测试。
 2. **双层存储、三层混合中文 FTS5 与无感增量同步**：
-   - `<dataDir>/wiki_index.db` 落地外部内容 FTS5 `trigram` + 纯 Rust 预切分 CJK Bigram/ASCII 辅助表 + `algo_aliases` 别名直达（禁用 SQL 触发器，由 Rust WAL 事务显式维护），配合 `Stat → Hash → Parse` 与 `snippet_deps` 反向依赖失效追踪；
-   - `<dataDir>/info.db`（Schema v7）维护 `doc_uid` + `pack_redirects` 传递闭包，支撑抗重构个人批注（`wiki_notes`）、技能树双向跳转与代码块一键「存为板子草稿」落 `snippets/drafts/`（附回链与 CC BY-SA 4.0 署名）。
+   - `<dataDir>/wiki_index.db` 落地外部内容 FTS5 `trigram` + 纯 Rust 预切分 CJK Bigram/ASCII 辅助表 + `algo_aliases` 别名直达（按文档聚合与分层排序，禁用 SQL 触发器，由 Rust WAL 事务显式维护），配合 `Stat → Hash → Parse` 与 `snippet_deps` 反向依赖失效追踪；
+   - `<dataDir>/info.db`（Schema v7）维护 `doc_uid` + `pack_redirects` 传递闭包，支撑抗重构个人批注（`wiki_notes`）、声明式 `skill_map_file` / `xcpc-skills.toml` 与用户手工技能映射（`user > pack > builtin`）、技能树双向跳转与代码块一键「存为板子草稿」落 `snippets/drafts/`（附回链与 CC BY-SA 4.0 署名）。
 3. **`.kpack.tar.zst` 知识包引擎、`knowledge_pack` 插件、渐进式只读 MCP 与桌面端 UI**：
-   - `xcpc-plugin` 新增纯声明式 `PluginCapability::KnowledgePack`（`[[knowledge_packs]]`，零 JS、免 `pending_trust`、`64 MiB` 门禁、CC BY-SA 4.0 TASL 署名校验、严禁混编 CC BY-NC-SA 4.0）与 `xcpc plugin init --kind knowledge-pack`；落地 `.kpack.tar.zst` 导入与 `xcpc info wiki` 全套子命令（`mount`、`import-pack`、`list-packs`、`remove`、`sync`、`search`、`toc`、`section`、`pack-build`）；
-   - 上线 5 个渐进式只读 MCP 工具（`wiki_search`、`wiki_get_toc`、`wiki_get_section`、`wiki_get_notes`、`wiki_resolve_skill`）；「信息」顶部分段扩展为 `导航 | 动态 | 榜单 | 百科`（左侧树状目录 + 右侧阅读区 + 个人笔记/联动侧栏 + 多标签 + `Cmd+K` `oi:`/`cp:`/`note:`/`skill:` 前缀直达）。
+   - `xcpc-plugin` 新增纯声明式 `PluginCapability::KnowledgePack`（`[[knowledge_packs]]`，零 JS、免 `pending_trust`、`64 MiB` 门禁、CC BY-SA 4.0 TASL 署名校验、严禁混编 CC BY-NC-SA 4.0）与 `xcpc plugin init --kind knowledge-pack`；落地 `.kpack.tar.zst` 导入与 `xcpc info wiki` 全套子命令（`mount`、`import-pack`、`list-packs`、`remove`、`sync`、`search`、`toc`、`section`、`pack-build`、`link`、`unlink`）；
+   - 上线 5 个渐进式只读 MCP 工具（`wiki_search`、`wiki_get_toc`、`wiki_get_section`、`wiki_get_notes`、`wiki_resolve_skill`）；「信息」顶部分段扩展为 `导航 | 动态 | 榜单 | 百科`（2 栏自适应阅读布局、扩展市场优先入口、管理知识库模态框、正文末尾个人笔记、多标签页、页内查找、`Cmd+K` 单一「百科」分组与 `oi:`/`cp:`/`note:`/`skill:` 前缀直达）。
 4. **最终验收与 `v0.9.0` 发布**：
    - 完成 9C 的 linux-cua 实机走查与 UI 精修；同步收口 `@xcpc-workstation/plugin-sdk` **`v0.5.0`**（含 `xcpc-plugins/xcpc-plugin-sdk.tgz`）、`docs/` 与中英双语 `website/` 文档站；跑通全量本地门禁后切出 `v0.9.0-beta.2` 并正式发布 **`v0.9.0`**。
 

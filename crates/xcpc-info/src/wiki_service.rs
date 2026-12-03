@@ -189,6 +189,7 @@ impl InfoService {
     pub fn wiki_register_plugin_pack(
         &mut self,
         plugin_id: &str,
+        plugin_version: Option<&str>,
         pack_id: &str,
         name: &str,
         path: &Path,
@@ -246,7 +247,11 @@ impl InfoService {
             docs_dir: cfg.docs_dir,
             snippets_base_paths: cfg.snippets_base_paths,
             plugin_id: Some(plugin_id.to_string()),
-            version: manifest.as_ref().map(|m| m.version.clone()),
+            version: plugin_version
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .or_else(|| manifest.as_ref().map(|m| m.version.clone())),
             upstream_repo: manifest
                 .as_ref()
                 .and_then(|m| m.upstream_repo.clone())
@@ -768,6 +773,61 @@ impl InfoService {
 
     pub fn wiki_get_skill_links_for_doc(&self, doc_uid: &str) -> Result<Vec<SkillWikiLink>> {
         self.db.list_skill_wiki_links_for_doc(doc_uid)
+    }
+
+    /// Manually bind a skill tree node ID to a wiki document (`origin = "user"`).
+    /// Stored in `<dataDir>/info.db`, survives doc renames via `doc_uid`, and overrides pack/builtin links.
+    pub fn wiki_link_skill(
+        &self,
+        skill_node_id: &str,
+        doc_uid: &str,
+        anchor_hint: Option<&str>,
+        link_kind: Option<&str>,
+    ) -> Result<SkillWikiLink> {
+        let skill_id = skill_node_id.trim();
+        let uid = doc_uid.trim();
+        if skill_id.is_empty() {
+            return Err(InfoError::Validation(
+                "skill_node_id cannot be empty".to_string(),
+            ));
+        }
+        if uid.is_empty() {
+            return Err(InfoError::Validation("doc_uid cannot be empty".to_string()));
+        }
+        let reg = self
+            .db
+            .get_wiki_doc_registry(uid)?
+            .ok_or_else(|| InfoError::NotFound(format!("wiki document not found: {uid}")))?;
+        let anchor = anchor_hint
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.trim_start_matches('#').to_string())
+            .filter(|s| !s.is_empty());
+        let kind = match link_kind.map(str::trim) {
+            Some(k) if k.eq_ignore_ascii_case("reference") => "reference",
+            _ => "primary",
+        };
+        let link = SkillWikiLink {
+            skill_node_id: skill_id.to_string(),
+            pack_id: reg.pack_id,
+            target_doc_uid: uid.to_string(),
+            fallback_path: Some(reg.current_rel_path),
+            anchor_hint: anchor,
+            link_kind: kind.to_string(),
+            origin: "user".to_string(),
+        };
+        self.db.upsert_skill_wiki_link(&link)?;
+        Ok(link)
+    }
+
+    /// Remove a user-created skill-to-wiki link (`origin = "user"`).
+    pub fn wiki_unlink_skill(&self, skill_node_id: &str, doc_uid: &str) -> Result<bool> {
+        let skill_id = skill_node_id.trim();
+        let uid = doc_uid.trim();
+        if skill_id.is_empty() || uid.is_empty() {
+            return Ok(false);
+        }
+        self.db.delete_user_skill_wiki_link(skill_id, uid)
     }
 
     /// Build a `.kpack.tar.zst` archive from `source_dir` into `out_dir` with 64 MiB & TASL gates.

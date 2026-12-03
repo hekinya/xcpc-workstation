@@ -4944,6 +4944,30 @@ impl Preview {
             .info_wiki_save_snippet_draft(doc_uid, title, code, language, skill_node_id)
             .into()
     }
+
+    /// Manually links a skill node ID to a wiki document (`origin = "user"`).
+    pub fn info_wiki_link_skill(
+        &self,
+        skill_node_id: String,
+        doc_uid: String,
+        anchor_hint: Option<String>,
+        link_kind: Option<String>,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_wiki_link_skill(skill_node_id, doc_uid, anchor_hint, link_kind)
+            .into()
+    }
+
+    /// Removes a user-created skill-to-wiki link (`origin = "user"`).
+    pub fn info_wiki_unlink_skill(
+        &self,
+        skill_node_id: String,
+        doc_uid: String,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_wiki_unlink_skill(skill_node_id, doc_uid)
+            .into()
+    }
 }
 
 async fn open_in_external_editor(path: PathBuf) -> Result<(), String> {

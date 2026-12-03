@@ -795,6 +795,8 @@ license_url = "https://creativecommons.org/licenses/by-sa/4.0/"
 ```
 
 > 使用 `xcpc info wiki pack-build <source-dir> --out <dir>` 可自动校验 CC BY-SA 4.0 TASL 署名、检测并拒绝 CC BY-NC-SA 4.0 许可、生成 SHA-256 校验表，并在体积超过 `64 MiB` 时自动拆分媒体伴生包 `*-media.kpack.tar.zst`。
+>
+> 若知识包在 `pack.toml` 中声明了 `skill_map_file = "skills.toml"`（或在本地挂载目录根下放置 `xcpc-skills.toml`），同步时会自动解析其中的 `[[links]]`（`skill`、`path`、可选 `anchor` 与 `kind = "primary" | "reference"`）并以 `origin = "pack"` 写入技能树关联；优先级为 `user > pack > builtin`，不会覆盖用户手工绑定的关联。
 
 ---
 

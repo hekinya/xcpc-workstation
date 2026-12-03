@@ -455,6 +455,26 @@ pub(crate) enum InfoWikiCommand {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Manually link a skill tree node ID to a wiki document (`origin = "user"`).
+    Link {
+        /// Skill tree node ID (e.g. `segtree`).
+        skill: String,
+        /// Target wiki document UID (e.g. `wd_...`).
+        doc_uid: String,
+        /// Optional heading anchor ID inside the target document.
+        #[arg(long)]
+        anchor: Option<String>,
+        /// Link kind: `primary` (default) or `reference`.
+        #[arg(long, default_value = "primary")]
+        kind: String,
+    },
+    /// Remove a user-created skill-to-wiki link (`origin = "user"`).
+    Unlink {
+        /// Skill tree node ID.
+        skill: String,
+        /// Target wiki document UID.
+        doc_uid: String,
+    },
 }
 
 fn info_fatal(err: InfoError) -> Fatal {
@@ -1761,6 +1781,53 @@ pub(crate) fn run_info(cli: &Cli, action: &InfoCommand) -> Result<ExitCode, Fata
                             media, report.media_bytes, report.media_file_count
                         );
                     }
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            InfoWikiCommand::Link {
+                skill,
+                doc_uid,
+                anchor,
+                kind,
+            } => {
+                let link = svc
+                    .wiki_link_skill(skill, doc_uid, anchor.as_deref(), Some(kind.as_str()))
+                    .map_err(info_fatal)?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "ok": true,
+                            "link": link,
+                        }))
+                        .expect("serializable")
+                    );
+                } else {
+                    println!(
+                        "Linked skill '{}' -> {} (origin: {}, kind: {})",
+                        link.skill_node_id, link.target_doc_uid, link.origin, link.link_kind
+                    );
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            InfoWikiCommand::Unlink { skill, doc_uid } => {
+                let deleted = svc.wiki_unlink_skill(skill, doc_uid).map_err(info_fatal)?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "ok": true,
+                            "deleted": deleted,
+                        }))
+                        .expect("serializable")
+                    );
+                } else if deleted {
+                    println!("Removed user skill link '{}' -> {}", skill, doc_uid);
+                } else {
+                    println!(
+                        "No user skill link found for '{}' -> {} (builtin/pack links are managed by their pack)",
+                        skill, doc_uid
+                    );
                 }
                 Ok(ExitCode::SUCCESS)
             }

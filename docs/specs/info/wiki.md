@@ -37,7 +37,7 @@
 - **高效键盘流（对标 Zeal / Dash / DevDocs）**：
   - 全局命令栏（`Cmd+K`）支持包前缀直达语法：`oi:线段树`、`cp:dinic`、`note:模逆元`、`skill:graph.flow`；
   - 支持多标签页（`Cmd+T` / `Cmd+W`，两个以上标签才显示标签栏）、页内查找（`Cmd+F` / `/`，浮层，`Enter` / `Shift+Enter` 跳转）、上一篇 / 下一篇（`[` / `]`）、面包屑（祖先）跳转与深浅色统一排版。
-- **空态单口径**：尚未挂载任何知识库时，全幅光学居中展示单一 `EmptyState`（一句克隆指引 + 可复制的 `git clone --depth=1` 命令；主操作「挂载本地目录」，次操作「导入知识包」）。知识库的同步、重新定位与移除在空间工具栏的「管理知识库」中。
+- **空态单口径**：尚未安装或挂载任何知识库时，全幅光学居中展示单一 `EmptyState`（主操作「前往扩展市场」直达 `knowledge_pack` 筛选目录，次操作「挂载本地目录」）。知识库的同步、重新定位、移除与离线知识包导入在空间工具栏的「管理知识库」中完成；来自插件的知识库标注「扩展」来源并在扩展页管理启停/卸载。
 
 ---
 
@@ -184,6 +184,8 @@ xcpc info wiki search <query> [--pack <id>] [--json]
 xcpc info wiki toc <doc-uid> [--json]
 xcpc info wiki section <doc-uid> <section-id> [--lang cpp] [--json]
 xcpc info wiki pack-build <source-dir> --out <dir>   # 纯声明式 kpack 打包与 64 MiB/TASL 门禁校验
+xcpc info wiki link <skill> <doc-uid> [--anchor <id>] [--kind primary|reference]
+xcpc info wiki unlink <skill> <doc-uid>              # 移除用户手工绑定的技能关联（origin = "user"）
 ```
 
 ### 7.2 实施里程碑

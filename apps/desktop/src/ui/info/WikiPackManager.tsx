@@ -19,6 +19,7 @@ export interface WikiPackManagerProps {
   busyPackId: string | null;
   /** Packs synced moments ago (their row says so briefly). */
   justSynced: ReadonlySet<string>;
+  onBrowseExtensions: () => void;
   onMount: () => void;
   onImport: () => void;
   onSync: (pack: WikiPack) => void;
@@ -33,9 +34,11 @@ function PackRow(props: {
   onSync: () => void;
   onRelocate: () => void;
   onRemove: () => void;
+  onManageInExtensions: () => void;
 }) {
   const confirming = signal(false);
   const pack = props.pack;
+  const isPlugin = () => pack().kind === "plugin_pack";
   const status = () => {
     const p = pack();
     if (p.root_missing) return { text: t("info.wiki.manager.missing"), error: true };
@@ -47,7 +50,11 @@ function PackRow(props: {
   };
   return (
     <View testID={`wiki-pack-row-${pack().pack_id}`} style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12], height: 52, paddingHorizontal: SPACE[4] }}>
-      <Icon name={pack().kind === "local_dir" ? "folder" : "package"} size="md" tone="secondary-foreground" />
+      <Icon
+        name={pack().kind === "local_dir" ? "folder" : isPlugin() ? "wrench" : "package"}
+        size="md"
+        tone="secondary-foreground"
+      />
       <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
         <View style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE[8] }}>
           <TruncText
@@ -56,6 +63,11 @@ function PackRow(props: {
           >
             {pack().name}
           </TruncText>
+          <If when={isPlugin()}>
+            <Text style={{ ...TYPE.caption, flexShrink: 0, numberOfLines: 1 }} class="text-muted-foreground">
+              {t("info.wiki.manager.extensionBadge")}
+            </Text>
+          </If>
           <Text style={{ ...TYPE.caption, flexShrink: 0, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
             {t("info.wiki.docCount", { count: pack().doc_count })}
           </Text>
@@ -121,14 +133,28 @@ function PackRow(props: {
               onPress={props.onRelocate}
             />
           </If>
-          <IconBtn
-            testID={`wiki-pack-remove-${pack().pack_id}`}
-            size="sm"
-            icon="trash"
-            tone="muted-foreground"
-            tooltip={tip(t("info.wiki.manager.remove"))}
-            onPress={() => confirming.set(true)}
-          />
+          <If
+            when={!isPlugin()}
+            else={
+              <IconBtn
+                testID={`wiki-pack-manage-ext-${pack().pack_id}`}
+                size="sm"
+                icon="wrench"
+                tone="muted-foreground"
+                tooltip={tip(t("info.wiki.manager.manageInExtensions"))}
+                onPress={props.onManageInExtensions}
+              />
+            }
+          >
+            <IconBtn
+              testID={`wiki-pack-remove-${pack().pack_id}`}
+              size="sm"
+              icon="trash"
+              tone="muted-foreground"
+              tooltip={tip(t("info.wiki.manager.remove"))}
+              onPress={() => confirming.set(true)}
+            />
+          </If>
         </View>
       </If>
     </View>
@@ -155,11 +181,25 @@ export function WikiPackManager(props: WikiPackManagerProps) {
                 onSync={() => props.onSync(p())}
                 onRelocate={() => props.onRelocate(p())}
                 onRemove={() => props.onRemove(p())}
+                onManageInExtensions={() => {
+                  props.onClose();
+                  props.onBrowseExtensions();
+                }}
               />
             )}
           </Each>
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
+          <Btn
+            testID="wiki-manager-browse-extensions"
+            variant="primary"
+            icon="wrench"
+            label={t("info.wiki.browseExtensions")}
+            onPress={() => {
+              props.onClose();
+              props.onBrowseExtensions();
+            }}
+          />
           <Btn testID="wiki-manager-mount" variant="outline" icon="folderPlus" label={t("info.wiki.mountLocal")} onPress={props.onMount} />
           <Btn testID="wiki-manager-import" variant="ghost" icon="upload" label={t("info.wiki.importKpack")} onPress={props.onImport} />
         </View>

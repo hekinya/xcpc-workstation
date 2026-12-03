@@ -51,6 +51,13 @@ export interface WikiBridgeHost {
   infoWikiDeleteNote?: (noteId: string) => ActionResult;
   infoWikiResolveSkill?: (skillNodeId: string) => JsonReportResultJs;
   infoWikiGetSkillLinksForDoc?: (docUid: string) => JsonReportResultJs;
+  infoWikiLinkSkill?: (
+    skillNodeId: string,
+    docUid: string,
+    anchorHint?: string | null,
+    linkKind?: string | null,
+  ) => JsonReportResultJs;
+  infoWikiUnlinkSkill?: (skillNodeId: string, docUid: string) => JsonReportResultJs;
   infoWikiSaveSnippetDraft?: (
     docUid: string,
     title: string,
@@ -283,6 +290,26 @@ export function wikiGetSkillLinksForDoc(docUid: string): SkillWikiLink[] {
   } catch {
     return [];
   }
+}
+
+export function wikiLinkSkill(
+  skillNodeId: string,
+  docUid: string,
+  opts?: { anchorHint?: string | null; linkKind?: "primary" | "reference" | null },
+): { ok: boolean; link?: SkillWikiLink; error?: string | null } {
+  const fn = host().infoWikiLinkSkill;
+  if (typeof fn !== "function") return { ok: false, error: "unavailable" };
+  const res = fn.call(host(), skillNodeId, docUid, opts?.anchorHint ?? null, opts?.linkKind ?? null);
+  const parsed = parseInfoReport<{ link?: SkillWikiLink } | undefined>(res, undefined);
+  return { ok: res.ok, link: parsed?.link, error: res.error };
+}
+
+export function wikiUnlinkSkill(skillNodeId: string, docUid: string): { ok: boolean; deleted?: boolean; error?: string | null } {
+  const fn = host().infoWikiUnlinkSkill;
+  if (typeof fn !== "function") return { ok: false, error: "unavailable" };
+  const res = fn.call(host(), skillNodeId, docUid);
+  const parsed = parseInfoReport<{ deleted?: boolean } | undefined>(res, undefined);
+  return { ok: res.ok, deleted: parsed?.deleted, error: res.error };
 }
 
 export function wikiSaveSnippetDraft(

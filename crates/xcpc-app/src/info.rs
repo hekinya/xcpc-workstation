@@ -669,11 +669,13 @@ pub fn sync_knowledge_packs_into_info_service(
         };
         active_plugin_pack_ids.insert(effective_pack_id.clone());
 
-        // Avoid re-extracting unchanged `.kpack.tar.zst` archives on every listing/sync.
-        if kp.target_kind == KnowledgePackTargetKind::KpackArchive
-            && let Some(existing) = existing_by_id.get(&effective_pack_id)
+        // Avoid re-extracting or re-scanning unchanged plugin packs on every listing/sync.
+        if let Some(existing) = existing_by_id.get(&effective_pack_id)
+            && !existing.root_missing
             && existing.plugin_id.as_deref() == Some(kp.plugin_id.as_str())
             && existing.version.as_deref() == Some(kp.plugin_version.as_str())
+            && (kp.target_kind == KnowledgePackTargetKind::KpackArchive
+                || existing.root_path == kp.resolved_path.to_string_lossy())
         {
             continue;
         }
@@ -694,6 +696,7 @@ pub fn sync_knowledge_packs_into_info_service(
 
         let _ = svc.wiki_register_plugin_pack(
             &kp.plugin_id,
+            Some(&kp.plugin_version),
             &effective_pack_id,
             &display_name,
             &kp.resolved_path,
@@ -1176,9 +1179,13 @@ impl State {
     pub(crate) fn handle_info_plugin_enabled(&self, plugin_id: &str, enabled: bool) {
         if let Ok((dir, mut svc)) = self.open_info_service() {
             let _ = svc.set_plugin_enabled(plugin_id, enabled);
+            let pm = PluginManager::new(dir);
             if enabled {
-                let pm = PluginManager::new(dir);
                 let _ = sync_plugins_into_info_service(&pm, &mut svc);
+            } else {
+                // Immediately remove disabled `knowledge_pack` entries from `wiki_index.db`
+                // while preserving user notes in `info.db` as `orphaned`.
+                let _ = sync_knowledge_packs_into_info_service(&pm, &mut svc);
             }
         }
     }
@@ -2668,6 +2675,36 @@ impl State {
             "skill_node_id": effective_skill,
             "wiki_ref": wiki_ref,
         }))
+    }
+
+    /// Manually link a skill node ID to a wiki document (`origin = "user"`).
+    pub fn info_wiki_link_skill(
+        &self,
+        skill_node_id: &str,
+        doc_uid: &str,
+        anchor_hint: Option<&str>,
+        link_kind: Option<&str>,
+    ) -> JsonReportResultJs {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.wiki_link_skill(skill_node_id, doc_uid, anchor_hint, link_kind) {
+            Ok(link) => ok_json(&json!({ "link": link })),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    /// Remove a user-created skill-to-wiki link (`origin = "user"`).
+    pub fn info_wiki_unlink_skill(&self, skill_node_id: &str, doc_uid: &str) -> JsonReportResultJs {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.wiki_unlink_skill(skill_node_id, doc_uid) {
+            Ok(deleted) => ok_json(&json!({ "deleted": deleted })),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
     }
 }
 
@@ -4482,7 +4519,60 @@ struct SegTree {
                 .any(|l| l["skill_node_id"] == "segtree" && l["proficiency"].is_number())
         );
 
-        // 8. Delete note & remove pack.
+        // 8. User manual skill link & unlink via AppController.
+        let link_res = ctrl.info_wiki_link_skill(
+            "custom-user-skill".to_owned(),
+            doc_uid.clone(),
+            Some("sec-a".to_owned()),
+            Some("reference".to_owned()),
+        );
+        assert!(link_res.ok, "{:?}", link_res.error);
+        let links_after_add: Vec<Value> = serde_json::from_str(
+            ctrl.info_wiki_get_skill_links_for_doc(doc_uid.clone())
+                .report_json
+                .as_deref()
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(links_after_add.iter().any(|l| {
+            l["skill_node_id"] == "custom-user-skill"
+                && l["origin"] == "user"
+                && l["anchor_hint"] == "sec-a"
+        }));
+        let unlink_res =
+            ctrl.info_wiki_unlink_skill("custom-user-skill".to_owned(), doc_uid.clone());
+        assert!(unlink_res.ok, "{:?}", unlink_res.error);
+
+        // 9. Knowledge pack plugin disable immediately removes from wiki_index while preserving notes,
+        //    and re-enable restores it cleanly.
+        let plugin_pack = packs
+            .iter()
+            .find(|p| p["kind"] == "plugin_pack")
+            .expect("plugin pack installed");
+        let plugin_id = plugin_pack["plugin_id"].as_str().unwrap().to_owned();
+        let plugin_pack_id = plugin_pack["pack_id"].as_str().unwrap().to_owned();
+        let disable_res = ctrl.set_plugin_enabled(plugin_id.clone(), false);
+        assert!(disable_res.ok, "{:?}", disable_res.error);
+        let packs_after_disable: Vec<Value> =
+            serde_json::from_str(ctrl.info_wiki_list_packs().report_json.as_deref().unwrap())
+                .unwrap();
+        assert!(
+            !packs_after_disable
+                .iter()
+                .any(|p| p["pack_id"] == plugin_pack_id)
+        );
+        let enable_res = ctrl.set_plugin_enabled(plugin_id, true);
+        assert!(enable_res.ok, "{:?}", enable_res.error);
+        let packs_after_enable: Vec<Value> =
+            serde_json::from_str(ctrl.info_wiki_list_packs().report_json.as_deref().unwrap())
+                .unwrap();
+        assert!(
+            packs_after_enable
+                .iter()
+                .any(|p| p["pack_id"] == plugin_pack_id)
+        );
+
+        // 10. Delete note & remove pack.
         assert!(ctrl.info_wiki_delete_note(note_id).ok);
         assert!(ctrl.info_wiki_remove_pack(pack_id).ok);
 

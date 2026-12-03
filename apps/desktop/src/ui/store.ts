@@ -586,6 +586,7 @@ export const boardFocusContestId = signal<string | null>(null);
 export interface WikiFocusTargetState {
   docUid?: string;
   packId?: string;
+  pluginId?: string;
   relPath?: string;
   anchor?: string;
   skillNodeId?: string;

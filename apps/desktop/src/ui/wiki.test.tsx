@@ -240,9 +240,10 @@ describe("Phase 9C WikiView Headless UI", () => {
       platform: "linux",
     });
 
-    // 1. Empty state when no pack is mounted
-    await app.waitFor("id:wiki-empty-mount-local");
-    expect(app.accessibility("id:wiki-empty-import-kpack")).not.toBeNull();
+    // 1. Empty state when no pack is mounted: primary Extensions CTA + secondary Mount Folder
+    await app.waitFor("id:wiki-empty-browse-extensions");
+    expect(app.accessibility("id:wiki-empty-mount-local")).not.toBeNull();
+    expect(app.accessibility("id:wiki-empty-clone")).toBeNull();
 
     // 2. A mounted pack: sidebar and toolbar, no third column
     await app.press("id:harness-toggle-mounted");
@@ -299,9 +300,14 @@ describe("Phase 9C WikiView Headless UI", () => {
     expect(texts.some((tx) => tx.includes("区间修改"))).toBe(true);
     expect(texts.some((tx) => tx.includes("另 2 处"))).toBe(true);
 
-    // The manager lists the pack.
+    // The manager lists both local and plugin packs, with Extensions primary CTA & plugin manage action.
     await app.press("id:harness-open-manager");
     await app.waitFor("id:wiki-pack-row-oi-wiki");
+    expect(app.accessibility("id:wiki-pack-row-cp-algorithms")).not.toBeNull();
+    expect(app.accessibility("id:wiki-pack-remove-oi-wiki")).not.toBeNull();
+    expect(app.accessibility("id:wiki-pack-remove-cp-algorithms")).toBeNull();
+    expect(app.accessibility("id:wiki-pack-manage-ext-cp-algorithms")).not.toBeNull();
+    expect(app.accessibility("id:wiki-manager-browse-extensions")).not.toBeNull();
     expect(app.accessibility("id:wiki-manager-mount")).not.toBeNull();
   });
 
