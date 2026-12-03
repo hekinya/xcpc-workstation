@@ -3951,6 +3951,18 @@ impl Preview {
         self.app.info_get_item(id).into()
     }
 
+    /// Loads one feed item with its body built for the reader (`{ item, render }`), off the UI
+    /// thread: the reader keeps the previous article until this one is ready.
+    pub async fn info_render_item_async(this: Instance<Self>, id: String) -> JsonReportResultJs {
+        if this.is_disposed() {
+            return JsonReportResultJs::default();
+        }
+        let state = this.with(|p| p.app.state.clone());
+        blocking(move || state.info_render_item(&id).into())
+            .await
+            .unwrap_or_default()
+    }
+
     /// Marks one feed item as read or unread.
     pub fn info_mark_item_read(&self, id: String, is_read: bool) -> ActionResult {
         self.app.info_mark_item_read(id, is_read).into()

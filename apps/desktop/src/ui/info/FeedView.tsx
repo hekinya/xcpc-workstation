@@ -3,11 +3,12 @@
 // - Left: compact filter row (FTS5 search, source filter, all/unread/starred, mark-all-read)
 //   and high-density scan rows (6pt brand dot, max-2-line title, source + tabular-nums time, star).
 // - Right: fixed reader header (spacing-separated metadata, read/star/open-in-browser) +
-//   max-width 720px sanitized Markdown body (zero remote image fetches).
+//   max-width 720px body rendered by Core (`feed_render`) into a `TextView`: formulas, code,
+//   tables and footnotes are its own; images stay placeholder cards (zero remote fetches).
 // - Keyboard shortcuts: j/k/Up/Down, m, s, o, r.
 
-import { Clipboard, computed, effect, keymap, openUrl, Scroll, signal, Text, View, type JSX } from "nsh";
-import { Input } from "nsh/base";
+import { batch, colorScheme, computed, effect, keymap, openUrl, Scroll, signal, Text, View, type ScrollRef } from "nsh";
+import { Input, TextView } from "nsh/base";
 import { locale, resolveLocalized, t } from "../i18n";
 import { Icon } from "../Icon";
 import {
@@ -23,13 +24,12 @@ import {
 import { EmptyState, FilterEmpty } from "../layout";
 import { AppMenu, type MenuEntry } from "../Menu";
 import { bumpInfoRevision, infoRevision, infoSourceManagerOpen, preview } from "../store";
-import { MONO } from "../theme";
+import { token } from "../theme";
 import { showToast } from "../Toast";
 import {
   colorTransition,
   CONTROL,
   FONT_SIZE,
-  FONT_WEIGHT,
   GUTTER,
   LINE_HEIGHT,
   opacityTransition,
@@ -48,156 +48,26 @@ import {
   isFeedSourceKind,
   isSafeExternalUrl,
   parseInfoReport,
-  parseInlineTokens,
-  parseMarkdownBlocks,
   siteOriginKey,
-  type MdBlock,
-  type MdInlineToken,
 } from "./infoLogic";
-import type { FeedStatusFilter, InfoItem, InfoItemSummary, InfoSource } from "./types";
-
-/** Body line height for long-form reading (one step above the UI's body leading). */
-const READER_LINE_HEIGHT = 22; // token-exempt: reading leading for 13pt body text in the article pane
+import type { FeedRenderDoc, FeedStatusFilter, InfoItem, InfoItemSummary, InfoSource } from "./types";
+import { MissingImage, READER_TEXT_CLASSES, READER_TEXT_STYLES } from "./WikiReader";
+import { inkWikiFormulas } from "./wikiLogic";
 
 function openExternalSafe(url: string) {
   if (!isSafeExternalUrl(url)) return;
   void openUrl(url).catch(() => {});
 }
 
-function CodeBlock(props: { language: string; code: string }) {
-  const copied = createTransientFlag(1400);
-  function copyCode() {
-    void Clipboard.writeText(props.code).then(() => copied.trigger()).catch(() => {});
-  }
-  return (
-    <View
-      class="bg-muted"
-      style={{
-        borderRadius: RADIUS.md,
-        paddingHorizontal: SPACE[12],
-        paddingVertical: SPACE[12],
-        gap: SPACE[8],
-      }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8] }}>
-        <Text
-          style={{
-            fontSize: FONT_SIZE.micro,
-            lineHeight: LINE_HEIGHT.micro,
-            fontFamily: MONO,
-          }}
-          class="text-muted-foreground"
-        >
-          {props.language || "code"}
-        </Text>
-        <Btn
-          size="sm"
-          variant="ghost"
-          icon={copied.active() ? "check" : "copy"}
-          label={copied.active() ? t("common.copied") : t("info.feed.copyCode")}
-          onPress={copyCode}
-        />
-      </View>
-      <Scroll horizontal>
-        <Text
-          style={{
-            fontSize: FONT_SIZE.caption,
-            lineHeight: LINE_HEIGHT.body,
-            fontFamily: MONO,
-          }}
-          class="text-foreground"
-        >
-          {props.code}
-        </Text>
-      </Scroll>
-    </View>
-  );
-}
-
-function ImagePlaceholder(props: { alt: string; url: string }) {
-  const label = () => props.alt.trim() || extractUrlHost(props.url) || t("info.feed.imageFallback");
-  return (
-    <View
-      onPress={() => openExternalSafe(props.url)}
-      class={`bg-muted/70 hover:bg-muted active:bg-accent/60 ${FOCUS_RING}`}
-      style={{
-        alignSelf: "flex-start",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: SPACE[6],
-        paddingHorizontal: SPACE[12],
-        paddingVertical: SPACE[6],
-        borderRadius: RADIUS.sm,
-        ...colorTransition(),
-      }}
-    >
-      <Icon name="image" size="sm" tone="secondary-foreground" />
-      <Text
-        style={{
-          fontSize: FONT_SIZE.caption,
-          lineHeight: LINE_HEIGHT.caption,
-        }}
-        class="text-secondary-foreground"
-      >
-        {t("info.feed.imagePlaceholder", { label: label() })}
-      </Text>
-    </View>
-  );
-}
-
-/**
- * One paragraph: inline tokens render as spans of a single `<Text>`, so long lines wrap at the
- * reading measure instead of overflowing (`9a-polish.md` B-9).
- */
-function InlineRichText(props: { text: string; baseClass?: string }) {
-  const tokens = () => parseInlineTokens(props.text);
-  const textCls = props.baseClass ?? "text-foreground";
-
-  function renderToken(tok: MdInlineToken): JSX.Element {
-    switch (tok.type) {
-      case "text":
-        return <Text>{tok.value}</Text>;
-      case "bold":
-        return <Text style={{ fontWeight: FONT_WEIGHT.semibold }}>{tok.value}</Text>;
-      case "italic":
-        return <Text style={{ fontStyle: "italic" }}>{tok.value}</Text>;
-      case "code":
-      case "math":
-        return (
-          <Text class="bg-muted" style={{ fontFamily: MONO, fontSize: FONT_SIZE.caption }}>
-            {` ${tok.value} `}
-          </Text>
-        );
-      case "link":
-        return (
-          <Text onPress={() => openExternalSafe(tok.url)} style={{ textDecorationLine: "underline" }} class="text-primary">
-            {tok.label}
-          </Text>
-        );
-      case "image": {
-        const label = tok.alt.trim() || extractUrlHost(tok.url) || t("info.feed.imageFallback");
-        return (
-          <Text onPress={() => openExternalSafe(tok.url)} class="text-secondary-foreground" style={{ textDecorationLine: "underline" }}>
-            {t("info.feed.imagePlaceholder", { label })}
-          </Text>
-        );
-      }
-    }
-  }
-
-  return (
-    <Text style={{ fontSize: FONT_SIZE.body, lineHeight: READER_LINE_HEIGHT }} class={textCls}>
-      <Each of={tokens()} key={(tok, i) => `${i}:${tok.type}`}>
-        {(tok) => renderToken(tok())}
-      </Each>
-    </Text>
-  );
-}
-
-function MarkdownReaderBody(props: { markdown: string; fallbackUrl: string }) {
-  const blocks = computed<MdBlock[]>(() => parseMarkdownBlocks(props.markdown));
-
-  // Reactive: the reader keeps this component while the selected article changes.
+/** The article's body: one `TextView`, never refetched images (Core `feed_render`). */
+export function FeedReaderBody(props: { render: FeedRenderDoc; fallbackUrl: string }) {
+  /** Formula ink for the appearance shown (see `inkWikiFormulas`). */
+  const ink = computed(() => {
+    void colorScheme();
+    return token("foreground");
+  });
+  const blocks = computed(() => inkWikiFormulas(props.render.blocks, ink()));
+  const footnotes = computed(() => (props.render.footnotes ?? []).map((f) => ({ ...f, children: inkWikiFormulas(f.children, ink()) })));
   return (
     <If
       when={blocks().length > 0}
@@ -218,143 +88,27 @@ function MarkdownReaderBody(props: { markdown: string; fallbackUrl: string }) {
         </View>
       }
     >
-    <View style={{ gap: SPACE[16] }} testID="info-reader-body">
-      <Each of={blocks()} key={(_b, i) => `blk-${i}`}>
-        {(b) => {
-          const block = b();
-          switch (block.type) {
-            case "heading": {
-              const style =
-                block.level <= 2
-                  ? { fontSize: FONT_SIZE.title, lineHeight: LINE_HEIGHT.title, fontWeight: FONT_WEIGHT.semibold }
-                  : block.level === 3
-                    ? { fontSize: FONT_SIZE.strong, lineHeight: LINE_HEIGHT.strong, fontWeight: FONT_WEIGHT.semibold }
-                    : { fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold };
-              return (
-                <Text style={[style, { marginTop: SPACE[8] }]} class="text-foreground">
-                  {block.text}
-                </Text>
-              );
-            }
-            case "paragraph":
-              return <InlineRichText text={block.text} />;
-            case "code":
-              return <CodeBlock language={block.language} code={block.code} />;
-            case "math":
-              return (
-                <View
-                  class="bg-muted/60"
-                  style={{
-                    borderRadius: RADIUS.sm,
-                    paddingHorizontal: SPACE[12],
-                    paddingVertical: SPACE[12],
-                    alignItems: "center",
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: FONT_SIZE.body,
-                      lineHeight: LINE_HEIGHT.strong,
-                      fontFamily: MONO,
-                    }}
-                    class="text-foreground"
-                  >
-                    {block.formula}
-                  </Text>
-                </View>
-              );
-            case "blockquote":
-              return (
-                <View
-                  class="border-border"
-                  style={{
-                    borderLeftWidth: 2,
-                    paddingLeft: SPACE[12],
-                    paddingVertical: SPACE[2],
-                    gap: SPACE[6],
-                  }}
-                >
-                  <Each of={block.lines} key={(_l, idx) => `q-${idx}`}>
-                    {(l) => <InlineRichText text={l()} baseClass="text-secondary-foreground" />}
-                  </Each>
-                </View>
-              );
-            case "list":
-              return (
-                <View style={{ gap: SPACE[6], paddingLeft: SPACE[8] }}>
-                  <Each of={block.items} key={(_it, idx) => `li-${idx}`}>
-                    {(it, idx) => (
-                      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: SPACE[8] }}>
-                        <Text
-                          style={{
-                            fontSize: FONT_SIZE.body,
-                            lineHeight: LINE_HEIGHT.strong,
-                            fontVariant: ["tabular-nums"],
-                            flexShrink: 0,
-                          }}
-                          class="text-muted-foreground"
-                        >
-                          {block.ordered ? `${idx() + 1}.` : "•"}
-                        </Text>
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <InlineRichText text={it()} />
-                        </View>
-                      </View>
-                    )}
-                  </Each>
-                </View>
-              );
-            case "table":
-              return (
-                <Scroll horizontal>
-                  <View class="border border-border" style={{ borderRadius: RADIUS.sm, overflow: "hidden" }}>
-                    <View class="bg-muted/50 border-border" style={{ flexDirection: "row", borderBottomWidth: 1 }}>
-                      <Each of={block.headers} key={(_h, idx) => `th-${idx}`}>
-                        {(h) => (
-                          <View style={{ minWidth: 100, paddingHorizontal: SPACE[12], paddingVertical: SPACE[8] }}>
-                            <Text
-                              style={{
-                                fontSize: FONT_SIZE.caption,
-                                lineHeight: LINE_HEIGHT.caption,
-                                fontWeight: FONT_WEIGHT.semibold,
-                              }}
-                              class="text-foreground"
-                            >
-                              {h()}
-                            </Text>
-                          </View>
-                        )}
-                      </Each>
-                    </View>
-                    <Each of={block.rows} key={(_r, rIdx) => `tr-${rIdx}`}>
-                      {(r) => (
-                        <View class="border-border" style={{ flexDirection: "row", borderBottomWidth: 1 }}>
-                          <Each of={r()} key={(_c, cIdx) => `td-${cIdx}`}>
-                            {(c) => (
-                              <View style={{ minWidth: 100, paddingHorizontal: SPACE[12], paddingVertical: SPACE[8] }}>
-                                <Text
-                                  style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }}
-                                  class="text-secondary-foreground"
-                                >
-                                  {c()}
-                                </Text>
-                              </View>
-                            )}
-                          </Each>
-                        </View>
-                      )}
-                    </Each>
-                  </View>
-                </Scroll>
-              );
-            case "image":
-              return <ImagePlaceholder alt={block.alt} url={block.url} />;
-            case "hr":
-              return <View class="bg-border" style={{ height: 1, marginVertical: SPACE[8] }} />;
+      <View testID="info-reader-body">
+        <TextView
+          document={{ blocks: blocks(), footnotes: footnotes() }}
+          selectable
+          classes={READER_TEXT_CLASSES}
+          styles={READER_TEXT_STYLES}
+          onLinkPress={(e) => {
+            // Articles have no in-page anchors worth a jump; web links open in the browser.
+            if (!e.url.startsWith("#")) openExternalSafe(e.url);
+          }}
+          codeBlockActions={[{ id: "copy", label: t("info.feed.copyCode") }]}
+          renderCodeBlockAction={() => <Icon name="copy" size="sm" tone="secondary-foreground" />}
+          renderCustom={(node) =>
+            node.name === "blockedImage" ? (
+              <MissingImage label={node.attributes?.label ?? ""} url={node.attributes?.url ?? null} />
+            ) : (
+              <View />
+            )
           }
-        }}
-      </Each>
-    </View>
+        />
+      </View>
     </If>
   );
 }
@@ -371,7 +125,11 @@ export function FeedView(props: {
   const statusFilter = signal<FeedStatusFilter>("all");
   const items = signal<InfoItemSummary[]>([]);
   const selectedId = signal<string | undefined>(undefined);
+  /** The article shown and its body: both change together, once the next one is rendered. */
   const selectedDetail = signal<InfoItem | undefined>(undefined);
+  const selectedRender = signal<FeedRenderDoc>({ blocks: [] });
+  let renderSeq = 0;
+  let readerScroll: ScrollRef | null = null;
   const markAllFeedback = createTransientFlag(1600);
 
   const feedSources = computed(() => props.sources.filter((s) => s.enabled && isFeedSourceKind(s.kind)));
@@ -383,11 +141,38 @@ export function FeedView(props: {
   const singleSource = computed(() => sourceFilter() !== "__all__");
   const hasEnabled = computed(() => hasEnabledFeedSources(props.sources));
 
+  function clearSelection() {
+    renderSeq++;
+    selectedId.set(undefined);
+    selectedDetail.set(undefined);
+  }
+
+  /**
+   * Loads and renders an article off the UI thread; the reader keeps the one it shows until
+   * this one is ready (j/k never flash an empty pane), and a later request supersedes it.
+   */
+  function showItem(id: string) {
+    const seq = ++renderSeq;
+    void preview
+      .infoRenderItemAsync(id)
+      .then((res) => {
+        if (seq !== renderSeq) return;
+        const loaded = parseInfoReport<{ item: InfoItem; render: FeedRenderDoc } | null>(res, null);
+        if (!loaded) return;
+        const sameArticle = selectedDetail()?.id === loaded.item.id;
+        batch(() => {
+          selectedDetail.set(loaded.item);
+          selectedRender.set(loaded.render);
+        });
+        if (!sameArticle) readerScroll?.scrollTo({ y: 0, animated: false });
+      })
+      .catch(() => {});
+  }
+
   function loadItems() {
     if (!hasEnabled()) {
       items.set([]);
-      selectedId.set(undefined);
-      selectedDetail.set(undefined);
+      clearSelection();
       return;
     }
     const srcId = sourceFilter() === "__all__" ? null : sourceFilter();
@@ -400,38 +185,27 @@ export function FeedView(props: {
     requestSiteIcons([...new Set(list.map((it) => it.source_id))].map(sourceIconKey));
     const curId = selectedId();
     if (curId && list.some((it) => it.id === curId)) {
-      const detail = parseInfoReport<InfoItem | null>(preview.infoGetItem(curId), null);
-      if (detail) selectedDetail.set(detail);
-    } else if (curId) {
+      showItem(curId);
+    } else if (curId || list.length === 0) {
       // The selection left the filtered list: nothing is opened implicitly (an article only
       // counts as read once the reader opens it on purpose).
-      selectedId.set(undefined);
-      selectedDetail.set(undefined);
-    } else if (list.length === 0) {
-      selectedId.set(undefined);
-      selectedDetail.set(undefined);
+      clearSelection();
     }
   }
 
-  function selectItem(item: InfoItemSummary, markRead: boolean) {
+  function selectItem(item: InfoItemSummary) {
     selectedId.set(item.id);
-    if (markRead && !item.is_read) {
+    if (!item.is_read) {
       const res = preview.infoMarkItemRead(item.id, true);
       if (res.ok) {
         items.set(items().map((it) => (it.id === item.id ? { ...it, is_read: true } : it)));
       }
     }
-    const detail = parseInfoReport<InfoItem | null>(preview.infoGetItem(item.id), null);
-    if (detail) {
-      selectedDetail.set(markRead ? { ...detail, is_read: true } : detail);
-    } else {
-      selectedDetail.set({
-        ...item,
-        is_read: markRead ? true : item.is_read,
-        content_md: item.summary_md,
-      });
-    }
+    showItem(item.id);
   }
+
+  /** The article j/k landed on (its list row): m/s/o act on it even before it is shown. */
+  const currentItem = () => items().find((it) => it.id === selectedId()) ?? selectedDetail();
 
   function toggleRead(item: InfoItemSummary) {
     const next = !item.is_read;
@@ -501,7 +275,7 @@ export function FeedView(props: {
     if (list.length === 0) return;
     const curIdx = list.findIndex((it) => it.id === selectedId());
     const nextIdx = curIdx < 0 ? 0 : Math.max(0, Math.min(list.length - 1, curIdx + delta));
-    if (list[nextIdx]) selectItem(list[nextIdx], true);
+    if (list[nextIdx]) selectItem(list[nextIdx]);
   }
 
   const canHandleKeys = () => props.active && !infoSourceManagerOpen() && hasEnabled();
@@ -522,17 +296,17 @@ export function FeedView(props: {
       },
       m: () => {
         if (!canHandleKeys()) return;
-        const cur = selectedDetail();
+        const cur = currentItem();
         if (cur) toggleRead(cur);
       },
       s: () => {
         if (!canHandleKeys()) return;
-        const cur = selectedDetail();
+        const cur = currentItem();
         if (cur) toggleStar(cur);
       },
       o: () => {
         if (!canHandleKeys()) return;
-        const cur = selectedDetail();
+        const cur = currentItem();
         if (cur) openExternalSafe(cur.url);
       },
       r: () => {
@@ -733,7 +507,7 @@ export function FeedView(props: {
                     return (
                       <View
                         testID={`info-feed-row-${row().id}`}
-                        onPress={() => selectItem(row(), true)}
+                        onPress={() => selectItem(row())}
                         onMouseEnter={() => hovered.set(true)}
                         onMouseLeave={() => hovered.set(false)}
                         class={isSelected() ? `bg-muted ${FOCUS_RING}` : `hover:bg-muted/60 active:bg-accent/50 ${FOCUS_RING}`}
@@ -811,7 +585,6 @@ export function FeedView(props: {
               {(detail) => {
                 const item = () => detail();
                 const absTime = () => (item().published_at ? formatAbsoluteDateTime(item().published_at) : "");
-                const bodyMd = () => item().content_md || item().summary_md || "";
                 return (
                   <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
                     {/* Fixed reader header */}
@@ -917,7 +690,12 @@ export function FeedView(props: {
                     </View>
 
                     {/* Scrollable Markdown body (max-width: 720px) */}
-                    <Scroll style={{ flex: 1 }}>
+                    <Scroll
+                      ref={(r) => {
+                        readerScroll = r;
+                      }}
+                      style={{ flex: 1 }}
+                    >
                       <View
                         style={{
                           width: "100%",
@@ -927,7 +705,7 @@ export function FeedView(props: {
                           paddingVertical: SPACE[24],
                         }}
                       >
-                        <MarkdownReaderBody markdown={bodyMd()} fallbackUrl={item().url} />
+                        <FeedReaderBody render={selectedRender()} fallbackUrl={item().url} />
                       </View>
                     </Scroll>
                   </View>

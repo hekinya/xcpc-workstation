@@ -23,6 +23,7 @@ pub mod encoding;
 pub mod error;
 pub mod favicon;
 pub mod feed;
+pub mod feed_render;
 pub mod fetch;
 pub mod model;
 pub mod nav;
@@ -63,6 +64,7 @@ pub use declarative::{
 pub use error::{InfoError, Result};
 pub use favicon::{FaviconStore, IconData, IconRequest, load_bundled_icon, normalize_icon};
 pub use feed::{ParsedFeed, parse_feed};
+pub use feed_render::{FeedRenderDoc, render_feed_markdown};
 pub use fetch::{FetchOptions, FetchOutcome, Fetcher, HttpFetcher};
 pub use model::{
     ContentFormat, CustomNavEntry, CustomNavInput, CustomNavPatch, DEFAULT_RETENTION_LIMIT,

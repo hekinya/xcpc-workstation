@@ -17,8 +17,6 @@ import {
   isSafeExternalUrl,
   matchesNavQuery,
   parseInfoReport,
-  parseInlineTokens,
-  parseMarkdownBlocks,
   resolveNavTableColumns,
   validateCustomNavForm,
   classifySyncError,
@@ -177,74 +175,16 @@ describe("Phase 9A Info Hub source classification & helpers", () => {
   });
 });
 
-describe("Phase 9A Markdown reader parser (zero remote image fetch)", () => {
-  test("parses headings, code, math, lists, blockquotes, tables, hr, and image placeholders", () => {
-    const md = [
-      "# ICPC 2026 Announcement",
-      "",
-      "Check **important** details in `main.cpp` with $O(n \\log n)$ and [site](https://icpc.global).",
-      "",
-      "```cpp",
-      "int main() { return 0; }",
-      "```",
-      "",
-      "$$",
-      "\\sum_{i=1}^n i = \\frac{n(n+1)}{2}",
-      "$$",
-      "",
-      "![Schedule](https://icpc.global/img/schedule.png)",
-      "",
-      "[[图片] Bracket ↗](https://icpc.global/img/bracket.png)",
-      "",
-      "| Team | Solved |",
-      "| --- | --- |",
-      "| Alpha | 10 |",
-      "",
-      "> Fair play matters.",
-      "",
-      "- Rule A",
-      "- Rule B",
-      "",
-      "1. Register",
-      "2. Compete",
-      "",
-      "---",
-    ].join("\n");
-
-    const blocks = parseMarkdownBlocks(md);
-    expect(blocks.map((b) => b.type)).toEqual([
-      "heading",
-      "paragraph",
-      "code",
-      "math",
-      "image",
-      "image",
-      "table",
-      "blockquote",
-      "list",
-      "list",
-      "hr",
-    ]);
-
-    expect(blocks[0]).toEqual({ type: "heading", level: 1, text: "ICPC 2026 Announcement" });
-    expect(blocks[2]).toEqual({ type: "code", language: "cpp", code: "int main() { return 0; }" });
-    expect(blocks[3]).toEqual({ type: "math", formula: "\\sum_{i=1}^n i = \\frac{n(n+1)}{2}" });
-    expect(blocks[4]).toEqual({ type: "image", alt: "Schedule", url: "https://icpc.global/img/schedule.png" });
-    expect(blocks[5]).toEqual({ type: "image", alt: "Bracket", url: "https://icpc.global/img/bracket.png" });
-    expect(blocks[6]).toEqual({ type: "table", headers: ["Team", "Solved"], rows: [["Alpha", "10"]] });
-    expect(blocks[7]).toEqual({ type: "blockquote", lines: ["Fair play matters."] });
-    expect(blocks[8]).toEqual({ type: "list", ordered: false, items: ["Rule A", "Rule B"] });
-    expect(blocks[9]).toEqual({ type: "list", ordered: true, items: ["Register", "Compete"] });
-  });
-
-  test("tokenizes inline markdown safely including inline images as placeholders", () => {
-    const tokens = parseInlineTokens("See **bold**, *italic*, `code`, $x^2$, [link](https://qoj.ac), ![pic](https://qoj.ac/a.png)");
-    expect(tokens.some((t) => t.type === "bold" && t.value === "bold")).toBe(true);
-    expect(tokens.some((t) => t.type === "italic" && t.value === "italic")).toBe(true);
-    expect(tokens.some((t) => t.type === "code" && t.value === "code")).toBe(true);
-    expect(tokens.some((t) => t.type === "math" && t.value === "x^2")).toBe(true);
-    expect(tokens.some((t) => t.type === "link" && t.url === "https://qoj.ac")).toBe(true);
-    expect(tokens.some((t) => t.type === "image" && t.alt === "pic" && t.url === "https://qoj.ac/a.png")).toBe(true);
+describe("Phase 9D feed reader", () => {
+  test("shows a Core-rendered article in a TextView: title kept, nested list, blocked image card, empty fallback (§4.2)", async () => {
+    const app = await open("./infoFeedTestHarness.tsx", { width: 760, height: 720, platform: "linux" });
+    await app.waitFor("id:info-reader-body");
+    const texts = app.texts();
+    expect(texts.some((tx) => tx.includes("Round 1 题解"))).toBe(true);
+    expect(texts.some((tx) => tx.includes("内层"))).toBe(true);
+    expect(texts.some((tx) => tx.includes("线段树示意"))).toBe(true);
+    expect(app.accessibility("id:wiki-blocked-image")).not.toBeNull();
+    expect(app.accessibility("id:info-reader-no-content")).not.toBeNull();
   });
 });
 

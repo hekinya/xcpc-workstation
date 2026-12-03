@@ -1844,6 +1844,11 @@ impl AppController {
         self.state.info_get_item(&id)
     }
 
+    /// Fetches a single dynamic feed item with its body built for the reader.
+    pub fn info_render_item(&self, id: String) -> JsonReportResultJs {
+        self.state.info_render_item(&id)
+    }
+
     /// Marks a single dynamic feed item as read or unread.
     pub fn info_mark_item_read(&self, id: String, is_read: bool) -> ActionResult {
         self.state.info_mark_item_read(&id, is_read)

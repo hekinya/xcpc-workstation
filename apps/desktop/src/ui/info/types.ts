@@ -63,6 +63,12 @@ export interface InfoItem extends InfoItemSummary {
   content_md: string;
 }
 
+/** An article's body for the reader (Core `feed_render`): `TextView` blocks, images as cards. */
+export interface FeedRenderDoc {
+  blocks: TextViewBlock[];
+  footnotes?: TextViewFootnote[];
+}
+
 export type NavLayout = "grid" | "table";
 
 export interface NavColumnLabels {

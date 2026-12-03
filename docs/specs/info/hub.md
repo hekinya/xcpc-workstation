@@ -385,8 +385,8 @@ export interface InfoSourcePlugin {
    - `content_format = "html"`（RSS/Atom 默认）：使用 `scraper` 解析 DOM 树并按白名单递归转为干净 Markdown。
 2. **白名单转换规则**：
    - 保留语义元素：`h1`–`h6`、`p`、`br`、`strong`/`b`、`em`/`i`、`code`、`pre`（保留 `language-*` 标注）、`blockquote`、`ul`/`ol`/`li`、`hr`、`table`/`thead`/`tbody`/`tr`/`th`/`td`、`a`（仅保留 `http://`/`https://` 协议）。
-   - 数学公式兼容：保留常见 `$...$`、`$$...$$`、`\(...\)`、`\[...\]` 与 `<script type="math/tex">` 文本内容，交由原生阅读器渲染。
-   - **图片处理**：遇到 `<img src="..." alt="...">` 时**不发起任何网络请求**，转换为结构化图片外链语法（例如渲染为单行轻量外链占位块：`[图片] <alt 或域名> ↗`），点击由系统浏览器打开原图或原文。
+   - 数学公式兼容：保留常见 `$...$`、`$$...$$` 文本；页面已排版的公式取回 TeX 源码：MathJax（`<script type="math/tex">`）、KaTeX 与 MathML（`<annotation encoding="application/x-tex">`，丢弃 `katex-html` 字形层）、知乎（`data-tex`，或 `eeimg` 公式图片的 `alt` / `tex` 参数，以 `\\` 结尾的为行间公式）。
+   - **图片处理**：遇到 `<img src="..." alt="...">` 时**不发起任何网络请求**，保留为指向绝对地址的 Markdown 图片；阅读器把所有图片渲染成「外部图片未加载」占位卡，点击由系统浏览器打开原图。
    - 丢弃元素：`script`、`style`、`noscript`、`iframe`、`object`、`embed`、`svg`、`form`、`input`、`button` 以及所有 `on*` 事件属性与 `data:` 脚本链接。
 3. **摘要生成**：当源未提供独立 `summary` 时，从清洗后的纯文本截取前 180 字符作为列表副标题（剥离代码块与 Markdown 符号）。
 
@@ -430,7 +430,7 @@ export interface InfoSourcePlugin {
   - 列表项（高密度扫描行，行间 `1px --border-subtle`）：未读以 `6pt` 品牌色圆点标识（已读无点且标题略降对比）、标题（最多 2 行）、来源名 + 相对时间（`tabular-nums`）+ 收藏星标。
 - **右侧阅读区**：
   - 固定阅读头：文章标题、来源 / 作者 / 发布时间（间距分隔，不用 `·` / `|`）、操作按钮（`标为未读/已读`、`收藏`、`在浏览器中打开`）。
-  - 正文滚动区：居中舒适行宽（`max-width: 720px`），原生 NSH 渲染清洗后的 Markdown（标题、段落、列表、表格、等宽代码块带复制按钮、数学公式、外链图片占位块）。
+  - 正文滚动区：居中舒适行宽（`max-width: 720px`）。Core 的 `render_feed_markdown` 把清洗后的 Markdown 转成 `TextView` 文档（与百科共用块映射；保留正文开头的标题、链接以文章 URL 为基准解析、不按 H2/H3 分节、图片一律为占位卡），由 NSH `TextView` 原生排版：段落、嵌套列表、表格、代码高亮（悬停复制）、KaTeX 公式、脚注。渲染在后台线程进行，新文章就绪前保留上一篇，`j` / `k` 切换零闪白。
 - **键盘导航**：`j` / `k`（或上下方向键）切换条目、`m` 切换已读/未读、`s` 切换收藏、`o` 在系统浏览器打开原文、`r` 刷新。
 - **空态**：动态视图默认面向用户自主订阅选手博客、技术专栏与社区 RSS/Atom/JSON Feed；当尚无任何已启用动态源时，隐藏空白侧栏与筛选条，在主内容区光学居中展示唯一 `EmptyState`（主 CTA「添加订阅」，次要操作「获取订阅源」；「导入 OPML」收进管理源弹窗的「更多」，Phase 9D §4.6）。
 

@@ -529,9 +529,9 @@ fn html_sanitization_xss_images_math_and_relative_urls() {
     assert!(md.contains(r"$O(n \log n)$"));
     assert!(md.contains(r"\sum_{i=1}^n i = \frac{n(n+1)}{2}"));
 
-    // Images degraded to clickable placeholders with resolved URLs
-    assert!(md.contains("[[图片] Segment Tree ↗](https://blog.example.com/assets/tree.png)"));
-    assert!(md.contains("[[图片] cdn.example.org ↗](https://cdn.example.org/pic.jpg)"));
+    // Images kept as Markdown images with resolved URLs (the reader shows placeholder cards)
+    assert!(md.contains("![Segment Tree](<https://blog.example.com/assets/tree.png>)"));
+    assert!(md.contains("![](<https://cdn.example.org/pic.jpg>)"));
 
     // Code block with language preserved
     assert!(md.contains("```cpp\nint main() { return 0; }\n```"));
@@ -546,7 +546,7 @@ fn html_sanitization_xss_images_math_and_relative_urls() {
     assert!(!clean_md.contains("script"));
     assert!(!clean_md.contains("javascript:"));
     assert!(clean_md.contains("click"));
-    assert!(clean_md.contains("[[图片] cap ↗](https://blog.example.com/img.png)"));
+    assert!(clean_md.contains("![cap](<https://blog.example.com/img.png>)"));
 
     // Text mode escapes markdown metacharacters
     let escaped = sanitize_content("*bold* [link] <tag>", ContentFormat::Text, None);
@@ -1598,4 +1598,134 @@ fn source_filter_applies_at_query_time_exempts_starred_and_preserves_user_edits(
     .unwrap();
     let inc = svc.list_items(&FeedQuery::default()).unwrap();
     assert_eq!(inc.len(), 2); // "a" (matches 网络赛) + "b" (starred)
+}
+
+// ---------------------------------------------------------------------------
+// 6b. Formulas typeset in the page, nested lists, summaries, feed reader render (9D §4.2)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn html_sanitization_recovers_katex_mathml_and_zhihu_formulas() {
+    let html = r#"
+<p>KaTeX inline <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">a_i + b_j</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="mord">a</span></span></span> done.</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math display="block"><semantics><mrow></mrow><annotation encoding="application/x-tex">\sum_{i=1}^n i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">GLYPHS</span></span></span></p>
+<p>MathML <math><semantics><mi>y</mi><annotation encoding="application/x-tex">y^2</annotation></semantics></math>.</p>
+<p>Zhihu <img src="https://www.zhihu.com/equation?tex=O%28n%29" alt="O(n)" eeimg="1"/> time.</p>
+<p><img src="https://www.zhihu.com/equation?tex=f%28x%29%3Dx%5E2%5C%5C" alt="f(x)=x^2\\" eeimg="1"/></p>
+<p>New Zhihu <span class="ztext-math" data-eeimg="1" data-tex="\log n">\log n</span>.</p>
+<p>Query only <img src="https://www.zhihu.com/equation?tex=k%2B1" eeimg="1"/>.</p>
+"#;
+    let md = sanitize_content(html, ContentFormat::Html, None);
+    assert!(md.contains("$a_i + b_j$"), "{md}");
+    assert!(md.contains("$$\n\\sum_{i=1}^n i\n$$"), "{md}");
+    assert!(!md.contains("GLYPHS"), "{md}");
+    assert!(md.contains("$y^2$"), "{md}");
+    assert!(md.contains("$O(n)$"), "{md}");
+    assert!(md.contains("$$\nf(x)=x^2\n$$"), "{md}");
+    assert!(md.contains("$\\log n$"), "{md}");
+    assert!(!md.contains("\\log n\\log n"), "{md}");
+    assert!(md.contains("$k+1$"), "{md}");
+    assert!(!md.contains("zhihu.com/equation"), "{md}");
+}
+
+#[test]
+fn html_sanitization_keeps_nested_lists_inside_their_items() {
+    let html = r#"<ol><li><p>First</p><ul><li>inner a</li><li>inner b<ul><li>deep</li></ul></li></ul></li><li>Second</li></ol>"#;
+    let md = sanitize_content(html, ContentFormat::Html, None);
+    let doc = crate::render_feed_markdown(&md, None);
+    let [
+        crate::RenderBlock::List {
+            ordered: true,
+            items,
+            ..
+        },
+    ] = doc.blocks.as_slice()
+    else {
+        panic!("one ordered list expected: {md}\n{:?}", doc.blocks);
+    };
+    assert_eq!(items.len(), 2, "{md}");
+    let nested = items[0]
+        .children
+        .iter()
+        .find_map(|b| match b {
+            crate::RenderBlock::List {
+                ordered: false,
+                items,
+                ..
+            } => Some(items),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("nested list expected: {md}"));
+    assert_eq!(nested.len(), 2, "{md}");
+    assert!(
+        nested[1]
+            .children
+            .iter()
+            .any(|b| matches!(b, crate::RenderBlock::List { .. })),
+        "{md}"
+    );
+}
+
+#[test]
+fn summaries_keep_intra_word_underscores() {
+    let summary = build_summary(
+        None,
+        "Use max_flow on a_i and _emphasis_ with \\*stars\\*.",
+        None,
+    );
+    assert_eq!(summary, "Use max_flow on a_i and emphasis with *stars*.");
+    let with_image = build_summary(
+        None,
+        "Look ![chart](<https://x.org/a.png>) here [link](https://x.org).",
+        None,
+    );
+    assert_eq!(with_image, "Look here link.");
+}
+
+#[test]
+fn feed_render_keeps_title_resolves_links_and_blocks_images() {
+    use crate::{RenderBlock, RenderInline};
+    let md = "# Round 1 Editorial\n\nSee [problem](../problems/A), [bad](javascript:alert(1)) and use vector<int> here.\n\n![tree](<https://cdn.example.org/t.png>)\n\n## Solution\n\nText.";
+    let doc = crate::render_feed_markdown(md, Some("https://blog.example.com/posts/1"));
+    let RenderBlock::Heading {
+        level: 1,
+        anchor: None,
+        content,
+    } = &doc.blocks[0]
+    else {
+        panic!("leading title kept: {:?}", doc.blocks);
+    };
+    assert_eq!(crate::wiki_render::plain_text(content), "Round 1 Editorial");
+    let RenderBlock::Paragraph { content } = &doc.blocks[1] else {
+        panic!("paragraph expected");
+    };
+    assert!(content.iter().any(|n| matches!(n, RenderInline::Link { url, .. } if url == "https://blog.example.com/problems/A")));
+    assert!(
+        !content
+            .iter()
+            .any(|n| matches!(n, RenderInline::Link { url, .. } if url.contains("javascript")))
+    );
+    let text = crate::wiki_render::plain_text(content);
+    assert!(text.contains("bad and use vector<int> here."), "{text}");
+    let RenderBlock::Paragraph { content } = &doc.blocks[2] else {
+        panic!("image paragraph expected");
+    };
+    let [RenderInline::Custom { name, attributes }] = content.as_slice() else {
+        panic!("blocked image expected: {content:?}");
+    };
+    assert_eq!(name, "blockedImage");
+    assert_eq!(attributes.get("label").map(String::as_str), Some("tree"));
+    assert_eq!(
+        attributes.get("url").map(String::as_str),
+        Some("https://cdn.example.org/t.png")
+    );
+    // Not split into sections: the H2 is just a block, with no anchor.
+    assert!(doc.blocks.iter().any(|b| matches!(
+        b,
+        RenderBlock::Heading {
+            level: 2,
+            anchor: None,
+            ..
+        }
+    )));
 }

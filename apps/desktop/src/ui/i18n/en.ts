@@ -2192,8 +2192,6 @@ export const en: Record<MessageKey, string> = {
   "info.feed.emptyNoSources.browse": "Get Feed Sources",
   "info.feed.emptyFiltered": "No matching articles",
   "info.feed.noContent": "This article comes without a body.",
-  "info.feed.imagePlaceholder": "[Image] {label} ↗",
-  "info.feed.imageFallback": "Open image",
   "info.feed.copyCode": "Copy Code",
 
   "info.nav.searchPlaceholder": "Search directory",

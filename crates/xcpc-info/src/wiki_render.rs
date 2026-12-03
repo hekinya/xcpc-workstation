@@ -261,6 +261,9 @@ struct Builder {
     code_count: usize,
     in_code: Option<(Option<String>, String)>,
     raw_html_block: Option<String>,
+    /// Raw HTML is literal text (feed articles: their Markdown was sanitized from HTML, so a
+    /// `<` left in it is prose such as `vector<int>`, never markup).
+    literal_html: bool,
 }
 
 impl Builder {
@@ -272,6 +275,17 @@ impl Builder {
             code_count: 0,
             in_code: None,
             raw_html_block: None,
+            literal_html: false,
+        }
+    }
+
+    /// Raw HTML as prose: its lines become text runs joined by soft breaks.
+    fn push_literal_html(&mut self, html: &str) {
+        for (i, line) in html.trim_end_matches('\n').split('\n').enumerate() {
+            if i > 0 {
+                self.push_text(SOFT_BREAK);
+            }
+            self.push_text(line);
         }
     }
 
@@ -629,6 +643,21 @@ impl Builder {
                     if !self.handle_marker(&html) {
                         self.handle_block_html(&html);
                     }
+                    return;
+                }
+                _ => {}
+            }
+        }
+
+        if self.literal_html {
+            match event {
+                Event::Html(h) | Event::InlineHtml(h) => {
+                    self.push_literal_html(&h);
+                    return;
+                }
+                Event::Start(Tag::HtmlBlock) => return,
+                Event::End(TagEnd::HtmlBlock) => {
+                    self.flush_paragraph();
                     return;
                 }
                 _ => {}
@@ -1226,10 +1255,12 @@ fn inline_markdown(text: &str) -> Vec<RenderInline> {
     }
 }
 
-/// Builds the reader's document from a page's processed Markdown. A leading H1 equal to `title`
-/// is dropped (the reader shows the title itself); H2/H3 headings get the parser's anchors and
-/// start a new section.
-pub fn render_wiki_markdown(rendered_md: &str, title: &str) -> WikiRenderDoc {
+/// The blocks and footnotes of a Markdown document (GFM, footnotes, math); `literal_html` keeps
+/// raw HTML as text instead of reading it as markup.
+pub(crate) fn render_blocks(
+    md: &str,
+    literal_html: bool,
+) -> (Vec<RenderBlock>, Vec<RenderFootnote>) {
     let mut opts = Options::empty();
     opts.insert(
         Options::ENABLE_TABLES
@@ -1240,10 +1271,18 @@ pub fn render_wiki_markdown(rendered_md: &str, title: &str) -> WikiRenderDoc {
             | Options::ENABLE_GFM,
     );
     let mut builder = Builder::new();
-    for event in Parser::new_ext(rendered_md, opts) {
+    builder.literal_html = literal_html;
+    for event in Parser::new_ext(md, opts) {
         builder.handle(event);
     }
-    let (blocks, footnotes) = builder.finish();
+    builder.finish()
+}
+
+/// Builds the reader's document from a page's processed Markdown. A leading H1 equal to `title`
+/// is dropped (the reader shows the title itself); H2/H3 headings get the parser's anchors and
+/// start a new section.
+pub fn render_wiki_markdown(rendered_md: &str, title: &str) -> WikiRenderDoc {
+    let (blocks, footnotes) = render_blocks(rendered_md, false);
 
     let mut sections = vec![WikiRenderSection {
         anchor: "intro".to_string(),

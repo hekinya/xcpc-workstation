@@ -215,7 +215,7 @@ fn sanitize_markdown_links_and_images(line: &str, base_url: Option<&Url>) -> Str
                         if let Some(valid_url) =
                             resolve_and_validate_external_url(raw_dest, base_url)
                         {
-                            out.push_str(&format_image_placeholder(label, &valid_url));
+                            out.push_str(&format_image_markdown(label, &valid_url));
                         }
                     } else if let Some(valid_url) =
                         resolve_and_validate_external_url(raw_dest, base_url)
@@ -270,6 +270,7 @@ pub fn html_to_markdown(html: &str, base_url: Option<&Url>) -> String {
         out: String::with_capacity(html.len() / 2 + 64),
         list_stack: Vec::new(),
         in_pre: false,
+        in_item: false,
     };
 
     ctx.walk_children(fragment.root_element());
@@ -288,6 +289,8 @@ struct RenderCtx<'a> {
     out: String,
     list_stack: Vec<ListKind>,
     in_pre: bool,
+    /// Rendering a list item's content: a list there is nested (tight, no blank line before).
+    in_item: bool,
 }
 
 impl<'a> RenderCtx<'a> {
@@ -306,6 +309,25 @@ impl<'a> RenderCtx<'a> {
             self.out.push_str("\n\n");
         } else if trailing_newlines == 1 {
             self.out.push('\n');
+        }
+    }
+
+    /// A formula as Markdown math: `$…$` inline, a `$$` block when `display`.
+    fn push_math(&mut self, tex: &str, display: bool) {
+        let tex = tex.trim();
+        if tex.is_empty() {
+            return;
+        }
+        if display {
+            self.ensure_blank_line();
+            self.out.push_str("$$\n");
+            self.out.push_str(tex);
+            self.out.push_str("\n$$");
+            self.ensure_blank_line();
+        } else {
+            self.out.push('$');
+            self.out.push_str(&collapse_inline_whitespace(tex));
+            self.out.push('$');
         }
     }
 
@@ -357,20 +379,7 @@ impl<'a> RenderCtx<'a> {
                     && ty.to_ascii_lowercase().starts_with("math/tex")
                 {
                     let math = el.text().collect::<String>();
-                    let math = math.trim();
-                    if !math.is_empty() {
-                        if ty.to_ascii_lowercase().contains("mode=display") {
-                            self.ensure_blank_line();
-                            self.out.push_str("$$\n");
-                            self.out.push_str(math);
-                            self.out.push_str("\n$$");
-                            self.ensure_blank_line();
-                        } else {
-                            self.out.push('$');
-                            self.out.push_str(math);
-                            self.out.push('$');
-                        }
-                    }
+                    self.push_math(&math, ty.to_ascii_lowercase().contains("mode=display"));
                 }
                 return;
             }
@@ -378,6 +387,15 @@ impl<'a> RenderCtx<'a> {
             | "button" | "textarea" | "select" | "option" | "canvas" | "audio" | "video"
             | "head" | "meta" | "link" | "title" => return,
             _ => {}
+        }
+
+        // Formulas typeset in the page (KaTeX, MathML, Zhihu): their TeX source, not the glyphs.
+        if let Some((tex, display)) = formula_source(el) {
+            self.push_math(&tex, display);
+            return;
+        }
+        if has_class(el, "katex-html") {
+            return;
         }
 
         match tag.as_str() {
@@ -483,6 +501,7 @@ impl<'a> RenderCtx<'a> {
                     out: String::new(),
                     list_stack: Vec::new(),
                     in_pre: false,
+                    in_item: false,
                 };
                 sub.walk_children(el);
                 let body = collapse_blank_lines(&sub.out);
@@ -500,48 +519,56 @@ impl<'a> RenderCtx<'a> {
                     self.ensure_blank_line();
                 }
             }
-            "ul" => {
-                if self.list_stack.is_empty() {
-                    self.ensure_blank_line();
-                } else {
+            "ul" | "ol" => {
+                let nested = !self.list_stack.is_empty() || self.in_item;
+                if nested {
                     self.ensure_newline();
+                } else {
+                    self.ensure_blank_line();
                 }
-                self.list_stack.push(ListKind::Unordered);
+                self.list_stack.push(if tag == "ul" {
+                    ListKind::Unordered
+                } else {
+                    ListKind::Ordered(1)
+                });
                 self.walk_children(el);
                 self.list_stack.pop();
-                if self.list_stack.is_empty() {
-                    self.ensure_blank_line();
-                }
-            }
-            "ol" => {
-                if self.list_stack.is_empty() {
-                    self.ensure_blank_line();
-                } else {
-                    self.ensure_newline();
-                }
-                self.list_stack.push(ListKind::Ordered(1));
-                self.walk_children(el);
-                self.list_stack.pop();
-                if self.list_stack.is_empty() {
+                if !nested {
                     self.ensure_blank_line();
                 }
             }
             "li" => {
-                self.ensure_newline();
-                let depth = self.list_stack.len().saturating_sub(1);
-                for _ in 0..depth {
-                    self.out.push_str("  ");
-                }
-                match self.list_stack.last_mut() {
+                let marker = match self.list_stack.last_mut() {
                     Some(ListKind::Ordered(idx)) => {
-                        self.out.push_str(&format!("{idx}. "));
+                        let m = format!("{idx}. ");
                         *idx += 1;
+                        m
                     }
-                    _ => {
-                        self.out.push_str("- ");
+                    _ => "- ".to_string(),
+                };
+                // The item's content on its own, then indented under its marker so nested
+                // lists and later paragraphs stay inside the item (9A N-8).
+                let mut sub = RenderCtx {
+                    base_url: self.base_url,
+                    out: String::new(),
+                    list_stack: Vec::new(),
+                    in_pre: false,
+                    in_item: true,
+                };
+                sub.walk_children(el);
+                let body = collapse_blank_lines(&sub.out);
+                self.ensure_newline();
+                let pad = " ".repeat(marker.len());
+                self.out.push_str(&marker);
+                for (i, line) in body.lines().enumerate() {
+                    if i > 0 {
+                        self.out.push('\n');
+                        if !line.is_empty() {
+                            self.out.push_str(&pad);
+                        }
                     }
+                    self.out.push_str(line);
                 }
-                self.walk_children(el);
                 self.ensure_newline();
             }
             "a" => {
@@ -568,7 +595,7 @@ impl<'a> RenderCtx<'a> {
                 }
             }
             "img" => {
-                // Zero network requests: degrade to clickable single-line placeholder
+                // Zero network requests: the reader shows a placeholder card (`feed_render`)
                 let src = el
                     .value()
                     .attr("src")
@@ -577,9 +604,7 @@ impl<'a> RenderCtx<'a> {
                 if let Some(resolved) =
                     src.and_then(|s| resolve_and_validate_external_url(s, self.base_url))
                 {
-                    self.ensure_newline();
-                    self.out.push_str(&format_image_placeholder(alt, &resolved));
-                    self.ensure_newline();
+                    self.out.push_str(&format_image_markdown(alt, &resolved));
                 }
             }
             "table" => {
@@ -598,6 +623,7 @@ impl<'a> RenderCtx<'a> {
             out: String::new(),
             list_stack: Vec::new(),
             in_pre: self.in_pre,
+            in_item: false,
         };
         sub.walk_children(el);
         sub.out
@@ -653,6 +679,7 @@ fn collect_table_rows(el: ElementRef<'_>, base_url: Option<&Url>, rows: &mut Vec
                                     out: String::new(),
                                     list_stack: Vec::new(),
                                     in_pre: false,
+                                    in_item: false,
                                 };
                                 sub.walk_children(cell_el);
                                 cells.push(sub.out.trim().to_string());
@@ -729,20 +756,86 @@ fn extract_lang_from_classes(el: ElementRef<'_>) -> Option<String> {
     None
 }
 
-/// Format an image into a single-line clickable Markdown placeholder (`[图片] <alt or host> ↗`).
-pub fn format_image_placeholder(alt: &str, resolved_url: &str) -> String {
+/// An image as Markdown (`![alt](<url>)`). The reader never fetches it: it shows a placeholder
+/// card that opens the URL (`feed_render`).
+pub fn format_image_markdown(alt: &str, resolved_url: &str) -> String {
     let clean_alt = alt
         .trim()
         .replace(['\r', '\n'], " ")
         .replace(['[', ']'], "");
-    let label = if !clean_alt.is_empty() {
-        truncate_chars(&clean_alt, 60)
-    } else if let Ok(u) = Url::parse(resolved_url) {
-        u.host_str().unwrap_or("image").to_string()
-    } else {
-        "image".to_string()
-    };
-    format!("[[图片] {label} ↗]({resolved_url})")
+    let label = truncate_chars(&clean_alt, 60);
+    let url = resolved_url.replace(['<', '>', '\n'], "");
+    format!("![{label}](<{url}>)")
+}
+
+const TEX_ANNOTATION: &str = "application/x-tex";
+
+fn has_class(el: ElementRef<'_>, class: &str) -> bool {
+    el.value()
+        .attr("class")
+        .is_some_and(|c| c.split_whitespace().any(|c| c == class))
+}
+
+/// The TeX source of a formula element and whether it is a display formula:
+/// - KaTeX (`span.katex` / `span.katex-display`) and MathML (`<math>`) carry it in
+///   `<annotation encoding="application/x-tex">`;
+/// - Zhihu writes it into `data-tex` (`span.ztext-math`) or into an equation image
+///   (`<img eeimg src=".../equation?tex=…" alt="TeX">`), and marks display formulas with a
+///   trailing `\\`.
+fn formula_source(el: ElementRef<'_>) -> Option<(String, bool)> {
+    let name = el.value().name().to_ascii_lowercase();
+    let is_katex_display = has_class(el, "katex-display");
+    if is_katex_display || has_class(el, "katex") || name == "math" {
+        let tex = tex_annotation(el)?;
+        let display = is_katex_display
+            || el
+                .value()
+                .attr("display")
+                .is_some_and(|d| d.eq_ignore_ascii_case("block"));
+        return Some((tex, display));
+    }
+    if let Some(tex) = el.value().attr("data-tex") {
+        return Some(zhihu_formula(tex));
+    }
+    if name == "img" {
+        let src = el.value().attr("src").unwrap_or("");
+        let is_equation = el.value().attr("eeimg").is_some() || src.contains("/equation?tex=");
+        if !is_equation {
+            return None;
+        }
+        let tex = el
+            .value()
+            .attr("alt")
+            .map(str::to_owned)
+            .filter(|a| !a.trim().is_empty())
+            .or_else(|| {
+                let url = Url::parse(src).ok()?;
+                url.query_pairs()
+                    .find(|(k, _)| k == "tex")
+                    .map(|(_, v)| v.into_owned())
+            })?;
+        return Some(zhihu_formula(&tex));
+    }
+    None
+}
+
+fn tex_annotation(el: ElementRef<'_>) -> Option<String> {
+    el.descendants().filter_map(ElementRef::wrap).find_map(|d| {
+        let is_tex = d.value().name().eq_ignore_ascii_case("annotation")
+            && d.value()
+                .attr("encoding")
+                .is_some_and(|e| e.eq_ignore_ascii_case(TEX_ANNOTATION));
+        is_tex.then(|| d.text().collect::<String>())
+    })
+}
+
+/// Zhihu's display formulas end with `\\`.
+fn zhihu_formula(tex: &str) -> (String, bool) {
+    let trimmed = tex.trim();
+    match trimmed.strip_suffix("\\\\") {
+        Some(body) => (body.trim().to_string(), true),
+        None => (trimmed.to_string(), false),
+    }
 }
 
 fn collapse_inline_whitespace(s: &str) -> String {
@@ -815,10 +908,6 @@ pub fn markdown_to_plain_text(md: &str) -> String {
         if let Some(rest) = s.strip_prefix("- ").or_else(|| s.strip_prefix("* ")) {
             s = rest;
         }
-        // Skip image placeholders in summary text
-        if s.starts_with("[[图片] ") && s.ends_with(')') {
-            continue;
-        }
 
         let cleaned = strip_inline_markdown_syntax(s);
         if !cleaned.is_empty() {
@@ -840,20 +929,40 @@ fn strip_inline_markdown_syntax(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'['
-            && let Some(close_b) = s[i + 1..].find(']')
+        let is_img = bytes[i] == b'!' && bytes.get(i + 1) == Some(&b'[');
+        let open = if is_img { i + 1 } else { i };
+        if bytes[open] == b'['
+            && let Some(close_b) = s[open + 1..].find(']')
         {
-            let b_end = i + 1 + close_b;
+            let b_end = open + 1 + close_b;
             if bytes.get(b_end + 1) == Some(&b'(')
                 && let Some(close_p) = find_matching_paren(&s[b_end + 2..])
             {
-                out.push_str(&s[i + 1..b_end]);
+                // Images leave nothing in a summary; links leave their text.
+                if !is_img {
+                    out.push_str(&s[open + 1..b_end]);
+                }
                 i = b_end + 2 + close_p + 1;
                 continue;
             }
         }
         let ch = s[i..].chars().next().unwrap();
-        if !matches!(ch, '*' | '_' | '`') {
+        if ch == '\\'
+            && let Some(next) = s[i + 1..].chars().next()
+            && next.is_ascii_punctuation()
+        {
+            out.push(next);
+            i += 1 + next.len_utf8();
+            continue;
+        }
+        // `_` inside a word is text (`max_flow`, `a_i`), at a word's edge it is emphasis.
+        let intra_word_underscore = ch == '_'
+            && s[..i]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_alphanumeric)
+            && s[i + 1..].chars().next().is_some_and(char::is_alphanumeric);
+        if intra_word_underscore || !matches!(ch, '*' | '_' | '`') {
             out.push(ch);
         }
         i += ch.len_utf8();

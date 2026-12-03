@@ -1430,6 +1430,28 @@ impl State {
         }
     }
 
+    /// One feed item with its body built for the reader (`{ item, render }`, render being
+    /// `xcpc_info::FeedRenderDoc`): the reader shows both at once (9D §4.2).
+    pub fn info_render_item(&self, id: &str) -> JsonReportResultJs {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.get_item(id) {
+            Ok(Some(item)) => {
+                let body = if item.content_md.trim().is_empty() {
+                    &item.summary_md
+                } else {
+                    &item.content_md
+                };
+                let render = xcpc_info::render_feed_markdown(body, Some(&item.url));
+                ok_json(&json!({ "item": item, "render": render }))
+            }
+            Ok(None) => err_json("not_found", format!("item not found: {id}")),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
     pub fn info_mark_item_read(&self, id: &str, is_read: bool) -> ActionResult {
         let (_, svc) = match self.open_info_service() {
             Ok(pair) => pair,

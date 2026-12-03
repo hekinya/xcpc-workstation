@@ -70,6 +70,18 @@ export const READER_MAX_WIDTH = 740;
 
 const SAVE_DRAFT_ACTION = "save-draft";
 
+/** Long-form text in the readers (wiki and feed): colors and monospace runs. */
+export const READER_TEXT_CLASSES: TextViewClasses = {
+  root: "text-foreground",
+  link: "text-primary",
+  code: "bg-muted",
+};
+export const READER_TEXT_STYLES: TextViewStyles = {
+  code: { fontFamily: MONO },
+  codeBlockCode: { fontFamily: MONO },
+  summary: { fontWeight: FONT_WEIGHT.semibold },
+};
+
 function openExternalSafe(url: string | null | undefined) {
   if (!url || !isSafeExternalUrl(url)) return;
   void openUrl(url).catch(() => {});
@@ -136,7 +148,8 @@ function loadLocalAsset(packId: string, relPath: string): LocalAsset | null {
   return asset;
 }
 
-function MissingImage(props: { label: string; url?: string | null }) {
+/** An image the reader does not load (remote, or missing offline): a card that opens it. */
+export function MissingImage(props: { label: string; url?: string | null }) {
   const canOpen = () => Boolean(props.url && isSafeExternalUrl(props.url));
   return (
     <View
@@ -871,16 +884,8 @@ export function WikiReader(props: WikiReaderProps) {
       : [{ id: "copy", label: t("info.feed.copyCode") }],
   );
 
-  const textClasses: TextViewClasses = {
-    root: "text-foreground",
-    link: "text-primary",
-    code: "bg-muted",
-  };
-  const textStyles: TextViewStyles = {
-    code: { fontFamily: MONO },
-    codeBlockCode: { fontFamily: MONO },
-    summary: { fontWeight: FONT_WEIGHT.semibold },
-  };
+  const textClasses = READER_TEXT_CLASSES;
+  const textStyles = READER_TEXT_STYLES;
 
   function renderBlocks(blocks: TextViewBlock[]): JSX.Element {
     return (

@@ -2190,8 +2190,6 @@ export const zhCN = {
   "info.feed.emptyNoSources.browse": "获取订阅源",
   "info.feed.emptyFiltered": "当前筛选条件下没有文章",
   "info.feed.noContent": "这篇文章没有附带正文。",
-  "info.feed.imagePlaceholder": "[图片] {label} ↗",
-  "info.feed.imageFallback": "查看原图",
   "info.feed.copyCode": "复制代码",
 
   "info.nav.searchPlaceholder": "搜索导航",
