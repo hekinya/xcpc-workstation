@@ -556,6 +556,16 @@
 
 **不做**（Phase 9 整体）：在 Core 硬编码第三方站点清单/RSS/榜单 CDN/百科正文、内置通用浏览器或外链网页 iframe、自动拉取正文外链图片、Legado 式 JSON 内嵌任意 JS 规则、原网页正文抓取（Readability）、赛前战力预测 / Elo 排行、重型现场滚榜演出器（Resolver）、代选手向外部 OJ 提交代码、内置 MDX/JSX 编译器、本地编译 TikZ/Graphviz、向量数据库/本地 Embedding、上游百科编辑器或 Git PR、将百科正文塞进 TRD PDF。
 
+## Phase 10：训练、补题、笔记与出题职责收敛（已对齐，待实施）
+
+2026-12-04 `/grill-me` 对齐确认，规格见 [specs/phase-10-training-notes-authoring.md](./specs/phase-10-training-notes-authoring.md)。聚焦个人训练、复盘与出题的职责边界和跨空间闭环：
+
+1. **一级导航重组与职责分离**：合并「题库 + 比赛」为一级空间「出题」（顶栏 `题库 | 比赛`），新增一级空间「笔记」，侧栏保持 6 个主入口（`训练 / 笔记 / 算法库 / 信息 / 出题 / 工具` + 底部 `设置`）；移除「训练 → 题解」Tab，「训练」顶栏收敛为 `总览 | 补题 | 成长 | 提交 | 比赛日历`。
+2. **轻量题目状态模型与「补题」队列**：任意题目（OJ 提交、VP 题、题单题、手工记录）统一按题目标识维护状态，不再要求先建题库目录，支持在提交、VP、题单与「训练 → 补题」队列中就地一键改状态。
+3. **VP 赛后 → 补题队列闭环**：VP 复盘页按推荐顺序展示未过题，支持勾选/一键「加入补题队列」（带赛站与题号上下文），与 VP 复盘状态双向同步，支持绑定外部 OJ 链接以便同步自动核销。
+4. **统一「笔记」中心与标准化底座**：落盘为工作区 `notes/<slug>.md`（+ `notes/assets/`，兼容 `notes/<slug>/index.md`），采用标准 YAML Frontmatter（`title`/`kind`/`created`/`updated`/`tags` + 多对多 `links` 关联数组，无损保留未知字段，暂不区分公开/私密状态）；界面采用两栏 `WithSidebar`（左侧扁平搜索 + 类型/标签筛选，右侧「阅读 / 编辑 / 分栏预览」三态切换 + 标题下紧凑属性头与点击直达的实体关联胶囊，彻底不混入 `problems/*/editorial.md`）；百科页尾与 VP 复盘统一收敛为读写 `notes/`（旧 `info.db` 零散笔记可一键迁入）；配套 `xcpc notes list|show|export --json`（输出带关联上下文的标准 Bundle，为后续博客导出等插件/GitHub Actions 留好底座）与 `list_notes` / `read_note` / `write_note` MCP 工具。
+5. **做减法**：移除冷门且断链的「百科代码块存为算法库草稿」功能与 `snippets/drafts/` 遗留，代码块仅保留复制。
+
 ## 待定与远期（尚未排期）
 
 - **极简领域化 Git 与离线盲验流转（原 Phase 8，2026-11-29 确认延后至远期）**（规格见 [specs/workspace-vcs-and-handoff.md](./specs/backlog/workspace-vcs-and-handoff.md)）：当前需求边界与交互形态仍不够明确，暂移出近期排期。保留两步方案供后续重评——极薄离线流转（`crates/xcpc-packages` 白名单脱敏盲验包 ZIP 导出与 `xcpc import dir` 单题目录安全合入）与极简领域化 Git 主干闭环（系统 `git` CLI 轻量 wrapper `crates/xcpc-vcs`、顶栏版本状态胶囊与按题归组提交、工作室历史源码 `DiffView` 与安全恢复、只读 MCP 查询），坚持零新增主导航、零新增配置字段，不做 `libgit2`/`gix`、分支管理 UI、三方冲突合并编辑器、历史 PDF 视觉 Diff 与 Git 托管平台 PR API。
