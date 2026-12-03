@@ -421,6 +421,65 @@ export function sectionOfMatch(sections: readonly WikiFindSection[], match: numb
   return -1;
 }
 
+/**
+ * Inks every formula with `color` (`\color{#rrggbb}{…}`), or returns the blocks unchanged for
+ * `null`. NSH draws a formula in the text's color, but the native side keeps the ink it first drew
+ * with across an appearance change; an explicit ink per appearance keeps formulas legible.
+ */
+export function inkWikiFormulas(list: readonly TextViewBlock[], color: string | null): TextViewBlock[] {
+  if (!color) return list as TextViewBlock[];
+  const ink = (tex: string) => `\\color{${color}}{${tex}}`;
+  function inlines(content: readonly TextViewInline[]): TextViewInline[] {
+    return content.map((n): TextViewInline => {
+      switch (n.type) {
+        case "math":
+          return { ...n, tex: ink(n.tex) };
+        case "strong":
+        case "emphasis":
+        case "strikethrough":
+        case "underline":
+        case "superscript":
+        case "subscript":
+        case "small":
+        case "highlight":
+        case "textStyle":
+        case "link":
+          return { ...n, content: inlines(n.content) };
+        default:
+          return n;
+      }
+    });
+  }
+  function blocks(items: readonly TextViewBlock[]): TextViewBlock[] {
+    return items.map((b): TextViewBlock => {
+      switch (b.type) {
+        case "math":
+          return { ...b, tex: ink(b.tex) };
+        case "paragraph":
+        case "heading":
+          return { ...b, content: inlines(b.content) };
+        case "blockquote":
+          return { ...b, children: blocks(b.children) };
+        case "list":
+          return { ...b, items: b.items.map((it) => ({ ...it, children: blocks(it.children) })) };
+        case "details":
+          return { ...b, summary: inlines(b.summary), children: blocks(b.children) };
+        case "table":
+          return {
+            ...b,
+            head: b.head.map((c) => ({ ...c, content: inlines(c.content) })),
+            rows: b.rows?.map((r) => r.map((c) => ({ ...c, content: inlines(c.content) }))),
+          };
+        case "custom":
+          return b.children ? { ...b, children: blocks(b.children) } : b;
+        default:
+          return b;
+      }
+    });
+  }
+  return blocks(list);
+}
+
 // ── Asset Conversion ─────────────────────────────────────────────────────────
 
 const BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

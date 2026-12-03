@@ -177,6 +177,23 @@ pub(crate) fn now_epoch_secs() -> u64 {
         .unwrap_or(0)
 }
 
+/// How many recently read wiki pages the preferences keep.
+const WIKI_RECENT_MAX: usize = 8;
+
+/// Recently read wiki pages: trimmed, first occurrence kept, at most `WIKI_RECENT_MAX`.
+fn normalize_wiki_recent<'a>(uids: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut recent: Vec<String> = Vec::new();
+    for uid in uids.map(str::trim) {
+        if recent.len() == WIKI_RECENT_MAX {
+            break;
+        }
+        if !uid.is_empty() && !recent.iter().any(|r| r == uid) {
+            recent.push(uid.to_owned());
+        }
+    }
+    recent
+}
+
 fn decayed_frecency(rec: FrecencyRecord, now_secs: u64) -> f64 {
     let elapsed = now_secs.saturating_sub(rec.last_used_secs) as f64;
     rec.score * 0.5_f64.powf(elapsed / FRECENCY_HALF_LIFE_SECS)
@@ -306,6 +323,9 @@ fn parse_prefs_json(text: &str) -> Option<StoredPrefs> {
         views.dedup();
         app.collapsed_sidebars = views;
     }
+    if let Some(arr) = obj.get("wikiRecent").and_then(JsonValue::as_array) {
+        app.wiki_recent = normalize_wiki_recent(arr.iter().filter_map(JsonValue::as_str));
+    }
     app.library_group_by =
         normalize_library_group_by(obj.get("libraryGroupBy").and_then(JsonValue::as_str));
     app.library_checker_mirror_url = normalize_cxx_override(
@@ -391,6 +411,10 @@ fn serialize_prefs_json(prefs: &StoredPrefs) -> String {
                 .map(JsonValue::from)
                 .collect(),
         );
+    }
+    let recent = normalize_wiki_recent(prefs.app.wiki_recent.iter().map(String::as_str));
+    if !recent.is_empty() {
+        root["wikiRecent"] = JsonValue::Array(recent.into_iter().map(JsonValue::from).collect());
     }
     if let Some(ref group_by) = prefs.app.library_group_by {
         root["libraryGroupBy"] = JsonValue::from(group_by.as_str());

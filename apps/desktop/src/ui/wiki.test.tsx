@@ -13,6 +13,7 @@ import {
   extractWikiRefsFromText,
   flattenWikiNav,
   highlightWikiSections,
+  inkWikiFormulas,
   openDocInTabs,
   parseAssetUri,
   parseWikiPalettePrefix,
@@ -131,6 +132,19 @@ describe("Phase 9C Wiki URI, Prefix Routing & Pure Logic", () => {
       expect(marks[0].type === "highlight" && marks[0].color).toBe("#c");
       expect(para.content.some((n) => n.type === "code")).toBe(true);
     }
+  });
+
+  test("inks formulas for the appearance shown, inline and display, nested in custom nodes", () => {
+    const blocks = [
+      { type: "paragraph" as const, content: [{ type: "math" as const, tex: "x" }] },
+      { type: "math" as const, tex: "y" },
+      { type: "custom" as const, name: "tabs", children: [{ type: "math" as const, tex: "z" }] },
+    ];
+    expect(inkWikiFormulas(blocks, null)).toBe(blocks);
+    const inked = inkWikiFormulas(blocks, "#FAFAFA");
+    expect(JSON.stringify(inked)).toContain("\\\\color{#FAFAFA}{x}");
+    expect(JSON.stringify(inked)).toContain("\\\\color{#FAFAFA}{y}");
+    expect(JSON.stringify(inked)).toContain("\\\\color{#FAFAFA}{z}");
   });
 
   test("orders navigation pages, finds neighbours and ancestors", () => {
@@ -263,5 +277,44 @@ describe("Phase 9C WikiView Headless UI", () => {
     await app.waitFor("id:wiki-inpage-find-input");
     await app.type("id:wiki-inpage-find-input", "线段树");
     expect(app.texts().some((tx) => tx.includes("1 / 2"))).toBe(true);
+  });
+
+  test("shows tabs only with two, recent pages in an empty tab, one row per search hit, and the manager", async () => {
+    const app = await open("./infoWikiTestHarness.tsx", { width: 1120, height: 700, platform: "linux" });
+    await app.press("id:harness-toggle-mounted");
+    await app.waitFor("id:wiki-toc-node-doc-seg");
+    await app.press("id:wiki-toc-node-doc-seg");
+    await app.waitFor("id:wiki-doc-title");
+
+    // A new tab: the strip appears, the reader lists the recently read page.
+    await app.press("id:wiki-new-tab-btn");
+    await app.waitFor("id:wiki-recent-doc-seg");
+    await app.press("id:wiki-recent-doc-seg");
+    await app.waitFor("id:wiki-doc-title");
+
+    // Search: one row for the page, with the matched section and the other matches.
+    await app.type("id:wiki-search-input", "修改");
+    await app.waitFor("id:wiki-search-hit-doc-seg");
+    const texts = app.texts();
+    expect(texts.some((tx) => tx.includes("区间修改"))).toBe(true);
+    expect(texts.some((tx) => tx.includes("另 2 处"))).toBe(true);
+
+    // The manager lists the pack.
+    await app.press("id:harness-open-manager");
+    await app.waitFor("id:wiki-pack-row-oi-wiki");
+    expect(app.accessibility("id:wiki-manager-mount")).not.toBeNull();
+  });
+
+  test("narrow windows float the sidebar over the reader instead of squeezing it", async () => {
+    const app = await open("./infoWikiTestHarness.tsx", { width: 760, height: 640, platform: "linux" });
+    await app.press("id:harness-toggle-mounted");
+    await app.waitFor("id:wiki-sidebar-toggle");
+    expect(app.accessibility("id:wiki-toc-sidebar")).toBeNull();
+    await app.press("id:wiki-sidebar-toggle");
+    await app.waitFor("id:wiki-sidebar-floating");
+    await app.press("id:wiki-toc-node-doc-bit");
+    await app.waitFor("id:wiki-doc-title");
+    // Opening a page puts the floating sidebar away.
+    expect(app.accessibility("id:wiki-sidebar-floating")).toBeNull();
   });
 });

@@ -764,7 +764,7 @@ export function SkillTreePane(props: {
               </View>
             </If>
 
-            {/* Offline Wiki references backing this skill (links into Info -> Wiki) */}
+            {/* Wiki pages backing this skill (open in Info -> Wiki, at the linked section) */}
             <If when={linkedWikiDocs().length > 0}>
               <View style={{ gap: SPACE[8] }}>
                 {sectionLabel(t("training.progression.wikiTitle"))}
@@ -773,7 +773,12 @@ export function SkillTreePane(props: {
                     {(doc) => (
                       <View
                         testID={`skill-wiki-card-${doc().doc_uid}`}
-                        onPress={() => props.onOpenWiki?.({ docUid: doc().doc_uid })}
+                        onPress={() => {
+                          // Open at the section the skill points into, when the link names one.
+                          const sid = selectedNode()?.id;
+                          const hint = doc().skill_links?.find((l) => l.skill_node_id === sid)?.anchor_hint ?? undefined;
+                          props.onOpenWiki?.({ docUid: doc().doc_uid, anchor: hint });
+                        }}
                         class={`hover:bg-muted ${FOCUS_RING}`}
                         style={{
                           height: CONTROL.lg,

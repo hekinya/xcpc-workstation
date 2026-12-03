@@ -273,7 +273,7 @@ export let splitRatio = clampRatio(prefs.splitRatio);
 export const splitRatioSignal = signal(splitRatio);
 
 /** Views with a collapsible left `Sidebar` (Phase 8F-Refine G-3); each remembers its own state. */
-export type SidebarView = "library" | "contests" | "snippets" | "trd" | "tools";
+export type SidebarView = "library" | "contests" | "snippets" | "trd" | "tools" | "wiki";
 
 /** Persisted set of views whose sidebar is collapsed (default: all open). */
 const collapsedSidebars = signal<ReadonlySet<string>>(new Set(prefs.collapsedSidebars ?? []));
@@ -595,6 +595,21 @@ export interface WikiFocusTargetState {
 
 let wikiFocusSeq = 0;
 export const wikiFocusTarget = signal<WikiFocusTargetState | null>(null);
+
+/** The wiki's library manager (mount, import, sync, relocate, remove), opened from the toolbar. */
+export const wikiManagerOpen = signal(false);
+
+/** Wiki pages read most recently (`doc_uid`s, newest first), persisted in the preferences. */
+export const wikiRecent = signal<readonly string[]>(prefs.wikiRecent ?? []);
+
+/** Records a page as just read (front of the list, at most 8). */
+export function pushWikiRecent(docUid: string) {
+  const cur = wikiRecent();
+  if (cur[0] === docUid) return;
+  const next = [docUid, ...cur.filter((d) => d !== docUid)].slice(0, 8);
+  wikiRecent.set(next);
+  savePrefs({ wikiRecent: next });
+}
 
 export function bumpInfoRevision() {
   infoRevision.set(infoRevision() + 1);

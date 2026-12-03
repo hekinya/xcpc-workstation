@@ -22,6 +22,8 @@ export interface WikiBridgeHost {
   infoWikiMountLocal?: (path: string, name?: string | null) => JsonReportResultJs;
   infoWikiMountLocalDialog?: () => Promise<JsonReportResultJs> | JsonReportResultJs;
   infoWikiImportKpackDialog?: () => Promise<JsonReportResultJs> | JsonReportResultJs;
+  infoWikiRelocatePackDialog?: (packId: string) => Promise<JsonReportResultJs> | JsonReportResultJs;
+  infoWikiProgress?: () => JsonReportResultJs;
   infoWikiRemovePack?: (packId: string) => ActionResult;
   infoWikiSync?: (packId?: string | null) => JsonReportResultJs;
   infoWikiSyncAsync?: (packId?: string | null) => Promise<JsonReportResultJs>;
@@ -86,32 +88,62 @@ export function wikiMountLocal(path: string, name?: string | null): { ok: boolea
   return { ok: res.ok, pack: parseInfoReport<WikiPack | undefined>(res, undefined), error: res.error };
 }
 
-export async function wikiMountLocalDialog(): Promise<{ ok: boolean; cancelled?: boolean; pack?: WikiPack; error?: string | null }> {
+/** The outcome of a dialog-driven pack action (mount, import, relocate). */
+export interface WikiPackDialogResult {
+  ok: boolean;
+  cancelled?: boolean;
+  pack?: WikiPack;
+  error?: string | null;
+  /** Core's error code (`wiki_no_markdown`, `not_found`, ...). */
+  code?: string | null;
+}
+
+/** Core answers a pack action with `{ pack, report }` (or `{ cancelled: true }` from a dialog). */
+function packDialogOutcome(res: JsonReportResultJs): WikiPackDialogResult {
+  const parsed = parseInfoReport<{ cancelled?: boolean; pack?: WikiPack } | undefined>(res, undefined);
+  if (parsed?.cancelled) return { ok: false, cancelled: true };
+  return { ok: true, pack: parsed?.pack };
+}
+
+export async function wikiMountLocalDialog(): Promise<WikiPackDialogResult> {
   const fn = host().infoWikiMountLocalDialog;
   if (typeof fn !== "function") return { ok: false, error: "unavailable" };
   const res = await fn.call(host());
   if (!res.ok) {
-    return { ok: false, cancelled: res.code === "cancelled", error: res.error };
+    return { ok: false, cancelled: res.code === "cancelled", error: res.error, code: res.code };
   }
-  const parsed = parseInfoReport<(WikiPack & { cancelled?: boolean }) | { cancelled?: boolean } | undefined>(res, undefined);
-  if (parsed && "cancelled" in parsed && parsed.cancelled) {
-    return { ok: false, cancelled: true };
-  }
-  return { ok: true, pack: parsed as WikiPack | undefined };
+  return packDialogOutcome(res);
 }
 
-export async function wikiImportKpackDialog(): Promise<{ ok: boolean; cancelled?: boolean; pack?: WikiPack; error?: string | null }> {
+export async function wikiImportKpackDialog(): Promise<WikiPackDialogResult> {
   const fn = host().infoWikiImportKpackDialog;
   if (typeof fn !== "function") return { ok: false, error: "unavailable" };
   const res = await fn.call(host());
   if (!res.ok) {
-    return { ok: false, cancelled: res.code === "cancelled", error: res.error };
+    return { ok: false, cancelled: res.code === "cancelled", error: res.error, code: res.code };
   }
-  const parsed = parseInfoReport<(WikiPack & { cancelled?: boolean }) | { cancelled?: boolean } | undefined>(res, undefined);
-  if (parsed && "cancelled" in parsed && parsed.cancelled) {
-    return { ok: false, cancelled: true };
+  return packDialogOutcome(res);
+}
+
+export async function wikiRelocatePackDialog(packId: string): Promise<WikiPackDialogResult> {
+  const fn = host().infoWikiRelocatePackDialog;
+  if (typeof fn !== "function") return { ok: false, error: "unavailable" };
+  const res = await fn.call(host(), packId);
+  if (!res.ok) {
+    return { ok: false, cancelled: res.code === "cancelled", error: res.error, code: res.code };
   }
-  return { ok: true, pack: parsed as WikiPack | undefined };
+  return packDialogOutcome(res);
+}
+
+/** The wiki sync running now (mount, import, relocate, sync): pages done of the pack's total. */
+export function wikiProgress(): { active: boolean; done: number; total: number } {
+  const fn = host().infoWikiProgress;
+  if (typeof fn !== "function") return { active: false, done: 0, total: 0 };
+  try {
+    return parseInfoReport(fn.call(host()), { active: false, done: 0, total: 0 });
+  } catch {
+    return { active: false, done: 0, total: 0 };
+  }
 }
 
 export function wikiRemovePack(packId: string): ActionResult {

@@ -177,6 +177,7 @@ fn is_false(b: &bool) -> bool {
 pub const RENDER_NODE_TABS: &str = "tabs";
 pub const RENDER_NODE_TAB: &str = "tab";
 pub const RENDER_NODE_BLOCKED_IMAGE: &str = "blockedImage";
+pub const RENDER_NODE_KIND_LABEL: &str = "kindLabel";
 
 /// Marker for a soft line break, resolved once a run of inline content is complete (no space
 /// between two CJK characters, a space otherwise).
@@ -355,9 +356,7 @@ impl Builder {
             if !title.trim().is_empty() {
                 children.push(RenderBlock::Paragraph {
                     content: vec![RenderInline::Strong {
-                        content: vec![RenderInline::Text {
-                            text: title.trim().to_string(),
-                        }],
+                        content: inline_markdown(title.trim()),
                     }],
                 });
             }
@@ -367,14 +366,20 @@ impl Builder {
                 alert: Some(alert_for_kind(&kind).to_string()),
             }
         } else {
+            // Untitled: a marker the reader shows as the kind's name in the interface language.
             let summary = if title.trim().is_empty() {
-                capitalize(&kind)
+                let mut attributes = BTreeMap::new();
+                attributes.insert("kind".to_string(), alert_for_kind(&kind).to_string());
+                vec![RenderInline::Custom {
+                    name: RENDER_NODE_KIND_LABEL.to_string(),
+                    attributes,
+                }]
             } else {
-                title.trim().to_string()
+                inline_markdown(title.trim())
             };
             RenderBlock::Details {
                 open: state == "open",
-                summary: vec![RenderInline::Text { text: summary }],
+                summary,
                 children: frame.blocks,
             }
         };
@@ -1132,14 +1137,6 @@ pub fn alert_for_kind(kind: &str) -> &'static str {
     }
 }
 
-fn capitalize(s: &str) -> String {
-    let mut chars = s.chars();
-    match chars.next() {
-        Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
-        None => String::new(),
-    }
-}
-
 fn align_name(a: Alignment) -> &'static str {
     match a {
         Alignment::None => "none",
@@ -1209,6 +1206,24 @@ fn strip_tags(s: &str) -> String {
         .replace("&quot;", "\"")
         .replace("&nbsp;", " ")
         .replace("&amp;", "&")
+}
+
+/// Inline Markdown of a one-line text (an admonition's title: links, code, formulas), as inline
+/// content; plain text when it is not a single paragraph.
+fn inline_markdown(text: &str) -> Vec<RenderInline> {
+    let mut opts = Options::empty();
+    opts.insert(Options::ENABLE_MATH | Options::ENABLE_STRIKETHROUGH);
+    let mut builder = Builder::new();
+    for event in Parser::new_ext(text, opts) {
+        builder.handle(event);
+    }
+    let (blocks, _) = builder.finish();
+    match blocks.as_slice() {
+        [RenderBlock::Paragraph { content }] => content.clone(),
+        _ => vec![RenderInline::Text {
+            text: text.to_string(),
+        }],
+    }
 }
 
 /// Builds the reader's document from a page's processed Markdown. A leading H1 equal to `title`

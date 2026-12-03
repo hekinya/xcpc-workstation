@@ -20,6 +20,7 @@ import { parseJsonPayload } from "./snippets/snippetLogic";
 import type { SnippetListPayload, TrdSummaryItem } from "./snippets/types";
 import { runSnippetVerifyJob } from "./snippets/verifyJob";
 import { wikiGetNotes, wikiListPacks, wikiResolveSkill, wikiSearch } from "./info/wikiBridge";
+import type { WikiSearchHit } from "./info/types";
 import { parseWikiPalettePrefix, resolvePackIdByHint } from "./info/wikiLogic";
 import {
   parseJsonReport,
@@ -582,28 +583,40 @@ function PaletteBody(props: { anchored: boolean; width: number }) {
 
   const wikiPrefix = computed(() => parseWikiPalettePrefix(query()));
 
+  /** One palette row per page: the matched section (or a note mark, or the pack) as meta. */
+  function wikiHitRows(hits: WikiSearchHit[], kind: WikiPaletteHit["kind"], multiPack: boolean): WikiPaletteHit[] {
+    return hits.map((h, i) => {
+      const title = h.title.trim();
+      const path = h.heading_path.trim();
+      const section =
+        h.match_kind === "heading" || h.match_kind === "body"
+          ? path.startsWith(`${title} / `)
+            ? path.slice(title.length + 3)
+            : path === title
+              ? ""
+              : path
+          : "";
+      return {
+        id: `w:${kind}:${i}:${h.doc_uid}`,
+        kind,
+        docUid: h.doc_uid,
+        anchor: h.section_id !== "intro" ? h.section_id : undefined,
+        label: h.title,
+        meta: h.match_kind === "note" ? t("info.wiki.noteMatch") : section || (multiPack ? h.pack_name : undefined),
+        group: t("palette.group.wiki"),
+      };
+    });
+  }
+
   const wikiHits = computed<WikiPaletteHit[]>(() => {
     if (!paletteOpen() || !hasWorkspace() || !info().infoEnabled || actionMode()) return [];
     const pref = wikiPrefix();
+    const multiPack = wikiListPacks().length > 1;
     if (pref) {
       if (pref.mode === "pack") {
-        const packs = wikiListPacks();
-        const packId = resolvePackIdByHint(packs, pref.packHint);
-        const q = pref.query;
-        if (!q) return [];
-        const hits = wikiSearch(q, { packId, limit: 10 });
-        return hits.map((h, i) => ({
-          id: `w:${i}:${h.doc_uid}`,
-          kind: "doc",
-          docUid: h.doc_uid,
-          anchor: h.section_id !== "intro" ? h.section_id : undefined,
-          label: h.title,
-          meta:
-            h.heading_path && h.heading_path.trim() !== h.title.trim()
-              ? h.heading_path
-              : h.pack_name,
-          group: t("palette.group.wiki"),
-        }));
+        const packId = resolvePackIdByHint(wikiListPacks(), pref.packHint);
+        if (!pref.query) return [];
+        return wikiHitRows(wikiSearch(pref.query, { packId, limit: 10 }), "doc", false);
       }
       if (pref.mode === "note") {
         const notes = wikiGetNotes({ query: pref.query || null }).slice(0, 10);
@@ -614,7 +627,7 @@ function PaletteBody(props: { anchored: boolean; width: number }) {
           anchor: n.anchor_id ?? undefined,
           label: n.doc_title || n.body_md.split("\n")[0]?.slice(0, 60) || n.doc_uid,
           meta: n.body_md.split("\n")[0]?.slice(0, 48),
-          group: t("palette.group.wikiNotes"),
+          group: t("palette.group.wiki"),
         }));
       }
       if (pref.mode === "skill") {
@@ -627,34 +640,16 @@ function PaletteBody(props: { anchored: boolean; width: number }) {
             docUid: d.doc_uid,
             label: d.title,
             meta: res.skill_node_id,
-            group: t("palette.group.wikiSkills"),
+            group: t("palette.group.wiki"),
           }));
         }
-        const hits = wikiSearch(pref.query, { skillNodeId: pref.query, limit: 10 });
-        return hits.map((h, i) => ({
-          id: `w:sk:${i}:${h.doc_uid}`,
-          kind: "skill",
-          docUid: h.doc_uid,
-          anchor: h.section_id !== "intro" ? h.section_id : undefined,
-          label: h.title,
-          meta: h.heading_path || h.pack_name,
-          group: t("palette.group.wikiSkills"),
-        }));
+        return wikiHitRows(wikiSearch(pref.query, { skillNodeId: pref.query, limit: 10 }), "skill", multiPack);
       }
     }
 
     const q = query().trim();
     if (q.length < 2) return [];
-    const hits = wikiSearch(q, { limit: 6 });
-    return hits.map((h, i) => ({
-      id: `w:${i}:${h.doc_uid}`,
-      kind: "doc",
-      docUid: h.doc_uid,
-      anchor: h.section_id !== "intro" ? h.section_id : undefined,
-      label: h.title,
-      meta: h.pack_name,
-      group: t("palette.group.wiki"),
-    }));
+    return wikiHitRows(wikiSearch(q, { limit: 5 }), "doc", multiPack);
   });
 
   const allActions = computed(() => (paletteOpen() ? actions() : []));

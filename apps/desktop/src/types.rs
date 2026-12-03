@@ -657,6 +657,9 @@ pub struct AppPrefsJs {
     /// Views whose left sidebar is collapsed (`"library"`, `"contests"`, …); empty = all open.
     #[prop(default)]
     pub collapsed_sidebars: Vec<String>,
+    /// Wiki pages read most recently (`doc_uid`s, newest first, at most 8).
+    #[prop(default)]
+    pub wiki_recent: Vec<String>,
     /// Library dynamic grouping mode (`"none" | "group" | "rating" | "platform" | "contest" | "package_status"`).
     #[prop(skip_none)]
     pub library_group_by: Option<String>,
@@ -682,6 +685,7 @@ impl Default for AppPrefsJs {
             language: None,
             cxx_override: None,
             collapsed_sidebars: Vec::new(),
+            wiki_recent: Vec::new(),
             library_group_by: None,
             library_checker_mirror_url: None,
             library_checker_local_repo_path: None,
@@ -3116,6 +3120,7 @@ impl From<xcpc_app::AppPrefsJs> for AppPrefsJs {
             language: v.language,
             cxx_override: v.cxx_override,
             collapsed_sidebars: v.collapsed_sidebars,
+            wiki_recent: v.wiki_recent,
             library_group_by: v.library_group_by,
             library_checker_mirror_url: v.library_checker_mirror_url,
             library_checker_local_repo_path: v.library_checker_local_repo_path,
@@ -3137,6 +3142,7 @@ impl From<AppPrefsJs> for xcpc_app::AppPrefsJs {
             language: v.language,
             cxx_override: v.cxx_override,
             collapsed_sidebars: v.collapsed_sidebars,
+            wiki_recent: v.wiki_recent,
             library_group_by: v.library_group_by,
             library_checker_mirror_url: v.library_checker_mirror_url,
             library_checker_local_repo_path: v.library_checker_local_repo_path,

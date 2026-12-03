@@ -767,6 +767,8 @@ fn render_maps_admonitions_to_alerts_and_disclosures() {
     assert_eq!(blocks[1]["summary"][0]["text"], "例子");
     assert_eq!(blocks[2]["type"], "details");
     assert_eq!(blocks[2]["open"], false);
+    assert_eq!(blocks[2]["summary"][0]["name"], "kindLabel");
+    assert_eq!(blocks[2]["summary"][0]["attributes"]["kind"], "tip");
     // Untitled static admonition: no English default title line.
     assert_eq!(blocks[3]["alert"], "note");
     assert_eq!(blocks[3]["children"].as_array().unwrap().len(), 1);
@@ -991,4 +993,17 @@ fn sync_reports_progress_per_page() {
     }));
     svc.wiki_mount_local(&wiki_dir, None).unwrap();
     assert_eq!(*seen.lock().unwrap(), vec![(0, 3), (1, 3), (2, 3)]);
+}
+
+#[test]
+fn render_parses_admonition_titles_as_inline_markdown() {
+    let doc = render_md(
+        "# 页\n\n??? note \"[「APIO2018」铁人两项](https://loj.ac/p/2587)\"\n    题意\n\n!!! tip \"复杂度 $O(n)$\"\n    说明\n",
+    );
+    let v = to_json(&doc);
+    let blocks = &v["sections"][0]["blocks"];
+    assert_eq!(blocks[0]["summary"][0]["type"], "link");
+    assert_eq!(blocks[0]["summary"][0]["url"], "https://loj.ac/p/2587");
+    let title = &blocks[1]["children"][0]["content"][0]["content"];
+    assert_eq!(title[1]["type"], "math");
 }

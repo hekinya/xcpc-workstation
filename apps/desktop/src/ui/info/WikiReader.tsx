@@ -9,6 +9,7 @@
 
 import {
   cleanup,
+  colorScheme,
   computed,
   effect,
   Image,
@@ -50,6 +51,7 @@ import { wikiDeleteNote, wikiGetNotes, wikiReadAsset, wikiUpsertNote } from "./w
 import {
   assetPayloadToDataUri,
   highlightWikiSections,
+  inkWikiFormulas,
   parseAssetUri,
   parseWikiUri,
   sectionOfMatch,
@@ -177,6 +179,22 @@ function renderWikiImage(image: TextViewImage): JSX.Element {
       style={{ width: loaded.width, height: loaded.height, maxWidth: "100%", objectFit: "contain", borderRadius: RADIUS.sm }}
     />
   );
+}
+
+/** The name of an untitled admonition's kind (one of the five alert families). */
+function kindLabel(kind: string): string {
+  switch (kind) {
+    case "tip":
+      return t("info.wiki.kind.tip");
+    case "important":
+      return t("info.wiki.kind.important");
+    case "warning":
+      return t("info.wiki.kind.warning");
+    case "caution":
+      return t("info.wiki.kind.caution");
+    default:
+      return t("info.wiki.kind.note");
+  }
 }
 
 // ── Tabbed blocks (`=== "Label"`) ────────────────────────────────────────────
@@ -547,18 +565,54 @@ export function WikiReader(props: WikiReaderProps) {
     return { match: withAlpha(amber, 0.25), current: withAlpha(amber, 0.6) };
   });
 
-  const sections = computed(() => props.doc?.render?.sections ?? []);
+  /** Formula ink for the appearance shown (see `inkWikiFormulas`). */
+  const formulaInk = computed(() => {
+    void colorScheme();
+    return token("foreground");
+  });
+  const sections = computed(() => {
+    const ink = formulaInk();
+    return (props.doc?.render?.sections ?? []).map((s) => (ink ? { ...s, blocks: inkWikiFormulas(s.blocks, ink) } : s));
+  });
   const found = computed(() => highlightWikiSections(sections(), findQuery(), findIndex(), findColors()));
-  const footnotes = computed(() => props.doc?.render?.footnotes ?? []);
+  const footnotes = computed(() => {
+    const ink = formulaInk();
+    return (props.doc?.render?.footnotes ?? []).map((f) => (ink ? { ...f, children: inkWikiFormulas(f.children, ink) } : f));
+  });
+
+  // Sections settle over a few frames (formulas, code, images measure late), so a jump keeps
+  // its target for a moment and lands again whenever a section's layout changes.
+  let pendingAnchor: string | null = null;
+  let pendingUntil = 0;
+  let relandScheduled = false;
+
+  function revealNow(anchor: string) {
+    const ref = sectionRefs.get(anchor);
+    if (ref) ref.reveal({ vertical: "start", animated: false });
+  }
 
   function scrollToSection(anchor: string | null) {
-    if (!anchor || anchor === "intro") {
+    if (!anchor || anchor === "intro" || !sectionRefs.has(anchor)) {
+      pendingAnchor = null;
       scrollRef?.scrollTo({ y: 0, animated: false });
       return;
     }
-    const ref = sectionRefs.get(anchor);
-    if (ref) ref.reveal({ vertical: "start", animated: false });
-    else scrollRef?.scrollTo({ y: 0, animated: false });
+    pendingAnchor = anchor;
+    pendingUntil = Date.now() + 600;
+    revealNow(anchor);
+  }
+
+  function onSectionLayout() {
+    if (!pendingAnchor || relandScheduled) return;
+    if (Date.now() > pendingUntil) {
+      pendingAnchor = null;
+      return;
+    }
+    relandScheduled = true;
+    requestAnimationFrame(() => {
+      relandScheduled = false;
+      if (pendingAnchor) revealNow(pendingAnchor);
+    });
   }
 
   // A new page or tab starts at its anchor, else where the tab was left (the top for a page
@@ -705,6 +759,7 @@ export function WikiReader(props: WikiReaderProps) {
         renderImage={renderWikiImage}
         renderCustom={(node) => {
           if (node.name === "tabs") return <WikiTabs node={node} renderBody={renderBlocks} />;
+          if (node.name === "kindLabel") return <Text>{kindLabel(node.attributes?.kind ?? "note")}</Text>;
           if (node.name === "blockedImage") {
             return <MissingImage label={node.attributes?.label ?? ""} url={node.attributes?.url ?? null} />;
           }
@@ -788,6 +843,7 @@ export function WikiReader(props: WikiReaderProps) {
                     if (anchor) sectionRefs.set(anchor, r);
                   }}
                   testID={`wiki-section-${sections()[i()]?.anchor ?? i()}`}
+                  onLayout={onSectionLayout}
                   style={{ marginTop: sectionGap(i(), sections()[i()]?.level ?? 1) }}
                 >
                   {renderBlocks(sec().blocks)}

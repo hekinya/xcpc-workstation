@@ -636,6 +636,8 @@ pub struct AppPrefsJs {
     pub cxx_override: Option<String>,
     /// Views whose left sidebar is collapsed (`"library"`, `"contests"`, …); empty = all open.
     pub collapsed_sidebars: Vec<String>,
+    /// Wiki pages read most recently (`doc_uid`s, newest first, at most 8).
+    pub wiki_recent: Vec<String>,
     /// Library dynamic grouping mode (`"none" | "group" | "rating" | "platform" | "contest" | "package_status"`).
     pub library_group_by: Option<String>,
     /// Optional GitHub raw mirror URL prefix for Library Checker snippet verification.
@@ -658,6 +660,7 @@ impl Default for AppPrefsJs {
             language: None,
             cxx_override: None,
             collapsed_sidebars: Vec::new(),
+            wiki_recent: Vec::new(),
             library_group_by: None,
             library_checker_mirror_url: None,
             library_checker_local_repo_path: None,

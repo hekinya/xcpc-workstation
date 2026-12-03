@@ -8,7 +8,7 @@ import type { WikiDoc, WikiNavNode, WikiNote, WikiPack } from "./info/types";
 import { setWikiBridgeOverride } from "./info/wikiBridge";
 import { WikiView } from "./info/WikiView";
 import { Btn } from "./kit";
-import { bumpInfoRevision } from "./store";
+import { bumpInfoRevision, wikiManagerOpen } from "./store";
 import { SPACE } from "./tokens";
 
 languagePref.set("zh-CN");
@@ -176,6 +176,30 @@ setWikiBridgeOverride({
     notesStore.splice(0, notesStore.length, note);
     return { ok: true, reportJson: JSON.stringify(note) };
   },
+  infoWikiSearch: (query) => ({
+    ok: true,
+    reportJson: JSON.stringify(
+      query.includes("修改")
+        ? [
+            {
+              doc_uid: "doc-seg",
+              pack_id: "oi-wiki",
+              pack_name: "OI-wiki",
+              rel_path: "ds/seg.md",
+              title: "线段树",
+              heading_path: "线段树 / 区间修改",
+              section_id: "区间修改",
+              excerpt: "线段树的懒标记下传。",
+              est_tokens: 10,
+              has_personal_note: false,
+              score: 1,
+              match_kind: "heading",
+              more_matches: 2,
+            },
+          ]
+        : [],
+    ),
+  }),
   infoWikiSaveSnippetDraft: () => ({
     ok: true,
     reportJson: JSON.stringify({ rel_path: "snippets/drafts/seg.hpp" }),
@@ -185,7 +209,7 @@ setWikiBridgeOverride({
 function Harness() {
   return (
     <View style={{ flex: 1, flexDirection: "column" }} class="bg-card">
-      <View style={{ flexDirection: "row", padding: SPACE[4] }}>
+      <View style={{ flexDirection: "row", padding: SPACE[4], gap: SPACE[4] }}>
         <Btn
           testID="harness-toggle-mounted"
           size="sm"
@@ -196,6 +220,7 @@ function Harness() {
             bumpInfoRevision();
           }}
         />
+        <Btn testID="harness-open-manager" size="sm" variant="outline" label="Manager" onPress={() => wikiManagerOpen.set(true)} />
       </View>
       <View style={{ flex: 1, minHeight: 0 }}>
         <WikiView active />

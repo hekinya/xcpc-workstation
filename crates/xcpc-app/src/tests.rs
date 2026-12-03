@@ -3037,6 +3037,23 @@ fn prefs_round_trip_library_sidebar_and_group_by() {
 }
 
 #[test]
+fn prefs_round_trip_wiki_recent_dedups_and_caps() {
+    let data = TempDir::new("prefs-wiki-recent");
+    let preview = Preview::new(Some(data.0.display().to_string()));
+    assert!(preview.load_prefs().wiki_recent.is_empty());
+
+    let mut p = preview.load_prefs();
+    p.wiki_recent = (0..12).map(|i| format!("wd_{i}")).collect();
+    p.wiki_recent.insert(1, "wd_0".to_owned());
+    preview.save_prefs(p);
+
+    let reloaded = Preview::new(Some(data.0.display().to_string())).load_prefs();
+    assert_eq!(reloaded.wiki_recent.len(), 8);
+    assert_eq!(reloaded.wiki_recent[0], "wd_0");
+    assert_eq!(reloaded.wiki_recent[1], "wd_1");
+}
+
+#[test]
 fn group_crud_facets_search_and_detail() {
     let (_dir, preview) = init_temp_preview("group-crud");
     assert!(preview.create_problem("p1".into(), "Alpha".into()).ok);

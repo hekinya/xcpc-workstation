@@ -12,6 +12,7 @@ import { Spacer, Toolbar } from "../layout";
 import {
   bumpInfoRevision,
   openToolsCatalog,
+  wikiManagerOpen,
   pluginsRevision,
   infoRevision,
   infoSourceManagerOpen,
@@ -26,7 +27,6 @@ import { hasEnabledFeedSources, hasRefreshableBoardSources, hasRefreshableNavSou
 import { NavView } from "./NavView";
 import { SourceManagerModal, type AddMode } from "./SourceManagerModal";
 import type { InfoSource, OpmlImportReport, SyncResult } from "./types";
-import { wikiMountLocalDialog } from "./wikiBridge";
 import { WikiView } from "./WikiView";
 
 export function InfoView(props: { active: boolean }) {
@@ -211,22 +211,11 @@ export function InfoView(props: { active: boolean }) {
         </If>
         <If when={infoSubTab() === "wiki"}>
           <Btn
-            testID="info-toolbar-wiki-mount"
+            testID="info-toolbar-wiki-manage"
             variant="outline"
-            icon="folderPlus"
-            label={t("info.wiki.mountLocal")}
-            onPress={() => {
-              void wikiMountLocalDialog().then((res) => {
-                if (res.ok) {
-                  bumpInfoRevision();
-                  if (res.pack) {
-                    showToast({ tone: "success", text: t("info.wiki.mounted", { name: res.pack.name }) });
-                  }
-                } else if (!res.cancelled && res.error) {
-                  showToast({ tone: "issues", text: res.error });
-                }
-              });
-            }}
+            icon="slidersHorizontal"
+            label={t("info.wiki.manage")}
+            onPress={() => wikiManagerOpen.set(true)}
           />
         </If>
       </Toolbar>
@@ -259,10 +248,7 @@ export function InfoView(props: { active: boolean }) {
           />
         </If>
         <If when={infoSubTab() === "wiki"}>
-          <WikiView
-            active={props.active && infoSubTab() === "wiki"}
-            onBrowsePacks={() => openToolsCatalog("knowledge_pack")}
-          />
+          <WikiView active={props.active && infoSubTab() === "wiki"} />
         </If>
       </View>
 
