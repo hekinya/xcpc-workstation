@@ -4,21 +4,24 @@
 import { describe, expect, open, test } from "nsh/test";
 import { en, zhCN } from "./i18n";
 import type { WikiNavNode, WikiPack } from "./info/types";
+import type { WikiRenderSection } from "./info/types";
 import {
   assetPayloadToDataUri,
   buildWikiBreadcrumbs,
   closeWikiTab,
-  countInPageMatches,
   createEmptyWikiTab,
   extractWikiRefsFromText,
-  MathPreviewLruCache,
+  flattenWikiNav,
+  highlightWikiSections,
   openDocInTabs,
   parseAssetUri,
-  parseWikiInlineTokens,
-  parseWikiMarkdownBlocks,
   parseWikiPalettePrefix,
   parseWikiUri,
   resolvePackIdByHint,
+  sectionOfMatch,
+  wikiAncestorKeys,
+  wikiNavKey,
+  wikiNeighbours,
 } from "./info/wikiLogic";
 import { goInfoWiki, info, infoSubTab, wikiFocusTarget } from "./store";
 
@@ -45,34 +48,30 @@ const SAMPLE_NAV: WikiNavNode[] = [
   },
 ];
 
-const SAMPLE_BODY_MD = [
-  "## 简介",
-  "",
-  "线段树支持区间查询与修改，参见 [树状数组](xcpc-wiki://oi-wiki/ds/bit.md#intro)。",
-  "",
-  '<!-- xcpc-admonition kind="note" state="open" title="复杂度提示" -->',
-  "<details open>",
-  "<summary>复杂度提示</summary>",
-  "",
-  "单次操作时间复杂度为 $O(\\log n)$。",
-  "</details>",
-  "<!-- /xcpc-admonition -->",
-  "",
-  "<!-- xcpc-tabs -->",
-  '<!-- xcpc-tab label="C++" -->',
-  "```cpp",
-  "void build(int p, int l, int r) {}",
-  "```",
-  "<!-- /xcpc-tab -->",
-  '<!-- xcpc-tab label="Python" -->',
-  "```python",
-  "def build(p, l, r): pass",
-  "```",
-  "<!-- /xcpc-tab -->",
-  "<!-- /xcpc-tabs -->",
-  "",
-  "[离线占位图: 外部示意图]",
-].join("\n");
+const SAMPLE_SECTIONS: WikiRenderSection[] = [
+  {
+    anchor: "intro",
+    level: 1,
+    heading: "",
+    blocks: [{ type: "paragraph", content: [{ type: "text", text: "Segment tree basics." }] }],
+  },
+  {
+    anchor: "impl",
+    level: 2,
+    heading: "Impl",
+    blocks: [
+      { type: "heading", level: 2, anchor: "impl", content: [{ type: "text", text: "Impl" }] },
+      {
+        type: "paragraph",
+        content: [
+          { type: "text", text: "A segment " },
+          { type: "code", code: "segment" },
+          { type: "strong", content: [{ type: "text", text: "SEGMENT" }] },
+        ],
+      },
+    ],
+  },
+];
 
 describe("Phase 9C Wiki URI, Prefix Routing & Pure Logic", () => {
   test("parses xcpc-wiki:// and xcpc-asset:// URIs accurately", () => {
@@ -111,31 +110,45 @@ describe("Phase 9C Wiki URI, Prefix Routing & Pure Logic", () => {
     expect(resolvePackIdByHint([SAMPLE_PACK, cpPack], "cp")).toBe("cp-algorithms");
   });
 
-  test("parses admonitions, tabbed blocks, internal wiki links, local assets, and blocked images", () => {
-    const blocks = parseWikiMarkdownBlocks(SAMPLE_BODY_MD);
-    expect(blocks.some((b) => b.type === "heading" && b.text === "简介")).toBe(true);
-    const adm = blocks.find((b) => b.type === "admonition");
-    expect(adm?.type).toBe("admonition");
-    if (adm?.type === "admonition") {
-      expect(adm.kind).toBe("note");
-      expect(adm.state).toBe("open");
-      expect(adm.title).toBe("复杂度提示");
-      expect(adm.blocks.length).toBeGreaterThan(0);
-    }
-    const tabs = blocks.find((b) => b.type === "tabs");
-    expect(tabs?.type).toBe("tabs");
-    if (tabs?.type === "tabs") {
-      expect(tabs.items.map((it) => it.label)).toEqual(["C++", "Python"]);
-    }
-    const blocked = blocks.find((b) => b.type === "blocked_image");
-    expect(blocked?.type).toBe("blocked_image");
+  test("highlights in-page find matches in visible text only, in reading order", () => {
+    const colors = { match: "#m", current: "#c" };
+    const none = highlightWikiSections(SAMPLE_SECTIONS, "  ", 0, colors);
+    expect(none.total).toBe(0);
+    expect(none.sections[1].blocks).toBe(SAMPLE_SECTIONS[1].blocks);
 
-    const inlineTokens = parseWikiInlineTokens("参见 [树状数组](xcpc-wiki://oi-wiki/ds/bit.md#intro) 与 $O(\\log n)$");
-    expect(inlineTokens.some((tok) => tok.type === "wiki_link" && tok.relPath === "ds/bit.md")).toBe(true);
-    expect(inlineTokens.some((tok) => tok.type === "math" && tok.value === "O(\\log n)")).toBe(true);
+    const res = highlightWikiSections(SAMPLE_SECTIONS, "segment", 1, colors);
+    // "Segment" (intro), "segment" (impl text), "SEGMENT" (strong); the inline code is skipped.
+    expect(res.total).toBe(3);
+    expect(res.sections.map((s) => s.count)).toEqual([1, 2]);
+    expect(sectionOfMatch(res.sections, 0)).toBe(0);
+    expect(sectionOfMatch(res.sections, 2)).toBe(1);
+    expect(sectionOfMatch(res.sections, 3)).toBe(-1);
+    const para = res.sections[1].blocks[1];
+    expect(para.type).toBe("paragraph");
+    if (para.type === "paragraph") {
+      const marks = para.content.filter((n) => n.type === "highlight");
+      expect(marks.length).toBe(1);
+      expect(marks[0].type === "highlight" && marks[0].color).toBe("#c");
+      expect(para.content.some((n) => n.type === "code")).toBe(true);
+    }
   });
 
-  test("manages multi-tab lifecycle, breadcrumbs, in-page match count, LRU cache, and asset data URIs", () => {
+  test("orders navigation pages, finds neighbours and ancestors", () => {
+    const nav = [
+      ...SAMPLE_NAV,
+      { title: "图论", children: [{ title: "最短路", rel_path: "graph/sp.md", doc_uid: "doc-sp" }] },
+    ];
+    const pages = flattenWikiNav(nav);
+    expect(pages.map((p) => p.docUid)).toEqual(["doc-seg", "doc-bit", "doc-sp"]);
+    const mid = wikiNeighbours(pages, "doc-bit", null);
+    expect(mid.prev?.docUid).toBe("doc-seg");
+    expect(mid.next?.docUid).toBe("doc-sp");
+    expect(wikiNeighbours(pages, "doc-seg", null).prev).toBeNull();
+    expect(wikiAncestorKeys(nav, "doc-sp", null)).toEqual([wikiNavKey(nav[1], 0, 1)]);
+    expect(wikiAncestorKeys(nav, "missing", null)).toEqual([]);
+  });
+
+  test("manages multi-tab lifecycle, breadcrumbs and asset data URIs", () => {
     const t0 = createEmptyWikiTab("新标签页", "oi-wiki");
     const r1 = openDocInTabs([t0], t0.id, { docUid: "doc-seg", packId: "oi-wiki", title: "线段树" });
     expect(r1.tabs.length).toBe(1);
@@ -157,12 +170,6 @@ describe("Phase 9C Wiki URI, Prefix Routing & Pure Logic", () => {
     const crumbs = buildWikiBreadcrumbs(SAMPLE_NAV, "doc-seg", "ds/seg.md");
     expect(crumbs.map((c) => c.title)).toEqual(["数据结构", "线段树"]);
 
-    expect(countInPageMatches("Segment Tree and segment tree", "segment")).toBe(2);
-
-    const cache = new MathPreviewLruCache(8);
-    const k = cache.makeKey("a+b", false, false, 1.5);
-    cache.set(k, { key: "img-1", width: 40, height: 18 });
-    expect(cache.get(k)?.key).toBe("img-1");
 
     expect(
       assetPayloadToDataUri({
@@ -212,40 +219,49 @@ describe("Phase 9C Wiki URI, Prefix Routing & Pure Logic", () => {
 });
 
 describe("Phase 9C WikiView Headless UI", () => {
-  test("renders empty state, then TOC navigation, multi-tab, admonitions, tabbed blocks, and TASL footer", async () => {
+  test("opens pages from the tree, renders the reader document, switches pages in place", async () => {
     const app = await open("./infoWikiTestHarness.tsx", {
       width: 1120,
       height: 700,
       platform: "linux",
     });
 
-    // 1. Empty state when 0 packs mounted
+    // 1. Empty state when no pack is mounted
     await app.waitFor("id:wiki-empty-mount-local");
-    expect(app.accessibility("id:wiki-empty-mount-local")).not.toBeNull();
     expect(app.accessibility("id:wiki-empty-import-kpack")).not.toBeNull();
-    expect(app.accessibility("id:wiki-empty-browse-plugins")).not.toBeNull();
 
-    // 2. Toggle to mounted pack state
+    // 2. A mounted pack: sidebar and toolbar, no third column
     await app.press("id:harness-toggle-mounted");
     await app.waitFor("id:wiki-toc-sidebar");
     expect(app.accessibility("id:wiki-tab-bar")).not.toBeNull();
-    expect(app.accessibility("id:wiki-inspector")).not.toBeNull();
+    expect(app.accessibility("id:wiki-inspector")).toBeNull();
 
-    // 3. Click TOC node to open document
+    // 3. Open a page: header, sections, custom nodes, note entry, footer
     await app.waitFor("id:wiki-toc-node-doc-seg");
     await app.press("id:wiki-toc-node-doc-seg");
     await app.waitFor("id:wiki-doc-title");
-    expect(app.accessibility("id:wiki-tasl-footer")).not.toBeNull();
-    expect(app.accessibility("id:wiki-doc-skill-badges")).not.toBeNull();
-    expect(app.accessibility("id:wiki-admonition-note")).not.toBeNull();
-    expect(app.accessibility("id:wiki-tabbed-block")).not.toBeNull();
+    expect(app.accessibility("id:wiki-doc-meta")).not.toBeNull();
+    expect(app.accessibility("id:wiki-section-简介")).not.toBeNull();
+    expect(app.accessibility("id:wiki-section-区间修改")).not.toBeNull();
+    expect(app.accessibility("id:wiki-tabs")).not.toBeNull();
     expect(app.accessibility("id:wiki-blocked-image")).not.toBeNull();
+    expect(app.accessibility("id:wiki-note-add")).not.toBeNull();
+    expect(app.accessibility("id:wiki-tasl-footer")).not.toBeNull();
+    expect(app.accessibility("id:wiki-next")).not.toBeNull();
 
-    // 4. Open a second tab and navigate to 树状数组
-    await app.press("id:wiki-new-tab-btn");
-    await app.waitFor("id:wiki-toc-node-doc-bit");
-    await app.press("id:wiki-toc-node-doc-bit");
-    await app.waitFor("id:wiki-doc-title");
-    expect(app.texts()).toContain("树状数组");
+    // 4. Switching pages in the same tab replaces the body (B-1)
+    await app.press("id:wiki-next");
+    await app.waitFor("id:wiki-prev");
+    const texts = app.texts();
+    expect(texts.some((tx) => tx.includes("树状数组支持单点修改"))).toBe(true);
+    expect(texts.some((tx) => tx.includes("线段树的懒标记下传"))).toBe(false);
+
+    // 5. In-page find counts real matches
+    await app.press("id:wiki-toc-node-doc-seg");
+    await app.waitFor("id:wiki-section-区间修改");
+    await app.press("id:wiki-inpage-find-toggle");
+    await app.waitFor("id:wiki-inpage-find-input");
+    await app.type("id:wiki-inpage-find-input", "线段树");
+    expect(app.texts().some((tx) => tx.includes("1 / 2"))).toBe(true);
   });
 });

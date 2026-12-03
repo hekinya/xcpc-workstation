@@ -1,5 +1,6 @@
 // TypeScript types matching `crates/xcpc-info/src/model.rs` JSON payloads.
 
+import type { TextViewBlock, TextViewFootnote } from "nsh/base";
 import type { LocalizedText } from "../i18n";
 
 export type InfoSubTab = "feed" | "nav" | "board" | "wiki";
@@ -392,6 +393,8 @@ export interface WikiPack {
   doc_count: number;
   last_synced_at?: number | null;
   created_at: number;
+  /** The pack's folder is gone (moved or deleted); its index stays readable. */
+  root_missing?: boolean;
 }
 
 export interface WikiNavNode {
@@ -467,6 +470,21 @@ export interface WikiDoc {
   upstream_url?: string | null;
   skill_links?: SkillWikiLink[];
   notes?: WikiNote[];
+  /** The reader's document: `TextView` blocks split into H2/H3 sections (Core `wiki_render`). */
+  render?: WikiRenderDoc;
+}
+
+/** One H2/H3 section of a document (`intro` before the first such heading). */
+export interface WikiRenderSection {
+  anchor: string;
+  level: number;
+  heading: string;
+  blocks: TextViewBlock[];
+}
+
+export interface WikiRenderDoc {
+  sections: WikiRenderSection[];
+  footnotes?: TextViewFootnote[];
 }
 
 export interface WikiSearchHit {
@@ -481,6 +499,10 @@ export interface WikiSearchHit {
   est_tokens: number;
   has_personal_note: boolean;
   score: number;
+  /** Where the query matched in the best section: `title`, `heading`, `body` (or `note`). */
+  match_kind?: "title" | "heading" | "body" | "note";
+  /** Other sections of the same document that matched. */
+  more_matches?: number;
 }
 
 export interface WikiNote {

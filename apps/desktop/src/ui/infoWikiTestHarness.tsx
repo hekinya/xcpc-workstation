@@ -1,6 +1,6 @@
-// Headless test harness for Phase 9C Offline Algorithm Wiki (`WikiView`):
-// Supports switching between empty state (0 packs) and mounted pack state with TOC, multi-tab,
-// admonitions, tabbed code blocks, blocked remote images, TASL footer, and notes.
+// Headless test harness for the offline wiki (`WikiView`): switches between the empty state (no
+// packs) and a mounted pack with a navigation tree and two pages whose reader documents (Core's
+// `render` tree) carry a disclosure, a tab group, a blocked image and two sections.
 
 import { mount, signal, View } from "nsh";
 import { languagePref } from "./i18n";
@@ -49,34 +49,65 @@ const SAMPLE_DOC_SEG: WikiDoc = {
   rel_path: "ds/seg.md",
   title: "线段树",
   tags: ["ds", "tree"],
-  body_md: [
-    "## 简介",
-    "",
-    "线段树支持区间查询与修改，参见 [树状数组](xcpc-wiki://oi-wiki/ds/bit.md#intro)。",
-    "",
-    '<!-- xcpc-admonition kind="note" state="open" title="复杂度提示" -->',
-    "<details open>",
-    "<summary>复杂度提示</summary>",
-    "",
-    "单次操作时间复杂度为 $O(\\log n)$。",
-    "</details>",
-    "<!-- /xcpc-admonition -->",
-    "",
-    "<!-- xcpc-tabs -->",
-    '<!-- xcpc-tab label="C++" -->',
-    "```cpp",
-    "void build(int p, int l, int r) {}",
-    "```",
-    "<!-- /xcpc-tab -->",
-    '<!-- xcpc-tab label="Python" -->',
-    "```python",
-    "def build(p, l, r): pass",
-    "```",
-    "<!-- /xcpc-tab -->",
-    "<!-- /xcpc-tabs -->",
-    "",
-    "[离线占位图: 外部示意图]",
-  ].join("\n"),
+  body_md: "## 简介\n\n线段树支持区间查询与修改。",
+  render: {
+    sections: [
+      {
+        anchor: "简介",
+        level: 2,
+        heading: "简介",
+        blocks: [
+          { type: "heading", level: 2, anchor: "简介", content: [{ type: "text", text: "简介" }] },
+          {
+            type: "paragraph",
+            content: [
+              { type: "text", text: "线段树支持区间查询与修改，参见 " },
+              { type: "link", url: "xcpc-wiki://oi-wiki/ds/bit.md#intro", content: [{ type: "text", text: "树状数组" }] },
+              { type: "text", text: "。单次操作 " },
+              { type: "math", tex: "O(\\log n)" },
+            ],
+          },
+          {
+            type: "details",
+            open: true,
+            summary: [{ type: "text", text: "复杂度提示" }],
+            children: [{ type: "paragraph", content: [{ type: "text", text: "区间修改需要懒标记。" }] }],
+          },
+          {
+            type: "custom",
+            name: "tabs",
+            children: [
+              {
+                type: "custom",
+                name: "tab",
+                attributes: { label: "C++" },
+                children: [{ type: "codeBlock", id: "cb-1", language: "cpp", code: "void build(int p, int l, int r) {}" }],
+              },
+              {
+                type: "custom",
+                name: "tab",
+                attributes: { label: "Python" },
+                children: [{ type: "codeBlock", id: "cb-2", language: "python", code: "def build(p, l, r): pass" }],
+              },
+            ],
+          },
+          {
+            type: "paragraph",
+            content: [{ type: "custom", name: "blockedImage", attributes: { label: "外部示意图", url: "https://example.com/a.png" } }],
+          },
+        ],
+      },
+      {
+        anchor: "区间修改",
+        level: 2,
+        heading: "区间修改",
+        blocks: [
+          { type: "heading", level: 2, anchor: "区间修改", content: [{ type: "text", text: "区间修改" }] },
+          { type: "paragraph", content: [{ type: "text", text: "线段树的懒标记下传。" }] },
+        ],
+      },
+    ],
+  },
   skill_links: [
     {
       skill_node_id: "ds.seg_tree",
@@ -95,6 +126,19 @@ const SAMPLE_DOC_BIT: WikiDoc = {
   rel_path: "ds/bit.md",
   title: "树状数组",
   body_md: "## 简介\n\n树状数组支持单点修改与前缀和查询。",
+  render: {
+    sections: [
+      {
+        anchor: "简介",
+        level: 2,
+        heading: "简介",
+        blocks: [
+          { type: "heading", level: 2, anchor: "简介", content: [{ type: "text", text: "简介" }] },
+          { type: "paragraph", content: [{ type: "text", text: "树状数组支持单点修改与前缀和查询。" }] },
+        ],
+      },
+    ],
+  },
   skill_links: [],
   notes: [],
 };

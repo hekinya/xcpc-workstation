@@ -1,11 +1,12 @@
-// Pure logic for Phase 9C Offline Algorithm Wiki:
-// - Wiki Markdown block & inline parser (admonitions, tabbed blocks, xcpc-wiki://, xcpc-asset://,
-//   blocked remote image placeholders, display/inline math)
-// - Command Palette prefix router (`oi:`, `cp:`, `note:`, `skill:`)
-// - Multi-tab management, TOC breadcrumb resolution, in-page search counting
-// - Math preview LRU cache & asset data-URI conversion
+// Pure logic for the offline wiki (docs/specs/info/wiki.md, 9c-polish.md):
+// - `xcpc-wiki://` / `xcpc-asset://` URIs and the command palette prefix router
+// - tabs, breadcrumbs, the navigation tree's order (previous / next) and ancestors
+// - in-page find over the reader's `TextView` documents (match counting and highlighting)
+// - asset data-URI conversion
+// The document itself is built by Core (`wiki_render`) and shown by NSH's `TextView`.
 
-import type { WikiAssetPayload, WikiNavNode, WikiPack } from "./types";
+import type { TextViewBlock, TextViewInline } from "nsh/base";
+import type { WikiAssetPayload, WikiNavNode, WikiPack, WikiRenderSection } from "./types";
 
 // ── URI Parsers ──────────────────────────────────────────────────────────────
 
@@ -114,507 +115,6 @@ export function resolvePackIdByHint(packs: readonly WikiPack[], hint: "oi" | "cp
     }
   }
   return null;
-}
-
-// ── Wiki Markdown Block & Inline Parser ──────────────────────────────────────
-
-export type WikiMdBlock =
-  | { type: "heading"; level: number; text: string; anchor: string }
-  | { type: "paragraph"; text: string }
-  | { type: "code"; language: string; code: string }
-  | { type: "blockquote"; lines: string[] }
-  | { type: "list"; ordered: boolean; items: string[] }
-  | { type: "table"; headers: string[]; rows: string[][] }
-  | { type: "math"; formula: string }
-  | { type: "local_image"; alt: string; packId: string; relPath: string }
-  | { type: "blocked_image"; label: string; url?: string }
-  | { type: "admonition"; kind: string; state: "static" | "open" | "closed"; title: string; blocks: WikiMdBlock[] }
-  | { type: "tabs"; items: { label: string; blocks: WikiMdBlock[] }[] }
-  | { type: "hr" };
-
-export type WikiMdInlineToken =
-  | { type: "text"; value: string }
-  | { type: "bold"; value: string }
-  | { type: "italic"; value: string }
-  | { type: "code"; value: string }
-  | { type: "math"; value: string }
-  | { type: "link"; label: string; url: string }
-  | { type: "wiki_link"; label: string; packId: string; relPath: string; anchor?: string }
-  | { type: "local_image"; alt: string; packId: string; relPath: string }
-  | { type: "blocked_image"; label: string; url?: string };
-
-const TABLE_SEP_RE = /^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/;
-const STANDALONE_ASSET_IMG_RE = /^!\[([^\]]*)\]\((xcpc-asset:\/\/[^\s)]+)\)$/;
-const STANDALONE_REMOTE_IMG_RE = /^!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)$/;
-const STANDALONE_BLOCKED_MARKER_RE = /^\[(?:离线占位图|Offline Image):\s*([^\]]*)\]$/i;
-const ADMONITION_START_RE =
-  /^<!--\s*xcpc-admonition\s+kind="([^"]*)"\s+state="([^"]*)"\s+title="([^"]*)"\s*-->$/;
-const TAB_START_RE = /^<!--\s*xcpc-tab\s+label="([^"]*)"\s*-->$/;
-const RAW_ADMONITION_RE = /^(!{3}|\?{3}\+?)\s*([a-zA-Z0-9_-]+)(?:\s+"([^"]*)")?\s*$/;
-const RAW_TAB_RE = /^===\s+"([^"]+)"\s*$/;
-
-function splitTableRow(line: string): string[] {
-  let trimmed = line.trim();
-  if (trimmed.startsWith("|")) trimmed = trimmed.slice(1);
-  if (trimmed.endsWith("|")) trimmed = trimmed.slice(0, -1);
-  return trimmed.split("|").map((c) => c.trim());
-}
-
-/** Compatible with `wiki_parser.rs` `uslugify` for Chinese/ASCII headings. */
-export function slugifyHeading(text: string): string {
-  return text
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s_-]+/gu, "")
-    .replace(/\s+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
-}
-
-function stripIndentedBlock(lines: string[], startIdx: number): { inner: string[]; nextIdx: number } {
-  const inner: string[] = [];
-  let i = startIdx;
-  while (i < lines.length) {
-    const line = lines[i];
-    if (line.trim() === "") {
-      inner.push("");
-      i++;
-      continue;
-    }
-    if (line.startsWith("    ")) {
-      inner.push(line.slice(4));
-      i++;
-      continue;
-    }
-    if (line.startsWith("\t")) {
-      inner.push(line.slice(1));
-      i++;
-      continue;
-    }
-    break;
-  }
-  while (inner.length > 0 && inner[inner.length - 1] === "") {
-    inner.pop();
-  }
-  return { inner, nextIdx: i };
-}
-
-function unwrapAdmonitionInner(rawLines: string[], collapsible: boolean): string {
-  const trimmed = [...rawLines];
-  if (collapsible) {
-    // Strip `<details>` / `<details open>`, `<summary>...</summary>`, and trailing `</details>`
-    if (trimmed.length > 0 && /^<details\b[^>]*>$/i.test(trimmed[0].trim())) {
-      trimmed.shift();
-    }
-    if (trimmed.length > 0 && /^<summary>.*<\/summary>$/i.test(trimmed[0].trim())) {
-      trimmed.shift();
-    }
-    while (trimmed.length > 0 && trimmed[trimmed.length - 1].trim() === "") {
-      trimmed.pop();
-    }
-    if (trimmed.length > 0 && /^<\/details>$/i.test(trimmed[trimmed.length - 1].trim())) {
-      trimmed.pop();
-    }
-    return trimmed.join("\n");
-  }
-  // Static admonition emitted as `> **title**\n>\n> body`
-  const unquoted = trimmed.map((l) => {
-    const t = l.trimStart();
-    if (t.startsWith("> ")) return t.slice(2);
-    if (t === ">") return "";
-    return l;
-  });
-  if (unquoted.length > 0 && /^\*\*.*\*\*$/.test(unquoted[0].trim())) {
-    unquoted.shift();
-    if (unquoted.length > 0 && unquoted[0].trim() === "") {
-      unquoted.shift();
-    }
-  }
-  return unquoted.join("\n");
-}
-
-/**
- * Parses `WikiDoc.body_md` (produced by the 5-stage Rust wiki parser, or raw MkDocs Markdown)
- * into structured blocks for the desktop offline reader.
- */
-export function parseWikiMarkdownBlocks(raw: string): WikiMdBlock[] {
-  const lines = raw.replace(/\r\n?/g, "\n").split("\n");
-  const blocks: WikiMdBlock[] = [];
-  let i = 0;
-
-  while (i < lines.length) {
-    const line = lines[i];
-    const trimmed = line.trim();
-
-    if (!trimmed) {
-      i++;
-      continue;
-    }
-
-    // 1. Pre-transformed `<!-- xcpc-tabs -->` block from Rust Stage 3
-    if (trimmed === "<!-- xcpc-tabs -->") {
-      i++;
-      const items: { label: string; blocks: WikiMdBlock[] }[] = [];
-      let depth = 1;
-      while (i < lines.length && depth > 0) {
-        const cur = lines[i].trim();
-        if (cur === "<!-- /xcpc-tabs -->") {
-          depth--;
-          i++;
-          break;
-        }
-        const tabMatch = cur.match(TAB_START_RE);
-        if (tabMatch) {
-          const label = tabMatch[1] || "Tab";
-          i++;
-          const tabBody: string[] = [];
-          let tabDepth = 1;
-          while (i < lines.length && tabDepth > 0) {
-            const innerTrim = lines[i].trim();
-            if (TAB_START_RE.test(innerTrim)) {
-              tabDepth++;
-              tabBody.push(lines[i]);
-            } else if (innerTrim === "<!-- /xcpc-tab -->") {
-              tabDepth--;
-              if (tabDepth === 0) {
-                i++;
-                break;
-              }
-              tabBody.push(lines[i]);
-            } else {
-              tabBody.push(lines[i]);
-            }
-            i++;
-          }
-          items.push({ label, blocks: parseWikiMarkdownBlocks(tabBody.join("\n")) });
-          continue;
-        }
-        i++;
-      }
-      if (items.length > 0) {
-        blocks.push({ type: "tabs", items });
-      }
-      continue;
-    }
-
-    // 2. Pre-transformed `<!-- xcpc-admonition ... -->` block from Rust Stage 3
-    const admMatch = trimmed.match(ADMONITION_START_RE);
-    if (admMatch) {
-      const kind = admMatch[1] || "note";
-      const stateRaw = admMatch[2];
-      const state: "static" | "open" | "closed" =
-        stateRaw === "open" || stateRaw === "closed" ? stateRaw : "static";
-      const title = admMatch[3] || kind;
-      i++;
-      const innerLines: string[] = [];
-      let depth = 1;
-      while (i < lines.length && depth > 0) {
-        const curTrim = lines[i].trim();
-        if (ADMONITION_START_RE.test(curTrim)) {
-          depth++;
-          innerLines.push(lines[i]);
-        } else if (curTrim === "<!-- /xcpc-admonition -->") {
-          depth--;
-          if (depth === 0) {
-            i++;
-            break;
-          }
-          innerLines.push(lines[i]);
-        } else {
-          innerLines.push(lines[i]);
-        }
-        i++;
-      }
-      const unwrapped = unwrapAdmonitionInner(innerLines, state !== "static");
-      blocks.push({
-        type: "admonition",
-        kind,
-        state,
-        title,
-        blocks: parseWikiMarkdownBlocks(unwrapped),
-      });
-      continue;
-    }
-
-    // 3. Raw MkDocs tabbed block `=== "Label"` (fallback if un-transformed)
-    const rawTabMatch = line.match(RAW_TAB_RE);
-    if (rawTabMatch) {
-      const items: { label: string; blocks: WikiMdBlock[] }[] = [];
-      while (i < lines.length) {
-        const tm = lines[i].match(RAW_TAB_RE);
-        if (!tm) break;
-        const label = tm[1];
-        i++;
-        const { inner, nextIdx } = stripIndentedBlock(lines, i);
-        i = nextIdx;
-        items.push({ label, blocks: parseWikiMarkdownBlocks(inner.join("\n")) });
-        let peek = i;
-        while (peek < lines.length && lines[peek].trim() === "") peek++;
-        if (peek < lines.length && RAW_TAB_RE.test(lines[peek])) {
-          i = peek;
-          continue;
-        }
-        break;
-      }
-      if (items.length > 0) blocks.push({ type: "tabs", items });
-      continue;
-    }
-
-    // 4. Raw MkDocs admonition `!!!` / `???` / `???+` (fallback if un-transformed)
-    const rawAdmMatch = line.match(RAW_ADMONITION_RE);
-    if (rawAdmMatch) {
-      const marker = rawAdmMatch[1];
-      const kind = rawAdmMatch[2] || "note";
-      const title = rawAdmMatch[3] ?? kind;
-      const state: "static" | "open" | "closed" =
-        marker === "???" ? "closed" : marker === "???+" ? "open" : "static";
-      i++;
-      const { inner, nextIdx } = stripIndentedBlock(lines, i);
-      i = nextIdx;
-      blocks.push({
-        type: "admonition",
-        kind,
-        state,
-        title,
-        blocks: parseWikiMarkdownBlocks(inner.join("\n")),
-      });
-      continue;
-    }
-
-    // Skip standalone HTML comments
-    if (trimmed.startsWith("<!--") && trimmed.endsWith("-->")) {
-      i++;
-      continue;
-    }
-
-    // Fenced code block (``` or ~~~)
-    const fenceMatch = trimmed.match(/^(`{3,}|~{3,})([\w.+-]*)/);
-    if (fenceMatch) {
-      const fenceChar = fenceMatch[1][0];
-      const fenceLen = fenceMatch[1].length;
-      const language = fenceMatch[2] ?? "";
-      const codeLines: string[] = [];
-      i++;
-      while (i < lines.length) {
-        const t = lines[i].trim();
-        if (t.startsWith(fenceChar.repeat(fenceLen)) && t.replace(new RegExp(`^${fenceChar}+`), "").trim() === "") {
-          i++;
-          break;
-        }
-        codeLines.push(lines[i]);
-        i++;
-      }
-      blocks.push({ type: "code", language, code: codeLines.join("\n") });
-      continue;
-    }
-
-    // Display math block $$ ... $$
-    if (trimmed.startsWith("$$")) {
-      if (trimmed.length > 4 && trimmed.endsWith("$$")) {
-        blocks.push({ type: "math", formula: trimmed.slice(2, -2).trim() });
-        i++;
-        continue;
-      }
-      const mathLines: string[] = [];
-      const firstRest = trimmed.slice(2).trim();
-      if (firstRest) mathLines.push(firstRest);
-      i++;
-      while (i < lines.length) {
-        const ml = lines[i].trim();
-        if (ml.endsWith("$$")) {
-          const lastRest = ml.slice(0, -2).trim();
-          if (lastRest) mathLines.push(lastRest);
-          i++;
-          break;
-        }
-        mathLines.push(lines[i]);
-        i++;
-      }
-      blocks.push({ type: "math", formula: mathLines.join("\n").trim() });
-      continue;
-    }
-
-    // Horizontal rule
-    if (/^(?:---+|\*\*\*+|___+)$/.test(trimmed)) {
-      blocks.push({ type: "hr" });
-      i++;
-      continue;
-    }
-
-    // Heading
-    const headingMatch = trimmed.match(/^(#{1,6})\s+(.+)$/);
-    if (headingMatch) {
-      const text = headingMatch[2].trim();
-      blocks.push({ type: "heading", level: headingMatch[1].length, text, anchor: slugifyHeading(text) });
-      i++;
-      continue;
-    }
-
-    // Standalone local asset image `![alt](xcpc-asset://...)`
-    const assetImgMatch = trimmed.match(STANDALONE_ASSET_IMG_RE);
-    if (assetImgMatch) {
-      const parsed = parseAssetUri(assetImgMatch[2]);
-      if (parsed) {
-        blocks.push({ type: "local_image", alt: assetImgMatch[1].trim(), packId: parsed.packId, relPath: parsed.relPath });
-        i++;
-        continue;
-      }
-    }
-
-    // Standalone blocked remote image `![alt](http(s)://...)` or `[离线占位图: ...]`
-    const remoteImgMatch = trimmed.match(STANDALONE_REMOTE_IMG_RE);
-    if (remoteImgMatch) {
-      blocks.push({
-        type: "blocked_image",
-        label: remoteImgMatch[1].trim() || remoteImgMatch[2].trim(),
-        url: remoteImgMatch[2].trim(),
-      });
-      i++;
-      continue;
-    }
-    const blockedMarkerMatch = trimmed.match(STANDALONE_BLOCKED_MARKER_RE);
-    if (blockedMarkerMatch) {
-      blocks.push({ type: "blocked_image", label: blockedMarkerMatch[1].trim() || "image" });
-      i++;
-      continue;
-    }
-
-    // GFM Table
-    if (trimmed.includes("|") && i + 1 < lines.length && TABLE_SEP_RE.test(lines[i + 1])) {
-      const headers = splitTableRow(trimmed);
-      i += 2;
-      const rows: string[][] = [];
-      while (i < lines.length && lines[i].trim().includes("|") && !lines[i].trim().startsWith("```")) {
-        rows.push(splitTableRow(lines[i]));
-        i++;
-      }
-      blocks.push({ type: "table", headers, rows });
-      continue;
-    }
-
-    // Blockquote
-    if (trimmed.startsWith(">")) {
-      const qLines: string[] = [];
-      while (i < lines.length && lines[i].trim().startsWith(">")) {
-        qLines.push(lines[i].trim().replace(/^>\s?/, ""));
-        i++;
-      }
-      blocks.push({ type: "blockquote", lines: qLines });
-      continue;
-    }
-
-    // Unordered list
-    if (/^[-*+]\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
-        items.push(lines[i].trim().replace(/^[-*+]\s+/, ""));
-        i++;
-      }
-      blocks.push({ type: "list", ordered: false, items });
-      continue;
-    }
-
-    // Ordered list
-    if (/^\d+\.\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
-        items.push(lines[i].trim().replace(/^\d+\.\s+/, ""));
-        i++;
-      }
-      blocks.push({ type: "list", ordered: true, items });
-      continue;
-    }
-
-    // Paragraph (coalesce consecutive plain lines)
-    const paraLines: string[] = [trimmed];
-    i++;
-    while (i < lines.length) {
-      const next = lines[i].trim();
-      if (
-        !next ||
-        next.startsWith("```") ||
-        next.startsWith("~~~") ||
-        next.startsWith("$$") ||
-        next.startsWith("<!--") ||
-        /^#{1,6}\s+/.test(next) ||
-        next.startsWith(">") ||
-        /^[-*+]\s+/.test(next) ||
-        /^\d+\.\s+/.test(next) ||
-        /^(?:---+|\*\*\*+|___+)$/.test(next) ||
-        STANDALONE_ASSET_IMG_RE.test(next) ||
-        STANDALONE_REMOTE_IMG_RE.test(next) ||
-        STANDALONE_BLOCKED_MARKER_RE.test(next) ||
-        RAW_ADMONITION_RE.test(lines[i]) ||
-        RAW_TAB_RE.test(lines[i]) ||
-        (next.includes("|") && i + 1 < lines.length && TABLE_SEP_RE.test(lines[i + 1]))
-      ) {
-        break;
-      }
-      paraLines.push(next);
-      i++;
-    }
-    blocks.push({ type: "paragraph", text: paraLines.join(" ") });
-  }
-
-  return blocks;
-}
-
-const WIKI_INLINE_RE =
-  /!\[([^\]]*)\]\((xcpc-asset:\/\/[^\s)]+)\)|!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)|\[(?:离线占位图|Offline Image):\s*([^\]]*)\]|\[([^\]]+)\]\((xcpc-wiki:\/\/[^\s)]+)\)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|`([^`]+)`|\$([^$\n]+)\$|\*\*([^*]+)\*\*|\*([^*]+)\*/g;
-
-/** Splits inline Wiki Markdown into rich tokens including `xcpc-wiki://` and `xcpc-asset://`. */
-export function parseWikiInlineTokens(text: string): WikiMdInlineToken[] {
-  const tokens: WikiMdInlineToken[] = [];
-  let lastIndex = 0;
-  WIKI_INLINE_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = WIKI_INLINE_RE.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      tokens.push({ type: "text", value: text.slice(lastIndex, match.index) });
-    }
-    if (match[2] !== undefined) {
-      const parsed = parseAssetUri(match[2]);
-      if (parsed) {
-        tokens.push({ type: "local_image", alt: match[1] ?? "", packId: parsed.packId, relPath: parsed.relPath });
-      } else {
-        tokens.push({ type: "text", value: match[0] });
-      }
-    } else if (match[4] !== undefined) {
-      tokens.push({ type: "blocked_image", label: (match[3] ?? "").trim() || match[4], url: match[4] });
-    } else if (match[5] !== undefined) {
-      tokens.push({ type: "blocked_image", label: match[5].trim() || "image" });
-    } else if (match[7] !== undefined) {
-      const parsed = parseWikiUri(match[7]);
-      if (parsed) {
-        tokens.push({
-          type: "wiki_link",
-          label: match[6] ?? parsed.relPath,
-          packId: parsed.packId,
-          relPath: parsed.relPath,
-          anchor: parsed.anchor,
-        });
-      } else {
-        tokens.push({ type: "text", value: match[0] });
-      }
-    } else if (match[9] !== undefined) {
-      tokens.push({ type: "link", label: match[8] ?? match[9], url: match[9] });
-    } else if (match[10] !== undefined) {
-      tokens.push({ type: "code", value: match[10] });
-    } else if (match[11] !== undefined) {
-      tokens.push({ type: "math", value: match[11] });
-    } else if (match[12] !== undefined) {
-      tokens.push({ type: "bold", value: match[12] });
-    } else if (match[13] !== undefined) {
-      tokens.push({ type: "italic", value: match[13] });
-    }
-    lastIndex = match.index + match[0].length;
-  }
-
-  if (lastIndex < text.length) {
-    tokens.push({ type: "text", value: text.slice(lastIndex) });
-  }
-  return tokens.length > 0 ? tokens : [{ type: "text", value: text }];
 }
 
 // ── Multi-Tab & Breadcrumb Helpers ───────────────────────────────────────────
@@ -730,67 +230,198 @@ export function buildWikiBreadcrumbs(
   return dfs(nav, []) ?? [];
 }
 
-/** Counts case-insensitive substring occurrences of `query` inside `text` for in-page find. */
-export function countInPageMatches(text: string, query: string): number {
-  const q = query.trim().toLowerCase();
-  if (!q || !text) return 0;
-  const hay = text.toLowerCase();
-  let count = 0;
-  let pos = 0;
-  while (pos <= hay.length - q.length) {
-    const idx = hay.indexOf(q, pos);
-    if (idx < 0) break;
-    count++;
-    pos = idx + q.length;
-  }
-  return count;
+/** The key a navigation node is known by (expansion state, test ids). */
+export function wikiNavKey(node: WikiNavNode, depth: number, index: number): string {
+  return node.doc_uid || node.rel_path || `${depth}:${index}:${node.title}`;
 }
 
-// ── Math Preview LRU Cache & Asset Conversion ────────────────────────────────
-
-export interface CachedMathPreview {
-  key: string;
-  width: number;
-  height: number;
-  error?: string | null;
+/** A readable page of the navigation tree, in reading order. */
+export interface WikiNavPage {
+  title: string;
+  docUid: string | null;
+  relPath: string | null;
 }
 
-export class MathPreviewLruCache {
-  private readonly maxEntries: number;
-  private readonly map = new Map<string, CachedMathPreview>();
-
-  constructor(maxEntries = 128) {
-    this.maxEntries = Math.max(8, maxEntries);
-  }
-
-  makeKey(latex: string, display: boolean, dark: boolean, scale: number): string {
-    return `${display ? "D" : "I"}:${dark ? "1" : "0"}:${scale.toFixed(2)}:${latex}`;
-  }
-
-  get(key: string): CachedMathPreview | undefined {
-    const val = this.map.get(key);
-    if (!val) return undefined;
-    this.map.delete(key);
-    this.map.set(key, val);
-    return val;
-  }
-
-  set(key: string, val: CachedMathPreview): void {
-    if (this.map.has(key)) {
-      this.map.delete(key);
-    } else if (this.map.size >= this.maxEntries) {
-      const oldest = this.map.keys().next().value;
-      if (oldest !== undefined) this.map.delete(oldest);
+/** The tree's pages in pre-order (reading order), each page once. */
+export function flattenWikiNav(nav: readonly WikiNavNode[]): WikiNavPage[] {
+  const out: WikiNavPage[] = [];
+  const seen = new Set<string>();
+  function walk(nodes: readonly WikiNavNode[]) {
+    for (const n of nodes) {
+      const id = n.doc_uid || n.rel_path;
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        out.push({ title: n.title, docUid: n.doc_uid ?? null, relPath: n.rel_path ?? null });
+      }
+      if (n.children?.length) walk(n.children);
     }
-    this.map.set(key, val);
   }
-
-  get size(): number {
-    return this.map.size;
-  }
+  walk(nav);
+  return out;
 }
 
-export const wikiMathCache = new MathPreviewLruCache(160);
+/** The pages before and after a document in reading order. */
+export function wikiNeighbours(
+  pages: readonly WikiNavPage[],
+  docUid: string | null | undefined,
+  relPath: string | null | undefined,
+): { prev: WikiNavPage | null; next: WikiNavPage | null } {
+  const idx = pages.findIndex(
+    (p) => (docUid && p.docUid === docUid) || (relPath && p.relPath === relPath),
+  );
+  if (idx < 0) return { prev: null, next: null };
+  return { prev: pages[idx - 1] ?? null, next: pages[idx + 1] ?? null };
+}
+
+/** The keys of the nodes above a document (to expand), outermost first; empty when not found. */
+export function wikiAncestorKeys(
+  nav: readonly WikiNavNode[],
+  docUid: string | null | undefined,
+  relPath: string | null | undefined,
+): string[] {
+  function dfs(nodes: readonly WikiNavNode[], depth: number, trail: string[]): string[] | null {
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      if ((docUid && n.doc_uid === docUid) || (relPath && n.rel_path === relPath)) return trail;
+      if (n.children?.length) {
+        const found = dfs(n.children, depth + 1, [...trail, wikiNavKey(n, depth, i)]);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+  return dfs(nav, 0, []) ?? [];
+}
+
+// ── In-Page Find over `TextView` documents ───────────────────────────────────
+
+/** Colors of find highlights: every match, and the current one. */
+export interface WikiFindColors {
+  match: string;
+  current: string;
+}
+
+/** A section's blocks with matches highlighted, and how many matches it holds. */
+export interface WikiFindSection {
+  blocks: TextViewBlock[];
+  count: number;
+}
+
+function foldCase(s: string): string {
+  return s.toLowerCase();
+}
+
+/**
+ * Highlights the case-insensitive occurrences of `query` in the visible text of `sections`
+ * (text runs only: not code, formulas or link targets), numbering them in reading order; the
+ * `current`-th (0-based) gets the stronger color. Returns the sections unchanged (same blocks)
+ * when the query is empty.
+ */
+export function highlightWikiSections(
+  sections: readonly WikiRenderSection[],
+  query: string,
+  current: number,
+  colors: WikiFindColors,
+): { sections: WikiFindSection[]; total: number } {
+  const q = foldCase(query.trim());
+  if (!q) {
+    return { sections: sections.map((s) => ({ blocks: s.blocks, count: 0 })), total: 0 };
+  }
+  let seen = 0;
+
+  function splitText(text: string): TextViewInline[] {
+    const hay = foldCase(text);
+    const out: TextViewInline[] = [];
+    let pos = 0;
+    for (;;) {
+      const idx = hay.indexOf(q, pos);
+      if (idx < 0) break;
+      if (idx > pos) out.push({ type: "text", text: text.slice(pos, idx) });
+      const color = seen === current ? colors.current : colors.match;
+      out.push({ type: "highlight", color, content: [{ type: "text", text: text.slice(idx, idx + q.length) }] });
+      seen++;
+      pos = idx + q.length;
+    }
+    if (out.length === 0) return [{ type: "text", text }];
+    if (pos < text.length) out.push({ type: "text", text: text.slice(pos) });
+    return out;
+  }
+
+  function inlines(content: readonly TextViewInline[]): TextViewInline[] {
+    const out: TextViewInline[] = [];
+    for (const node of content) {
+      switch (node.type) {
+        case "text":
+          out.push(...splitText(node.text));
+          break;
+        case "strong":
+        case "emphasis":
+        case "strikethrough":
+        case "underline":
+        case "superscript":
+        case "subscript":
+        case "small":
+          out.push({ ...node, content: inlines(node.content) });
+          break;
+        case "highlight":
+        case "textStyle":
+        case "link":
+          out.push({ ...node, content: inlines(node.content) });
+          break;
+        default:
+          out.push(node);
+      }
+    }
+    return out;
+  }
+
+  function blocks(list: readonly TextViewBlock[]): TextViewBlock[] {
+    return list.map((b): TextViewBlock => {
+      switch (b.type) {
+        case "paragraph":
+          return { ...b, content: inlines(b.content) };
+        case "heading":
+          return { ...b, content: inlines(b.content) };
+        case "blockquote":
+          return { ...b, children: blocks(b.children) };
+        case "list":
+          return { ...b, items: b.items.map((it) => ({ ...it, children: blocks(it.children) })) };
+        case "details":
+          return { ...b, summary: inlines(b.summary), children: blocks(b.children) };
+        case "table":
+          return {
+            ...b,
+            head: b.head.map((c) => ({ ...c, content: inlines(c.content) })),
+            rows: b.rows?.map((r) => r.map((c) => ({ ...c, content: inlines(c.content) }))),
+          };
+        case "custom":
+          return b.children ? { ...b, children: blocks(b.children) } : b;
+        default:
+          return b;
+      }
+    });
+  }
+
+  const out: WikiFindSection[] = [];
+  for (const s of sections) {
+    const before = seen;
+    const highlighted = blocks(s.blocks);
+    out.push({ blocks: highlighted, count: seen - before });
+  }
+  return { sections: out, total: seen };
+}
+
+/** The section (index) holding the `match`-th (0-based) find match. */
+export function sectionOfMatch(sections: readonly WikiFindSection[], match: number): number {
+  let acc = 0;
+  for (let i = 0; i < sections.length; i++) {
+    acc += sections[i].count;
+    if (match < acc) return i;
+  }
+  return -1;
+}
+
+// ── Asset Conversion ─────────────────────────────────────────────────────────
 
 const BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 

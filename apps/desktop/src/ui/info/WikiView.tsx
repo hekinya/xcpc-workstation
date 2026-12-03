@@ -1,46 +1,25 @@
-// Offline Algorithm Wiki View (`docs/specs/info/wiki.md`).
-// Shared inset panel (1px border-border dividers, zero nested cards):
-// - Empty state: single centered EmptyState (Mount Local Folder / Import .kpack.tar.zst / Plugin Settings)
-// - Left collapsible TOC sidebar: pack selector, sync button, search box, recursive expandable nav tree
-// - Center reader pane: multi-tab bar (Cmd+T / Cmd+W), breadcrumbs, in-page find (Cmd+F / /),
-//   doc header with clickable skill badges (0–100 proficiency -> Training -> Growth),
-//   rendered Markdown (admonitions, tabbed blocks, xcpc-wiki://, xcpc-asset://, blocked remote images,
-//   display/inline math via Preview.renderMathPreview + LRU cache, "Save as Snippet Draft" on code blocks),
-//   and fixed TASL CC BY-SA 4.0 attribution footer.
-// - Right collapsible inspector: auto-saved personal notes, linked skill nodes, linked workspace snippets.
+// The offline wiki (docs/specs/info/wiki.md, 9c-polish.md): a collapsible navigation sidebar
+// (pack switcher, search across packs, the navigation tree following the page shown) and the
+// reader (`WikiReader`: `TextView` sections, the reader's note, attribution, previous / next),
+// with tabs (Cmd+T / Cmd+W) and in-page find (Cmd+F).
 
 import {
   cleanup,
-  Clipboard,
-  colorScheme,
   computed,
   effect,
-  Image,
   keymap,
-  openUrl,
-  pixelRatio,
   Scroll,
   signal,
   Text,
   untracked,
   View,
-  type InputRef,
-  type JSX,
+  type ScrollRef,
+  type ViewRef,
 } from "nsh";
 import { Input } from "nsh/base";
-import { PageImage } from "xcpc-workstation/native";
-import { locale, resolveLocalized, t } from "../i18n";
-import { Icon, type IconName } from "../Icon";
-import {
-  Btn,
-  Chip,
-  createTransientFlag,
-  DelayedSpinner,
-  FOCUS_RING,
-  IconBtn,
-  tip,
-  TruncText,
-} from "../kit";
+import { t } from "../i18n";
+import { Icon } from "../Icon";
+import { Btn, DelayedSpinner, FOCUS_RING, IconBtn, tip, TruncText } from "../kit";
 import { EmptyState, FilterEmpty } from "../layout";
 import { AppMenu, type MenuEntry } from "../Menu";
 import { Modal } from "../Modal";
@@ -51,836 +30,67 @@ import {
   bumpSnippetsRevision,
   info,
   infoRevision,
-  jumpToSkillNode,
   jumpToSnippet,
   openToolsCatalog,
   preview,
   snippetsRevision,
   wikiFocusTarget,
 } from "../store";
-import { MONO } from "../theme";
 import { showToast } from "../Toast";
-import {
-  colorTransition,
-  CONTROL,
-  FONT_SIZE,
-  FONT_WEIGHT,
-  LINE_HEIGHT,
-  RADIUS,
-  ROW,
-  SPACE,
-  TYPE,
-} from "../tokens";
+import { colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, ROW, SPACE, TYPE } from "../tokens";
 import { fetchTrainingProgression } from "../training/progressionBridge";
 import type { SkillNodeState } from "../training/progressionLogic";
-import { formatRelativeTime, isSafeExternalUrl } from "./infoLogic";
-import type {
-  SkillWikiLink,
-  TaslAttribution,
-  WikiDoc,
-  WikiNavNode,
-  WikiNote,
-  WikiPack,
-  WikiSearchHit,
-} from "./types";
+import type { SkillWikiLink, WikiDoc, WikiNavNode, WikiPack, WikiSearchHit } from "./types";
+import { WikiReader, type WikiLinkedSnippet } from "./WikiReader";
 import {
-  wikiDeleteNote,
   wikiGetDoc,
   wikiGetNav,
-  wikiGetNotes,
   wikiGetSkillLinksForDoc,
   wikiImportKpackDialog,
   wikiListPacks,
   wikiMountLocalDialog,
-  wikiReadAsset,
   wikiRemovePack,
   wikiResolvePath,
   wikiSaveSnippetDraft,
   wikiSearch,
   wikiSyncPack,
-  wikiUpsertNote,
 } from "./wikiBridge";
 import {
-  assetPayloadToDataUri,
   buildWikiBreadcrumbs,
   closeWikiTab,
-  countInPageMatches,
   createEmptyWikiTab,
+  flattenWikiNav,
   openDocInTabs,
-  parseWikiInlineTokens,
-  parseWikiMarkdownBlocks,
-  wikiMathCache,
-  type CachedMathPreview,
-  type WikiMdBlock,
-  type WikiMdInlineToken,
+  wikiAncestorKeys,
+  wikiNavKey,
+  wikiNeighbours,
+  type WikiBreadcrumb,
+  type WikiNavPage,
   type WikiTab,
 } from "./wikiLogic";
 
-/** Body line height for comfortable long-form reading. */
-const READER_LINE_HEIGHT = 22; // token-exempt: reading leading for 13pt body text
 const SIDEBAR_WIDTH = 268;
-const INSPECTOR_WIDTH = 300;
-
-function openExternalSafe(url: string | null | undefined) {
-  if (!url || !isSafeExternalUrl(url)) return;
-  void openUrl(url).catch(() => {});
-}
-
-// ── Math Renderer (Preview.renderMathPreview + LRU cache + monospace fallback) ─
-
-function WikiMathFormula(props: { latex: string; display: boolean }) {
-  const rendered = signal<CachedMathPreview | null>(null);
-
-  effect(() => {
-    const latex = props.latex.trim();
-    if (!latex) {
-      rendered.set(null);
-      return;
-    }
-    const dark = colorScheme() === "dark";
-    const scale = Math.max(1.5, (pixelRatio() || 1) * 1.5);
-    const cacheKey = wikiMathCache.makeKey(latex, props.display, dark, scale);
-    const hit = wikiMathCache.get(cacheKey);
-    if (hit) {
-      rendered.set(hit);
-      return;
-    }
-    let cancelled = false;
-    if (typeof preview.renderMathPreview === "function") {
-      void preview
-        .renderMathPreview(latex, props.display, dark, scale)
-        .then((res) => {
-          if (cancelled) return;
-          const entry: CachedMathPreview = {
-            key: res.key ?? "",
-            width: Math.max(16, Math.min(props.display ? 680 : 320, res.width || 0)),
-            height: Math.max(14, Math.min(props.display ? 260 : 48, res.height || 0)),
-            error: res.error,
-          };
-          wikiMathCache.set(cacheKey, entry);
-          rendered.set(entry);
-        })
-        .catch(() => {
-          if (!cancelled) rendered.set(null);
-        });
-    }
-    cleanup(() => {
-      cancelled = true;
-    });
-  });
-
-  if (props.display) {
-    return (
-      <View
-        class="bg-muted/50"
-        style={{
-          borderRadius: RADIUS.sm,
-          paddingHorizontal: SPACE[12],
-          paddingVertical: SPACE[12],
-          alignItems: "center",
-        }}
-      >
-        <If
-          when={Boolean(rendered()?.key)}
-          else={
-            <Text
-              style={{
-                fontSize: FONT_SIZE.body,
-                lineHeight: LINE_HEIGHT.strong,
-                fontFamily: MONO,
-              }}
-              class="text-foreground"
-            >
-              {props.latex}
-            </Text>
-          }
-        >
-          <View style={{ width: rendered()!.width, height: rendered()!.height, overflow: "hidden" }}>
-            <PageImage
-              layers={[{ key: rendered()!.key, left: 0, top: 0, width: 1, height: 1 }]}
-              style={{ width: "100%", height: "100%" }}
-            />
-          </View>
-        </If>
-      </View>
-    );
-  }
-
-  return (
-    <Text class="bg-muted" style={{ fontFamily: MONO, fontSize: FONT_SIZE.caption }}>
-      {` ${props.latex} `}
-    </Text>
-  );
-}
-
-// ── Local Offline Asset Image (`xcpc-asset://`) & Blocked Remote Image Card ──
-
-interface CachedLocalAsset {
-  uri: string;
-  width: number;
-  height: number;
-}
-
-const assetUriCache = new Map<string, CachedLocalAsset | null>();
-
-function decodeBase64Prefix(b64: string, maxChars: number): string {
-  try {
-    return atob(b64.slice(0, maxChars));
-  } catch {
-    return "";
-  }
-}
-
-function measureLocalAssetDataUri(uri: string): { width: number; height: number } {
-  const comma = uri.indexOf(",");
-  const header = comma > 0 ? uri.slice(0, comma) : "";
-  const mime = header.match(/^data:([^;,]+)/i)?.[1]?.toLowerCase() ?? "";
-  const isBase64 = /;base64$/i.test(header);
-  const dataBase64 = isBase64 && comma > 0 ? uri.slice(comma + 1) : "";
-  const MAX_W = 640;
-  const MAX_H = 380;
-  let natW = 520;
-  let natH = 220;
-
-  if (mime === "image/svg+xml" && dataBase64) {
-    const head = decodeBase64Prefix(dataBase64, 2048);
-    const wMatch = head.match(/\bwidth\s*=\s*["'](\d+(?:\.\d+)?)(?:px)?["']/i);
-    const hMatch = head.match(/\bheight\s*=\s*["'](\d+(?:\.\d+)?)(?:px)?["']/i);
-    const vbMatch = head.match(/\bviewBox\s*=\s*["'][^"']*?\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s*["']/i);
-    if (wMatch && hMatch) {
-      natW = Number(wMatch[1]);
-      natH = Number(hMatch[1]);
-    } else if (vbMatch) {
-      natW = Number(vbMatch[1]);
-      natH = Number(vbMatch[2]);
-    }
-  } else if (mime === "image/png" && dataBase64) {
-    const bin = decodeBase64Prefix(dataBase64, 40);
-    if (bin.length >= 24) {
-      const w =
-        ((bin.charCodeAt(16) << 24) |
-          (bin.charCodeAt(17) << 16) |
-          (bin.charCodeAt(18) << 8) |
-          bin.charCodeAt(19)) >>>
-        0;
-      const h =
-        ((bin.charCodeAt(20) << 24) |
-          (bin.charCodeAt(21) << 16) |
-          (bin.charCodeAt(22) << 8) |
-          bin.charCodeAt(23)) >>>
-        0;
-      if (w > 0 && h > 0 && w < 20000 && h < 20000) {
-        natW = w;
-        natH = h;
-      }
-    }
-  }
-
-  if (!Number.isFinite(natW) || !Number.isFinite(natH) || natW <= 0 || natH <= 0) {
-    return { width: 520, height: 220 };
-  }
-  const scale = Math.min(1, MAX_W / natW, MAX_H / natH);
-  return {
-    width: Math.max(48, Math.round(natW * scale)),
-    height: Math.max(40, Math.round(natH * scale)),
-  };
-}
-
-function WikiLocalImage(props: { alt: string; packId: string; relPath: string }) {
-  const asset = signal<CachedLocalAsset | null>(null);
-  const failed = signal(false);
-
-  effect(() => {
-    const key = `${props.packId}/${props.relPath}`;
-    if (assetUriCache.has(key)) {
-      const cached = assetUriCache.get(key) ?? null;
-      asset.set(cached);
-      failed.set(!cached);
-      return;
-    }
-    const payload = wikiReadAsset(props.packId, props.relPath);
-    const uri = assetPayloadToDataUri(payload);
-    if (!uri) {
-      assetUriCache.set(key, null);
-      asset.set(null);
-      failed.set(true);
-      return;
-    }
-    const dims = measureLocalAssetDataUri(uri);
-    const entry: CachedLocalAsset = { uri, width: dims.width, height: dims.height };
-    assetUriCache.set(key, entry);
-    asset.set(entry);
-    failed.set(false);
-  });
-
-  return (
-    <If
-      when={Boolean(asset())}
-      else={
-        <View
-          class="bg-muted/60 border border-border"
-          style={{
-            alignSelf: "flex-start",
-            flexDirection: "row",
-            alignItems: "center",
-            gap: SPACE[8],
-            paddingHorizontal: SPACE[12],
-            paddingVertical: SPACE[8],
-            borderRadius: RADIUS.sm,
-          }}
-        >
-          <Icon name="image" size="sm" tone="muted-foreground" />
-          <Text style={TYPE.caption} class="text-muted-foreground">
-            {failed()
-              ? t("info.wiki.localImageFailed", { path: props.relPath })
-              : props.alt || props.relPath}
-          </Text>
-        </View>
-      }
-    >
-      <View style={{ gap: SPACE[6], alignItems: "flex-start", width: "100%" }}>
-        <Image
-          src={asset()!.uri}
-          style={{
-            width: asset()!.width,
-            height: asset()!.height,
-            maxWidth: "100%",
-            objectFit: "contain",
-            borderRadius: RADIUS.sm,
-          }}
-        />
-        <If when={Boolean(props.alt.trim())}>
-          <Text style={TYPE.micro} class="text-muted-foreground">
-            {props.alt}
-          </Text>
-        </If>
-      </View>
-    </If>
-  );
-}
-
-function WikiBlockedImageCard(props: { label: string; url?: string }) {
-  return (
-    <View
-      testID="wiki-blocked-image"
-      class="bg-muted/60 border border-border"
-      style={{
-        alignSelf: "flex-start",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: SPACE[8],
-        paddingHorizontal: SPACE[12],
-        paddingVertical: SPACE[8],
-        borderRadius: RADIUS.sm,
-      }}
-    >
-      <Icon name="image" size="sm" tone="muted-foreground" />
-      <Text style={TYPE.caption} class="text-secondary-foreground">
-        {t("info.wiki.offlineImageBlocked", { label: props.label })}
-      </Text>
-      <If when={Boolean(props.url && isSafeExternalUrl(props.url))}>
-        <Btn
-          size="sm"
-          variant="ghost"
-          icon="externalLink"
-          label={t("info.action.openInBrowser")}
-          onPress={() => openExternalSafe(props.url)}
-        />
-      </If>
-    </View>
-  );
-}
-
-// ── Code Block with Copy + "Save as Snippet Draft" ───────────────────────────
-
-function WikiCodeBlockView(props: {
-  language: string;
-  code: string;
-  canSaveSnippet: boolean;
-  onSaveSnippetDraft?: (code: string, language: string) => void;
-}) {
-  const copied = createTransientFlag(1400);
-  const saved = createTransientFlag(1600);
-
-  function copyCode() {
-    void Clipboard.writeText(props.code)
-      .then(() => copied.trigger())
-      .catch(() => {});
-  }
-
-  function saveDraft() {
-    props.onSaveSnippetDraft?.(props.code, props.language || "cpp");
-    saved.trigger();
-  }
-
-  return (
-    <View
-      class="bg-muted"
-      style={{
-        borderRadius: RADIUS.md,
-        paddingHorizontal: SPACE[12],
-        paddingVertical: SPACE[12],
-        gap: SPACE[8],
-      }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8] }}>
-        <Text
-          style={{
-            fontSize: FONT_SIZE.micro,
-            lineHeight: LINE_HEIGHT.micro,
-            fontFamily: MONO,
-          }}
-          class="text-muted-foreground"
-        >
-          {props.language || "code"}
-        </Text>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
-          <If when={props.canSaveSnippet && Boolean(props.onSaveSnippetDraft)}>
-            <Btn
-              testID="wiki-save-snippet-draft-btn"
-              size="sm"
-              variant="ghost"
-              icon={saved.active() ? "check" : "fileCode"}
-              label={t("info.wiki.saveSnippetDraft")}
-              onPress={saveDraft}
-            />
-          </If>
-          <Btn
-            size="sm"
-            variant="ghost"
-            icon={copied.active() ? "check" : "copy"}
-            label={copied.active() ? t("common.copied") : t("info.feed.copyCode")}
-            onPress={copyCode}
-          />
-        </View>
-      </View>
-      <Scroll horizontal>
-        <Text
-          style={{
-            fontSize: FONT_SIZE.caption,
-            lineHeight: LINE_HEIGHT.body,
-            fontFamily: MONO,
-          }}
-          class="text-foreground"
-        >
-          {props.code}
-        </Text>
-      </Scroll>
-    </View>
-  );
-}
-
-// ── Inline & Block Markdown Renderer ─────────────────────────────────────────
-
-function WikiInlineRichText(props: {
-  text: string;
-  baseClass?: string;
-  onOpenWikiLink: (packId: string, relPath: string, anchor?: string) => void;
-}) {
-  const tokens = () => parseWikiInlineTokens(props.text);
-  const textCls = props.baseClass ?? "text-foreground";
-
-  function renderToken(tok: WikiMdInlineToken): JSX.Element {
-    switch (tok.type) {
-      case "text":
-        return <Text>{tok.value}</Text>;
-      case "bold":
-        return <Text style={{ fontWeight: FONT_WEIGHT.semibold }}>{tok.value}</Text>;
-      case "italic":
-        return <Text style={{ fontStyle: "italic" }}>{tok.value}</Text>;
-      case "code":
-        return (
-          <Text class="bg-muted" style={{ fontFamily: MONO, fontSize: FONT_SIZE.caption }}>
-            {` ${tok.value} `}
-          </Text>
-        );
-      case "math":
-        return <WikiMathFormula latex={tok.value} display={false} />;
-      case "wiki_link":
-        return (
-          <Text
-            onPress={() => props.onOpenWikiLink(tok.packId, tok.relPath, tok.anchor)}
-            style={{ textDecorationLine: "underline" }}
-            class="text-primary"
-          >
-            {tok.label}
-          </Text>
-        );
-      case "link":
-        return (
-          <Text
-            onPress={() => openExternalSafe(tok.url)}
-            style={{ textDecorationLine: "underline" }}
-            class="text-primary"
-          >
-            {tok.label}
-          </Text>
-        );
-      case "local_image":
-        return (
-          <Text class="text-secondary-foreground" style={{ fontFamily: MONO, fontSize: FONT_SIZE.caption }}>
-            {`[${tok.alt || tok.relPath}]`}
-          </Text>
-        );
-      case "blocked_image":
-        return (
-          <Text class="text-muted-foreground" style={{ fontSize: FONT_SIZE.caption }}>
-            {t("info.wiki.offlineImageBlocked", { label: tok.label })}
-          </Text>
-        );
-    }
-  }
-
-  return (
-    <Text style={{ fontSize: FONT_SIZE.body, lineHeight: READER_LINE_HEIGHT }} class={textCls}>
-      <Each of={tokens()} key={(tok, i) => `${i}:${tok.type}`}>
-        {(tok) => renderToken(tok())}
-      </Each>
-    </Text>
-  );
-}
-
-function admonitionIcon(kind: string): IconName {
-  const k = kind.toLowerCase();
-  if (k === "warning" || k === "caution" || k === "danger") return "triangleAlert";
-  if (k === "bug" || k === "failure" || k === "error") return "circleAlert";
-  if (k === "tip" || k === "hint" || k === "example") return "sparkles";
-  if (k === "abstract" || k === "summary" || k === "quote") return "fileText";
-  return "info";
-}
-
-function WikiAdmonitionBlock(props: {
-  kind: string;
-  state: "static" | "open" | "closed";
-  title: string;
-  blocks: WikiMdBlock[];
-  activeAnchor?: string | null;
-  canSaveSnippet: boolean;
-  onOpenWikiLink: (packId: string, relPath: string, anchor?: string) => void;
-  onSaveSnippetDraft?: (code: string, language: string) => void;
-}) {
-  const collapsible = () => props.state !== "static";
-  const open = signal(props.state !== "closed");
-
-  return (
-    <View
-      testID={`wiki-admonition-${props.kind}`}
-      class="bg-muted/40 border-primary"
-      style={{
-        borderLeftWidth: 3,
-        borderRadius: RADIUS.sm,
-        paddingHorizontal: SPACE[12],
-        paddingVertical: SPACE[8],
-        gap: SPACE[8],
-      }}
-    >
-      <View
-        onPress={collapsible() ? () => open.set(!open()) : undefined}
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: SPACE[8],
-        }}
-      >
-        <Icon name={admonitionIcon(props.kind)} size="sm" tone="primary" />
-        <Text
-          style={{
-            flex: 1,
-            fontSize: FONT_SIZE.body,
-            lineHeight: LINE_HEIGHT.body,
-            fontWeight: FONT_WEIGHT.semibold,
-            numberOfLines: 1,
-            textOverflow: "ellipsis",
-          }}
-          class="text-foreground"
-        >
-          {props.title}
-        </Text>
-        <If when={collapsible()}>
-          <Icon name={open() ? "chevronDown" : "chevronRight"} size="sm" tone="muted-foreground" />
-        </If>
-      </View>
-      <If when={open()}>
-        <WikiMarkdownBlocksView
-          blocks={props.blocks}
-          activeAnchor={props.activeAnchor}
-          canSaveSnippet={props.canSaveSnippet}
-          onOpenWikiLink={props.onOpenWikiLink}
-          onSaveSnippetDraft={props.onSaveSnippetDraft}
-        />
-      </If>
-    </View>
-  );
-}
-
-function WikiTabbedBlock(props: {
-  items: { label: string; blocks: WikiMdBlock[] }[];
-  activeAnchor?: string | null;
-  canSaveSnippet: boolean;
-  onOpenWikiLink: (packId: string, relPath: string, anchor?: string) => void;
-  onSaveSnippetDraft?: (code: string, language: string) => void;
-}) {
-  const activeIdx = signal(0);
-  const current = computed(() => props.items[Math.min(activeIdx(), Math.max(0, props.items.length - 1))]);
-
-  return (
-    <View
-      testID="wiki-tabbed-block"
-      class="border border-border"
-      style={{ borderRadius: RADIUS.md, overflow: "hidden" }}
-    >
-      <View
-        class="bg-muted/40 border-border"
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          borderBottomWidth: 1,
-          paddingHorizontal: SPACE[6],
-          paddingVertical: SPACE[4],
-          gap: SPACE[4],
-        }}
-      >
-        <Each of={props.items} key={(it, i) => `${i}:${it.label}`}>
-          {(it, idx) => {
-            const isSel = () => activeIdx() === idx();
-            return (
-              <View
-                testID={`wiki-tab-pill-${idx()}`}
-                onPress={() => activeIdx.set(idx())}
-                class={isSel() ? `bg-card ${FOCUS_RING}` : `hover:bg-muted ${FOCUS_RING}`}
-                style={{
-                  height: CONTROL.sm,
-                  paddingHorizontal: SPACE[8],
-                  borderRadius: RADIUS.sm,
-                  justifyContent: "center",
-                  ...colorTransition(),
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: FONT_SIZE.caption,
-                    lineHeight: LINE_HEIGHT.caption,
-                    fontWeight: isSel() ? FONT_WEIGHT.semibold : FONT_WEIGHT.regular,
-                    numberOfLines: 1,
-                    textOverflow: "ellipsis",
-                  }}
-                  class={isSel() ? "text-foreground" : "text-secondary-foreground"}
-                >
-                  {it().label}
-                </Text>
-              </View>
-            );
-          }}
-        </Each>
-      </View>
-      <If when={Boolean(current())}>
-        <View style={{ padding: SPACE[12] }}>
-          <WikiMarkdownBlocksView
-            blocks={current()!.blocks}
-            activeAnchor={props.activeAnchor}
-            canSaveSnippet={props.canSaveSnippet}
-            onOpenWikiLink={props.onOpenWikiLink}
-            onSaveSnippetDraft={props.onSaveSnippetDraft}
-          />
-        </View>
-      </If>
-    </View>
-  );
-}
-
-function WikiMarkdownBlocksView(props: {
-  blocks: WikiMdBlock[];
-  activeAnchor?: string | null;
-  canSaveSnippet: boolean;
-  onOpenWikiLink: (packId: string, relPath: string, anchor?: string) => void;
-  onSaveSnippetDraft?: (code: string, language: string) => void;
-}) {
-  return (
-    <View style={{ gap: SPACE[12] }}>
-      <Each of={props.blocks} key={(_b, i) => `wb-${i}`}>
-        {(b) => {
-          const block = b();
-          switch (block.type) {
-            case "heading": {
-              const isTarget = Boolean(props.activeAnchor && block.anchor === props.activeAnchor);
-              const style =
-                block.level <= 2
-                  ? { fontSize: FONT_SIZE.title, lineHeight: LINE_HEIGHT.title, fontWeight: FONT_WEIGHT.semibold }
-                  : block.level === 3
-                    ? { fontSize: FONT_SIZE.strong, lineHeight: LINE_HEIGHT.strong, fontWeight: FONT_WEIGHT.semibold }
-                    : { fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold };
-              return (
-                <View
-                  style={{
-                    marginTop: SPACE[8],
-                    paddingHorizontal: isTarget ? SPACE[6] : 0,
-                    paddingVertical: isTarget ? SPACE[2] : 0,
-                    borderRadius: RADIUS.xs,
-                  }}
-                  class={isTarget ? "bg-primary/10" : undefined}
-                >
-                  <Text style={style} class="text-foreground">
-                    {block.text}
-                  </Text>
-                </View>
-              );
-            }
-            case "paragraph":
-              return <WikiInlineRichText text={block.text} onOpenWikiLink={props.onOpenWikiLink} />;
-            case "code":
-              return (
-                <WikiCodeBlockView
-                  language={block.language}
-                  code={block.code}
-                  canSaveSnippet={props.canSaveSnippet}
-                  onSaveSnippetDraft={props.onSaveSnippetDraft}
-                />
-              );
-            case "math":
-              return <WikiMathFormula latex={block.formula} display />;
-            case "admonition":
-              return (
-                <WikiAdmonitionBlock
-                  kind={block.kind}
-                  state={block.state}
-                  title={block.title}
-                  blocks={block.blocks}
-                  activeAnchor={props.activeAnchor}
-                  canSaveSnippet={props.canSaveSnippet}
-                  onOpenWikiLink={props.onOpenWikiLink}
-                  onSaveSnippetDraft={props.onSaveSnippetDraft}
-                />
-              );
-            case "tabs":
-              return (
-                <WikiTabbedBlock
-                  items={block.items}
-                  activeAnchor={props.activeAnchor}
-                  canSaveSnippet={props.canSaveSnippet}
-                  onOpenWikiLink={props.onOpenWikiLink}
-                  onSaveSnippetDraft={props.onSaveSnippetDraft}
-                />
-              );
-            case "blockquote":
-              return (
-                <View
-                  class="border-border"
-                  style={{
-                    borderLeftWidth: 2,
-                    paddingLeft: SPACE[12],
-                    paddingVertical: SPACE[2],
-                    gap: SPACE[6],
-                  }}
-                >
-                  <Each of={block.lines} key={(_l, idx) => `wq-${idx}`}>
-                    {(l) => (
-                      <WikiInlineRichText
-                        text={l()}
-                        baseClass="text-secondary-foreground"
-                        onOpenWikiLink={props.onOpenWikiLink}
-                      />
-                    )}
-                  </Each>
-                </View>
-              );
-            case "list":
-              return (
-                <View style={{ gap: SPACE[6], paddingLeft: SPACE[8] }}>
-                  <Each of={block.items} key={(_it, idx) => `wli-${idx}`}>
-                    {(it, idx) => (
-                      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: SPACE[8] }}>
-                        <Text
-                          style={{
-                            fontSize: FONT_SIZE.body,
-                            lineHeight: LINE_HEIGHT.strong,
-                            fontVariant: ["tabular-nums"],
-                            flexShrink: 0,
-                          }}
-                          class="text-muted-foreground"
-                        >
-                          {block.ordered ? `${idx() + 1}.` : "•"}
-                        </Text>
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <WikiInlineRichText text={it()} onOpenWikiLink={props.onOpenWikiLink} />
-                        </View>
-                      </View>
-                    )}
-                  </Each>
-                </View>
-              );
-            case "table":
-              return (
-                <View class="border border-border" style={{ width: "100%", borderRadius: RADIUS.sm, overflow: "hidden" }}>
-                  <View class="bg-muted/50 border-border" style={{ flexDirection: "row", borderBottomWidth: 1 }}>
-                    <Each of={block.headers} key={(_h, idx) => `wth-${idx}`}>
-                      {(h) => (
-                        <View style={{ flex: 1, minWidth: 100, paddingHorizontal: SPACE[12], paddingVertical: SPACE[8] }}>
-                          <Text
-                            style={{
-                              fontSize: FONT_SIZE.caption,
-                              lineHeight: LINE_HEIGHT.caption,
-                              fontWeight: FONT_WEIGHT.semibold,
-                            }}
-                            class="text-foreground"
-                          >
-                            {h()}
-                          </Text>
-                        </View>
-                      )}
-                    </Each>
-                  </View>
-                  <Each of={block.rows} key={(_r, rIdx) => `wtr-${rIdx}`}>
-                    {(r, rIdx) => (
-                      <View
-                        class="border-border"
-                        style={{
-                          flexDirection: "row",
-                          borderBottomWidth: rIdx() < block.rows.length - 1 ? 1 : 0,
-                        }}
-                      >
-                        <Each of={r()} key={(_c, cIdx) => `wtd-${cIdx}`}>
-                          {(c) => (
-                            <View style={{ flex: 1, minWidth: 100, paddingHorizontal: SPACE[12], paddingVertical: SPACE[8] }}>
-                              <WikiInlineRichText
-                                text={c()}
-                                baseClass="text-secondary-foreground"
-                                onOpenWikiLink={props.onOpenWikiLink}
-                              />
-                            </View>
-                          )}
-                        </Each>
-                      </View>
-                    )}
-                  </Each>
-                </View>
-              );
-            case "local_image":
-              return <WikiLocalImage alt={block.alt} packId={block.packId} relPath={block.relPath} />;
-            case "blocked_image":
-              return <WikiBlockedImageCard label={block.label} url={block.url} />;
-            case "hr":
-              return <View class="bg-border" style={{ height: 1, marginVertical: SPACE[8] }} />;
-          }
-        }}
-      </Each>
-    </View>
-  );
-}
 
 // ── Recursive TOC Tree Node ──────────────────────────────────────────────────
 
 function WikiNavTreeNode(props: {
   node: WikiNavNode;
   depth: number;
+  index: number;
   activeDocUid: string | null;
+  onSelectedRow: (row: ViewRef) => void;
   expandedKeys: () => ReadonlySet<string>;
   onToggleExpand: (key: string) => void;
   onSelectDoc: (node: WikiNavNode) => void;
 }) {
   const hasChildren = () => Boolean(props.node.children && props.node.children.length > 0);
-  const nodeKey = () => props.node.doc_uid || props.node.rel_path || `${props.depth}:${props.node.title}`;
+  const nodeKey = () => wikiNavKey(props.node, props.depth, props.index);
   const expanded = () => props.expandedKeys().has(nodeKey());
   const isSelected = () => Boolean(props.node.doc_uid && props.node.doc_uid === props.activeDocUid);
+  let rowRef: ViewRef | null = null;
+  effect(() => {
+    if (isSelected() && rowRef) props.onSelectedRow(rowRef);
+  });
 
   function handlePress() {
     if (props.node.doc_uid || props.node.rel_path) {
@@ -893,6 +103,10 @@ function WikiNavTreeNode(props: {
   return (
     <View>
       <View
+        ref={(r) => {
+          rowRef = r;
+          if (isSelected()) props.onSelectedRow(r);
+        }}
         class={isSelected() ? `bg-accent ${FOCUS_RING}` : `hover:bg-muted/70 ${FOCUS_RING}`}
         style={{
           height: CONTROL.md,
@@ -937,12 +151,14 @@ function WikiNavTreeNode(props: {
       </View>
       <If when={hasChildren() && expanded()}>
         <View>
-          <Each of={props.node.children!} key={(ch, i) => ch.doc_uid || ch.rel_path || `${props.depth + 1}:${i}:${ch.title}`}>
-            {(ch) => (
+          <Each of={props.node.children!} key={(ch, i) => wikiNavKey(ch, props.depth + 1, i)}>
+            {(ch, i) => (
               <WikiNavTreeNode
                 node={ch()}
                 depth={props.depth + 1}
+                index={i()}
                 activeDocUid={props.activeDocUid}
+                onSelectedRow={props.onSelectedRow}
                 expandedKeys={props.expandedKeys}
                 onToggleExpand={props.onToggleExpand}
                 onSelectDoc={props.onSelectDoc}
@@ -951,88 +167,6 @@ function WikiNavTreeNode(props: {
           </Each>
         </View>
       </If>
-    </View>
-  );
-}
-
-// ── TASL Attribution Footer ──────────────────────────────────────────────────
-
-function WikiTaslFooter(props: {
-  doc: WikiDoc;
-  pack: WikiPack | undefined;
-}) {
-  const attr = computed<TaslAttribution | null>(() => props.doc.attribution ?? props.pack?.attribution ?? null);
-  const license = computed(() => props.doc.license || props.pack?.license || "CC BY-SA 4.0");
-  const upstreamUrl = computed(() => props.doc.upstream_url || props.pack?.upstream_repo || attr()?.source || null);
-
-  return (
-    <View
-      testID="wiki-tasl-footer"
-      class="border-border bg-muted/30"
-      style={{
-        marginTop: SPACE[24],
-        paddingTop: SPACE[12],
-        paddingBottom: SPACE[12],
-        paddingHorizontal: SPACE[12],
-        borderTopWidth: 1,
-        borderRadius: RADIUS.sm,
-        gap: SPACE[6],
-      }}
-    >
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE[12] }}>
-        <Text style={TYPE.micro} class="text-secondary-foreground">
-          {`${t("info.wiki.footer.license")}: ${license()}`}
-        </Text>
-        <If when={Boolean(attr()?.author)}>
-          <Text style={TYPE.micro} class="text-muted-foreground">
-            {`${t("info.wiki.footer.author")}: ${attr()!.author}`}
-          </Text>
-        </If>
-        <If when={Boolean(attr()?.title)}>
-          <Text style={TYPE.micro} class="text-muted-foreground">
-            {`${t("info.wiki.footer.source")}: ${attr()!.title}`}
-          </Text>
-        </If>
-      </View>
-
-      <If when={Boolean(attr()?.sata_notice)}>
-        <Text style={TYPE.micro} class="text-muted-foreground">
-          {attr()!.sata_notice!}
-        </Text>
-      </If>
-
-      <If when={Boolean(attr()?.extra_credits && attr()!.extra_credits!.length > 0)}>
-        <View style={{ gap: SPACE[2] }}>
-          <Each of={attr()!.extra_credits!} key={(_c, i) => `ec-${i}`}>
-            {(credit) => (
-              <Text style={TYPE.micro} class="text-muted-foreground">
-                {credit()}
-              </Text>
-            )}
-          </Each>
-        </View>
-      </If>
-
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE[8] }}>
-        <If when={Boolean(attr()?.license_url && isSafeExternalUrl(attr()!.license_url))}>
-          <Btn
-            size="sm"
-            variant="ghost"
-            icon="scale"
-            label={license()}
-            onPress={() => openExternalSafe(attr()!.license_url)}
-          />
-        </If>
-        <If when={Boolean(upstreamUrl() && isSafeExternalUrl(upstreamUrl()))}>
-          <Btn
-            size="sm"
-            variant="ghost"
-            icon="externalLink"
-            label={attr()?.sata_notice ? t("info.wiki.footer.starUpstream") : t("info.wiki.footer.openUpstream")}
-            onPress={() => openExternalSafe(upstreamUrl())}
-          />
-        </If>
-      </View>
     </View>
   );
 }
@@ -1046,31 +180,23 @@ export function WikiView(props: { active: boolean; onBrowsePacks?: () => void })
   const expandedKeys = signal<ReadonlySet<string>>(new Set());
 
   const sidebarOpen = signal(true);
-  const inspectorOpen = signal(true);
   const syncing = signal(false);
 
   // Search state (left sidebar)
   const searchQuery = signal("");
   const searchHits = signal<WikiSearchHit[]>([]);
 
-  // Multi-tab reader state
+  // Tabs and the page shown
   const tabs = signal<WikiTab[]>([]);
   const activeTabId = signal<string | null>(null);
   const currentDoc = signal<WikiDoc | null>(null);
   const docSkillLinks = signal<SkillWikiLink[]>([]);
-
-  // In-page search state
-  const inPageFindOpen = signal(false);
-  const inPageFindQuery = signal("");
-  let inPageInputRef: InputRef | null = null;
-
-  // Personal notes state
-  const docNotes = signal<WikiNote[]>([]);
-  const noteDraft = signal("");
-  const noteDirty = signal(false);
-  const noteSaving = signal(false);
-  const noteSavedFlag = createTransientFlag(1400);
-  let noteSaveTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Bumped to ask the reader to scroll to the note / open in-page find. */
+  const noteRequest = signal(0);
+  const findRequest = signal(0);
+  let flushReaderNote: (() => void) | null = null;
+  /** Where each tab's page was left (scroll offset by tab and page). */
+  const tabScrollY = new Map<string, number>();
 
   // Workspace skill proficiency & snippets for bidirectional linkage
   const skillNodeMap = signal<Map<string, SkillNodeState>>(new Map());
@@ -1079,38 +205,29 @@ export function WikiView(props: { active: boolean; onBrowsePacks?: () => void })
   // Remove pack confirmation modal
   const removeTarget = signal<WikiPack | null>(null);
 
+  // The navigation tree's scroll view, to bring the page shown into view.
+  let treeScrollRef: ScrollRef | null = null;
+  let treeScrollBox: ViewRef | null = null;
+
   const activePack = computed(() => packs().find((p) => p.pack_id === activePackId()) ?? packs()[0]);
+  const docPack = computed(() => packs().find((p) => p.pack_id === currentDoc()?.pack_id) ?? activePack());
   const activeTab = computed(() => tabs().find((tb) => tb.id === activeTabId()) ?? null);
   const activeAnchor = computed(() => activeTab()?.anchor ?? null);
 
-  const parsedBlocks = computed<WikiMdBlock[]>(() => {
+  /** Ancestors of the page in the navigation tree (the page itself is the title). */
+  const ancestors = computed<WikiBreadcrumb[]>(() => {
     const doc = currentDoc();
     if (!doc) return [];
-    const blocks = parseWikiMarkdownBlocks(doc.body_md);
-    if (
-      blocks.length > 0 &&
-      blocks[0].type === "heading" &&
-      blocks[0].level === 1 &&
-      blocks[0].text.trim().toLowerCase() === doc.title.trim().toLowerCase()
-    ) {
-      return blocks.slice(1);
-    }
-    return blocks;
+    return buildWikiBreadcrumbs(navTree(), doc.doc_uid, doc.rel_path).slice(0, -1);
   });
 
-  const breadcrumbs = computed(() => {
+  const navPages = computed(() => flattenWikiNav(navTree()));
+  const neighbours = computed(() => {
     const doc = currentDoc();
-    if (!doc) return [];
-    return buildWikiBreadcrumbs(navTree(), doc.doc_uid, doc.rel_path);
+    return doc ? wikiNeighbours(navPages(), doc.doc_uid, doc.rel_path) : { prev: null, next: null };
   });
 
-  const inPageMatchCount = computed(() => {
-    const doc = currentDoc();
-    if (!doc || !inPageFindQuery().trim()) return 0;
-    return countInPageMatches(doc.body_md, inPageFindQuery());
-  });
-
-  const linkedWorkspaceSnippets = computed<SnippetSummaryItem[]>(() => {
+  const linkedWorkspaceSnippets = computed<WikiLinkedSnippet[]>(() => {
     const doc = currentDoc();
     if (!doc) return [];
     const allSnips = workspaceSnippets();
@@ -1131,8 +248,36 @@ export function WikiView(props: { active: boolean; onBrowsePacks?: () => void })
         }
         return false;
       })
-      .slice(0, 6);
+      .slice(0, 6)
+      .map((s) => ({ slug: s.slug, title: s.title }));
   });
+
+  /** Brings the selected tree row into view, only when it is outside the visible part. */
+  function revealTreeRow(row: ViewRef) {
+    setTimeout(() => {
+      const box = treeScrollBox;
+      if (!box) return;
+      void Promise.all([row.measure(), box.measure()]).then(([r, b]) => {
+        if (!r || !b) return;
+        const top = r.pagePosition.y;
+        const bottom = top + r.bounds.size.height;
+        const viewTop = b.pagePosition.y;
+        const viewBottom = viewTop + b.bounds.size.height;
+        if (top < viewTop || bottom > viewBottom) row.reveal({ vertical: "center", animated: false });
+      });
+    }, 0);
+  }
+
+  /** Expands the ancestors of the page shown (the user's other collapses stay). */
+  function expandToDoc(doc: WikiDoc) {
+    const keys = wikiAncestorKeys(navTree(), doc.doc_uid, doc.rel_path);
+    if (keys.length === 0) return;
+    const cur = untracked(expandedKeys);
+    if (keys.every((k) => cur.has(k))) return;
+    const next = new Set(cur);
+    for (const k of keys) next.add(k);
+    expandedKeys.set(next);
+  }
 
   function loadPacks() {
     const list = wikiListPacks();
@@ -1153,10 +298,7 @@ export function WikiView(props: { active: boolean; onBrowsePacks?: () => void })
     navTree.set(tree);
     // Expand first level by default so the user sees articles immediately
     const initialExpanded = new Set(untracked(expandedKeys));
-    for (const node of tree.slice(0, 3)) {
-      const k = node.doc_uid || node.rel_path || `0:${node.title}`;
-      initialExpanded.add(k);
-    }
+    tree.slice(0, 3).forEach((node, i) => initialExpanded.add(wikiNavKey(node, 0, i)));
     expandedKeys.set(initialExpanded);
   }
 
@@ -1176,38 +318,8 @@ export function WikiView(props: { active: boolean; onBrowsePacks?: () => void })
     }
   }
 
-  function flushNoteSave(docUidOverride?: string) {
-    if (noteSaveTimer !== undefined) {
-      clearTimeout(noteSaveTimer);
-      noteSaveTimer = undefined;
-    }
-    if (!noteDirty()) return;
-    const docUid = docUidOverride ?? currentDoc()?.doc_uid;
-    if (!docUid) return;
-    const body = noteDraft();
-    noteDirty.set(false);
-    noteSaving.set(true);
-    const res = wikiUpsertNote(docUid, body, { anchorId: null, tags: [] });
-    noteSaving.set(false);
-    if (res.ok) {
-      noteSavedFlag.trigger();
-      docNotes.set(wikiGetNotes({ docUid }));
-    }
-  }
-
-  function scheduleNoteSave() {
-    if (noteSaveTimer !== undefined) clearTimeout(noteSaveTimer);
-    noteSaveTimer = setTimeout(() => {
-      noteSaveTimer = undefined;
-      flushNoteSave();
-    }, 800);
-  }
-
   function loadDocument(docUid: string, opts?: { anchor?: string | null; newTab?: boolean; packId?: string }) {
-    const prevDoc = untracked(currentDoc);
-    if (prevDoc && prevDoc.doc_uid !== docUid) {
-      flushNoteSave(prevDoc.doc_uid);
-    }
+    flushReaderNote?.();
     const doc = wikiGetDoc(docUid);
     if (!doc) return;
 
@@ -1230,14 +342,19 @@ export function WikiView(props: { active: boolean; onBrowsePacks?: () => void })
     tabs.set(tabRes.tabs);
     activeTabId.set(tabRes.activeTabId);
     currentDoc.set(doc);
+    expandToDoc(doc);
 
     const links = doc.skill_links && doc.skill_links.length > 0 ? doc.skill_links : wikiGetSkillLinksForDoc(doc.doc_uid);
     docSkillLinks.set(links);
+  }
 
-    const notes = doc.notes && doc.notes.length > 0 ? doc.notes : wikiGetNotes({ docUid: doc.doc_uid });
-    docNotes.set(notes);
-    noteDraft.set(notes[0]?.body_md ?? "");
-    noteDirty.set(false);
+  function openPage(page: WikiNavPage) {
+    if (page.docUid) loadDocument(page.docUid);
+    else if (page.relPath && activePackId()) openByPath(activePackId()!, page.relPath);
+  }
+
+  function openAncestor(crumb: WikiBreadcrumb) {
+    openPage({ title: crumb.title, docUid: crumb.docUid ?? null, relPath: crumb.relPath ?? null });
   }
 
   function openByPath(packId: string, relPath: string, anchor?: string | null, newTab = false) {
@@ -1260,15 +377,12 @@ export function WikiView(props: { active: boolean; onBrowsePacks?: () => void })
     tabs.set([...tabs(), created]);
     activeTabId.set(created.id);
     currentDoc.set(null);
-    docNotes.set([]);
-    noteDraft.set("");
-    noteDirty.set(false);
     docSkillLinks.set([]);
   }
 
   function handleSwitchTab(tabId: string) {
     if (tabId === activeTabId()) return;
-    flushNoteSave();
+    flushReaderNote?.();
     const target = tabs().find((tb) => tb.id === tabId);
     if (!target) return;
     activeTabId.set(tabId);
@@ -1276,14 +390,12 @@ export function WikiView(props: { active: boolean; onBrowsePacks?: () => void })
       loadDocument(target.docUid, { anchor: target.anchor });
     } else {
       currentDoc.set(null);
-      docNotes.set([]);
-      noteDraft.set("");
       docSkillLinks.set([]);
     }
   }
 
   function handleCloseTab(tabId: string) {
-    if (tabId === activeTabId()) flushNoteSave();
+    if (tabId === activeTabId()) flushReaderNote?.();
     const res = closeWikiTab(tabs(), activeTabId(), tabId);
     tabs.set(res.tabs);
     activeTabId.set(res.activeTabId);
@@ -1292,8 +404,6 @@ export function WikiView(props: { active: boolean; onBrowsePacks?: () => void })
       loadDocument(nextTab.docUid, { anchor: nextTab.anchor });
     } else {
       currentDoc.set(null);
-      docNotes.set([]);
-      noteDraft.set("");
       docSkillLinks.set([]);
     }
   }
@@ -1382,18 +492,6 @@ export function WikiView(props: { active: boolean; onBrowsePacks?: () => void })
     }
   }
 
-  function handleDeleteNote(noteId: string) {
-    const doc = currentDoc();
-    if (!doc) return;
-    const res = wikiDeleteNote(noteId);
-    if (res.ok) {
-      const next = wikiGetNotes({ docUid: doc.doc_uid });
-      docNotes.set(next);
-      noteDraft.set(next[0]?.body_md ?? "");
-      noteDirty.set(false);
-    }
-  }
-
   // Load packs and workspace context when entering the Wiki tab
   effect(() => {
     if (!props.active) return;
@@ -1456,20 +554,22 @@ export function WikiView(props: { active: boolean; onBrowsePacks?: () => void })
       },
       "mod+f": () => {
         if (!props.active || !currentDoc()) return false;
-        inPageFindOpen.set(true);
-        setTimeout(() => inPageInputRef?.focus(), 0);
+        findRequest.set(findRequest() + 1);
         return true;
       },
       "/": () => {
         if (!props.active || !currentDoc()) return false;
-        inPageFindOpen.set(true);
-        setTimeout(() => inPageInputRef?.focus(), 0);
+        findRequest.set(findRequest() + 1);
         return true;
       },
-      escape: () => {
-        if (!props.active || !inPageFindOpen()) return false;
-        inPageFindOpen.set(false);
-        inPageFindQuery.set("");
+      "[": () => {
+        if (!props.active || !neighbours().prev) return false;
+        openPage(neighbours().prev!);
+        return true;
+      },
+      "]": () => {
+        if (!props.active || !neighbours().next) return false;
+        openPage(neighbours().next!);
         return true;
       },
     },
@@ -1477,8 +577,7 @@ export function WikiView(props: { active: boolean; onBrowsePacks?: () => void })
   );
 
   cleanup(() => {
-    flushNoteSave();
-    clearTimeout(noteSaveTimer);
+    flushReaderNote?.();
   });
 
   const packMenuEntries = computed<MenuEntry[]>(() => {
@@ -1678,7 +777,19 @@ export function WikiView(props: { active: boolean; onBrowsePacks?: () => void })
               </View>
 
               {/* Search Results OR Recursive TOC Tree */}
-              <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ padding: SPACE[6], gap: SPACE[2] }}>
+              <View
+                style={{ flex: 1, minHeight: 0 }}
+                ref={(r) => {
+                  treeScrollBox = r;
+                }}
+              >
+              <Scroll
+                ref={(r) => {
+                  treeScrollRef = r;
+                }}
+                style={{ flex: 1, minHeight: 0 }}
+                contentStyle={{ padding: SPACE[6], gap: SPACE[2] }}
+              >
                 <If
                   when={searchQuery().trim().length > 0}
                   else={
@@ -1692,12 +803,14 @@ export function WikiView(props: { active: boolean; onBrowsePacks?: () => void })
                         </View>
                       }
                     >
-                      <Each of={navTree()} key={(n, i) => n.doc_uid || n.rel_path || `root:${i}:${n.title}`}>
-                        {(n) => (
+                      <Each of={navTree()} key={(n, i) => wikiNavKey(n, 0, i)}>
+                        {(n, i) => (
                           <WikiNavTreeNode
                             node={n()}
                             depth={0}
+                            index={i()}
                             activeDocUid={currentDoc()?.doc_uid ?? null}
+                            onSelectedRow={revealTreeRow}
                             expandedKeys={expandedKeys}
                             onToggleExpand={toggleExpand}
                             onSelectDoc={handleSelectNavNode}
@@ -1782,6 +895,7 @@ export function WikiView(props: { active: boolean; onBrowsePacks?: () => void })
                   </If>
                 </If>
               </Scroll>
+              </View>
             </View>
           </If>
 
@@ -1808,8 +922,10 @@ export function WikiView(props: { active: boolean; onBrowsePacks?: () => void })
                 onPress={() => sidebarOpen.set(!sidebarOpen())}
               />
 
-              <Scroll horizontal style={{ flex: 1, minWidth: 0 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
+              {/* A plain row, not a horizontal Scroll: a press inside a horizontal scroll view left
+                  wheel scrolling dead for the whole window (B-4). Tabs shrink to fit. */}
+              <View style={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4], minWidth: 0 }}>
                   <Each of={tabs()} key={(tb) => tb.id}>
                     {(tb) => {
                       const isActive = () => tb().id === activeTabId();
@@ -1820,6 +936,8 @@ export function WikiView(props: { active: boolean; onBrowsePacks?: () => void })
                           style={{
                             height: CONTROL.sm,
                             maxWidth: 180,
+                            minWidth: 0,
+                            flexShrink: 1,
                             paddingLeft: SPACE[8],
                             paddingRight: SPACE[4],
                             borderRadius: RADIUS.sm,
@@ -1874,436 +992,52 @@ export function WikiView(props: { active: boolean; onBrowsePacks?: () => void })
                     onPress={handleNewTab}
                   />
                 </View>
-              </Scroll>
+              </View>
 
               <IconBtn
                 testID="wiki-inpage-find-toggle"
                 icon="search"
-                tone={inPageFindOpen() ? "primary" : "secondary-foreground"}
+                disabled={!currentDoc()}
                 tooltip={tip(t("info.wiki.inPageSearchPlaceholder"), "mod+f")}
-                onPress={() => {
-                  const next = !inPageFindOpen();
-                  inPageFindOpen.set(next);
-                  if (next) setTimeout(() => inPageInputRef?.focus(), 0);
-                  else inPageFindQuery.set("");
-                }}
+                onPress={() => findRequest.set(findRequest() + 1)}
               />
               <IconBtn
-                testID="wiki-inspector-toggle"
-                icon="panelRight"
-                tone={inspectorOpen() ? "foreground" : "secondary-foreground"}
-                tooltip={tip(t("info.wiki.toggleInspector"))}
-                onPress={() => inspectorOpen.set(!inspectorOpen())}
+                testID="wiki-note-jump"
+                icon="filePenLine"
+                disabled={!currentDoc()}
+                tooltip={tip(t("info.wiki.note.jump"))}
+                onPress={() => noteRequest.set(noteRequest() + 1)}
               />
             </View>
 
-            {/* In-Page Search Bar */}
-            <If when={inPageFindOpen()}>
-              <View
-                testID="wiki-inpage-find-bar"
-                class="border-border bg-muted/40"
-                style={{
-                  height: CONTROL.lg + 4,
-                  paddingHorizontal: SPACE[12],
-                  borderBottomWidth: 1,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: SPACE[8],
+            {/* Document (the reader stays mounted; a tab without a page shows its empty state) */}
+              <WikiReader
+                doc={currentDoc()}
+                empty={<EmptyState icon="bookOpen" title={t("info.wiki.selectPrompt")} />}
+                pack={docPack()}
+                ancestors={ancestors()}
+                skillLinks={docSkillLinks()}
+                skillNodes={skillNodeMap()}
+                snippets={linkedWorkspaceSnippets()}
+                prev={neighbours().prev}
+                next={neighbours().next}
+                anchor={activeAnchor()}
+                viewKey={`${activeTabId() ?? ""}:${currentDoc()?.doc_uid ?? ""}`}
+                restoreY={tabScrollY.get(`${activeTabId() ?? ""}:${currentDoc()?.doc_uid ?? ""}`) ?? 0}
+                onScrollY={(y) => tabScrollY.set(`${activeTabId() ?? ""}:${currentDoc()?.doc_uid ?? ""}`, y)}
+                noteRequest={noteRequest()}
+                findRequest={findRequest()}
+                canSaveSnippet={Boolean(info().root && info().snippetsEnabled && !info().readOnly)}
+                onOpenSnippet={(slug) => jumpToSnippet(slug)}
+                onOpenAncestor={openAncestor}
+                onOpenPage={openPage}
+                onOpenWikiLink={(packId, relPath, anchor) => openByPath(packId, relPath, anchor)}
+                onSaveSnippetDraft={handleSaveSnippetDraft}
+                registerNoteFlush={(flush) => {
+                  flushReaderNote = flush;
                 }}
-              >
-                <Icon name="search" size="sm" tone="muted-foreground" />
-                <Input
-                  ref={(r) => {
-                    inPageInputRef = r;
-                  }}
-                  testID="wiki-inpage-find-input"
-                  value={inPageFindQuery()}
-                  placeholder={t("info.wiki.inPageSearchPlaceholder")}
-                  onChange={(e) => inPageFindQuery.set(e.value)}
-                  class="flex-1 bg-transparent text-foreground placeholder:text-muted-foreground"
-                  style={{ fontSize: FONT_SIZE.caption, height: CONTROL.sm }}
-                />
-                <If when={inPageFindQuery().trim().length > 0}>
-                  <Text
-                    style={{
-                      fontSize: FONT_SIZE.micro,
-                      fontVariant: ["tabular-nums"],
-                    }}
-                    class="text-muted-foreground"
-                  >
-                    {t("info.wiki.inPageMatches", {
-                      current: inPageMatchCount() > 0 ? 1 : 0,
-                      total: inPageMatchCount(),
-                    })}
-                  </Text>
-                </If>
-                <IconBtn
-                  icon="x"
-                  size="sm"
-                  tooltip={tip(t("common.close"))}
-                  onPress={() => {
-                    inPageFindOpen.set(false);
-                    inPageFindQuery.set("");
-                  }}
-                />
-              </View>
-            </If>
-
-            {/* Document Body */}
-            <If
-              when={Boolean(currentDoc())}
-              else={
-                <EmptyState
-                  icon="bookOpen"
-                  title={t("info.wiki.selectPrompt")}
-                />
-              }
-            >
-              <Scroll
-                testID="wiki-reader-scroll"
-                style={{ flex: 1, minHeight: 0 }}
-                contentStyle={{
-                  paddingHorizontal: SPACE[24],
-                  paddingVertical: SPACE[20],
-                  alignItems: "center",
-                }}
-              >
-                <View style={{ width: "100%", maxWidth: 740, gap: SPACE[16] }}>
-                  {/* Breadcrumbs */}
-                  <If when={breadcrumbs().length > 0}>
-                    <View
-                      testID="wiki-breadcrumbs"
-                      style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE[4] }}
-                    >
-                      <Each of={breadcrumbs()} key={(bc, i) => `${i}:${bc.title}`}>
-                        {(bc, idx) => (
-                          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
-                            <If when={idx() > 0}>
-                              <Icon name="chevronRight" size="sm" tone="muted-foreground" />
-                            </If>
-                            <Text
-                              onPress={
-                                bc().docUid
-                                  ? () => loadDocument(bc().docUid!)
-                                  : bc().relPath && activePackId()
-                                    ? () => openByPath(activePackId()!, bc().relPath!)
-                                    : undefined
-                              }
-                              style={TYPE.micro}
-                              class={idx() === breadcrumbs().length - 1 ? "text-foreground" : "text-muted-foreground"}
-                            >
-                              {bc().title}
-                            </Text>
-                          </View>
-                        )}
-                      </Each>
-                    </View>
-                  </If>
-
-                  {/* Document Header */}
-                  <View style={{ gap: SPACE[8] }}>
-                    <Text
-                      testID="wiki-doc-title"
-                      style={{
-                        fontSize: FONT_SIZE.display,
-                        lineHeight: LINE_HEIGHT.display,
-                        fontWeight: FONT_WEIGHT.semibold,
-                      }}
-                      class="text-foreground"
-                    >
-                      {currentDoc()!.title}
-                    </Text>
-
-                    {/* Linked Skill Badges with 0–100 Proficiency (clickable -> Training -> Growth) */}
-                    <If when={docSkillLinks().length > 0}>
-                      <View
-                        testID="wiki-doc-skill-badges"
-                        style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE[6] }}
-                      >
-                        <Each of={docSkillLinks()} key={(lk) => lk.skill_node_id}>
-                          {(lk) => {
-                            const node = () => skillNodeMap().get(lk().skill_node_id);
-                            const label = () => {
-                              const n = node();
-                              if (!n) return lk().skill_node_id;
-                              const name = resolveLocalized(n.name) || n.id;
-                              return `${name} ${Math.round(n.proficiency)}%`;
-                            };
-                            return (
-                              <Chip
-                                testID={`wiki-skill-badge-${lk().skill_node_id}`}
-                                label={label()}
-                                onPress={() => jumpToSkillNode(lk().skill_node_id, node()?.domain)}
-                              />
-                            );
-                          }}
-                        </Each>
-                      </View>
-                    </If>
-
-                    {/* Tags */}
-                    <If when={Boolean(currentDoc()!.tags && currentDoc()!.tags!.length > 0)}>
-                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[6] }}>
-                        <Each of={currentDoc()!.tags!} key={(tg) => tg}>
-                          {(tg) => <Chip label={tg()} />}
-                        </Each>
-                      </View>
-                    </If>
-                  </View>
-
-                  <View class="bg-border" style={{ height: 1 }} />
-
-                  {/* Rendered Wiki Markdown Body */}
-                  <View testID="wiki-reader-body">
-                    <WikiMarkdownBlocksView
-                      blocks={parsedBlocks()}
-                      activeAnchor={activeAnchor()}
-                      canSaveSnippet={Boolean(info().root && info().snippetsEnabled && !info().readOnly)}
-                      onOpenWikiLink={(packId, relPath, anchor) => openByPath(packId, relPath, anchor)}
-                      onSaveSnippetDraft={handleSaveSnippetDraft}
-                    />
-                  </View>
-
-                  {/* Fixed TASL Attribution Footer */}
-                  <WikiTaslFooter doc={currentDoc()!} pack={activePack()} />
-                </View>
-              </Scroll>
-            </If>
+              />
           </View>
-
-          {/* ── Right Collapsible Inspector Panel (Notes + Linked Skills + Linked Snippets) ── */}
-          <If when={inspectorOpen()}>
-            <View
-              testID="wiki-inspector"
-              class="border-border bg-card"
-              style={{
-                width: INSPECTOR_WIDTH,
-                flexShrink: 0,
-                borderLeftWidth: 1,
-                flexDirection: "column",
-                minHeight: 0,
-              }}
-            >
-              <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ padding: SPACE[12], gap: SPACE[16] }}>
-                {/* 1. Personal Notes */}
-                <View style={{ gap: SPACE[8] }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[6] }}>
-                    <Text
-                      style={{
-                        fontSize: FONT_SIZE.caption,
-                        lineHeight: LINE_HEIGHT.caption,
-                        fontWeight: FONT_WEIGHT.semibold,
-                      }}
-                      class="text-foreground"
-                    >
-                      {t("info.wiki.inspector.notes")}
-                    </Text>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-                      <If when={noteSaving()}>
-                        <Text style={TYPE.micro} class="text-muted-foreground">
-                          {t("info.wiki.inspector.noteSaving")}
-                        </Text>
-                      </If>
-                      <If when={!noteSaving() && noteSavedFlag.active()}>
-                        <Text style={TYPE.micro} class="text-primary">
-                          {t("info.wiki.inspector.noteSaved")}
-                        </Text>
-                      </If>
-                      <If when={docNotes().length > 0}>
-                        <IconBtn
-                          testID="wiki-delete-note-btn"
-                          icon="trash"
-                          size="sm"
-                          tooltip={tip(t("info.wiki.inspector.deleteNote"))}
-                          onPress={() => handleDeleteNote(docNotes()[0].note_id)}
-                        />
-                      </If>
-                    </View>
-                  </View>
-
-                  <If when={docNotes().some((n) => n.doc_status === "orphaned")}>
-                    <View
-                      class="bg-muted/60 border border-border"
-                      style={{ padding: SPACE[8], borderRadius: RADIUS.sm }}
-                    >
-                      <Text style={TYPE.micro} class="text-secondary-foreground">
-                        {t("info.wiki.inspector.noteOrphaned")}
-                      </Text>
-                    </View>
-                  </If>
-
-                  <If
-                    when={Boolean(currentDoc())}
-                    else={
-                      <Text style={TYPE.caption} class="text-muted-foreground">
-                        {t("info.wiki.selectPrompt")}
-                      </Text>
-                    }
-                  >
-                    <View
-                      class="bg-muted/40 border border-border"
-                      style={{ borderRadius: RADIUS.sm, padding: SPACE[8] }}
-                    >
-                      <Input
-                        testID="wiki-note-input"
-                        multiline
-                        value={noteDraft()}
-                        placeholder={t("info.wiki.inspector.notesPlaceholder")}
-                        onChange={(e) => {
-                          noteDraft.set(e.value);
-                          noteDirty.set(true);
-                          scheduleNoteSave();
-                        }}
-                        onBlur={() => flushNoteSave()}
-                        class="bg-transparent text-foreground placeholder:text-muted-foreground"
-                        style={{ minHeight: 140, fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.body }}
-                      />
-                    </View>
-                    <If when={Boolean(docNotes()[0]?.updated_at)}>
-                      <Text style={{ ...TYPE.micro, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-                        {formatRelativeTime(docNotes()[0].updated_at, locale())}
-                      </Text>
-                    </If>
-                  </If>
-                </View>
-
-                <View class="bg-border" style={{ height: 1 }} />
-
-                {/* 2. Linked Skill Nodes */}
-                <View style={{ gap: SPACE[8] }}>
-                  <Text
-                    style={{
-                      fontSize: FONT_SIZE.caption,
-                      lineHeight: LINE_HEIGHT.caption,
-                      fontWeight: FONT_WEIGHT.semibold,
-                    }}
-                    class="text-foreground"
-                  >
-                    {t("info.wiki.inspector.skills")}
-                  </Text>
-                  <If
-                    when={docSkillLinks().length > 0}
-                    else={
-                      <Text style={TYPE.caption} class="text-muted-foreground">
-                        {t("info.wiki.inspector.skillsEmpty")}
-                      </Text>
-                    }
-                  >
-                    <View style={{ gap: SPACE[4] }}>
-                      <Each of={docSkillLinks()} key={(lk) => lk.skill_node_id}>
-                        {(lk) => {
-                          const node = () => skillNodeMap().get(lk().skill_node_id);
-                          return (
-                            <View
-                              testID={`wiki-inspector-skill-${lk().skill_node_id}`}
-                              onPress={() => jumpToSkillNode(lk().skill_node_id, node()?.domain)}
-                              class={`hover:bg-muted ${FOCUS_RING}`}
-                              style={{
-                                height: CONTROL.md,
-                                paddingHorizontal: SPACE[8],
-                                borderRadius: RADIUS.sm,
-                                flexDirection: "row",
-                                alignItems: "center",
-                                gap: SPACE[8],
-                                ...colorTransition(),
-                              }}
-                            >
-                              <Icon name="activity" size="sm" tone="primary" />
-                              <TruncText
-                                style={{
-                                  flex: 1,
-                                  minWidth: 0,
-                                  fontSize: FONT_SIZE.caption,
-                                  lineHeight: LINE_HEIGHT.caption,
-                                  numberOfLines: 1,
-                                  textOverflow: "ellipsis",
-                                }}
-                                class="text-foreground"
-                              >
-                                {node() ? resolveLocalized(node()!.name) || lk().skill_node_id : lk().skill_node_id}
-                              </TruncText>
-                              <If when={Boolean(node())}>
-                                <Text
-                                  style={{
-                                    fontSize: FONT_SIZE.micro,
-                                    fontVariant: ["tabular-nums"],
-                                    flexShrink: 0,
-                                  }}
-                                  class="text-muted-foreground"
-                                >
-                                  {`${Math.round(node()!.proficiency)}%`}
-                                </Text>
-                              </If>
-                            </View>
-                          );
-                        }}
-                      </Each>
-                    </View>
-                  </If>
-                </View>
-
-                <View class="bg-border" style={{ height: 1 }} />
-
-                {/* 3. Linked Workspace Snippets */}
-                <View style={{ gap: SPACE[8] }}>
-                  <Text
-                    style={{
-                      fontSize: FONT_SIZE.caption,
-                      lineHeight: LINE_HEIGHT.caption,
-                      fontWeight: FONT_WEIGHT.semibold,
-                    }}
-                    class="text-foreground"
-                  >
-                    {t("info.wiki.inspector.snippets")}
-                  </Text>
-                  <If
-                    when={linkedWorkspaceSnippets().length > 0}
-                    else={
-                      <Text style={TYPE.caption} class="text-muted-foreground">
-                        {t("info.wiki.inspector.snippetsEmpty")}
-                      </Text>
-                    }
-                  >
-                    <View style={{ gap: SPACE[4] }}>
-                      <Each of={linkedWorkspaceSnippets()} key={(sn) => sn.slug}>
-                        {(sn) => (
-                          <View
-                            testID={`wiki-inspector-snippet-${sn().slug}`}
-                            onPress={() => jumpToSnippet(sn().slug)}
-                            class={`hover:bg-muted ${FOCUS_RING}`}
-                            style={{
-                              height: CONTROL.md,
-                              paddingHorizontal: SPACE[8],
-                              borderRadius: RADIUS.sm,
-                              flexDirection: "row",
-                              alignItems: "center",
-                              gap: SPACE[8],
-                              ...colorTransition(),
-                            }}
-                          >
-                            <Icon name="code" size="sm" tone="primary" />
-                            <TruncText
-                              style={{
-                                flex: 1,
-                                minWidth: 0,
-                                fontSize: FONT_SIZE.caption,
-                                lineHeight: LINE_HEIGHT.caption,
-                                numberOfLines: 1,
-                                textOverflow: "ellipsis",
-                              }}
-                              class="text-foreground"
-                            >
-                              {sn().title || sn().slug}
-                            </TruncText>
-                          </View>
-                        )}
-                      </Each>
-                    </View>
-                  </If>
-                </View>
-              </Scroll>
-            </View>
-          </If>
         </View>
       </If>
 
