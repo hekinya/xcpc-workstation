@@ -2319,8 +2319,6 @@ export const en: Record<MessageKey, string> = {
   "info.board.medal.bronze": "Bronze",
   "info.board.medal.honorable": "Honorable",
   "info.board.medalLine": "{medal} line",
-  "info.board.showingRows": "Showing {shown} of {total} teams",
-  "info.board.showMore": "Show More Teams",
   "info.board.firstBlood": "First Blood",
 
 

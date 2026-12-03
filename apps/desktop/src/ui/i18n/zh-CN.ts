@@ -2317,8 +2317,6 @@ export const zhCN = {
   "info.board.medal.bronze": "铜奖",
   "info.board.medal.honorable": "优胜",
   "info.board.medalLine": "{medal}线",
-  "info.board.showingRows": "显示前 {shown} / {total} 队",
-  "info.board.showMore": "加载更多队伍",
   "info.board.firstBlood": "一血",
 
 

@@ -14,11 +14,11 @@
 //   fades in only once scrolled, so at rest it never covers the row's hover or zebra tint.
 // - `tabular-nums` for every figure; one-line fixed-height text always ellipsizes.
 
-import { colorScheme, createAnimatedValue, Scroll, signal, Text, View, type AnimatedNode, type JSX } from "nsh";
+import { colorScheme, computed, createAnimatedValue, List, Scroll, signal, Text, View, type AnimatedNode, type JSX } from "nsh";
 import { Input, Popover, Switch } from "nsh/base";
 import { t } from "../i18n";
 import { Icon } from "../Icon";
-import { Btn, DelayedSpinner, FOCUS_RING, TruncText } from "../kit";
+import { DelayedSpinner, FOCUS_RING, TruncText } from "../kit";
 import { oklchToHex, withAlpha } from "../oklch";
 import { popoverShadow } from "../theme";
 import {
@@ -40,7 +40,6 @@ import {
 import { filterStandingsRows, formatBoardCellCompact } from "./infoLogic";
 import type { BoardMedal, BoardMedalLine, BoardProblemCell, BoardRow, BoardStandings } from "./types";
 
-const PAGE_SIZE = 100;
 const COL_RANK_W = 48;
 const COL_TEAM_W = 232;
 const COL_SOLVED_W = 46;
@@ -349,16 +348,16 @@ function StandingsRowView(props: {
   selected?: boolean;
   onSelectTeam?: (row: BoardRow) => void;
 }) {
-  const row = props.row;
-  const medalBar = !row.is_unofficial && !row.is_virtual ? medalAccentStyle(row.medal, props.dark)?.bar : undefined;
-  const clickable = Boolean(props.onSelectTeam && !row.is_virtual);
-  const zebra = !props.pinned && !props.selected && !row.is_virtual && props.rowIndex % 2 === 1;
-  const tint = props.pinned || row.is_virtual ? "bg-primary/8" : props.selected ? "bg-accent" : zebra ? "bg-muted/25" : undefined;
+  const row = () => props.row;
+  const medalBar = () => (!row().is_unofficial && !row().is_virtual ? medalAccentStyle(row().medal, props.dark)?.bar : undefined);
+  const clickable = () => Boolean(props.onSelectTeam && !row().is_virtual);
+  const zebra = () => !props.pinned && !props.selected && !row().is_virtual && props.rowIndex % 2 === 1;
+  const tint = () => (props.pinned || row().is_virtual ? "bg-primary/8" : props.selected ? "bg-accent" : zebra() ? "bg-muted/25" : undefined);
 
   return (
     <View
-      testID={props.pinned ? "vp-pinned-row" : `board-row-${row.team_id}`}
-      class={tint ? `${tint} border-b border-border` : "border-b border-border hover:bg-muted/45"}
+      testID={props.pinned ? "vp-pinned-row" : `board-row-${row().team_id}`}
+      class={tint() ? `${tint()} border-b border-border` : "border-b border-border hover:bg-muted/45"}
       style={{
         flexDirection: "row",
         alignItems: "center",
@@ -366,17 +365,17 @@ function StandingsRowView(props: {
         paddingRight: SPACE[8],
         gap: SPACE[4],
       }}
-      onPress={clickable ? () => props.onSelectTeam?.(row) : undefined}
+      onPress={clickable() ? () => props.onSelectTeam?.(row()) : undefined}
     >
-      <LeftBlock stick={props.stick} tint={tint} padded>
+      <LeftBlock stick={props.stick} tint={tint()} padded>
         <View
-          class={row.is_virtual || props.pinned ? "bg-primary" : undefined}
+          class={row().is_virtual || props.pinned ? "bg-primary" : undefined}
           style={{
             width: ACCENT_W,
             alignSelf: "stretch",
             borderTopRightRadius: RADIUS.xs,
             borderBottomRightRadius: RADIUS.xs,
-            backgroundColor: row.is_virtual || props.pinned ? undefined : medalBar,
+            backgroundColor: row().is_virtual || props.pinned ? undefined : medalBar(),
             flexShrink: 0,
           }}
         />
@@ -385,18 +384,18 @@ function StandingsRowView(props: {
           <Text
             style={{
               fontSize: FONT_SIZE.caption,
-              fontWeight: row.is_virtual || props.pinned ? FONT_WEIGHT.semibold : FONT_WEIGHT.regular,
+              fontWeight: row().is_virtual || props.pinned ? FONT_WEIGHT.semibold : FONT_WEIGHT.regular,
               fontVariant: ["tabular-nums"],
               numberOfLines: 1,
               textOverflow: "ellipsis",
             }}
-            class={row.is_unofficial && !row.is_virtual ? "text-muted-foreground" : "text-foreground"}
+            class={row().is_unofficial && !row().is_virtual ? "text-muted-foreground" : "text-foreground"}
           >
-            {displayRank(row)}
+            {displayRank(row())}
           </Text>
         </View>
 
-        <TeamCell row={row} pinned={props.pinned} />
+        <TeamCell row={row()} pinned={props.pinned} />
       </LeftBlock>
 
       <View style={{ width: COL_SOLVED_W, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
@@ -404,7 +403,7 @@ function StandingsRowView(props: {
           style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis" }}
           class="text-foreground"
         >
-          {String(row.solved)}
+          {String(row().solved)}
         </Text>
       </View>
 
@@ -413,28 +412,30 @@ function StandingsRowView(props: {
           style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis" }}
           class="text-muted-foreground"
         >
-          {String(row.penalty_minutes)}
+          {String(row().penalty_minutes)}
         </Text>
       </View>
 
       <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
-        {row.cells.map((cell, idx) =>
-          props.pinned?.renderPopover ? (
-            <CellPopover
-              open={props.pinned.openIndex === idx}
-              onOpenChange={(open) => props.pinned!.onOpenIndexChange(open ? idx : null)}
-              trigger={
-                <View testID={`vp-cell-${idx}`}>
-                  <ProblemCell cell={cell} dark={props.dark} placeholder hoverable />
-                </View>
-              }
-            >
-              {props.pinned.renderPopover!(idx)}
-            </CellPopover>
-          ) : (
-            <ProblemCell cell={cell} dark={props.dark} />
-          ),
-        )}
+        <Each of={row().cells} key={(_, idx) => String(idx)}>
+          {(cell, idx) =>
+            props.pinned?.renderPopover ? (
+              <CellPopover
+                open={props.pinned.openIndex === idx()}
+                onOpenChange={(open) => props.pinned!.onOpenIndexChange(open ? idx() : null)}
+                trigger={
+                  <View testID={`vp-cell-${idx()}`}>
+                    <ProblemCell cell={cell()} dark={props.dark} placeholder hoverable />
+                  </View>
+                }
+              >
+                {props.pinned.renderPopover!(idx())}
+              </CellPopover>
+            ) : (
+              <ProblemCell cell={cell()} dark={props.dark} />
+            )
+          }
+        </Each>
       </View>
     </View>
   );
@@ -479,14 +480,14 @@ export function StandingsTable(props: {
   /** Controls at the right end of the filter bar. */
   trailing?: JSX.Element;
 }) {
-  const visibleLimit = signal(PAGE_SIZE);
   const dark = () => colorScheme() === "dark";
   const scrollX = createAnimatedValue(0);
   const stick: StickLeft = { x: scrollX, backing: scrollX.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }) };
-  const rows = () => filterStandingsRows(props.standings.rows, props.officialOnly).filter((r) => !(props.pinned && r.is_virtual));
-  const shownRows = () => rows().slice(0, visibleLimit());
-  const cutoffs = () => medalCutoffIndices(shownRows());
-  const hasMore = () => rows().length > visibleLimit();
+  const listItems = computed(() => {
+    const filtered = filterStandingsRows(props.standings.rows, props.officialOnly).filter((r) => !(props.pinned && r.is_virtual));
+    const cutoffs = medalCutoffIndices(filtered);
+    return filtered.map((row, index) => ({ row, cutoffTier: cutoffs.get(index) ?? null }));
+  });
   const minTableWidth = () =>
     ACCENT_W + COL_RANK_W + COL_TEAM_W + COL_SOLVED_W + COL_PENALTY_W + props.standings.problem_stats.length * (COL_PROB_W + SPACE[4]) + SPACE[48];
 
@@ -598,37 +599,27 @@ export function StandingsTable(props: {
             <StandingsRowView row={props.pinned.row} rowIndex={0} dark={dark()} stick={stick} pinned={props.pinned} />
           ) : null}
 
-          <Scroll style={{ flex: 1, minHeight: 0 }}>
-            <View style={{ flexDirection: "column" }}>
-              {shownRows().map((row, idx) => (
-                <>
-                  <StandingsRowView
-                    row={row}
-                    rowIndex={idx}
+          <List each={listItems()} keyExtractor={(it) => it.row.team_id} style={{ flex: 1, minHeight: 0 }}>
+            {(item, idx) => (
+              <View style={{ flexDirection: "column" }}>
+                <StandingsRowView
+                  row={item().row}
+                  rowIndex={idx()}
+                  dark={dark()}
+                  stick={stick}
+                  selected={props.selectedTeamId === item().row.team_id}
+                  onSelectTeam={props.onSelectTeam}
+                />
+                <If when={item().cutoffTier !== null}>
+                  <MedalCutoffLine
+                    tier={item().cutoffTier!}
+                    line={props.standings.medal_lines[item().cutoffTier as "gold" | "silver" | "bronze"]}
                     dark={dark()}
-                    stick={stick}
-                    selected={props.selectedTeamId === row.team_id}
-                    onSelectTeam={props.onSelectTeam}
                   />
-                  {cutoffs().has(idx) ? (
-                    <MedalCutoffLine
-                      tier={cutoffs().get(idx)!}
-                      line={props.standings.medal_lines[cutoffs().get(idx)! as "gold" | "silver" | "bronze"]}
-                      dark={dark()}
-                    />
-                  ) : null}
-                </>
-              ))}
-              {hasMore() ? (
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: SPACE[12], paddingVertical: SPACE[16] }}>
-                  <Text style={{ ...TYPE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-                    {t("info.board.showingRows", { shown: shownRows().length, total: rows().length })}
-                  </Text>
-                  <Btn size="sm" variant="outline" label={t("info.board.showMore")} onPress={() => visibleLimit.set(visibleLimit() + PAGE_SIZE)} />
-                </View>
-              ) : null}
-            </View>
-          </Scroll>
+                </If>
+              </View>
+            )}
+          </List>
         </View>
       </Scroll>
     </View>
