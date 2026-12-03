@@ -51,7 +51,8 @@ Press `Ctrl+/` (`⌘+/` on macOS) anywhere in the desktop app to open the search
 | Refresh feed sources | `r` | Info → Feed. |
 | Open new wiki tab | `Ctrl+T` | Info → Wiki. |
 | Close current wiki tab | `Ctrl+W` | Info → Wiki. |
-| In-page search | `Ctrl+F` or `/` | Info → Wiki. |
+| Find in page | `Ctrl+F` or `/` | Info → Wiki. `Enter` / `Shift+Enter` go to the next / previous match; `Esc` closes. |
+| Previous / next page | `[` / `]` | Info → Wiki (contents order). |
 
 ---
 

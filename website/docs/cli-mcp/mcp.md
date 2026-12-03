@@ -182,7 +182,7 @@ title: MCP 服务接入
 | `info_list_boards` | 是 | 检索已索引赛站榜单列表（含标题、年份、类别、题数与本地缓存状态；可选 `source_id`、`query`、`year`、`category`、`cached_only`、`limit` 默认 20、上限 100），绝不发起外网请求 |
 | `info_get_board_summary` | 是 | 离线查询单场已缓存赛站的奖牌线（金/银/铜）、逐题过题统计与一血、以及前 N 名或指定学校/队伍排名（必填 `contest_id`，可选 `team_query`、`org_query`、`group_filter`、`rule_set: "original" \| "icpc" \| "ccpc2026"`、`cutoff_minutes`、`apply_freeze`、`top_n` 默认 10、上限 50）；未缓存时返回 `not_cached` |
 | `info_list_vp_sessions` | 是 | 查询本地历史 VP 会话记录（含赛站标题、虚拟队名、最终排名与奖牌、过题数、罚时与 Markdown 复盘笔记；可选 `contest_id`、`limit` 默认 20、上限 100） |
-| `wiki_search` | 是 | 三层混合检索本地离线算法百科（必填 `query`，可选 `pack_id`、`skill_node_id`、`include_notes`、`limit` 默认 8）；仅返回轻量元数据与不超过 180 字摘录（`doc_uid`、`title`、`heading_path`、`section_id`、`est_tokens`、`has_personal_note`），不返回全文以控制上下文窗口 |
+| `wiki_search` | 是 | 三层混合检索本地离线算法百科（必填 `query`，可选 `pack_id`、`skill_node_id`、`include_notes`、`limit` 默认 8）；按文档聚合为每篇一条命中，仅返回轻量元数据与不超过 180 字摘录（`doc_uid`、`title`、`heading_path`、`section_id`、`est_tokens`、`has_personal_note`，以及命中位置 `match_kind`（`title` / `heading` / `body` / `note`）与同篇其他命中小节数 `more_matches`），不返回全文以控制上下文窗口 |
 | `wiki_get_toc` | 是 | 按 `doc_uid` 读取单篇离线百科词条的标题、许可署名、关联 `skill_nodes`、个人批注摘要及完整 H2/H3 章节大纲（含每节 `est_tokens` 与 `code_languages`） |
 | `wiki_get_section` | 是 | 按需读取单节离线百科正文（必填 `doc_uid`、`section_id`，可选 `include_intro` 默认 `true`、`code_lang` 如 `"cpp"` / `"none"` 按语言过滤代码块、`max_chars` 截断上限） |
 | `wiki_get_notes` | 是 | 专门检索 `<dataDir>/info.db` 中的个人百科批注与踩坑记录（可选 `doc_uid`、`skill_node_id`、`query`） |
