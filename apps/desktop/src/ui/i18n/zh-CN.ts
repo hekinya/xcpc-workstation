@@ -1459,6 +1459,7 @@ export const zhCN = {
   "settings.plugins.syncUpToDate": "已是最新",
   "settings.plugins.desc.codeforces": "同步 Codeforces 提交与 Rating",
   "settings.plugins.desc.atcoder": "同步 AtCoder 提交与 Rating",
+  "settings.plugins.desc.xcpc-official": "订阅 XCPC Workstation 官方公告与版本更新日志",
   "settings.plugins.desc.graphEditor": "画图、拖拽、导出图片",
   "settings.plugins.desc.complexityMem": "估算时间复杂度与数组内存占用",
   "settings.plugins.desc.mathBitwise": "位运算、进制转换与常用数论工具",

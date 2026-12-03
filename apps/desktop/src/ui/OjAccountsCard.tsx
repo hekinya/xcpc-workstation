@@ -76,6 +76,7 @@ export function isPendingTrust(p: ExtendedPluginSummary): boolean {
 const BUILTIN_DESC_KEYS: Record<string, MessageKey> = {
   codeforces: "settings.plugins.desc.codeforces",
   atcoder: "settings.plugins.desc.atcoder",
+  "xcpc-official": "settings.plugins.desc.xcpc-official",
 };
 
 export function pluginDescription(plugin: PluginSummaryJs): string {

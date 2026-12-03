@@ -1461,6 +1461,7 @@ export const en: Record<MessageKey, string> = {
   "settings.plugins.syncUpToDate": "Already up to date",
   "settings.plugins.desc.codeforces": "Sync Codeforces submissions & rating",
   "settings.plugins.desc.atcoder": "Sync AtCoder submissions & rating",
+  "settings.plugins.desc.xcpc-official": "Subscribe to XCPC Workstation official announcements and release notes",
   "settings.plugins.desc.graphEditor": "Draw graphs, drag nodes, and export images",
   "settings.plugins.desc.complexityMem": "Estimate time complexity and array memory usage",
   "settings.plugins.desc.mathBitwise": "Bitwise operations, base conversion, and number theory",

@@ -5,11 +5,17 @@ on:
     branches: [main]
     paths:
       - "website/**"
+      - "CHANGELOG.md"
+      - "announcements/**"
+      - "scripts/build-official-feeds.py"
       - ".github/workflows/docs.yml"
   pull_request:
     branches: [main, dev]
     paths:
       - "website/**"
+      - "CHANGELOG.md"
+      - "announcements/**"
+      - "scripts/build-official-feeds.py"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -42,6 +48,9 @@ jobs:
         run: |
           zensical build --clean
           zensical build -f zensical.en.toml
+
+      - name: Build official feeds JSON
+        run: python3 scripts/build-official-feeds.py --out-dir website/site/feed
 
       - name: Upload GitHub Pages artifact
         if: github.event_name != 'pull_request'

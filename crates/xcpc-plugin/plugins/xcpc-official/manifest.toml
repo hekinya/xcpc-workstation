@@ -1,0 +1,27 @@
+id = "xcpc-official"
+name = "XCPC Workstation 官方动态"
+version = "1.0.0"
+description = "订阅 XCPC Workstation 官方公告与版本更新日志"
+author = "XCPC Workstation"
+entry = "index.js"
+capabilities = ["info_source"]
+
+[permissions]
+domains = ["lihaoze123.github.io"]
+workspace_read = false
+
+[[info_feeds]]
+id = "announcements"
+ttl_seconds = 3600
+
+[info_feeds.name]
+zh = "官方公告"
+en = "Official Announcements"
+
+[[info_feeds]]
+id = "releases"
+ttl_seconds = 3600
+
+[info_feeds.name]
+zh = "更新日志"
+en = "Release Notes"

@@ -18,6 +18,12 @@ pub const BUILTIN_PLUGINS: &[BuiltinPluginFiles] = &[
         index_js: include_str!("../plugins/atcoder/index.js"),
         ui_js: None,
     },
+    BuiltinPluginFiles {
+        id: "xcpc-official",
+        manifest_toml: include_str!("../plugins/xcpc-official/manifest.toml"),
+        index_js: include_str!("../plugins/xcpc-official/index.js"),
+        ui_js: None,
+    },
 ];
 
 pub fn find_builtin(id: &str) -> Option<&'static BuiltinPluginFiles> {

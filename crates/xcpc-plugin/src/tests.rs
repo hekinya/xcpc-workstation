@@ -1193,7 +1193,7 @@ fn builtin_plugins_restricted_to_oj_and_local_ui_tool_works() {
     let data_dir = tempfile::tempdir().unwrap();
     let mgr = PluginManager::new(data_dir.path());
 
-    // Phase 4D: main repo built-in plugins are restricted to codeforces & atcoder; no built-in tools.
+    // Main repo built-in plugins are restricted to codeforces, atcoder, and xcpc-official; no built-in tools.
     let builtins: Vec<String> = mgr
         .list_plugins()
         .unwrap()
@@ -1202,7 +1202,11 @@ fn builtin_plugins_restricted_to_oj_and_local_ui_tool_works() {
         .collect();
     assert_eq!(
         builtins,
-        vec!["atcoder".to_string(), "codeforces".to_string()]
+        vec![
+            "atcoder".to_string(),
+            "codeforces".to_string(),
+            "xcpc-official".to_string(),
+        ]
     );
     assert!(mgr.list_tools().is_empty());
 
@@ -5853,4 +5857,108 @@ fn board_index_group_and_short_title_are_validated() {
         let res = parse(serde_json::json!({ "contests": [bad] }));
         assert!(validate_board_index_result(&res).is_err());
     }
+}
+
+#[test]
+fn builtin_xcpc_official_end_to_end() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let pm = PluginManager::new(data_dir.path());
+
+    let loaded = pm.load_plugin("xcpc-official").unwrap();
+    assert_eq!(loaded.info.origin, PluginOrigin::Builtin);
+    assert!(loaded.info.enabled);
+    assert!(!loaded.info.pending_trust);
+    assert_eq!(
+        loaded.info.manifest.provides(),
+        vec![crate::InfoProvides::Feed]
+    );
+
+    let mock_http = Arc::new(MockHttpClient::new(|req| {
+        if req.url == "https://lihaoze123.github.io/xcpc-workstation/feed/announcements.json" {
+            return ok_json(
+                r##"{
+  "schema_version": 1,
+  "feed_id": "announcements",
+  "items": [
+    {
+      "id": "2026-12-03-welcome",
+      "title": "欢迎订阅 XCPC Workstation 官方动态",
+      "url": "https://lihaoze123.github.io/xcpc-workstation/",
+      "author": "XCPC Workstation",
+      "published_at": 1796256000,
+      "summary": "官方公告与更新日志已内置",
+      "content": "欢迎使用。",
+      "content_format": "markdown",
+      "tags": ["公告"]
+    },
+    {
+      "id": "2026-11-01-old",
+      "title": "旧公告",
+      "url": "https://lihaoze123.github.io/xcpc-workstation/",
+      "published_at": 1793491200,
+      "content": "旧内容"
+    }
+  ]
+}"##,
+            );
+        }
+        if req.url == "https://lihaoze123.github.io/xcpc-workstation/feed/releases.json" {
+            return ok_json(
+                r####"{
+  "schema_version": 1,
+  "feed_id": "releases",
+  "items": [
+    {
+      "id": "release-0.9.0-rc.0",
+      "title": "XCPC Workstation v0.9.0-rc.0",
+      "url": "https://github.com/lihaoze123/xcpc-workstation/releases/tag/v0.9.0-rc.0",
+      "author": "XCPC Workstation",
+      "published_at": 1796256001,
+      "summary": "候选发布版",
+      "content": "### 变更\n- 扩展管理收敛",
+      "content_format": "markdown",
+      "tags": ["预发布"]
+    }
+  ]
+}"####,
+            );
+        }
+        panic!("unexpected URL: {}", req.url);
+    }));
+    let creds = Arc::new(MemoryCredentialStore::new());
+
+    // Fetch announcements with `since` filtering out the older entry.
+    let ann_ctx = crate::InfoFeedFetchContext {
+        feed_id: "announcements".to_string(),
+        since: Some(1_796_000_000),
+    };
+    let ann_res = pm
+        .fetch_info_feed_with_host("xcpc-official", &ann_ctx, mock_http.clone(), creds.clone())
+        .unwrap();
+    assert_eq!(ann_res.items.len(), 1);
+    assert_eq!(ann_res.items[0].id, "2026-12-03-welcome");
+    assert_eq!(ann_res.items[0].content_format.as_deref(), Some("markdown"));
+    assert_eq!(ann_res.items[0].tags, vec!["公告"]);
+
+    // Fetch releases without `since`.
+    let rel_ctx = crate::InfoFeedFetchContext {
+        feed_id: "releases".to_string(),
+        since: None,
+    };
+    let rel_res = pm
+        .fetch_info_feed_with_host("xcpc-official", &rel_ctx, mock_http.clone(), creds.clone())
+        .unwrap();
+    assert_eq!(rel_res.items.len(), 1);
+    assert_eq!(rel_res.items[0].id, "release-0.9.0-rc.0");
+    assert_eq!(rel_res.items[0].tags, vec!["预发布"]);
+
+    // Unknown feedId returns an error.
+    let bad_ctx = crate::InfoFeedFetchContext {
+        feed_id: "unknown".to_string(),
+        since: None,
+    };
+    assert!(
+        pm.fetch_info_feed_with_host("xcpc-official", &bad_ctx, mock_http, creds)
+            .is_err()
+    );
 }

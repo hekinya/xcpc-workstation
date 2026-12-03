@@ -4611,4 +4611,58 @@ struct SegTree {
         let _ = std::fs::remove_dir_all(&local_wiki);
         let _ = std::fs::remove_dir_all(&plugin_src);
     }
+
+    #[test]
+    fn builtin_xcpc_official_syncs_announcements_and_releases_sources() {
+        use super::{
+            DB_FILENAME, InfoService, PluginManager, SourceKind, sync_plugins_into_info_service,
+        };
+
+        let data_dir =
+            std::env::temp_dir().join(format!("xcpc-official-info-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data_dir);
+        std::fs::create_dir_all(&data_dir).unwrap();
+
+        let pm = PluginManager::new(&data_dir);
+        let mut svc = InfoService::open(data_dir.join(DB_FILENAME)).unwrap();
+        sync_plugins_into_info_service(&pm, &mut svc).unwrap();
+
+        let sources = svc.list_sources(None, false).unwrap();
+        let ann = sources
+            .iter()
+            .find(|s| s.id == "plugin:xcpc-official/announcements")
+            .expect("announcements builtin source registered");
+        let rel = sources
+            .iter()
+            .find(|s| s.id == "plugin:xcpc-official/releases")
+            .expect("releases builtin source registered");
+
+        assert!(ann.enabled);
+        assert!(rel.enabled);
+        assert_eq!(ann.kind, SourceKind::PluginFeed);
+        assert_eq!(rel.kind, SourceKind::PluginFeed);
+        assert_eq!(ann.plugin_id.as_deref(), Some("xcpc-official"));
+        assert_eq!(rel.plugin_id.as_deref(), Some("xcpc-official"));
+
+        // Disabling the builtin plugin turns both feed sources off cleanly.
+        pm.set_enabled("xcpc-official", false).unwrap();
+        sync_plugins_into_info_service(&pm, &mut svc).unwrap();
+        let sources_after = svc.list_sources(None, false).unwrap();
+        assert!(
+            !sources_after
+                .iter()
+                .find(|s| s.id == "plugin:xcpc-official/announcements")
+                .unwrap()
+                .enabled
+        );
+        assert!(
+            !sources_after
+                .iter()
+                .find(|s| s.id == "plugin:xcpc-official/releases")
+                .unwrap()
+                .enabled
+        );
+
+        let _ = std::fs::remove_dir_all(&data_dir);
+    }
 }
