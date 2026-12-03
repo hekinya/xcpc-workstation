@@ -90,6 +90,7 @@ pub struct KnowledgePackMeta {
     pub skill_map_file: Option<String>,
     #[serde(
         default,
+        alias = "files_sha256",
         alias = "checksums",
         alias = "sha256",
         skip_serializing_if = "BTreeMap::is_empty"
@@ -97,8 +98,14 @@ pub struct KnowledgePackMeta {
     pub files: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sata_notice: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        alias = "media_companion",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub companion_media_pack: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub companion_media_sha256: Option<String>,
 }
 
 /// A validated knowledge pack entry discovered from an enabled `knowledge_pack` plugin.

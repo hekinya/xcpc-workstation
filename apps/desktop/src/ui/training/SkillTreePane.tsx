@@ -17,6 +17,7 @@ import {
   View,
   type ViewStyle,
 } from "nsh";
+import { Input } from "nsh/base";
 import { Preview } from "xcpc-workstation/native";
 import { Icon } from "../Icon";
 import { resolveLocalized, t } from "../i18n";
@@ -37,8 +38,15 @@ import {
   TYPE,
 } from "../tokens";
 import { ProblemRow } from "./ProblemRow";
-import { wikiResolveSkill } from "../info/wikiBridge";
-import type { WikiDocToc } from "../info/types";
+import {
+  wikiLinkSkill,
+  wikiListPacks,
+  wikiResolveSkill,
+  wikiSearch,
+  wikiUnlinkSkill,
+} from "../info/wikiBridge";
+import type { WikiDocToc, WikiSearchHit } from "../info/types";
+import { pluginsRevision } from "../store";
 import {
   computeChainHighlight,
   computeFitTransform,
@@ -286,9 +294,20 @@ export function SkillTreePane(props: {
     return resolveBoundSections(sheets(), sel.bound_sections);
   });
 
+  const hasWikiPacks = computed(() => {
+    pluginsRevision();
+    return wikiListPacks().length > 0;
+  });
+
   const linkedWikiDocs = signal<WikiDocToc[]>([]);
+  const wikiLinkPickerOpen = signal(false);
+  const wikiLinkQuery = signal("");
+  const wikiLinkRev = signal(0);
+
   effect(() => {
     const sel = selectedNode();
+    wikiLinkRev();
+    pluginsRevision();
     if (!sel) {
       linkedWikiDocs.set([]);
       return;
@@ -296,6 +315,46 @@ export function SkillTreePane(props: {
     const res = wikiResolveSkill(sel.id);
     linkedWikiDocs.set(res?.docs ?? []);
   });
+
+  effect(() => {
+    selectedNode();
+    wikiLinkPickerOpen.set(false);
+    wikiLinkQuery.set("");
+  });
+
+  const wikiCandidates = computed<WikiSearchHit[]>(() => {
+    if (!wikiLinkPickerOpen()) return [];
+    const q = wikiLinkQuery().trim();
+    if (!q) return [];
+    const existing = new Set(linkedWikiDocs().map((d) => d.doc_uid));
+    return wikiSearch(q, { limit: 8 })
+      .filter((h) => !existing.has(h.doc_uid))
+      .slice(0, 6);
+  });
+
+  const handleLinkWikiDoc = (docUid: string) => {
+    const sel = selectedNode();
+    if (!sel) return;
+    const res = wikiLinkSkill(sel.id, docUid);
+    if (!res.ok) {
+      if (res.error) showToast({ tone: "issues", text: res.error });
+      return;
+    }
+    wikiLinkPickerOpen.set(false);
+    wikiLinkQuery.set("");
+    wikiLinkRev.set(wikiLinkRev() + 1);
+  };
+
+  const handleUnlinkWikiDoc = (docUid: string) => {
+    const sel = selectedNode();
+    if (!sel) return;
+    const res = wikiUnlinkSkill(sel.id, docUid);
+    if (!res.ok) {
+      if (res.error) showToast({ tone: "issues", text: res.error });
+      return;
+    }
+    wikiLinkRev.set(wikiLinkRev() + 1);
+  };
 
   const fitCanvas = () => {
     const lay = dagLayout();
@@ -765,43 +824,164 @@ export function SkillTreePane(props: {
             </If>
 
             {/* Wiki pages backing this skill (open in Info -> Wiki, at the linked section) */}
-            <If when={linkedWikiDocs().length > 0}>
+            <If when={linkedWikiDocs().length > 0 || hasWikiPacks()}>
               <View style={{ gap: SPACE[8] }}>
-                {sectionLabel(t("training.progression.wikiTitle"))}
-                <View>
-                  <Each of={linkedWikiDocs()} key={(d) => d.doc_uid}>
-                    {(doc) => (
-                      <View
-                        testID={`skill-wiki-card-${doc().doc_uid}`}
-                        onPress={() => {
-                          // Open at the section the skill points into, when the link names one.
-                          const sid = selectedNode()?.id;
-                          const hint = doc().skill_links?.find((l) => l.skill_node_id === sid)?.anchor_hint ?? undefined;
-                          props.onOpenWiki?.({ docUid: doc().doc_uid, anchor: hint });
-                        }}
-                        class={`hover:bg-muted ${FOCUS_RING}`}
-                        style={{
-                          height: CONTROL.lg,
-                          paddingLeft: SPACE[4],
-                          paddingRight: SPACE[4],
-                          borderRadius: RADIUS.sm,
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: SPACE[8],
-                          ...colorTransition(),
-                        }}
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[8] }}>
+                  {sectionLabel(t("training.progression.wikiTitle"))}
+                  <If when={hasWikiPacks()}>
+                    <View
+                      testID="skill-wiki-link-trigger"
+                      onPress={() => {
+                        const next = !wikiLinkPickerOpen();
+                        wikiLinkPickerOpen.set(next);
+                        if (!next) wikiLinkQuery.set("");
+                      }}
+                      class={`hover:bg-muted ${FOCUS_RING}`}
+                      style={{
+                        height: CONTROL.sm,
+                        paddingHorizontal: SPACE[6],
+                        borderRadius: RADIUS.xs,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: SPACE[4],
+                        ...colorTransition(),
+                      }}
+                    >
+                      <Icon name="plus" size="sm" tone="muted-foreground" />
+                      <Text
+                        style={[TYPE.micro, { numberOfLines: 1, textOverflow: "ellipsis" }]}
+                        class="text-muted-foreground"
                       >
-                        <Icon name="bookOpen" size="sm" tone="primary" />
-                        <TruncText
-                          style={[TYPE.caption, { flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }]}
-                          class="text-foreground"
-                        >
-                          {doc().title}
-                        </TruncText>
-                      </View>
-                    )}
-                  </Each>
+                        {t("training.progression.linkWiki")}
+                      </Text>
+                    </View>
+                  </If>
                 </View>
+
+                <If when={wikiLinkPickerOpen()}>
+                  <View
+                    testID="skill-wiki-link-picker"
+                    class="bg-card border-border"
+                    style={{
+                      padding: SPACE[8],
+                      borderWidth: 1,
+                      borderRadius: RADIUS.sm,
+                      gap: SPACE[6],
+                    }}
+                  >
+                    <Input
+                      testID="skill-wiki-link-input"
+                      value={wikiLinkQuery()}
+                      onChange={(e) => wikiLinkQuery.set(e.value)}
+                      placeholder={t("training.progression.linkWikiPlaceholder")}
+                      style={{ height: CONTROL.sm }}
+                    />
+                    <If when={wikiLinkQuery().trim().length > 0}>
+                      <If
+                        when={wikiCandidates().length > 0}
+                        else={
+                          <Text style={TYPE.micro} class="text-muted-foreground">
+                            {t("training.progression.linkWikiEmpty")}
+                          </Text>
+                        }
+                      >
+                        <View style={{ gap: SPACE[2] }}>
+                          <Each of={wikiCandidates()} key={(h) => h.doc_uid}>
+                            {(hit) => (
+                              <View
+                                testID={`skill-wiki-candidate-${hit().doc_uid}`}
+                                onPress={() => handleLinkWikiDoc(hit().doc_uid)}
+                                class={`hover:bg-muted ${FOCUS_RING}`}
+                                style={{
+                                  paddingVertical: SPACE[4],
+                                  paddingHorizontal: SPACE[6],
+                                  borderRadius: RADIUS.xs,
+                                  gap: SPACE[2],
+                                  ...colorTransition(),
+                                }}
+                              >
+                                <TruncText
+                                  style={[TYPE.caption, { numberOfLines: 1, textOverflow: "ellipsis" }]}
+                                  class="text-foreground"
+                                >
+                                  {hit().title || hit().rel_path}
+                                </TruncText>
+                                <TruncText
+                                  style={[TYPE.micro, { numberOfLines: 1, textOverflow: "ellipsis" }]}
+                                  class="text-muted-foreground"
+                                >
+                                  {hit().rel_path}
+                                </TruncText>
+                              </View>
+                            )}
+                          </Each>
+                        </View>
+                      </If>
+                    </If>
+                  </View>
+                </If>
+
+                <If when={linkedWikiDocs().length > 0}>
+                  <View>
+                    <Each of={linkedWikiDocs()} key={(d) => d.doc_uid}>
+                      {(doc) => {
+                        const linkEntry = () => {
+                          const sid = selectedNode()?.id;
+                          return doc().skill_links?.find((l) => l.skill_node_id === sid);
+                        };
+                        const isUserLink = () => linkEntry()?.origin === "user";
+                        return (
+                          <View
+                            style={{
+                              height: CONTROL.lg,
+                              flexDirection: "row",
+                              alignItems: "center",
+                              gap: SPACE[4],
+                            }}
+                          >
+                            <View
+                              testID={`skill-wiki-card-${doc().doc_uid}`}
+                              onPress={() => {
+                                const hint = linkEntry()?.anchor_hint ?? undefined;
+                                props.onOpenWiki?.({ docUid: doc().doc_uid, anchor: hint });
+                              }}
+                              class={`hover:bg-muted ${FOCUS_RING}`}
+                              style={{
+                                flex: 1,
+                                minWidth: 0,
+                                height: CONTROL.lg,
+                                paddingLeft: SPACE[4],
+                                paddingRight: SPACE[4],
+                                borderRadius: RADIUS.sm,
+                                flexDirection: "row",
+                                alignItems: "center",
+                                gap: SPACE[8],
+                                ...colorTransition(),
+                              }}
+                            >
+                              <Icon name="bookOpen" size="sm" tone="primary" />
+                              <TruncText
+                                style={[TYPE.caption, { flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }]}
+                                class="text-foreground"
+                              >
+                                {doc().title}
+                              </TruncText>
+                            </View>
+                            <If when={isUserLink()}>
+                              <IconBtn
+                                testID={`skill-wiki-unlink-${doc().doc_uid}`}
+                                icon="x"
+                                size="sm"
+                                tooltip={t("training.progression.unlinkWiki")}
+                                onPress={() => handleUnlinkWikiDoc(doc().doc_uid)}
+                              />
+                            </If>
+                          </View>
+                        );
+                      }}
+                    </Each>
+                  </View>
+                </If>
               </View>
             </If>
 

@@ -163,7 +163,8 @@ pub struct KpackManifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upstream_repo: Option<String>,
     pub license: String,
-    pub attribution: TaslAttribution,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attribution: Option<TaslAttribution>,
     #[serde(default)]
     pub layout_flavor: WikiLayoutFlavor,
     #[serde(default = "default_docs_dir")]
@@ -174,10 +175,37 @@ pub struct KpackManifest {
     pub redirects_file: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill_map_file: Option<String>,
-    #[serde(default)]
-    pub files_sha256: BTreeMap<String, String>,
+    #[serde(
+        default,
+        alias = "files_sha256",
+        alias = "checksums",
+        alias = "sha256",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub files: BTreeMap<String, String>,
+    #[serde(
+        default,
+        alias = "media_companion",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub companion_media_pack: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub media_companion: Option<String>,
+    pub companion_media_sha256: Option<String>,
+}
+
+/// Declarative `media.toml` manifest inside a companion `*-media.kpack.tar.zst` archive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KpackMediaManifest {
+    pub pack_id: String,
+    pub version: String,
+    #[serde(
+        default,
+        alias = "files_sha256",
+        alias = "checksums",
+        alias = "sha256",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub files: BTreeMap<String, String>,
 }
 
 /// Mounted / installed wiki pack record.

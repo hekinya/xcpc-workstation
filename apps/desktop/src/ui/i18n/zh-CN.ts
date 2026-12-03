@@ -2353,6 +2353,10 @@ export const zhCN = {
   "info.wiki.footer.openUpstream": "查看上游",
   "info.wiki.footer.starUpstream": "前往 GitHub 致谢",
   "training.progression.wikiTitle": "百科",
+  "training.progression.linkWiki": "关联词条",
+  "training.progression.linkWikiPlaceholder": "搜索百科词条…",
+  "training.progression.linkWikiEmpty": "未找到可关联词条",
+  "training.progression.unlinkWiki": "解除关联",
   "snippets.action.openWiki": "查看百科",
 } as const;
 

@@ -1120,3 +1120,153 @@ kind = "reference"
     assert!(svc.wiki_unlink_skill("my-custom-skill", &bit_uid).unwrap());
     assert!(!svc.wiki_unlink_skill("my-custom-skill", &bit_uid).unwrap());
 }
+
+#[test]
+fn mit_pack_without_attribution_and_schema_aliases_parse_cleanly() {
+    let raw = r#"
+pack_id = "mit-notes"
+name = { zh = "算法笔记", en = "Algo Notes" }
+version = "0.1.0"
+license = "MIT"
+docs_dir = "docs"
+media_companion = "mit-notes-media.kpack.tar.zst"
+
+[files_sha256]
+"docs/intro.md" = "deadbeef"
+"#;
+    let parsed = parse_and_validate_kpack_manifest(raw).unwrap();
+    assert_eq!(parsed.pack_id, "mit-notes");
+    assert!(parsed.attribution.is_none());
+    assert_eq!(
+        parsed.companion_media_pack.as_deref(),
+        Some("mit-notes-media.kpack.tar.zst")
+    );
+    assert_eq!(
+        parsed.files.get("docs/intro.md").map(String::as_str),
+        Some("deadbeef")
+    );
+}
+
+#[test]
+fn companion_media_pack_auto_overlays_and_persists_across_plugin_upgrade() {
+    let dir = TempDir::new().unwrap();
+    let src_dir = dir.path().join("src-pack");
+    fs::create_dir_all(src_dir.join("docs/images")).unwrap();
+
+    fs::write(
+        src_dir.join("pack.toml"),
+        r#"
+pack_id = "media-demo"
+name = "Media Demo"
+version = "1.0.0"
+license = "MIT"
+docs_dir = "docs"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        src_dir.join("docs/index.md"),
+        "# Demo\n\n![diagram](images/plot.png)\n",
+    )
+    .unwrap();
+    // Create an incompressible PNG payload large enough to trigger split under a small limit
+    let mut png_bytes = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    let mut state: u32 = 0x1234_5678;
+    for _ in 0..8192 {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        png_bytes.push((state & 0xff) as u8);
+    }
+    fs::write(src_dir.join("docs/images/plot.png"), &png_bytes).unwrap();
+
+    let out_dir = dir.path().join("out");
+    let report = build_kpack_with_limit(&src_dir, &out_dir, 2048).unwrap();
+    assert!(report.media_archive.is_some());
+    assert_eq!(report.media_file_count, 1);
+
+    let main_archive = std::path::PathBuf::from(&report.main_archive);
+    let media_archive = std::path::PathBuf::from(report.media_archive.as_ref().unwrap());
+
+    // 1. Sibling auto-overlay during main kpack import
+    let mut svc_auto = InfoService::open(dir.path().join("auto/info.db")).unwrap();
+    let (pack_auto, _) = svc_auto.wiki_import_kpack(&main_archive).unwrap();
+    assert_eq!(pack_auto.pack_id, "media-demo");
+    let asset_auto = svc_auto
+        .wiki_read_asset("media-demo", "images/plot.png")
+        .unwrap();
+    assert_eq!(asset_auto.bytes, png_bytes);
+
+    // 2. Separate overlay onto a directory-based plugin_pack, surviving plugin upgrade
+    let plugin_v1 = dir.path().join("plugin-v1");
+    fs::create_dir_all(plugin_v1.join("docs")).unwrap();
+    fs::write(
+        plugin_v1.join("pack.toml"),
+        r#"
+pack_id = "media-demo"
+name = "Media Demo"
+version = "1.0.0"
+license = "MIT"
+docs_dir = "docs"
+"#,
+    )
+    .unwrap();
+    fs::write(plugin_v1.join("docs/index.md"), "# Demo v1\n").unwrap();
+
+    let mut svc_plug = InfoService::open(dir.path().join("plug/info.db")).unwrap();
+    svc_plug
+        .wiki_register_plugin_pack(
+            "media-demo-plugin",
+            Some("1.0.0"),
+            "media-demo",
+            "Media Demo",
+            &plugin_v1,
+        )
+        .unwrap();
+    // Media not imported yet
+    assert!(
+        svc_plug
+            .wiki_read_asset("media-demo", "images/plot.png")
+            .is_err()
+    );
+
+    // Import companion media archive separately -> lands in wiki_media/<pack_id>
+    let (overlaid_pack, overlay_report) = svc_plug.wiki_import_kpack(&media_archive).unwrap();
+    assert_eq!(overlaid_pack.pack_id, "media-demo");
+    assert_eq!(overlay_report.files_scanned, 1);
+
+    let asset_plug = svc_plug
+        .wiki_read_asset("media-demo", "images/plot.png")
+        .unwrap();
+    assert_eq!(asset_plug.bytes, png_bytes);
+
+    // Simulate plugin upgrade to v2 (new directory without images) -> overlaid media still resolves
+    let plugin_v2 = dir.path().join("plugin-v2");
+    fs::create_dir_all(plugin_v2.join("docs")).unwrap();
+    fs::write(
+        plugin_v2.join("pack.toml"),
+        r#"
+pack_id = "media-demo"
+name = "Media Demo"
+version = "2.0.0"
+license = "MIT"
+docs_dir = "docs"
+"#,
+    )
+    .unwrap();
+    fs::write(plugin_v2.join("docs/index.md"), "# Demo v2\n").unwrap();
+
+    svc_plug
+        .wiki_register_plugin_pack(
+            "media-demo-plugin",
+            Some("2.0.0"),
+            "media-demo",
+            "Media Demo",
+            &plugin_v2,
+        )
+        .unwrap();
+    let asset_after_upgrade = svc_plug
+        .wiki_read_asset("media-demo", "images/plot.png")
+        .unwrap();
+    assert_eq!(asset_after_upgrade.bytes, png_bytes);
+}

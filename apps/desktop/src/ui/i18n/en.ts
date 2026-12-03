@@ -2355,5 +2355,9 @@ export const en: Record<MessageKey, string> = {
   "info.wiki.footer.openUpstream": "Upstream",
   "info.wiki.footer.starUpstream": "Star on GitHub",
   "training.progression.wikiTitle": "Wiki",
+  "training.progression.linkWiki": "Link page",
+  "training.progression.linkWikiPlaceholder": "Search wiki pages…",
+  "training.progression.linkWikiEmpty": "No matching pages",
+  "training.progression.unlinkWiki": "Unlink page",
   "snippets.action.openWiki": "Open in Wiki",
 };

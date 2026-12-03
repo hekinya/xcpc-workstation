@@ -51,7 +51,7 @@
 ### 3.2 纯声明式 `knowledge_pack` 清单与分发规范
 
 - 归档格式统一采用 **`.tar.zst`**（充分利用跨文件冗余，放弃 `.zip`）；打包 CI 强制执行 **`64 MiB` 单包体积门禁**，超限时自动将大体积位图拆分为可选伴生包（如 `oi-wiki-media.kpack.tar.zst`），保持相对路径映射不变。
-- `pack.toml` 仅允许声明只读元数据：`pack_id`、`name`、`version`、`upstream_repo`、`license`、`attribution`（TASL 四要素：`title`、`author`、`source`、`license_url`）、`layout_flavor`（`mkdocs | literate_nav | flat_dir`）、`docs_dir`、`snippets_base_paths`、`redirects_file`、可选 `skill_map_file` 与文件 SHA-256 校验表；**禁止任何脚本、模板覆写或远端拉取指令**，免 `pending_trust` 弹窗。
+- `pack.toml` 仅允许声明只读元数据：`pack_id`、`name`、`version`、`upstream_repo`、`license`、可选 `attribution`（CC BY-SA 4.0 强制要求 TASL 四要素：`title`、`author`、`source`、`license_url`；MIT 等非 CC BY-SA 协议可省略）、`layout_flavor`（`mkdocs | literate_nav | flat_dir`）、`docs_dir`、`snippets_base_paths`、`redirects_file`、可选 `skill_map_file`、文件 SHA-256 校验表 `files`（兼容 `files_sha256`）与伴生媒体包 `companion_media_pack` / `companion_media_sha256`（兼容 `media_companion`）；**禁止任何脚本、模板覆写或远端拉取指令**，免 `pending_trust` 弹窗。超 64 MiB 拆出的 `*-media.kpack.tar.zst` 内置 `media.toml`（`pack_id`、`version`、`files`），支持同目录自动叠加或事后单独导入叠加（`plugin_pack` 落盘至独立 `<dataDir>/wiki_media/<pack_id>`，插件升级与临时禁用均不丢图）。
 - **合规硬红线**：
   - 所有公开分发的 CC BY-SA 4.0 知识包必须在 `pack.toml`、包内 `LICENSE` 与词条页脚固定展示 TASL 署名，保留第三方配图单独署名行，且不施加任何 TPM/DRM；
   - 对附带 SATA 条款的 OI-wiki，优先引导本地 `git clone --depth=1` 直挂；若以知识包分发，在包详情与页脚显式致谢全体作者并提供 GitHub Star 跳转入口；
@@ -152,7 +152,7 @@ CREATE TABLE wiki_notes (
 
 ### 6.1 技能树与算法库双向联动
 
-- **技能树联动**：百科页头展示关联 `skill_node_id` 及其当前工作区 0–100 熟练度；「训练 → 成长」技能节点点击一键跳转对应离线词条。
+- **技能树联动**：百科页头展示关联 `skill_node_id` 及其当前工作区 0–100 熟练度，并支持内联「+ 关联技能」与解除 `origin = "user"` 绑定；「训练 → 成长」技能节点右侧面板点击一键跳转对应离线词条，并支持在「百科」区块直接「+ 关联词条」与解除 `origin = "user"` 绑定，实现双向闭环。
 - **算法库 `snippets/` 联动**：
   - 百科 → 算法库：自动识别 `--8<--` 外联源码、CP-Algorithms `{.cpp file=...}` 与 `=== "C++"` 代码块，提供「存为板子草稿」操作，写入当前工作区 `snippets/drafts/` 并在文件头自动附带 `skill_node_id`、`xcpc-wiki://` 回链、上游 URL 与 CC BY-SA 4.0 署名声明；
   - 算法库 → 百科：查看 `snippets/` 模板时按 `wiki_ref` 或 `skill_node_id` 一键分屏唤起对应离线百科与个人批注。

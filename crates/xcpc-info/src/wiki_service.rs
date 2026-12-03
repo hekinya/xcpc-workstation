@@ -6,7 +6,10 @@ use crate::date::now_unix_secs;
 use crate::error::{InfoError, Result};
 use crate::security::short_hash;
 use crate::service::InfoService;
-use crate::wiki_kpack::{build_kpack, import_kpack, parse_and_validate_kpack_manifest};
+use crate::wiki_kpack::{
+    KpackArchiveKind, build_kpack, import_kpack, inspect_kpack_archive_kind,
+    overlay_media_archive_into, parse_and_validate_kpack_manifest,
+};
 use crate::wiki_model::{
     KpackBuildReport, KpackManifest, SkillWikiLink, WikiAssetData, WikiCodeBlock, WikiDoc,
     WikiDocToc, WikiNavNode, WikiNote, WikiNoteInput, WikiPack, WikiPackKind, WikiSearchHit,
@@ -123,7 +126,7 @@ impl InfoService {
                 .and_then(|m| m.upstream_repo.clone())
                 .or(cfg.repo_url),
             license: manifest.as_ref().map(|m| m.license.clone()),
-            attribution: manifest.map(|m| m.attribution),
+            attribution: manifest.and_then(|m| m.attribution),
             copyright: cfg.copyright,
             doc_count: 0,
             last_synced_at: None,
@@ -143,13 +146,68 @@ impl InfoService {
         Ok((updated, report))
     }
 
+    /// Compute the per-pack media overlay directory (`<dataDir>/wiki_media/<pack_id>`),
+    /// kept separate from plugin install directories so plugin upgrades preserve media assets.
+    fn wiki_media_overlay_dir(&self, pack_id: &str) -> Option<PathBuf> {
+        let packs_dir = self.wiki_packs_dir.as_ref()?;
+        let base = packs_dir
+            .parent()
+            .map(|p| p.join("wiki_media"))
+            .unwrap_or_else(|| packs_dir.join("_media"));
+        Some(base.join(pack_id))
+    }
+
     /// Import a `.kpack.tar.zst` archive into `<dataDir>/wiki_packs/<pack_id>`, validate it, and sync.
+    /// Also accepts standalone companion `*-media.kpack.tar.zst` archives (`media.toml`), overlaying
+    /// their bitmaps onto an already-installed `kpack` directory or into `<dataDir>/wiki_media/<pack_id>`
+    /// for `plugin_pack` / `local_dir` packs.
     pub fn wiki_import_kpack(&mut self, archive_path: &Path) -> Result<(WikiPack, WikiSyncReport)> {
         let target_packs_dir = self.wiki_packs_dir.clone().ok_or_else(|| {
             InfoError::Validation(
                 "wiki_packs_dir is not configured on this InfoService instance".to_string(),
             )
         })?;
+
+        if let KpackArchiveKind::CompanionMedia(media_manifest) =
+            inspect_kpack_archive_kind(archive_path)?
+        {
+            let pack = self
+                .wiki_index
+                .get_pack(&media_manifest.pack_id)?
+                .ok_or_else(|| {
+                    InfoError::NotFound(format!(
+                        "base wiki pack '{}' is not installed; install the main knowledge pack before importing its companion media pack",
+                        media_manifest.pack_id
+                    ))
+                })?;
+
+            let overlay_target = match pack.kind {
+                WikiPackKind::Kpack => PathBuf::from(&pack.root_path),
+                WikiPackKind::PluginPack | WikiPackKind::LocalDir => {
+                    self.wiki_media_overlay_dir(&pack.pack_id).ok_or_else(|| {
+                        InfoError::Validation(
+                            "wiki_packs_dir is not configured for companion media overlay"
+                                .to_string(),
+                        )
+                    })?
+                }
+            };
+
+            let (_validated, overlaid) = overlay_media_archive_into(
+                archive_path,
+                &overlay_target,
+                Some(&pack.pack_id),
+                None,
+            )?;
+
+            let report = WikiSyncReport {
+                pack_id: pack.pack_id.clone(),
+                files_scanned: overlaid,
+                ..Default::default()
+            };
+            return Ok((pack, report));
+        }
+
         let (manifest, dest_dir) = import_kpack(archive_path, &target_packs_dir)?;
         let cfg = detect_pack_config(&dest_dir, Some(&manifest))?;
 
@@ -165,7 +223,7 @@ impl InfoService {
             version: Some(manifest.version.clone()),
             upstream_repo: manifest.upstream_repo.clone().or(cfg.repo_url),
             license: Some(manifest.license.clone()),
-            attribution: Some(manifest.attribution.clone()),
+            attribution: manifest.attribution.clone(),
             copyright: cfg.copyright,
             doc_count: 0,
             last_synced_at: None,
@@ -228,6 +286,25 @@ impl InfoService {
             format!("plugin-{plugin_id}")
         };
 
+        // If a directory-based plugin ships a companion media archive inside its root,
+        // unpack it into the persistent media overlay directory.
+        if path.is_dir()
+            && let Some(ref m) = manifest
+            && let Some(ref companion_rel) = m.companion_media_pack
+        {
+            let companion_path = root_dir.join(normalize_rel_path(companion_rel));
+            if companion_path.is_file()
+                && let Some(overlay_dir) = self.wiki_media_overlay_dir(&effective_pack_id)
+            {
+                let _ = overlay_media_archive_into(
+                    &companion_path,
+                    &overlay_dir,
+                    Some(&m.pack_id),
+                    m.companion_media_sha256.as_deref(),
+                )?;
+            }
+        }
+
         let display_name = if !name.trim().is_empty() {
             name.trim().to_string()
         } else if let Some(ref m) = manifest {
@@ -257,7 +334,7 @@ impl InfoService {
                 .and_then(|m| m.upstream_repo.clone())
                 .or(cfg.repo_url),
             license: manifest.as_ref().map(|m| m.license.clone()),
-            attribution: manifest.map(|m| m.attribution),
+            attribution: manifest.and_then(|m| m.attribution),
             copyright: cfg.copyright,
             doc_count: 0,
             last_synced_at: None,
@@ -351,7 +428,8 @@ impl InfoService {
         self.db.mark_pack_docs_orphaned(pack_id)?;
         let removed = self.wiki_index.remove_pack(pack_id)?;
 
-        // Clean extracted kpack directory only for `Kpack` (NEVER touch `LocalDir`!)
+        // Clean extracted kpack directory only for `Kpack` (NEVER touch `LocalDir`, and preserve
+        // `wiki_media` overlay for `PluginPack` so toggling/upgrading a plugin keeps overlaid media).
         if removed
             && pack.kind == WikiPackKind::Kpack
             && let Some(ref packs_dir) = self.wiki_packs_dir
@@ -363,6 +441,11 @@ impl InfoService {
                 && canon_pack != canon_base
             {
                 let _ = fs::remove_dir_all(&canon_pack);
+            }
+            if let Some(overlay_dir) = self.wiki_media_overlay_dir(pack_id)
+                && overlay_dir.is_dir()
+            {
+                let _ = fs::remove_dir_all(&overlay_dir);
             }
         }
         Ok(removed)
@@ -674,28 +757,37 @@ impl InfoService {
         }
 
         let norm = normalize_rel_path(raw);
-        let canon_root = fs::canonicalize(&pack.root_path)?;
-
-        let candidates = [
-            if pack.docs_dir == "." || pack.docs_dir.is_empty() {
-                canon_root.join(&norm)
-            } else {
-                canon_root.join(&pack.docs_dir).join(&norm)
-            },
-            canon_root.join(&norm),
-        ];
+        let mut search_roots = Vec::new();
+        if let Ok(canon_root) = fs::canonicalize(&pack.root_path) {
+            search_roots.push(canon_root);
+        }
+        if let Some(overlay_dir) = self.wiki_media_overlay_dir(pack_id)
+            && let Ok(canon_overlay) = fs::canonicalize(&overlay_dir)
+        {
+            search_roots.push(canon_overlay);
+        }
 
         let mut resolved = None;
-        for cand in candidates {
-            if let Ok(c) = fs::canonicalize(&cand) {
-                if !c.starts_with(&canon_root) {
-                    return Err(InfoError::Validation(format!(
-                        "blocked symlink asset escape: {rel_path}"
-                    )));
-                }
-                if c.is_file() {
-                    resolved = Some(c);
-                    break;
+        'outer: for root in &search_roots {
+            let candidates = [
+                if pack.docs_dir == "." || pack.docs_dir.is_empty() {
+                    root.join(&norm)
+                } else {
+                    root.join(&pack.docs_dir).join(&norm)
+                },
+                root.join(&norm),
+            ];
+            for cand in candidates {
+                if let Ok(c) = fs::canonicalize(&cand) {
+                    if !c.starts_with(root) {
+                        return Err(InfoError::Validation(format!(
+                            "blocked symlink asset escape: {rel_path}"
+                        )));
+                    }
+                    if c.is_file() {
+                        resolved = Some(c);
+                        break 'outer;
+                    }
                 }
             }
         }

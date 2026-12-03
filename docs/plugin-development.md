@@ -68,9 +68,9 @@
 
 - 在 `manifest.toml` 中声明 `capabilities = ["knowledge_pack"]` 与 `[[knowledge_packs]]`（`id` / 本地化 `name` / `path` / 可选 `license` / 可选 `upstream_repo`），指向插件目录内的知识包目录（含只读 `pack.toml`、`LICENSE` 与 `docs/`）或预编译的 `.kpack.tar.zst` 归档。**无需提供 `index.js`**，未声明敏感权限时**不触发** `pending_trust` 信任弹窗。
 - Core 在加载与 `xcpc plugin check` 阶段强制执行安全与许可护栏：
-  - **路径隔离与体积门禁**：拒绝 `..` 路径穿越与任何符号链接逃逸；单个知识包目录或 `.kpack.tar.zst` 归档上限 **`64 MiB`**（超限时建议通过 `xcpc info wiki pack-build` 自动拆分媒体伴生包），`pack.toml` 上限 `2 MiB`；
+  - **路径隔离与体积门禁**：拒绝 `..` 路径穿越与任何符号链接逃逸；单个知识包目录或 `.kpack.tar.zst` 归档上限 **`64 MiB`**（超限时通过 `xcpc info wiki pack-build` 自动拆分带 `media.toml` 与 SHA-256 校验的伴生媒体包 `*-media.kpack.tar.zst`，导入主包时同目录自动叠加，也可事后单独导入并持久化在独立 media overlay 目录，插件升级不丢图），`pack.toml` 上限 `2 MiB`；
   - **严格只读元数据**：`pack.toml` 仅允许声明只读知识包元数据，禁止任何脚本、模板覆写或远端拉取键（如 `script`/`entry`/`fetch`/`remote_url`/`permissions`/`domains` 等）；
-  - **CC BY-SA 4.0 TASL 署名与许可红线**：CC BY-SA 4.0 知识包必须在 `pack.toml` 提供完整 TASL 四要素（`[attribution]`：`title`、`author`、`source`、`license_url`）并附带 `LICENSE` 文件；**严禁打包或混编 CC BY-NC-SA 4.0 或任何 NonCommercial（NC）许可内容**（如 USACO Guide），校验阶段直接拒绝。
+  - **CC BY-SA 4.0 TASL 署名与许可红线**：CC BY-SA 4.0 知识包必须在 `pack.toml` 提供完整 TASL 四要素（`[attribution]`：`title`、`author`、`source`、`license_url`）并附带 `LICENSE` 文件（MIT 等非 CC BY-SA 协议可省略 `[attribution]`）；**严禁打包或混编 CC BY-NC-SA 4.0 或任何 NonCommercial（NC）许可内容**（如 USACO Guide），校验阶段直接拒绝。
 - 完整 TypeScript 契约（`KnowledgePackSpec`、`KnowledgePackMeta`、`KnowledgePackTaslAttribution`、`KnowledgePackLayoutFlavor`）见 [`packages/plugin-sdk/host.d.ts`](../packages/plugin-sdk/host.d.ts)。
 
 > 除上述七种主形态外，`manifest.toml` 还支持 `commands`、`importer`、`exporter`、`credentials` 扩展点。宿主侧同时为 QuickJS 与 WebView 统一提供完整的工作区只读投影（题目、比赛、算法模板、TRD）、受控工作区写接口（`workspace_write`）、纯内存无磁盘 `renderTypst` / `renderMath` 渲染，以及 QuickJS 内存 ZIP（`host.archive.*`）、`host.crypto.sha256` 与 WebView `files.{saveBinary, pickFiles}`，详见 [`manifest.schema.json`](../packages/plugin-sdk/manifest.schema.json)、[`host.d.ts`](../packages/plugin-sdk/host.d.ts) 与 [`ui.d.ts`](../packages/plugin-sdk/ui.d.ts)。
