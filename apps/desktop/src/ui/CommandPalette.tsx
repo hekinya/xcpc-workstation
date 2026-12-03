@@ -818,7 +818,8 @@ function PaletteBody(props: { anchored: boolean; width: number }) {
       searchClass={props.anchored ? "flex-1 text-[12px] text-foreground bg-transparent placeholder:text-muted-foreground" : "flex-1 text-[14px] text-foreground bg-transparent placeholder:text-muted-foreground"}
       searchStyle={{ height: props.anchored ? CONTROL.sm : CONTROL.lg, fontSize: props.anchored ? FONT_SIZE.caption : FONT_SIZE.strong }}
       listClass="max-h-[440px] px-1.5 py-1.5"
-      itemClass="h-9 px-2.5 rounded-[6px] flex-row items-center focus:bg-accent hover:bg-accent transition-colors"
+      itemClass="h-9 px-2.5 flex-row items-center focus:bg-accent hover:bg-accent transition-colors"
+      itemStyle={{ borderRadius: RADIUS.sm }}
       groupClass="px-2.5 pt-2.5 pb-1 text-[11.5px] text-muted-foreground"
       separatorClass="h-px mx-1 my-1 bg-border"
       renderItem={(entry: CommandEntry) => (

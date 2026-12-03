@@ -68,12 +68,13 @@ function TextBlockView(props: { block: Extract<ToolOutputBlock, { type: "text" }
       }
     >
       <View style={{ padding: SPACE[12] }}>
+        {/* token-exempt: a plugin-declared monospace block; body text keeps tabular-nums */}
         <Text
           style={{
             fontSize: FONT_SIZE.caption,
             lineHeight: LINE_HEIGHT.body,
             fontFamily: props.block.monospace ? MONO : undefined,
-            fontVariant: ["tabular-nums"],
+            fontVariant: props.block.monospace ? undefined : ["tabular-nums"],
           }}
           class="text-foreground"
         >

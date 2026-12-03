@@ -81,7 +81,7 @@
 4. 比赛列表定稿锁图标溢出：第二行日期改为可截断（`TruncText`，`flex: 1`、`minWidth: 0`），锁图标固定 `16pt` 槽位、不收缩。
 5. 「工具」里直接写在代码中的 `zhEn(...)` 文案迁到 i18n。
 6. 侧栏宽度 token 增加一档：`SIDEBAR = { standard: 240, wide: 280, list: 340 }`。`list` 只用于标题会折行的阅读列表（动态）；百科从写死的 268 改为 `wide`。
-7. 新增 token 扫描测试（并入 `tokens.test`），在业务代码里禁止：等宽字体的非代码用途、手写的页头高度、裸写的圆角和侧栏宽度数字。
+7. 新增 token 扫描测试，在业务代码里禁止：等宽字体的非代码用途（等宽与 `tabular-nums` 同用于一个元素）、手写的页头高度（带底边线的 `height: TOOLBAR`）、裸写的圆角（含 `rounded-[Npx]` 类名）和侧栏宽度数字（带右边线的裸写 `width`）。无头 JS 测试读不到源文件，扫描与既有的 token / motion 守卫一样放在桌面端 Rust 测试 `static_ui_convergence_guardrail`（`apps/desktop/src/tests.rs`，`nsh test` 会先跑），沿用 `token-exempt: <原因>` 豁免。
 
 ---
 
@@ -218,7 +218,7 @@
 
 ## 6. 测试、实机复测与文档（各验收点与 `rc.0`）
 
-- 更新 `info.test.tsx`、`wiki.test.tsx`、`tools.test.tsx`、`snippets.test.tsx`、`training.test.tsx`、`i18n.test.tsx`、`tokens.test.tsx` 中受影响的 testID 与断言，新增空态说明长度断言和 token 扫描。
+- 更新 `info.test.tsx`、`wiki.test.tsx`、`tools.test.tsx`、`snippets.test.tsx`、`training.test.tsx`、`i18n.test.tsx` 中受影响的 testID 与断言，新增空态锚点测试（`emptyState.test.tsx`）、空态说明长度断言（`i18n.test.tsx`）和 token 扫描（`static_ui_convergence_guardrail`）。
 - Core：动态渲染接口、公式识别、`provides` 推导，以及榜单 `group` / `short_title` 解析与「其他 › 开赛年份」兜底的单元测试。
 - linux-cua 在隔离的 `empty-xdg` 与 `rich-xdg` 下复测（浅 / 深、中 / 英、`960pt` 与全屏）：
   - 各空间空态切换时图标不动；

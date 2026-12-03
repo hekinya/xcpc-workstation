@@ -11,14 +11,14 @@
 import { cleanup, colorScheme, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "../i18n";
-import { Btn, createTransientFlag, DelayedSpinner, FOCUS_RING, IconBtn, tip, TruncText } from "../kit";
+import { Btn, createTransientFlag, DelayedSpinner, FOCUS_RING, IconBtn, tip } from "../kit";
+import { DetailHeader } from "../layout";
 import { AppMenu, MoreTrigger, type MenuEntry } from "../Menu";
 import { DialogHeader, Modal } from "../Modal";
 import { oklchToHex } from "../oklch";
 import { bumpInfoRevision, info, preview, refresh } from "../store";
-import { MONO } from "../theme";
 import { showToast } from "../Toast";
-import { CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE, TOOLBAR, TYPE } from "../tokens";
+import { CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE, TYPE } from "../tokens";
 import {
   computeVpProgress,
   evaluateTrainingSyncGuard,
@@ -457,107 +457,104 @@ export function VpView(props: { sessionId: string; active: boolean; onBack: () =
 
   return (
     <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }} class="bg-card" testID="vp-view">
-      {/* Header */}
-      <View
-        class={finished() ? "border-b border-border" : undefined}
-        style={{ height: TOOLBAR, flexShrink: 0, flexDirection: "row", alignItems: "center", gap: SPACE[8], paddingHorizontal: SPACE[12] }}
-      >
-        <IconBtn
-          testID="vp-back-btn"
-          icon="arrowLeft"
-          tooltip={tip(t("info.vp.backToBoards"))}
-          onPress={() => {
-            if (!finished()) persistElapsed(elapsed(), false);
-            saveNotesNow();
-            props.onBack();
-          }}
-        />
-        <TruncText
-          style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
-          class="text-foreground"
-        >
-          {session()?.contest_title ?? ""}
-        </TruncText>
-
-        <If when={!finished()}>
-          <View style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE[4], flexShrink: 0 }}>
-            <Text
-              testID="vp-elapsed-clock"
-              style={{
-                fontSize: FONT_SIZE.strong,
-                fontWeight: FONT_WEIGHT.semibold,
-                fontFamily: MONO,
-                fontVariant: ["tabular-nums"],
-                numberOfLines: 1,
-                color: !paused() && progress().inFreezeWindow ? frozenTint() : undefined,
-              }}
-              class={paused() ? "text-muted-foreground" : "text-foreground"}
-              tooltip={tip(progress().inFreezeWindow ? t("info.vp.clockFrozen", { remaining: formatClockHms(remaining()) }) : t("info.vp.clockRemaining", { remaining: formatClockHms(remaining()) }))}
-            >
-              {formatClockHms(elapsed())}
-            </Text>
-            <Text style={{ ...TYPE.caption, fontFamily: MONO, fontVariant: ["tabular-nums"], numberOfLines: 1 }} class="text-muted-foreground">
-              {`/ ${formatClockHms(durationSeconds())}`}
-            </Text>
-          </View>
+      {/* Header (Phase 9D G-6: the shared DetailHeader, never a hand-built 52pt row) */}
+      <DetailHeader
+        bordered={finished()}
+        leading={
           <IconBtn
-            testID="vp-pause-toggle"
-            icon={paused() ? "play" : "pause"}
-            tooltip={tip(paused() ? t("info.vp.resume") : t("info.vp.pause"))}
-            onPress={togglePause}
-          />
-          <AppMenu
-            entries={moreEntries()}
-            align="end"
-            minWidth={168}
-            onSelect={(id) => {
-              if (id.startsWith("speed:")) speed.set(Number.parseInt(id.slice(6), 10) || 1);
-              else if (id === "minus5") persistElapsed(elapsed() - 300, true);
-              else if (id === "plus5") persistElapsed(elapsed() + 300, true);
-            }}
-            trigger={<MoreTrigger testID="vp-more-menu" />}
-          />
-          <Btn testID="vp-finish-btn" variant="outline" icon="flag" label={t("info.vp.finish")} onPress={requestFinish} />
-        </If>
-
-        <If when={finished()}>
-          <View testID="vp-review-summary" style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE[12], flexShrink: 0 }}>
-            <Text style={{ fontSize: FONT_SIZE.strong, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }} class="text-foreground">
-              {session()?.final_rank != null ? `#${session()!.final_rank}` : "—"}
-            </Text>
-            {isPodiumMedal(session()?.final_medal) ? (
-              <Text style={{ ...TYPE.body, fontWeight: FONT_WEIGHT.semibold, color: medalAccentStyle(session()?.final_medal)?.fg }}>
-                {medalLabel(session()?.final_medal)}
-              </Text>
-            ) : null}
-            <Text style={{ ...TYPE.body, fontVariant: ["tabular-nums"] }} class="text-secondary-foreground">
-              {t("info.vp.review.solvedCount", { count: session()?.solved_count ?? 0 })}
-            </Text>
-            <Text style={{ ...TYPE.body, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-              {t("info.vp.review.penaltyValue", { penalty: session()?.penalty_minutes ?? 0 })}
-            </Text>
-          </View>
-          <Btn
-            testID="vp-sync-training-btn"
-            variant="outline"
-            icon={syncedFlag.active() || session()?.synced_workspace ? "check" : "upload"}
-            label={syncedFlag.active() || session()?.synced_workspace ? t("info.vp.review.alreadySynced") : t("info.vp.review.syncTraining")}
-            disabled={!trainingGuard().allowed || syncingTraining()}
-            tooltip={trainingDisabledReason() ? tip(trainingDisabledReason()!) : undefined}
-            onPress={handleSyncTraining}
-          />
-          <IconBtn
-            testID="vp-notes-toggle"
-            icon="panelRight"
-            tone={notesOpen() ? "foreground" : "muted-foreground"}
-            tooltip={tip(notesOpen() ? t("info.vp.review.hideNotes") : t("info.vp.review.showNotes"))}
+            testID="vp-back-btn"
+            icon="arrowLeft"
+            tooltip={tip(t("info.vp.backToBoards"))}
             onPress={() => {
-              if (notesOpen()) saveNotesNow();
-              notesOpen.set(!notesOpen());
+              if (!finished()) persistElapsed(elapsed(), false);
+              saveNotesNow();
+              props.onBack();
             }}
           />
-        </If>
-      </View>
+        }
+        title={session()?.contest_title ?? ""}
+        actions={
+          <>
+            <If when={!finished()}>
+              <View style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE[4], flexShrink: 0 }}>
+                <Text
+                  testID="vp-elapsed-clock"
+                  style={{
+                    fontSize: FONT_SIZE.strong,
+                    fontWeight: FONT_WEIGHT.semibold,
+                    fontVariant: ["tabular-nums"],
+                    numberOfLines: 1,
+                    color: !paused() && progress().inFreezeWindow ? frozenTint() : undefined,
+                  }}
+                  class={paused() ? "text-muted-foreground" : "text-foreground"}
+                  tooltip={tip(progress().inFreezeWindow ? t("info.vp.clockFrozen", { remaining: formatClockHms(remaining()) }) : t("info.vp.clockRemaining", { remaining: formatClockHms(remaining()) }))}
+                >
+                  {formatClockHms(elapsed())}
+                </Text>
+                <Text style={{ ...TYPE.caption, fontVariant: ["tabular-nums"], numberOfLines: 1 }} class="text-muted-foreground">
+                  {`/ ${formatClockHms(durationSeconds())}`}
+                </Text>
+              </View>
+              <IconBtn
+                testID="vp-pause-toggle"
+                icon={paused() ? "play" : "pause"}
+                tooltip={tip(paused() ? t("info.vp.resume") : t("info.vp.pause"))}
+                onPress={togglePause}
+              />
+              <AppMenu
+                entries={moreEntries()}
+                align="end"
+                minWidth={168}
+                onSelect={(id) => {
+                  if (id.startsWith("speed:")) speed.set(Number.parseInt(id.slice(6), 10) || 1);
+                  else if (id === "minus5") persistElapsed(elapsed() - 300, true);
+                  else if (id === "plus5") persistElapsed(elapsed() + 300, true);
+                }}
+                trigger={<MoreTrigger testID="vp-more-menu" />}
+              />
+              <Btn testID="vp-finish-btn" variant="outline" icon="flag" label={t("info.vp.finish")} onPress={requestFinish} />
+            </If>
+
+            <If when={finished()}>
+              <View testID="vp-review-summary" style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE[12], flexShrink: 0 }}>
+                <Text style={{ fontSize: FONT_SIZE.strong, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }} class="text-foreground">
+                  {session()?.final_rank != null ? `#${session()!.final_rank}` : "—"}
+                </Text>
+                {isPodiumMedal(session()?.final_medal) ? (
+                  <Text style={{ ...TYPE.body, fontWeight: FONT_WEIGHT.semibold, color: medalAccentStyle(session()?.final_medal)?.fg }}>
+                    {medalLabel(session()?.final_medal)}
+                  </Text>
+                ) : null}
+                <Text style={{ ...TYPE.body, fontVariant: ["tabular-nums"] }} class="text-secondary-foreground">
+                  {t("info.vp.review.solvedCount", { count: session()?.solved_count ?? 0 })}
+                </Text>
+                <Text style={{ ...TYPE.body, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
+                  {t("info.vp.review.penaltyValue", { penalty: session()?.penalty_minutes ?? 0 })}
+                </Text>
+              </View>
+              <Btn
+                testID="vp-sync-training-btn"
+                variant="outline"
+                icon={syncedFlag.active() || session()?.synced_workspace ? "check" : "upload"}
+                label={syncedFlag.active() || session()?.synced_workspace ? t("info.vp.review.alreadySynced") : t("info.vp.review.syncTraining")}
+                disabled={!trainingGuard().allowed || syncingTraining()}
+                tooltip={trainingDisabledReason() ? tip(trainingDisabledReason()!) : undefined}
+                onPress={handleSyncTraining}
+              />
+              <IconBtn
+                testID="vp-notes-toggle"
+                icon="panelRight"
+                tone={notesOpen() ? "foreground" : "muted-foreground"}
+                tooltip={tip(notesOpen() ? t("info.vp.review.hideNotes") : t("info.vp.review.showNotes"))}
+                onPress={() => {
+                  if (notesOpen()) saveNotesNow();
+                  notesOpen.set(!notesOpen());
+                }}
+              />
+            </If>
+          </>
+        }
+      />
 
       {/* Progress line on the header's bottom edge: elapsed fill over the tinted freeze window. */}
       <If when={!finished()}>

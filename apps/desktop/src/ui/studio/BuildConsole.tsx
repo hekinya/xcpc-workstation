@@ -1391,6 +1391,7 @@ export function BuildConsole(props: {
           style={{ flex: 1, minHeight: 0, flexDirection: "row", paddingRight: props.inspectorInset ?? 0 }}
         >
           {/* Decluttered Left Object Tree */}
+          {/* token-exempt: the studio object tree keeps StudioView's AUTHORING_TREE_WIDTH (228pt) */}
           <Scroll
             testID="authoring-object-tree"
             style={{

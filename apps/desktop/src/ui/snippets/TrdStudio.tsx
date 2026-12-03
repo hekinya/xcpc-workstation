@@ -42,7 +42,7 @@ import type {
   TrdUnfreezeDiff,
 } from "./types";
 
-import { CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, ROW, SPACE } from "../tokens";
+import { CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, ROW, SIDEBAR, SPACE } from "../tokens";
 export function TrdStudio(props: { active: boolean }) {
   // Retain last active TRD id while SpaceStage slides out symmetrically.
   const trdId = computed<string>((prev) => activeTrdStudio() ?? prev ?? "");
@@ -469,7 +469,7 @@ export function TrdStudio(props: { active: boolean }) {
 
       <InsetPanel direction="row">
         {/* Left chapter outline */}
-        <View style={{ width: 272, borderRightWidth: 1, flexDirection: "column" }} class="border-border bg-card">
+        <View style={{ width: SIDEBAR.wide, borderRightWidth: 1, flexDirection: "column" }} class="border-border bg-card">
           <If when={missingDeps().length > 0 && !locked()}>
             <View
               style={{

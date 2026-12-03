@@ -459,7 +459,7 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     const app = await open("./training/testHarness.tsx", {
       width: 960,
       height: 980,
-      storage: { mode: "shell" },
+      storage: { mode: "shell-populated" },
     });
 
     await app.press("id:training-tab-contests");
@@ -467,6 +467,20 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(app.shows("id:contests-platform-bar")).toBe(true);
     expect(app.shows("id:contests-platform-menu")).toBe(true);
     expect(app.texts()).toContain("全部平台");
+  });
+
+  test("an empty calendar shows only the anchored empty state, no filter bar (Phase 9D G-3)", async () => {
+    const app = await open("./training/testHarness.tsx", {
+      width: 960,
+      height: 980,
+      storage: { mode: "shell" },
+    });
+
+    await app.press("id:training-tab-contests");
+    expect(app.shows("id:training-contests-empty")).toBe(true);
+    expect(app.shows("id:training-contests-scroll")).toBe(false);
+    expect(app.shows("id:contests-platform-bar")).toBe(false);
+    expect(app.shows("id:training-contests-empty-show-finished")).toBe(true);
   });
 
   test("Progression DAG layout, bidirectional chain highlight, zoom/fit, optimistic status, achievement filtering & toast formatting", () => {

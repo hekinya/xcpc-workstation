@@ -8,7 +8,8 @@ import { Preview } from "xcpc-workstation/native";
 import { resolveLocalized, t } from "../i18n";
 import { FOCUS_RING, Segmented, TruncText } from "../kit";
 import { showToast } from "../Toast";
-import { LINE_HEIGHT, RADIUS, SPACE, TYPE } from "../tokens";
+import { PanelAnchorSpacer } from "../layout";
+import { LINE_HEIGHT, RADIUS, SPACE, TOOLBAR, TYPE } from "../tokens";
 import { DifficultyTrendCard } from "./DifficultyTrendCard";
 import { TagDistributionCard } from "./DistributionsRow";
 import { HeatmapCard } from "./HeatmapCard";
@@ -180,6 +181,27 @@ export function OverviewTab(props: {
   ]);
 
   return (
+    <If
+      when={hasAnyData()}
+      else={
+        // First-run guide (Phase 9D G-3): the form starts at the panel anchor, like an empty
+        // state, and only the part below it scrolls when the window is short.
+        <View testID="training-overview-onboarding" style={{ flex: 1, minHeight: 0 }}>
+          <PanelAnchorSpacer inset={TOOLBAR} />
+          <Scroll
+            testID="training-overview-scroll"
+            style={{ flex: 1, minHeight: 0 }}
+            contentStyle={{ alignItems: "center", paddingLeft: SPACE[20], paddingRight: SPACE[20], paddingBottom: SPACE[48] }}
+          >
+            <OnboardingEmptyState
+              sources={props.ojSources ?? []}
+              onAccountConfigured={props.onAccountConfigured ?? (() => {})}
+              onOpenManualLog={props.onOpenManualLog}
+            />
+          </Scroll>
+        </View>
+      }
+    >
     <Scroll
       smoothWheel
       testID="training-overview-scroll"
@@ -187,16 +209,6 @@ export function OverviewTab(props: {
       contentStyle={{ alignItems: "center", padding: SPACE[20], paddingTop: SPACE[24], paddingBottom: SPACE[48] }}
     >
       <View style={{ width: "100%", maxWidth: 1120, gap: SECTION_GAP }}>
-        <If
-          when={hasAnyData()}
-          else={
-            <OnboardingEmptyState
-              sources={props.ojSources ?? []}
-              onAccountConfigured={props.onAccountConfigured ?? (() => {})}
-              onOpenManualLog={props.onOpenManualLog}
-            />
-          }
-        >
           <If when={d()}>
             {(cur) => (
               <>
@@ -258,8 +270,8 @@ export function OverviewTab(props: {
               </>
             )}
           </If>
-        </If>
       </View>
     </Scroll>
+    </If>
   );
 }

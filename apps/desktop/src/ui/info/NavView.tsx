@@ -20,7 +20,6 @@ import {
 import { Collapsible, EmptyState, FilterEmpty, SectionEmpty, Sidebar, SidebarRow } from "../layout";
 import { DialogHeader, Modal } from "../Modal";
 import { bumpInfoRevision, infoRevision, preview } from "../store";
-import { MONO } from "../theme";
 import { showToast } from "../Toast";
 import {
   chevronTransition,
@@ -35,6 +34,7 @@ import {
   RADIUS,
   ROW,
   SPACE,
+  TOOLBAR,
   TYPE,
 } from "../tokens";
 import {
@@ -82,7 +82,7 @@ function copyTextToClipboard(value: string, onCopied: () => void) {
 }
 
 /**
- * One-click copy pill with monospace `tabular-nums` value and zero-layout-shift
+ * One-click copy pill with a body-font `tabular-nums` value (Phase 9D G-6) and zero-layout-shift
  * in-place transient `"已复制"` / `"Copied"` feedback.
  */
 export function CopyPill(props: {
@@ -129,7 +129,6 @@ export function CopyPill(props: {
       >
         <Text
           style={{
-            fontFamily: MONO,
             fontSize: props.compact ? FONT_SIZE.micro : FONT_SIZE.caption,
             lineHeight: props.compact ? LINE_HEIGHT.micro : LINE_HEIGHT.caption,
             fontVariant: ["tabular-nums"],
@@ -406,7 +405,7 @@ function CustomLinkModal(props: {
                     onChange={(e) => copyValueVal.set(e.value)}
                     onSubmit={submit}
                     class="bg-transparent text-foreground placeholder:text-muted-foreground"
-                    style={{ height: CONTROL.sm, fontSize: FONT_SIZE.body, fontFamily: MONO }}
+                    style={{ height: CONTROL.sm, fontSize: FONT_SIZE.body, fontVariant: ["tabular-nums"] }}
                   />
                 </View>
               </View>
@@ -1153,15 +1152,13 @@ export function NavView(props: {
         when={hasAnyEntries()}
         else={
           <EmptyState
+            testID="info-nav-empty"
+            inset={TOOLBAR}
             icon="compass"
             title={t("info.nav.empty.title")}
             hint={t("info.nav.empty.desc")}
-            action={
-              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
-                <Btn testID="info-nav-empty-cta" variant="primary" label={t("info.nav.empty.cta")} onPress={props.onBrowsePacks} />
-                <Btn testID="info-nav-empty-add-link" variant="ghost" label={t("info.nav.empty.addLink")} onPress={props.onOpenAddLink} />
-              </View>
-            }
+            action={<Btn testID="info-nav-empty-cta" variant="primary" icon="download" label={t("info.nav.empty.cta")} onPress={props.onBrowsePacks} />}
+            secondary={<Btn testID="info-nav-empty-add-link" variant="outline" icon="plus" label={t("info.nav.empty.addLink")} onPress={props.onOpenAddLink} />}
           />
         }
       >

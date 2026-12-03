@@ -244,3 +244,47 @@ describe("Execution errors never fall back to the generic line (authoring-ui-ref
     expect(errorCopy("something_new", "boom").message).toBe(t("error.generic"));
   });
 });
+
+// Every space-level empty state's hint (Phase 9D G-2): one line inside the 400pt hint column at
+// the 12pt caption size, in both languages, so no hint ever wraps into a one-character line.
+const EMPTY_STATE_HINT_KEYS: readonly MessageKey[] = [
+  "common.readOnlyWorkspaceHint",
+  "library.emptyHint",
+  "contests.emptyHint",
+  "contests.noActiveHint",
+  "contests.emptyProblemsHint",
+  "contests.emptyProblemsArchivedHint",
+  "snippets.emptyDesc",
+  "snippets.trd.emptyDesc",
+  "training.contests.emptyDesc",
+  "training.editorials.emptyDesc",
+  "training.submissions.emptyDesc",
+  "training.submissions.emptyDescNoAccount",
+  "info.nav.empty.desc",
+  "info.feed.emptyNoSources.desc",
+  "info.board.emptyDesc",
+  "info.wiki.empty.desc",
+];
+
+/** A conservative width estimate at the 12pt caption size: CJK and full-width forms 12pt, the rest 6.5pt. */
+function estimateCaptionWidth(text: string): number {
+  let w = 0;
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    w += code >= 0x2e80 || (code >= 0x2190 && code <= 0x21ff) ? 12 : 6.5;
+  }
+  return w;
+}
+
+describe("Empty state hints fit one line (Phase 9D G-2)", () => {
+  test("every space-level empty state hint fits the 400pt column in zh-CN and en", () => {
+    const tooLong: string[] = [];
+    for (const key of EMPTY_STATE_HINT_KEYS) {
+      for (const [lang, dict] of [["zh-CN", zhCN], ["en", en]] as const) {
+        const text = dict[key];
+        if (estimateCaptionWidth(text) > 384) tooLong.push(`${lang} ${key}: ${text}`);
+      }
+    }
+    expect(tooLong).toEqual([]);
+  });
+});

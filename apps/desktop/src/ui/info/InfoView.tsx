@@ -1,14 +1,14 @@
 // Info Hub top-level space (`docs/specs/info/hub.md` §8.1, `9a-polish.md` P-2 / P-7).
-// Top toolbar: `导航 | 动态` on the left; on the right one fixed set of slots shared by both
+// Top `SpaceTabs` (Phase 9D G-1): `导航 | 动态 | 榜单 | 百科` on the left; on the right one fixed set of slots shared by both
 // views (refresh as an icon that spins in place, `添加` acting on the current view, `管理源`).
 // Background refresh on enter is silent; a refresh the user asked for reports failures in one
 // plain-language toast that opens the source manager.
 
 import { computed, effect, signal, View } from "nsh";
 import { t } from "../i18n";
-import { Btn, createTransientFlag, DelayedSpinner, IconBtn, Segmented, tip } from "../kit";
+import { Btn, createTransientFlag, DelayedSpinner, IconBtn, tip } from "../kit";
 import { CONTROL } from "../tokens";
-import { Spacer, Toolbar } from "../layout";
+import { SpaceTabs } from "../layout";
 import {
   bumpInfoRevision,
   openToolsCatalog,
@@ -150,75 +150,76 @@ export function InfoView(props: { active: boolean }) {
 
   return (
     <View style={{ flex: 1, flexDirection: "column", minHeight: 0 }} class="bg-card" testID="info-view">
-      <Toolbar testID="info-toolbar">
-        <Segmented
-          autoWidth
-          items={[
-            { value: "nav" as const, label: t("info.tab.nav"), testID: "info-tab-nav" },
-            { value: "feed" as const, label: t("info.tab.feed"), testID: "info-tab-feed" },
-            { value: "board" as const, label: t("info.tab.board"), testID: "info-tab-board" },
-            { value: "wiki" as const, label: t("info.tab.wiki"), testID: "info-tab-wiki" },
-          ]}
-          value={infoSubTab()}
-          onChange={(v) => infoSubTab.set(v)}
-        />
-        <Spacer />
-        <If when={infoSubTab() !== "wiki"}>
-          {/* Refresh is leftmost so appearing never moves the other two. */}
-          <If when={canRefresh()}>
-            <View style={{ width: CONTROL.md, height: CONTROL.md, alignItems: "center", justifyContent: "center" }}>
-              <If
-                when={!syncing()}
-                else={<DelayedSpinner active size={14} />}
-              >
-                <IconBtn
-                  testID="info-toolbar-refresh"
-                  icon={refreshedFlag.active() ? "check" : "refreshCw"}
-                  tone={refreshedFlag.active() ? "primary" : "secondary-foreground"}
-                  tooltip={tip(t("info.action.refresh"), infoSubTab() === "feed" ? "r" : undefined)}
-                  onPress={() => void runSync(true, false)}
-                />
+      <SpaceTabs
+        testID="info-toolbar"
+        items={[
+          { value: "nav" as const, label: t("info.tab.nav"), testID: "info-tab-nav" },
+          { value: "feed" as const, label: t("info.tab.feed"), testID: "info-tab-feed" },
+          { value: "board" as const, label: t("info.tab.board"), testID: "info-tab-board" },
+          { value: "wiki" as const, label: t("info.tab.wiki"), testID: "info-tab-wiki" },
+        ]}
+        value={infoSubTab()}
+        onChange={(v) => infoSubTab.set(v)}
+        trailing={
+          <>
+            <If when={infoSubTab() !== "wiki"}>
+              {/* Refresh is leftmost so appearing never moves the other two. */}
+              <If when={canRefresh()}>
+                <View style={{ width: CONTROL.md, height: CONTROL.md, alignItems: "center", justifyContent: "center" }}>
+                  <If
+                    when={!syncing()}
+                    else={<DelayedSpinner active size={14} />}
+                  >
+                    <IconBtn
+                      testID="info-toolbar-refresh"
+                      icon={refreshedFlag.active() ? "check" : "refreshCw"}
+                      tone={refreshedFlag.active() ? "primary" : "secondary-foreground"}
+                      tooltip={tip(t("info.action.refresh"), infoSubTab() === "feed" ? "r" : undefined)}
+                      onPress={() => void runSync(true, false)}
+                    />
+                  </If>
+                </View>
               </If>
-            </View>
-          </If>
-          <Btn
-            testID="info-toolbar-add"
-            variant="outline"
-            icon="plus"
-            label={t("info.action.add")}
-            tooltip={tip(
-              infoSubTab() === "feed"
-                ? t("info.action.addFeed")
-                : infoSubTab() === "board"
-                  ? t("info.action.addBoardSource")
-                  : t("info.action.addLink"),
-            )}
-            onPress={() =>
-              infoSubTab() === "feed"
-                ? openManager("feed")
-                : infoSubTab() === "board"
-                  ? openManager("board")
-                  : addLinkOpen.set(true)
-            }
-          />
-          <Btn
-            testID="info-toolbar-manage-sources"
-            variant="outline"
-            icon="slidersHorizontal"
-            label={t("info.action.manageSources")}
-            onPress={() => openManager(infoSubTab() === "wiki" ? "nav" : (infoSubTab() as AddMode))}
-          />
-        </If>
-        <If when={infoSubTab() === "wiki"}>
-          <Btn
-            testID="info-toolbar-wiki-manage"
-            variant="outline"
-            icon="slidersHorizontal"
-            label={t("info.wiki.manage")}
-            onPress={() => wikiManagerOpen.set(true)}
-          />
-        </If>
-      </Toolbar>
+              <Btn
+                testID="info-toolbar-add"
+                variant="outline"
+                icon="plus"
+                label={t("info.action.add")}
+                tooltip={tip(
+                  infoSubTab() === "feed"
+                    ? t("info.action.addFeed")
+                    : infoSubTab() === "board"
+                      ? t("info.action.addBoardSource")
+                      : t("info.action.addLink"),
+                )}
+                onPress={() =>
+                  infoSubTab() === "feed"
+                    ? openManager("feed")
+                    : infoSubTab() === "board"
+                      ? openManager("board")
+                      : addLinkOpen.set(true)
+                }
+              />
+              <Btn
+                testID="info-toolbar-manage-sources"
+                variant="outline"
+                icon="slidersHorizontal"
+                label={t("info.action.manageSources")}
+                onPress={() => openManager(infoSubTab() === "wiki" ? "nav" : (infoSubTab() as AddMode))}
+              />
+            </If>
+            <If when={infoSubTab() === "wiki"}>
+              <Btn
+                testID="info-toolbar-wiki-manage"
+                variant="outline"
+                icon="slidersHorizontal"
+                label={t("info.wiki.manage")}
+                onPress={() => wikiManagerOpen.set(true)}
+              />
+            </If>
+          </>
+        }
+      />
 
       <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
         <If when={infoSubTab() === "feed"}>

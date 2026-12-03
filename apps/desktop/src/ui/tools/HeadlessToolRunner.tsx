@@ -146,6 +146,7 @@ function FieldEditor(props: {
       <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
         {props.field.label}
       </Text>
+      {/* token-exempt: monospace only for multiline text, tabular-nums only for number fields */}
       <Input
         testID={`tool-field-${props.field.name}`}
         value={props.value == null ? "" : String(props.value)}

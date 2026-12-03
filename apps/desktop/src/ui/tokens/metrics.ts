@@ -66,10 +66,14 @@ export type RowKind = keyof typeof ROW;
 /** Standard space toolbar height (52pt). */
 export const TOOLBAR = 52;
 
-/** Left `Sidebar` widths (Phase 8F-Refine G-3): `wide` for sidebars that carry a search field. */
+/**
+ * Left `Sidebar` widths (Phase 8F-Refine G-3, Phase 9D G-6): `wide` for sidebars that carry a
+ * search field, `list` only for reading lists whose titles wrap (动态).
+ */
 export const SIDEBAR = {
   standard: 240,
   wide: 280,
+  list: 340,
 } as const;
 
 /** Vector icon sizes (14 / 16 / 20 pt). */

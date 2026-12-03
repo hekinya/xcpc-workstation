@@ -39,7 +39,7 @@ import { createReorder } from "./studio/reorder";
 import { StatusMark } from "./studio/StatusSlot";
 import { markForPackageStatus } from "./studio/statusLogic";
 
-import { chevronTransition, colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, opacityTransition, RADIUS, ROW, SPACE, TOOLBAR, TYPE } from "./tokens";
+import { chevronTransition, colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, ICON_SIZE, opacityTransition, RADIUS, ROW, SPACE, TOOLBAR, TYPE } from "./tokens";
 const ROW_STRIDE = 54; // 52pt row + 2pt gap
 
 function toggleContestArchive(
@@ -216,7 +216,7 @@ export function ContestsView(props: { active: boolean }) {
           height: TOOLBAR,
           paddingLeft: SPACE[12],
           paddingRight: SPACE[12],
-          borderRadius: RADIUS.md,
+          borderRadius: RADIUS.sm,
           flexDirection: "row",
           alignItems: "center",
           gap: SPACE[8],
@@ -229,14 +229,18 @@ export function ContestsView(props: { active: boolean }) {
             {c().name}
           </TruncText>
           <If when={hasSecondLine()}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-              <If when={Boolean(date())}>
-                <Text style={{ ...TYPE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-                  {date()}
-                </Text>
-              </If>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], minWidth: 0 }}>
+              {/* The date truncates; the lock keeps a fixed 16pt slot and never shrinks (Phase 9D G-6). */}
+              <TruncText
+                style={{ ...TYPE.caption, fontVariant: ["tabular-nums"], flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
+                class="text-muted-foreground"
+              >
+                {date() ?? ""}
+              </TruncText>
               <If when={c().frozen}>
-                <Icon name="lock" size="sm" tone="muted-foreground" />
+                <View testID={`contest-row-lock-${c().id}`} style={{ width: ICON_SIZE.md, flexShrink: 0, alignItems: "center" }}>
+                  <Icon name="lock" size="sm" tone="muted-foreground" />
+                </View>
               </If>
             </View>
           </If>

@@ -570,6 +570,9 @@ function estimateSegmentedItemWidth(label: string): number {
 
 export type SegmentedSize = "sm" | "md";
 
+/** The indicator and slot hover radius, concentric with the track: padding 2 + border 1 inside `RADIUS.md` (Phase 9D G-5). */
+export const SEGMENT_RADIUS = inner(RADIUS.md, SPACE[2] + 1);
+
 export function Segmented<T extends string>(props: {
   items: readonly { value: T; label: string; keys?: string; testID?: string; dot?: boolean }[];
   value: T;
@@ -669,7 +672,7 @@ export function Segmented<T extends string>(props: {
           width: indicatorWidth(),
           ...(props.underline
             ? { left: 0, bottom: 0, height: 2, borderRadius: 1 } // token-exempt: 2px underline tab indicator
-            : { left: SPACE[2], top: SPACE[2], bottom: SPACE[2], borderRadius: inner(RADIUS.md, SPACE[2]), boxShadow: cardShadow() }),
+            : { left: SPACE[2], top: SPACE[2], bottom: SPACE[2], borderRadius: SEGMENT_RADIUS, boxShadow: cardShadow() }),
           transform: `translateX(${indicatorOffset()}px)`,
           ...indicatorTransition(),
         }}
@@ -711,10 +714,10 @@ export function Segmented<T extends string>(props: {
                   : active()
                     ? FOCUS_RING
                     : props.underline
-                      ? `hover:bg-muted/60 active:bg-accent/60 rounded-[6px] ${FOCUS_RING}`
+                      ? `hover:bg-muted/60 active:bg-accent/60 ${FOCUS_RING}`
                       : dark()
-                        ? `hover:bg-muted/80 active:bg-accent/70 rounded-[6px] ${FOCUS_RING}`
-                        : `hover:bg-background/60 active:bg-accent/60 rounded-[6px] ${FOCUS_RING}`
+                        ? `hover:bg-muted/80 active:bg-accent/70 ${FOCUS_RING}`
+                        : `hover:bg-background/60 active:bg-accent/60 ${FOCUS_RING}`
               }
               style={{
                 ...(props.fullWidth
@@ -725,6 +728,7 @@ export function Segmented<T extends string>(props: {
                 ...(props.underline ? { marginTop: SPACE[6], marginBottom: SPACE[6] } : {}),
                 alignItems: "center",
                 justifyContent: "center",
+                borderRadius: SEGMENT_RADIUS,
                 ...colorTransition(),
               }}
             >

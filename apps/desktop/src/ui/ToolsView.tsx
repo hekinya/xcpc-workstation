@@ -46,7 +46,6 @@ import { HeadlessToolRunner } from "./tools/HeadlessToolRunner";
 import { formatPluginError } from "./tools/pluginErrors";
 import { PluginWebView } from "./tools/PluginWebView";
 import { parseJsonReport, type PluginToolGroup } from "./tools/types";
-import { zhEn } from "./training/locale";
 import { FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE, TYPE } from "./tokens";
 
 const DEFAULT_OFFICIAL_REPO_URL =
@@ -333,12 +332,12 @@ export function ToolsView(props: { active?: boolean }) {
             e.repoName && e.repoName.trim() && e.repoName.trim() !== e.repoUrl.trim()
               ? e.repoName.trim()
               : e.repoUrl,
-          message: formatPluginError(e.error, zhEn("无法连接仓库源", "Unable to reach repository")),
+          message: formatPluginError(e.error, t("tools.ext.unableToReachRepository")),
         }));
         if (!catalog.ok && catalog.error && errors.length === 0) {
           errors.push({
             repoUrl: "",
-            repoLabel: zhEn("插件仓库", "Plugin repository"),
+            repoLabel: t("tools.ext.pluginRepository"),
             message: formatPluginError(catalog.error),
           });
         }
@@ -366,7 +365,7 @@ export function ToolsView(props: { active?: boolean }) {
               repoLabel: hasDistinctRepoName(repo) ? repo.name!.trim() : repo.url,
               message: formatPluginError(
                 res?.error,
-                zhEn("无法连接仓库源", "Unable to reach repository"),
+                t("tools.ext.unableToReachRepository"),
               ),
             });
             continue;
@@ -400,7 +399,7 @@ export function ToolsView(props: { active?: boolean }) {
       repoErrors.set([
         {
           repoUrl: "",
-          repoLabel: zhEn("插件仓库", "Plugin repository"),
+          repoLabel: t("tools.ext.pluginRepository"),
           message: formatPluginError(err instanceof Error ? err.message : String(err)),
         },
       ]);
@@ -429,7 +428,7 @@ export function ToolsView(props: { active?: boolean }) {
     if (busyStages()[id]) return;
     // Stay in the catalog while installing so users can install multiple extensions in a row.
     toolsShowCatalog.set(true);
-    setBusyStage(id, zhEn("下载中…", "Downloading…"));
+    setBusyStage(id, t("tools.ext.downloading"));
     const stageTimer = setTimeout(() => {
       if (busyStages()[id]) {
         setBusyStage(id, t("tools.installing"));
@@ -527,17 +526,17 @@ export function ToolsView(props: { active?: boolean }) {
       if (plugin.isLinked) {
         showToast({
           tone: "info",
-          text: zhEn(`已取消开发链接「${plugin.name}」`, `Unlinked "${plugin.name}"`),
+          text: t("tools.ext.unlinked", { name: plugin.name }),
         });
       } else if (isOverridesBuiltin(plugin)) {
         showToast({
           tone: "success",
-          text: zhEn(`已恢复内置版本「${plugin.name}」`, `Restored built-in "${plugin.name}"`),
+          text: t("tools.ext.restoredBuiltIn", { name: plugin.name }),
         });
       } else {
         showToast({
           tone: "info",
-          text: zhEn(`已卸载「${plugin.name}」`, `Uninstalled "${plugin.name}"`),
+          text: t("tools.ext.uninstalled", { name: plugin.name }),
         });
       }
       syncInstalledFromOverview(true);
@@ -556,7 +555,7 @@ export function ToolsView(props: { active?: boolean }) {
     if (res.ok) {
       showToast({
         tone: "success",
-        text: zhEn(`已信任并启用「${plugin.name}」`, `Trusted and enabled "${plugin.name}"`),
+        text: t("tools.ext.trustedAndEnabled", { name: plugin.name }),
       });
     } else if (res.error) {
       showToast({ tone: "issues", text: formatPluginError(res.error) });
@@ -568,7 +567,7 @@ export function ToolsView(props: { active?: boolean }) {
     pendingTrustPlugin.set(undefined);
     showToast({
       tone: "info",
-      text: zhEn("扩展已安装，待确认信任后可用", "Extension installed; awaiting trust confirmation"),
+      text: t("tools.ext.extensionInstalledAwaitingTrustConfirmation"),
     });
   };
 
@@ -578,7 +577,7 @@ export function ToolsView(props: { active?: boolean }) {
     const res = preview.addPluginRepo(url);
     if (res.ok) {
       newRepoUrl.set("");
-      showToast({ tone: "success", text: zhEn("已添加扩展仓库", "Repository added") });
+      showToast({ tone: "success", text: t("tools.ext.repositoryAdded") });
       await loadCatalog();
     } else if (res.error) {
       showToast({ tone: "issues", text: formatPluginError(res.error) });
@@ -591,7 +590,7 @@ export function ToolsView(props: { active?: boolean }) {
         ? preview.restoreOfficialPluginRepo()
         : preview.addPluginRepo(DEFAULT_OFFICIAL_REPO_URL);
     if (res.ok) {
-      showToast({ tone: "success", text: zhEn("已恢复官方扩展仓库", "Official repository restored") });
+      showToast({ tone: "success", text: t("tools.ext.officialRepositoryRestored") });
       await loadCatalog();
     } else if (res.error) {
       showToast({ tone: "issues", text: formatPluginError(res.error) });
@@ -601,7 +600,7 @@ export function ToolsView(props: { active?: boolean }) {
   const executeRemoveRepo = async (repo: PluginRepoConfigJs) => {
     const res = preview.removePluginRepo(repo.url);
     if (res.ok) {
-      showToast({ tone: "info", text: zhEn("已移除扩展仓库", "Repository removed") });
+      showToast({ tone: "info", text: t("tools.ext.repositoryRemoved") });
       await loadCatalog();
     } else if (res.error) {
       showToast({ tone: "issues", text: formatPluginError(res.error) });
@@ -614,13 +613,13 @@ export function ToolsView(props: { active?: boolean }) {
       items.push({ id: "export", label: t("settings.plugins.exportLocalCopy"), icon: "copy" });
     }
     if (inst.isLinked) {
-      items.push({ id: "unlink", label: zhEn("取消开发链接", "Unlink dev plugin"), icon: "x" });
+      items.push({ id: "unlink", label: t("tools.ext.unlinkDevPlugin"), icon: "x" });
     } else if (isOverridesBuiltin(inst)) {
-      items.push({ id: "revert", label: zhEn("恢复内置版本", "Restore built-in"), icon: "rotateCcw" });
+      items.push({ id: "revert", label: t("tools.ext.restoreBuiltIn"), icon: "rotateCcw" });
     } else if (inst.origin === "local") {
       items.push({
         id: "uninstall",
-        label: zhEn("卸载", "Uninstall"),
+        label: t("tools.ext.uninstall"),
         icon: "trash",
         destructive: true,
       });
@@ -632,7 +631,7 @@ export function ToolsView(props: { active?: boolean }) {
     { id: "dir", label: t("settings.plugins.installDir"), icon: "folderPlus" },
     { id: "zip", label: t("settings.plugins.installZip"), icon: "fileDown" },
     { separator: true, id: "sep-reload" },
-    { id: "reload", label: t("settings.plugins.reloadLocal"), icon: "rotateCcw" },
+    { id: "reload", label: t("settings.plugins.reloadLocal"), icon: "refreshCw" },
   ];
 
   return (
@@ -736,15 +735,15 @@ export function ToolsView(props: { active?: boolean }) {
                   testID="repo-browser-toggle-sources"
                   variant={showRepoMgr() ? "primary" : "outline"}
                   size="sm"
-                  label={zhEn(`仓库源 (${repos().length})`, `Sources (${repos().length})`)}
+                  label={t("tools.ext.sources", { count: repos().length })}
                   onPress={() => showRepoMgr.set(!showRepoMgr())}
                 />
                 <IconBtn
                   testID="repo-browser-refresh"
-                  icon="rotateCcw"
+                  icon="refreshCw"
                   size="sm"
                   disabled={loadingCatalog()}
-                  tooltip={tip(zhEn("刷新目录", "Refresh catalog"))}
+                  tooltip={tip(t("tools.ext.refreshCatalog"))}
                   onPress={() => void loadCatalog()}
                 />
                 <AppMenu
@@ -800,7 +799,7 @@ export function ToolsView(props: { active?: boolean }) {
                         testID="repo-add-btn"
                         variant="outline"
                         size="sm"
-                        label={zhEn("添加", "Add")}
+                        label={t("tools.ext.add")}
                         disabled={!newRepoUrl().trim()}
                         onPress={() => void handleAddRepo()}
                       />
@@ -816,14 +815,14 @@ export function ToolsView(props: { active?: boolean }) {
                         }}
                       >
                         <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
-                          {zhEn("官方扩展仓库未订阅", "Official extension repository is not subscribed")}
+                          {t("tools.ext.officialExtensionRepositoryIsNot")}
                         </Text>
                         <Btn
                           testID="repo-restore-official-btn"
                           variant="outline"
                           size="sm"
                           icon="rotateCcw"
-                          label={zhEn("恢复官方仓库", "Restore official repo")}
+                          label={t("tools.ext.restoreOfficialRepo")}
                           onPress={() => void handleRestoreOfficialRepo()}
                         />
                       </View>
@@ -893,7 +892,7 @@ export function ToolsView(props: { active?: boolean }) {
                                   testID={`repo-remove-${repo().url}`}
                                   variant="ghost"
                                   size="sm"
-                                  label={zhEn("移除", "Remove")}
+                                  label={t("tools.ext.remove")}
                                   onPress={() => pendingRemoveRepo.set(repo())}
                                 />
                               </View>
@@ -915,10 +914,7 @@ export function ToolsView(props: { active?: boolean }) {
                     <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
                       <Icon name="triangleAlert" size="sm" tone="destructive" />
                       <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
-                        {zhEn(
-                          `有 ${bannerErrors().length} 个仓库拉取失败`,
-                          `${bannerErrors().length} repository source(s) failed to load`,
-                        )}
+                        {t("tools.ext.repositorySourceSFailedTo", { count: bannerErrors().length })}
                       </Text>
                     </View>
                     <Each of={bannerErrors()} key={(e) => `${e.repoUrl}:${e.message}`}>
@@ -946,27 +942,15 @@ export function ToolsView(props: { active?: boolean }) {
                     <Text style={{ fontSize: FONT_SIZE.caption, textAlign: "center", maxWidth: 380, lineHeight: LINE_HEIGHT.body }} class="text-secondary-foreground">
                       {toolsCatalogCapability() !== null && unifiedRows().length > 0
                         ? toolsCatalogCapability() === "knowledge_pack"
-                          ? zhEn("订阅的仓库里暂时没有知识包插件。", "No knowledge pack plugins in the subscribed repositories yet.")
-                          : zhEn("订阅的仓库里暂时没有信息源插件。", "No info source plugins in the subscribed repositories yet.")
+                          ? t("tools.ext.noKnowledgePackPluginsIn")
+                          : t("tools.ext.noInfoSourcePluginsIn")
                         : repoErrors().length > 0
                         ? showRepoMgr()
-                          ? zhEn(
-                              "无法拉取扩展目录，请检查上方仓库源状态后重试。",
-                              "Failed to load extension catalog. Check repository sources above and retry.",
-                            )
-                          : zhEn(
-                              `无法拉取扩展目录：${repoErrors()[0]!.message}`,
-                              `Failed to load extension catalog: ${repoErrors()[0]!.message}`,
-                            )
+                          ? t("tools.ext.failedToLoadExtensionCatalog")
+                          : t("tools.ext.failedToLoadExtensionCatalogWithMessage", { message: repoErrors()[0]!.message })
                         : repos().length === 0
-                          ? zhEn(
-                              "当前没有已订阅的扩展仓库，可恢复官方仓库或添加自定义仓库。",
-                              "No extension repositories subscribed. Restore the official repository or add a custom source.",
-                            )
-                          : zhEn(
-                              "当前仓库中没有可安装的扩展，请稍后刷新重试。",
-                              "No installable extensions found in the subscribed repositories.",
-                            )}
+                          ? t("tools.ext.noExtensionRepositoriesSubscribedRestore")
+                          : t("tools.ext.noInstallableExtensionsFoundIn")}
                     </Text>
                     <If when={!hasOfficialRepo() && !showRepoMgr()}>
                       <Btn
@@ -974,7 +958,7 @@ export function ToolsView(props: { active?: boolean }) {
                         variant="outline"
                         size="sm"
                         icon="rotateCcw"
-                        label={zhEn("恢复官方仓库", "Restore official repo")}
+                        label={t("tools.ext.restoreOfficialRepo")}
                         onPress={() => void handleRestoreOfficialRepo()}
                       />
                     </If>
@@ -985,14 +969,14 @@ export function ToolsView(props: { active?: boolean }) {
                   <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
                     <Text style={TYPE.caption} class="text-secondary-foreground">
                       {toolsCatalogCapability() === "knowledge_pack"
-                        ? zhEn("只显示知识包插件", "Showing knowledge pack plugins only")
-                        : zhEn("只显示信息源插件", "Showing info source plugins only")}
+                        ? t("tools.ext.showingKnowledgePackPluginsOnly")
+                        : t("tools.ext.showingInfoSourcePluginsOnly")}
                     </Text>
                     <Btn
                       testID="tools-catalog-clear-capability"
                       size="sm"
                       variant="ghost"
-                      label={zhEn("显示全部", "Show all")}
+                      label={t("tools.ext.showAll")}
                       onPress={() => toolsCatalogCapability.set(null)}
                     />
                   </View>
@@ -1083,7 +1067,7 @@ export function ToolsView(props: { active?: boolean }) {
                                       variant="outline"
                                       size="sm"
                                       disabled={Boolean(stage())}
-                                      label={stage() ?? zhEn("更新", "Update")}
+                                      label={stage() ?? t("tools.ext.update")}
                                       onPress={() => void handleInstallFromRepo(cat()!)}
                                     />
                                   </If>
@@ -1096,7 +1080,7 @@ export function ToolsView(props: { active?: boolean }) {
                                             testID={`open-recommended-${row().id}`}
                                             variant="outline"
                                             size="sm"
-                                            label={zhEn("打开", "Open")}
+                                            label={t("tools.ext.open")}
                                             onPress={() => openInstalledTool(row().id)}
                                           />
                                         </If>
@@ -1105,7 +1089,7 @@ export function ToolsView(props: { active?: boolean }) {
                                             testID={`open-wiki-${row().id}`}
                                             variant="outline"
                                             size="sm"
-                                            label={zhEn("打开百科", "Open Wiki")}
+                                            label={t("tools.ext.openWiki")}
                                             onPress={() => goInfoWiki({ pluginId: row().id })}
                                           />
                                         </If>
@@ -1122,7 +1106,7 @@ export function ToolsView(props: { active?: boolean }) {
                                       testID={`trust-recommended-${row().id}`}
                                       variant="outline"
                                       size="sm"
-                                      label={zhEn("确认信任", "Trust")}
+                                      label={t("tools.ext.trust")}
                                       onPress={() => pendingTrustPlugin.set(inst()!)}
                                     />
                                   </If>
@@ -1173,16 +1157,13 @@ export function ToolsView(props: { active?: boolean }) {
                 }}
               >
                 <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-                  {zhEn(
-                    `已订阅 ${repos().length} 个仓库源`,
-                    `${repos().length} repository source(s) subscribed`,
-                  )}
+                  {t("tools.ext.repositorySourceSSubscribed", { count: repos().length })}
                 </Text>
                 <If when={toolGroups().length > 0}>
                   <Btn
                     variant="outline"
                     size="sm"
-                    label={zhEn("返回工具", "Back to tools")}
+                    label={t("tools.ext.backToTools")}
                     onPress={() => toolsShowCatalog.set(false)}
                   />
                 </If>
@@ -1254,17 +1235,11 @@ export function ToolsView(props: { active?: boolean }) {
               <DialogHeader
                 icon="trash"
                 tone="destructive"
-                title={zhEn("移除扩展仓库？", "Remove extension repository?")}
+                title={t("tools.ext.removeExtensionRepository")}
                 description={
                   isOfficialRepo(repo())
-                    ? zhEn(
-                        "移除官方扩展仓库后将不再显示官方推荐扩展，后续可随时一键恢复。",
-                        "Removing the official repository hides recommended extensions until you restore it.",
-                      )
-                    : zhEn(
-                        `移除后将不再从此地址拉取扩展目录：${repo().url}`,
-                        `Extensions will no longer be fetched from: ${repo().url}`,
-                      )
+                    ? t("tools.ext.removingTheOfficialRepositoryHides")
+                    : t("tools.ext.extensionsWillNoLongerBe", { url: repo().url })
                 }
               />
               <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: SPACE[8] }}>
@@ -1272,14 +1247,14 @@ export function ToolsView(props: { active?: boolean }) {
                   testID="repo-remove-cancel"
                   variant="outline"
                   size="sm"
-                  label={zhEn("取消", "Cancel")}
+                  label={t("common.cancel")}
                   onPress={() => pendingRemoveRepo.set(undefined)}
                 />
                 <Btn
                   testID="repo-remove-confirm"
                   variant="danger"
                   size="sm"
-                  label={zhEn("移除", "Remove")}
+                  label={t("tools.ext.remove")}
                   onPress={() => {
                     const target = repo();
                     pendingRemoveRepo.set(undefined);
@@ -1305,22 +1280,19 @@ export function ToolsView(props: { active?: boolean }) {
               <DialogHeader
                 icon="trash"
                 tone="destructive"
-                title={zhEn(`卸载「${plugin().name}」？`, `Uninstall "${plugin().name}"?`)}
-                description={zhEn(
-                  "将从本地扩展目录中移除此扩展。你随时可以从仓库或安装包重新安装。",
-                  "This removes the extension from your local directory. You can reinstall it anytime.",
-                )}
+                title={t("tools.ext.uninstallConfirmTitle", { name: plugin().name })}
+                description={t("tools.ext.thisRemovesTheExtensionFrom")}
               />
               <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: SPACE[8] }}>
                 <Btn
                   testID="plugin-uninstall-cancel"
-                  label={zhEn("取消", "Cancel")}
+                  label={t("common.cancel")}
                   variant="outline"
                   onPress={() => pendingUninstall.set(undefined)}
                 />
                 <Btn
                   testID="plugin-uninstall-confirm"
-                  label={zhEn("卸载", "Uninstall")}
+                  label={t("tools.ext.uninstall")}
                   variant="danger"
                   onPress={() => {
                     const target = plugin();

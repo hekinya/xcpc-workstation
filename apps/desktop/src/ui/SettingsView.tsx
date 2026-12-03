@@ -903,7 +903,7 @@ function ToolchainPane() {
           <Btn
             testID="toolchain-redetect-btn"
             label={redetected.active() ? t("settings.toolchain.refreshed") : t("settings.toolchain.redetect")}
-            icon={redetected.active() ? "check" : "rotateCcw"}
+            icon={redetected.active() ? "check" : "refreshCw"}
             style={{ minWidth: 96 }}
             onPress={redetect}
           />
@@ -1295,7 +1295,7 @@ function AccountsPane() {
     {
       id: "fullSync",
       label: t("settings.plugins.fullResync"),
-      icon: "rotateCcw",
+      icon: "refreshCw",
       disabled: syncing() || !hasConfiguredAccount(),
     },
   ];
@@ -1322,7 +1322,7 @@ function AccountsPane() {
                   label={t("settings.plugins.syncNow")}
                   variant="outline"
                   size="sm"
-                  icon="rotateCcw"
+                  icon="refreshCw"
                   disabled={syncing() || !hasConfiguredAccount()}
                   tooltip={!hasConfiguredAccount() ? tip(t("settings.plugins.fillAccountFirst")) : undefined}
                   onPress={() => void runManualSync(false)}
@@ -1893,6 +1893,7 @@ export function SettingsView(props: { active?: boolean } = {}) {
   return (
     <View style={{ flex: 1, flexDirection: "row" }} class="bg-card">
       {/* Left section rail (no redundant "设置" header per D-6 & D-8) */}
+      {/* token-exempt: the settings section rail is a fixed narrow nav list, not a collapsible Sidebar */}
       <View
         style={{
           width: 196,

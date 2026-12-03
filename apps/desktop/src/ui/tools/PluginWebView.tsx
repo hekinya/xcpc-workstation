@@ -16,6 +16,7 @@ import {
   type WebViewRef,
 } from "nsh";
 import { Preview } from "xcpc-workstation/native";
+import { t } from "../i18n";
 import { Icon } from "../Icon";
 import { Btn } from "../kit";
 import {
@@ -28,7 +29,6 @@ import {
 } from "../store";
 import { activeThemePalette, MONO, SANS, token } from "../theme";
 import { showToast, type ToastTone } from "../Toast";
-import { zhEn } from "../training/locale";
 import { classifyPluginUiError, formatPluginError, type PluginUiErrorInfo } from "./pluginErrors";
 import { HOST_WEBVIEW_BASE_CSS } from "./pluginHostCss";
 
@@ -823,7 +823,7 @@ export function PluginWebView(props: {
         const errMsg = String(params.message ?? "Uncaught plugin error");
         const details = params.details ? String(params.details) : errMsg;
         errorInfo.set({
-          title: zhEn("插件页面运行出错", "Plugin page runtime error"),
+          title: t("tools.webview.pluginPageRuntimeError"),
           summary: errMsg,
           details,
         });
@@ -855,18 +855,15 @@ export function PluginWebView(props: {
   const handleWebViewError = (e: { message: string; code?: string }) => {
     if (e.code === "ERR_NSH_WEBVIEW_TERMINATED") {
       errorInfo.set({
-        title: zhEn("插件页面进程已意外终止", "Plugin web process terminated"),
-        summary: zhEn(
-          "该插件的渲染进程已停止响应，点击下方按钮可重新加载。",
-          "The plugin's web process exited unexpectedly. Reload to continue.",
-        ),
+        title: t("tools.webview.pluginWebProcessTerminated"),
+        summary: t("tools.webview.thePluginSWebProcess"),
         details: e.message || e.code,
       });
       return;
     }
     errorInfo.set({
-      title: zhEn("插件页面加载失败", "Failed to load plugin page"),
-      summary: formatPluginError(e.message, zhEn("无法渲染插件页面", "Unable to render plugin page")),
+      title: t("tools.webview.failedToLoadPluginPage"),
+      summary: formatPluginError(e.message, t("tools.webview.unableToRenderPluginPage")),
       details: e.code ? `${e.code}: ${e.message}` : e.message || undefined,
     });
   };
@@ -947,7 +944,7 @@ export function PluginWebView(props: {
                   variant="primary"
                   size="sm"
                   icon="settings"
-                  label={zhEn("前往设置", "Open Settings")}
+                  label={t("tools.webview.openSettings")}
                   onPress={() => goSettings("plugins")}
                 />
               </If>
@@ -955,8 +952,8 @@ export function PluginWebView(props: {
                 testID="plugin-webview-reload"
                 variant={err().untrusted ? "outline" : "primary"}
                 size="sm"
-                icon="rotateCcw"
-                label={zhEn("重新加载", "Reload")}
+                icon="refreshCw"
+                label={t("tools.webview.reload")}
                 onPress={handleReload}
               />
               <If when={Boolean(err().details)}>
@@ -966,8 +963,8 @@ export function PluginWebView(props: {
                   size="sm"
                   label={
                     showDetails()
-                      ? zhEn("收起详情", "Hide details")
-                      : zhEn("查看详情", "Show details")
+                      ? t("tools.webview.hideDetails")
+                      : t("tools.webview.showDetails")
                   }
                   onPress={() => showDetails.set(!showDetails())}
                 />

@@ -260,6 +260,178 @@ fn static_ui_design_token_guardrail() {
     );
 }
 
+/// Phase 9D G-6 (7): business UI code may not use the monospace stack for dates, times or
+/// counters (body font + `tabular-nums` instead; monospace is for code, paths and logs), hand-roll a
+/// 52pt page header (`Toolbar` / `DetailHeader` own it), write corner radii as Tailwind arbitrary
+/// pixel classes (`rounded-[6px]`), or size a left column with a bare number (`SIDEBAR` tokens).
+/// Checks run per JSX opening tag; `token-exempt: <reason>` inside the tag or on the line before it
+/// exempts that tag.
+#[test]
+fn static_ui_convergence_guardrail() {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = vec![manifest.join("App.tsx")];
+    let mut stack = vec![manifest.join("src/ui")];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if path.file_name().and_then(|s| s.to_str()) == Some("tokens") {
+                    continue;
+                }
+                stack.push(path);
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if !name.ends_with(".tsx") || name.ends_with(".test.tsx") || name.contains("Harness") {
+                continue;
+            }
+            files.push(path);
+        }
+    }
+
+    /// The JSX opening tags of `text`: (start byte offset, tag text through its closing `>`).
+    fn opening_tags(text: &str) -> Vec<(usize, &str)> {
+        let bytes = text.as_bytes();
+        let mut tags = Vec::new();
+        let mut i = 0;
+        while i + 1 < bytes.len() {
+            if bytes[i] == b'<' && bytes[i + 1].is_ascii_uppercase() {
+                let start = i;
+                let mut depth = 0i32;
+                let mut quote: Option<u8> = None;
+                let mut j = i + 1;
+                while j < bytes.len() {
+                    let b = bytes[j];
+                    if let Some(q) = quote {
+                        if b == q {
+                            quote = None;
+                        }
+                    } else if depth == 0 && b == b'"' {
+                        quote = Some(b);
+                    } else if b == b'{' {
+                        depth += 1;
+                    } else if b == b'}' {
+                        depth -= 1;
+                    } else if b == b'>' && depth == 0 {
+                        break;
+                    }
+                    j += 1;
+                }
+                let end = (j + 1).min(bytes.len());
+                tags.push((start, &text[start..end]));
+                i = start + 1;
+            } else {
+                i += 1;
+            }
+        }
+        tags
+    }
+
+    fn has_bare_number_after(hay: &str, key: &str) -> bool {
+        let bytes = hay.as_bytes();
+        let mut offset = 0;
+        while let Some(pos) = hay[offset..].find(key) {
+            let abs = offset + pos;
+            offset = abs + key.len();
+            if abs > 0 && (bytes[abs - 1].is_ascii_alphanumeric() || bytes[abs - 1] == b'_') {
+                continue;
+            }
+            if hay[offset..]
+                .bytes()
+                .next()
+                .is_some_and(|b| b.is_ascii_digit())
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn exempt(text: &str, start: usize, tag: &str) -> bool {
+        let line_start = text[..start].rfind('\n').map_or(0, |p| p + 1);
+        let prev_start = text[..line_start.saturating_sub(1)]
+            .rfind('\n')
+            .map_or(0, |p| p + 1);
+        let before = &text[prev_start..start];
+        tag.contains("token-exempt:") || before.contains("token-exempt:")
+    }
+
+    let mut violations = Vec::new();
+    for path in files {
+        let rel = path
+            .strip_prefix(manifest)
+            .unwrap_or(&path)
+            .display()
+            .to_string();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let line_of = |offset: usize| text[..offset].matches('\n').count() + 1;
+        let is_layout = rel.ends_with("src/ui/layout.tsx");
+
+        for (start, full_tag) in opening_tags(&text) {
+            if exempt(&text, start, full_tag) {
+                continue;
+            }
+            // Only the tag's own attributes: stop at JSX nested in an attribute (`else={<View …>}`).
+            let own_end = full_tag
+                .as_bytes()
+                .windows(2)
+                .skip(1)
+                .position(|w| w[0] == b'<' && w[1].is_ascii_uppercase())
+                .map_or(full_tag.len(), |p| p + 1);
+            let tag = &full_tag[..own_end];
+            let line = line_of(start);
+            let mono = tag.contains("MONO") || tag.contains("monoFont(");
+            if mono && tag.contains("tabular-nums") {
+                violations.push(format!(
+                    "{rel}:{line}: monospace for numbers (dates / times / counters use the body font + tabular-nums)"
+                ));
+            }
+            if !is_layout
+                && tag.contains("height: TOOLBAR")
+                && (tag.contains("borderBottomWidth")
+                    || tag.contains("border-b ")
+                    || tag.contains("border-b\""))
+            {
+                violations.push(format!(
+                    "{rel}:{line}: hand-built 52pt page header (use Toolbar / DetailHeader / SpaceTabs)"
+                ));
+            }
+            if has_bare_number_after(tag, "width: ")
+                && (tag.contains("borderRightWidth")
+                    || tag.contains("border-r ")
+                    || tag.contains("border-r\""))
+            {
+                violations.push(format!(
+                    "{rel}:{line}: bare left-column width (use SIDEBAR tokens)"
+                ));
+            }
+        }
+        let mut offset = 0;
+        while let Some(pos) = text[offset..].find("rounded-[") {
+            let abs = offset + pos;
+            offset = abs + "rounded-[".len();
+            if text[offset..]
+                .bytes()
+                .next()
+                .is_some_and(|b| b.is_ascii_digit())
+            {
+                violations.push(format!(
+                    "{rel}:{}: arbitrary pixel radius class (use RADIUS tokens)",
+                    line_of(abs)
+                ));
+            }
+        }
+    }
+
+    assert!(
+        violations.is_empty(),
+        "Phase 9D G-6 convergence guardrail violations:\n{}",
+        violations.join("\n")
+    );
+}
+
 #[test]
 fn static_ui_motion_guardrail() {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));

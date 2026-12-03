@@ -665,7 +665,19 @@ function TrainingTestHarness() {
               { id: "codeforces", name: "Codeforces", handle: "tourist" },
               { id: "atcoder", name: "AtCoder", handle: "tourist" },
             ]}
-            fetchContests={() => []}
+            fetchContests={() => [
+              {
+                platform: "codeforces",
+                contest_id: "2077",
+                name: "Codeforces Round 2077 (Div. 2)",
+                start_time: Math.floor(Date.now() / 1000) + 86400,
+                duration_sec: 7200,
+                end_time: Math.floor(Date.now() / 1000) + 86400 + 7200,
+                status: "upcoming",
+                url: null,
+                updated_at: "2026-12-03T00:00:00Z",
+              },
+            ]}
             fetchSubmissions={() => makeSampleSubmissions()}
             fetchEditorials={filterSampleEditorials}
           />

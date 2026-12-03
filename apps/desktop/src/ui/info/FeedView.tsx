@@ -27,14 +27,16 @@ import { MONO } from "../theme";
 import { showToast } from "../Toast";
 import {
   colorTransition,
-  opacityTransition,
   CONTROL,
   FONT_SIZE,
   FONT_WEIGHT,
   GUTTER,
   LINE_HEIGHT,
+  opacityTransition,
   RADIUS,
+  SIDEBAR,
   SPACE,
+  TOOLBAR,
   TYPE,
 } from "../tokens";
 import { requestSiteIcons, SiteIcon } from "./SiteIcon";
@@ -554,26 +556,28 @@ export function FeedView(props: {
         when={hasEnabled()}
         else={
           <EmptyState
+            testID="info-feed-empty"
+            inset={TOOLBAR}
             icon="rss"
             title={t("info.feed.emptyNoSources.title")}
             hint={t("info.feed.emptyNoSources.desc")}
             action={
-              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], flexWrap: "wrap", justifyContent: "center" }}>
-                <Btn
-                  testID="info-feed-empty-cta"
-                  variant="primary"
-                  icon="plus"
-                  label={t("info.feed.emptyNoSources.cta")}
-                  onPress={props.onOpenSourceManager}
-                />
-                <Btn
-                  testID="info-feed-empty-opml"
-                  variant="outline"
-                  icon="upload"
-                  label={t("info.feed.emptyNoSources.importOpml")}
-                  onPress={props.onImportOpml}
-                />
-              </View>
+              <Btn
+                testID="info-feed-empty-cta"
+                variant="primary"
+                icon="plus"
+                label={t("info.feed.emptyNoSources.cta")}
+                onPress={props.onOpenSourceManager}
+              />
+            }
+            secondary={
+              <Btn
+                testID="info-feed-empty-opml"
+                variant="outline"
+                icon="upload"
+                label={t("info.feed.emptyNoSources.importOpml")}
+                onPress={props.onImportOpml}
+              />
             }
           />
         }
@@ -584,7 +588,7 @@ export function FeedView(props: {
             testID="info-feed-list-pane"
             class="border-border"
             style={{
-              width: 340,
+              width: SIDEBAR.list,
               flexShrink: 0,
               borderRightWidth: 1,
               flexDirection: "column",

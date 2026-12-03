@@ -1,4 +1,4 @@
-// Top-level 「算法库」 space: a second-level `SubTabs` row (`算法库 | 模板册`, G-5), the snippet
+// Top-level 「算法库」 space: `SpaceTabs` (`算法库 | 模板册`, Phase 9D G-1), the snippet
 // library (wide `Sidebar` keeping its search toolbar) beside the selected snippet, and the TRD
 // list (standard `Sidebar`, 「+ 新建模板册」 in its bottom row) with a collapsible Archived section.
 
@@ -18,7 +18,7 @@ import {
   Sidebar,
   SidebarAction,
   SidebarToggle,
-  SubTabs,
+  SpaceTabs,
   Toolbar,
 } from "../layout";
 import { StatusMark } from "../studio/StatusSlot";
@@ -66,7 +66,7 @@ import type {
 } from "./types";
 import { runSnippetVerifyJob } from "./verifyJob";
 
-import { anchorOrigin, colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, overlayTransform, overlayTransition, popupEndingStyle, popupStartingStyle, RADIUS, ROW, SPACE, type AnchorPlacement } from "../tokens";
+import { anchorOrigin, colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, overlayTransform, overlayTransition, popupEndingStyle, popupStartingStyle, RADIUS, ROW, SPACE, TOOLBAR, type AnchorPlacement } from "../tokens";
 // Per review S-4: formula cards are a type (Σ icon), not a verification status.
 const STATUS_FILTERS: { id: SnippetStatusFilter; labelKey: MessageKey }[] = [
   { id: "all", labelKey: "snippets.filter.all" },
@@ -198,18 +198,16 @@ export function SnippetsView(props: { active: boolean }) {
 
   return (
     <View style={{ flex: 1, flexDirection: "column" }} class="bg-card">
-      {/* Second-level navigation (G-5): smaller text labels, left-aligned */}
-      <View class="border-border" style={{ borderBottomWidth: 1, flexShrink: 0 }}>
-        <SubTabs
-          testID="snippets-subtabs"
-          items={[
-            { value: "library" as const, label: t("snippets.tab.library"), testID: "snippets-subtab-library" },
-            { value: "trds" as const, label: t("snippets.tab.trds"), testID: "snippets-subtab-trds" },
-          ]}
-          value={snippetsSubTab()}
-          onChange={(v) => snippetsSubTab.set(v)}
-        />
-      </View>
+      {/* The space's sub-pages (Phase 9D G-1): navigation-level underline tabs in the 52pt toolbar */}
+      <SpaceTabs
+        testID="snippets-subtabs"
+        items={[
+          { value: "library" as const, label: t("snippets.tab.library"), testID: "snippets-subtab-library" },
+          { value: "trds" as const, label: t("snippets.tab.trds"), testID: "snippets-subtab-trds" },
+        ]}
+        value={snippetsSubTab()}
+        onChange={(v) => snippetsSubTab.set(v)}
+      />
 
       {/* Sub-view 1: 算法库 */}
       <If when={snippetsSubTab() === "library"}>
@@ -217,6 +215,7 @@ export function SnippetsView(props: { active: boolean }) {
           when={snippetList().length > 0}
           else={
             <EmptyState
+              inset={TOOLBAR}
               icon="codeXml"
               title={t("snippets.emptyTitle")}
               hint={t("snippets.emptyDesc")}
@@ -451,7 +450,7 @@ export function SnippetsView(props: { active: boolean }) {
                               height: 54,
                               paddingLeft: SPACE[12],
                               paddingRight: SPACE[12],
-                              borderRadius: RADIUS.md,
+                              borderRadius: RADIUS.sm,
                               flexDirection: "row",
                               alignItems: "center",
                               gap: SPACE[8],
@@ -513,6 +512,7 @@ export function SnippetsView(props: { active: boolean }) {
           when={trdList().length > 0}
           else={
             <EmptyState
+              inset={TOOLBAR}
               icon="bookOpen"
               title={t("snippets.trd.emptyTitle")}
               hint={t("snippets.trd.emptyDesc")}

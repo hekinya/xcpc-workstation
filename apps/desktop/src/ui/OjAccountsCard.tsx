@@ -587,7 +587,7 @@ function OjAccountRow(props: {
       items.push({
         id: "verify",
         label: t("settings.plugins.reverify"),
-        icon: "rotateCcw",
+        icon: "refreshCw",
         disabled: verifying(),
       });
     }

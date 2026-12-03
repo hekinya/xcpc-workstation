@@ -68,7 +68,7 @@ import {
   type TimeWindowPreset,
 } from "./telemetry";
 
-import { CONTROL, FONT_SIZE, FONT_WEIGHT, RADIUS, SPACE } from "../tokens";
+import { CONTROL, FONT_SIZE, FONT_WEIGHT, RADIUS, SIDEBAR, SPACE } from "../tokens";
 type DiagTab = "metrics" | "traces" | "logs";
 type TraceFilter = "all" | "slow" | "inp" | "error";
 type TracePaneMode = "waterfall" | "compare";
@@ -411,7 +411,7 @@ function TracesTab(props: {
       {/* Left sidebar: stable trace list + pending banner + saved baselines */}
       <View
         class="border-r border-border bg-card"
-        style={{ width: 292, flexDirection: "column", minHeight: 0 }}
+        style={{ width: SIDEBAR.wide, flexDirection: "column", minHeight: 0 }}
       >
         <View class="border-b border-border" style={{ padding: SPACE[12], gap: SPACE[8] }}>
           <Segmented
@@ -599,8 +599,8 @@ function TracesTab(props: {
                 onSubmit={confirmSaveBaseline}
                 placeholder={t("o11y.traces.baselinePlaceholder")}
                 autoFocus
-                class="border border-border bg-card text-foreground placeholder:text-muted-foreground rounded-[6px] px-2 focus:ring-1 focus:ring-inset focus:ring-ring"
-                style={{ width: 210, height: CONTROL.md }}
+                class="border border-border bg-card text-foreground placeholder:text-muted-foreground px-2 focus:ring-1 focus:ring-inset focus:ring-ring"
+                style={{ width: 210, height: CONTROL.md, borderRadius: RADIUS.sm }}
               />
               <Btn
                 testID="o11y-baseline-confirm"

@@ -6,7 +6,7 @@
 import { cleanup, effect, signal, Text, untracked, View, type ContextMenuEvent, type JSX, type StyleProp, type ViewRef, type ViewStyle } from "nsh";
 import { t } from "./i18n";
 import { Icon, type IconName } from "./Icon";
-import { DelayedSpinner, FOCUS_RING, IconBtn, tip, TruncText } from "./kit";
+import { DelayedSpinner, FOCUS_RING, IconBtn, Segmented, tip, TruncText } from "./kit";
 import { panelShadow } from "./theme";
 import {
   animateLayoutStandard,
@@ -360,6 +360,28 @@ export function SubTabs<T extends string>(props: {
   );
 }
 
+/**
+ * A first-level space's sub-page switcher (Phase 9D G-1): the 52pt `Toolbar` with
+ * navigation-level underline tabs on the left and that page's actions (`trailing`) on the
+ * right. Every space with sub-pages uses it, so tabs and divider sit at the same height
+ * everywhere; pills stay for parameters and `SubTabs` for second-level navigation.
+ */
+export function SpaceTabs<T extends string>(props: {
+  items: readonly { value: T; label: string; testID?: string; keys?: string; dot?: boolean }[];
+  value: T;
+  onChange: (value: T) => void;
+  trailing?: JSX.Element;
+  testID?: string;
+}) {
+  return (
+    <Toolbar testID={props.testID} style={{ paddingLeft: GUTTER, paddingRight: GUTTER }}>
+      <Segmented items={props.items} value={props.value} onChange={props.onChange} autoWidth underline />
+      <Spacer />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], flexShrink: 0 }}>{props.trailing}</View>
+    </Toolbar>
+  );
+}
+
 /** A flexible gap in a row. */
 export function Spacer() {
   return <View style={{ flex: 1 }} />;
@@ -418,26 +440,50 @@ export function DetailHeader(props: {
 /** The detail head's default two-line height. */
 export const HEADER = (TOOLBAR - CONTROL.md) / 2 + CONTROL.md + SPACE[8] + 22 + SPACE[12];
 
-/** An empty state: optically centered (~43% vertical), bare icon (no bordered box), one sentence, and one primary CTA (D-6). */
-export function EmptyState(props: { icon: IconName; title: string; hint?: string; action?: JSX.Element; style?: StyleProp<ViewStyle> }) {
+/** Where an empty state's icon top sits, as a share of the whole inset panel's height (Phase 9D G-2). */
+export const EMPTY_ANCHOR = 0.38;
+
+/**
+ * The space above a panel-anchored block (Phase 9D G-2 / G-3), first child of a column that
+ * fills the rest of the panel below `inset` points of chrome: the next sibling's top lands at
+ * `EMPTY_ANCHOR` of the whole panel. With panel height P = h + inset that is
+ * EMPTY_ANCHOR·h − (1 − EMPTY_ANCHOR)·inset from the column's top: a percentage spacer pulled
+ * up by a fixed lift, floored so a short column keeps a little air above.
+ */
+export function PanelAnchorSpacer(props: { inset?: number }) {
+  const lift = () => (props.inset ?? 0) * (1 - EMPTY_ANCHOR);
+  return <View style={{ height: `${EMPTY_ANCHOR * 100}%`, minHeight: SPACE[24] + lift(), marginBottom: -lift(), flexShrink: 0 }} />;
+}
+
+/**
+ * An empty state anchored to the inset panel (Phase 9D G-2): the icon's top sits at
+ * `EMPTY_ANCHOR` of the panel's height whatever chrome sits above it, so switching between
+ * spaces or sub-pages never moves the icon or the title; extra lines only grow downward.
+ * `inset` is the height of the chrome between the panel's top and this view (a 52pt
+ * `Toolbar` / `SpaceTabs` → `TOOLBAR`). One sentence of hint (one line, ≤ ~400pt), one solid
+ * primary action and at most one outline `secondary`, both the same size and with icons.
+ */
+export function EmptyState(props: {
+  icon: IconName;
+  title: string;
+  hint?: string;
+  action?: JSX.Element;
+  secondary?: JSX.Element;
+  inset?: number;
+  testID?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
   return (
     <View
-      style={[
-        {
-          flex: 1,
-          alignItems: "center",
-          paddingHorizontal: GUTTER,
-          paddingVertical: SPACE[24],
-        },
-        props.style,
-      ]}
+      testID={props.testID}
+      style={[{ flex: 1, alignSelf: "stretch", minHeight: 0, alignItems: "center", paddingHorizontal: GUTTER, overflow: "hidden" }, props.style]}
     >
-      <View style={{ flex: 43 }} />
-      <View style={{ alignItems: "center" }}>
-        <View style={{ marginBottom: SPACE[16] }}>
+      <PanelAnchorSpacer inset={props.inset} />
+      <View style={{ alignItems: "center", flexShrink: 0 }}>
+        <View testID={props.testID ? `${props.testID}-icon` : undefined} style={{ marginBottom: SPACE[16] }}>
           <Icon name={props.icon} size="lg" tone="muted-foreground" />
         </View>
-        <View style={{ alignItems: "center", gap: SPACE[8], maxWidth: 320 }}>
+        <View style={{ alignItems: "center", gap: SPACE[8], maxWidth: 400 }}>
           <Text style={{ ...TYPE.strong, textAlign: "center" }} class="text-foreground">
             {props.title}
           </Text>
@@ -447,9 +493,13 @@ export function EmptyState(props: { icon: IconName; title: string; hint?: string
             </Text>
           )}
         </View>
-        {props.action && <View style={{ marginTop: SPACE[20] }}>{props.action}</View>}
+        {(props.action || props.secondary) && (
+          <View style={{ marginTop: SPACE[20], flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
+            {props.action}
+            {props.secondary}
+          </View>
+        )}
       </View>
-      <View style={{ flex: 57 }} />
     </View>
   );
 }

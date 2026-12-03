@@ -12,7 +12,7 @@ import { Input } from "nsh/base";
 import { locale, t } from "../i18n";
 import { Icon } from "../Icon";
 import { Btn, DelayedSpinner, FOCUS_RING, IconBtn, Segmented, tip, TruncText } from "../kit";
-import { EmptyState, FilterEmpty, Sidebar, SidebarToggle } from "../layout";
+import { DetailHeader, EmptyState, FilterEmpty, Sidebar, SidebarToggle } from "../layout";
 import { AppMenu, type MenuEntry } from "../Menu";
 import { activeVpSessionId, boardFocusContestId, infoRevision, preview } from "../store";
 import { showToast } from "../Toast";
@@ -370,24 +370,6 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
         </If>
 
         <View class="border-t border-border" style={{ flex: 1, minHeight: 0 }}>
-          <If
-            when={contests().length > 0}
-            else={
-              <View style={{ flex: 1, padding: SPACE[16], justifyContent: "center" }}>
-                <EmptyState
-                  icon="trophy"
-                  title={t("info.board.emptyTitle")}
-                  hint={t("info.board.emptyDesc")}
-                  action={
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], flexWrap: "wrap", justifyContent: "center" }}>
-                      <Btn variant="primary" size="sm" label={t("info.action.addBoardSource")} onPress={props.onOpenSourceManager} />
-                      <Btn variant="outline" size="sm" label={t("info.action.browsePlugins")} onPress={props.onBrowsePacks} />
-                    </View>
-                  }
-                />
-              </View>
-            }
-          >
             <If
               when={sections().length > 0}
               else={
@@ -424,7 +406,6 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
                 </View>
               </Scroll>
             </If>
-          </If>
         </View>
       </View>
     </Sidebar>
@@ -576,16 +557,16 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
 
   const standingsPane = (
     <View style={{ flex: 1, minWidth: 0, minHeight: 0 }} testID="board-standings">
-      <View class="border-b border-border" style={{ height: TOOLBAR, flexShrink: 0, flexDirection: "row", alignItems: "center", gap: SPACE[8], paddingHorizontal: SPACE[12] }}>
-        <SidebarToggle testID="board-list-toggle" open={listOpen()} onToggle={() => listOpen.set(!listOpen())} />
-        <IconBtn testID="board-standings-back" icon="arrowLeft" tooltip={tip(t("info.vp.backToBoards"))} onPress={closeStandings} />
-        <TruncText
-          style={{ flex: 1, minWidth: 0, fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1, textOverflow: "ellipsis" }}
-          class="text-foreground"
-        >
-          {selectedContest()?.title ?? ""}
-        </TruncText>
-      </View>
+      <DetailHeader
+        bordered
+        leading={
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
+            <SidebarToggle testID="board-list-toggle" open={listOpen()} onToggle={() => listOpen.set(!listOpen())} />
+            <IconBtn testID="board-standings-back" icon="arrowLeft" tooltip={tip(t("info.vp.backToBoards"))} onPress={closeStandings} />
+          </View>
+        }
+        title={selectedContest()?.title ?? ""}
+      />
       <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
         <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
           <If
@@ -685,12 +666,27 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
       when={Boolean(activeVpSessionId())}
       else={
         <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }} testID="info-board-view">
-          {picker}
-          <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-            <If when={standingsOpen()} else={detail}>
-              {standingsPane}
-            </If>
-          </View>
+          <If
+            when={contests().length > 0}
+            else={
+              <EmptyState
+                testID="board-empty"
+                inset={TOOLBAR}
+                icon="trophy"
+                title={t("info.board.emptyTitle")}
+                hint={t("info.board.emptyDesc")}
+                action={<Btn variant="primary" icon="plus" label={t("info.action.addBoardSource")} onPress={props.onOpenSourceManager} />}
+                secondary={<Btn variant="outline" icon="download" label={t("info.action.browsePlugins")} onPress={props.onBrowsePacks} />}
+              />
+            }
+          >
+            {picker}
+            <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+              <If when={standingsOpen()} else={detail}>
+                {standingsPane}
+              </If>
+            </View>
+          </If>
         </View>
       }
     >

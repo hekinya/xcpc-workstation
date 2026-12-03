@@ -1655,8 +1655,9 @@ export function PreviewHud(props: {
             offset={8}
             onPosition={(e) => hudPlacement.set(e.placement)}
             onClose={() => hudPlacement.set("top")}
-            popupClass="bg-popover border border-border rounded-[10px] p-1.5"
+            popupClass="bg-popover border border-border p-1.5"
             popupStyle={{
+              borderRadius: RADIUS.lg,
               width: 360,
               maxHeight: 320,
               boxShadow: popoverShadow(),

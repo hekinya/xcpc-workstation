@@ -32,7 +32,7 @@ import {
   type SubmissionViewRow,
 } from "./types";
 
-import { CONTROL, FONT_SIZE, FONT_WEIGHT, RADIUS, ROW, SPACE } from "../tokens";
+import { CONTROL, FONT_SIZE, FONT_WEIGHT, RADIUS, ROW, SPACE, TOOLBAR } from "../tokens";
 type SubmissionMode = "raw" | "byProblem";
 type ResultFilterKind = "all" | "passed" | "failed";
 
@@ -376,389 +376,392 @@ export function SubmissionsTab(props: {
       testID="training-submissions-root"
       style={{ flex: 1, height: "100%", minHeight: 0, overflow: "hidden", flexDirection: "column" }}
     >
-      {/* Single-row filter toolbar (Phase 8E B-6), inner row centered at maxWidth 1120 */}
-      <View
-        class="border-b border-border bg-card/50"
-        style={{
-          paddingTop: SPACE[12],
-          paddingBottom: SPACE[12],
-          paddingLeft: SPACE[20],
-          paddingRight: SPACE[20],
-          alignItems: "center",
-          flexShrink: 0,
-        }}
+      {/* No records at all (no filter): the anchored empty state alone, no filter bar (Phase 9D G-3) */}
+      <If
+        when={props.page.items.length > 0 || Boolean(activeFilterCount())}
+        else={
+          <EmptyState
+            testID="training-submissions-empty"
+            inset={TOOLBAR}
+            icon="activity"
+            title={t("training.empty.title")}
+            hint={
+              props.hasConfiguredAccounts === false
+                ? t("training.submissions.emptyDescNoAccount")
+                : t("training.submissions.emptyDesc")
+            }
+            action={
+              props.hasConfiguredAccounts === false && props.onOpenManualLog ? (
+                <Btn
+                  testID="submissions-empty-manual-log-btn"
+                  label={t("training.manualLog.button")}
+                  icon="plus"
+                  variant="primary"
+                  disabled={info().readOnly}
+                  onPress={props.onOpenManualLog}
+                />
+              ) : undefined
+            }
+          />
+        }
       >
+        {/* Single-row filter toolbar (Phase 8E B-6), inner row centered at maxWidth 1120 */}
         <View
+          class="border-b border-border bg-card/50"
           style={{
-            width: "100%",
-            maxWidth: 1120,
-            flexDirection: "row",
+            paddingTop: SPACE[12],
+            paddingBottom: SPACE[12],
+            paddingLeft: SPACE[20],
+            paddingRight: SPACE[20],
             alignItems: "center",
-            flexWrap: "wrap",
-            gap: SPACE[8],
+            flexShrink: 0,
           }}
         >
-        <View
-          class="bg-card border border-border focus-within:border-input"
-          style={{
-            width: 220,
-            height: CONTROL.md,
-            borderRadius: RADIUS.sm,
-            paddingLeft: SPACE[8],
-            paddingRight: SPACE[6],
-            flexDirection: "row",
-            alignItems: "center",
-            gap: SPACE[6],
-          }}
-        >
-          <Icon name="search" size="sm" tone="muted-foreground" />
-          <Input
-            testID="submissions-search"
-            class="bg-transparent text-foreground placeholder:text-muted-foreground"
-            style={{ flex: 1, height: CONTROL.sm, fontSize: FONT_SIZE.caption }}
-            value={props.filter.search}
-            placeholder={t("training.submissions.searchPlaceholder")}
-            autoCapitalize="none"
-            autoCorrect={false}
-            onChange={(e) => patch({ search: e.value })}
-          />
-          <If when={props.filter.search.length > 0}>
-            <IconBtn icon="x" size="sm" tone="muted-foreground" onPress={() => patch({ search: "" })} />
-          </If>
-        </View>
-
-        {/* Platform dropdown (hidden when <= 1 platform) */}
-        <If when={effectivePlatforms().length > 1}>
-          <AppMenu
-            entries={platformMenuEntries()}
-            onSelect={(plat) => patch({ platform: plat, minRating: null, maxRating: null })}
-            minWidth={140}
-            trigger={
-              <DropdownChip
-                testID="submissions-platform-menu"
-                label={platformChipLabel()}
-                active={props.filter.platform !== ""}
-              />
-            }
-          />
-        </If>
-
-        {/* Result dropdown (All / Passed / Not Passed) */}
-        <AppMenu
-          entries={resultMenuEntries()}
-          onSelect={setResultFilter}
-          minWidth={124}
-          trigger={
-            <DropdownChip
-              testID="submissions-verdict-menu"
-              label={resultChipLabel()}
-              active={currentResultFilter() !== "all"}
-            />
-          }
-        />
-
-        {/* Native difficulty dropdown: shown ONLY when a single platform is active */}
-        <If when={singleActivePlatform() !== ""}>
-          <AppMenu
-            entries={difficultyMenuEntries()}
-            onSelect={selectDifficultyPreset}
-            minWidth={148}
-            trigger={
-              <DropdownChip
-                testID="submissions-diff-menu"
-                label={difficultyChipLabel()}
-                active={hasDifficultyFilter()}
-              />
-            }
-          />
-        </If>
-
-        <If when={props.filter.tag !== ""}>
           <View
-            testID="submissions-active-tag-chip"
-            onPress={() => patch({ tag: "" })}
-            class={`bg-accent border border-foreground/40 active:opacity-90 ${FOCUS_RING}`}
             style={{
-              height: CONTROL.md,
-              paddingLeft: SPACE[8],
-              paddingRight: SPACE[6],
-              borderRadius: RADIUS.sm,
+              width: "100%",
+              maxWidth: 1120,
               flexDirection: "row",
               alignItems: "center",
-              gap: SPACE[4],
-              ...colorTransition(),
+              flexWrap: "wrap",
+              gap: SPACE[8],
             }}
           >
-            <Text
-              style={{
-                fontSize: FONT_SIZE.caption,
-                fontWeight: FONT_WEIGHT.semibold,
-                fontVariant: ["tabular-nums"],
-              }}
-              class="text-foreground"
-            >
-              {`#${formatTagLabel(props.filter.tag, isEn())}`}
-            </Text>
-            <Icon name="x" size="sm" tone="foreground" />
+          <View
+            class="bg-card border border-border focus-within:border-input"
+            style={{
+              width: 220,
+              height: CONTROL.md,
+              borderRadius: RADIUS.sm,
+              paddingLeft: SPACE[8],
+              paddingRight: SPACE[6],
+              flexDirection: "row",
+              alignItems: "center",
+              gap: SPACE[6],
+            }}
+          >
+            <Icon name="search" size="sm" tone="muted-foreground" />
+            <Input
+              testID="submissions-search"
+              class="bg-transparent text-foreground placeholder:text-muted-foreground"
+              style={{ flex: 1, height: CONTROL.sm, fontSize: FONT_SIZE.caption }}
+              value={props.filter.search}
+              placeholder={t("training.submissions.searchPlaceholder")}
+              autoCapitalize="none"
+              autoCorrect={false}
+              onChange={(e) => patch({ search: e.value })}
+            />
+            <If when={props.filter.search.length > 0}>
+              <IconBtn icon="x" size="sm" tone="muted-foreground" onPress={() => patch({ search: "" })} />
+            </If>
           </View>
-        </If>
 
-        <If when={activeFilterCount()}>
-          <Btn
-            testID="submissions-clear-filters"
-            label={t("training.submissions.clearFilters")}
-            icon="filterX"
-            variant="ghost"
-            onPress={clearFilters}
+          {/* Platform dropdown (hidden when <= 1 platform) */}
+          <If when={effectivePlatforms().length > 1}>
+            <AppMenu
+              entries={platformMenuEntries()}
+              onSelect={(plat) => patch({ platform: plat, minRating: null, maxRating: null })}
+              minWidth={140}
+              trigger={
+                <DropdownChip
+                  testID="submissions-platform-menu"
+                  label={platformChipLabel()}
+                  active={props.filter.platform !== ""}
+                />
+              }
+            />
+          </If>
+
+          {/* Result dropdown (All / Passed / Not Passed) */}
+          <AppMenu
+            entries={resultMenuEntries()}
+            onSelect={setResultFilter}
+            minWidth={124}
+            trigger={
+              <DropdownChip
+                testID="submissions-verdict-menu"
+                label={resultChipLabel()}
+                active={currentResultFilter() !== "all"}
+              />
+            }
           />
-        </If>
 
-        <View style={{ flex: 1 }} />
+          {/* Native difficulty dropdown: shown ONLY when a single platform is active */}
+          <If when={singleActivePlatform() !== ""}>
+            <AppMenu
+              entries={difficultyMenuEntries()}
+              onSelect={selectDifficultyPreset}
+              minWidth={148}
+              trigger={
+                <DropdownChip
+                  testID="submissions-diff-menu"
+                  label={difficultyChipLabel()}
+                  active={hasDifficultyFilter()}
+                />
+              }
+            />
+          </If>
 
-        <Segmented
-          items={modeItems()}
-          value={currentMode()}
-          onChange={setMode}
-          autoWidth
-        />
-        </View>
-      </View>
-
-      {/* Submissions list */}
-      <Scroll
-        testID="training-submissions-scroll"
-        style={{ flex: 1, minHeight: 0 }}
-        contentStyle={{ alignItems: "center", padding: SPACE[20], paddingBottom: SPACE[32] }}
-      >
-        <View style={{ width: "100%", maxWidth: 1120, gap: SPACE[12] }}>
-        <If
-          when={props.page.items.length > 0}
-          else={
-            <View testID="training-submissions-empty" style={{ flex: 1 }}>
-              <If
-                when={activeFilterCount()}
-                else={
-                  <EmptyState
-                    icon="activity"
-                    title={t("training.empty.title")}
-                    hint={
-                      props.hasConfiguredAccounts === false
-                        ? t("training.submissions.emptyDescNoAccount")
-                        : t("training.submissions.emptyDesc")
-                    }
-                    action={
-                      props.hasConfiguredAccounts === false && props.onOpenManualLog ? (
-                        <Btn
-                          testID="submissions-empty-manual-log-btn"
-                          label={t("training.manualLog.button")}
-                          icon="plus"
-                          variant="primary"
-                          disabled={info().readOnly}
-                          onPress={props.onOpenManualLog}
-                        />
-                      ) : undefined
-                    }
-                  />
-                }
+          <If when={props.filter.tag !== ""}>
+            <View
+              testID="submissions-active-tag-chip"
+              onPress={() => patch({ tag: "" })}
+              class={`bg-accent border border-foreground/40 active:opacity-90 ${FOCUS_RING}`}
+              style={{
+                height: CONTROL.md,
+                paddingLeft: SPACE[8],
+                paddingRight: SPACE[6],
+                borderRadius: RADIUS.sm,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: SPACE[4],
+                ...colorTransition(),
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: FONT_SIZE.caption,
+                  fontWeight: FONT_WEIGHT.semibold,
+                  fontVariant: ["tabular-nums"],
+                }}
+                class="text-foreground"
               >
+                {`#${formatTagLabel(props.filter.tag, isEn())}`}
+              </Text>
+              <Icon name="x" size="sm" tone="foreground" />
+            </View>
+          </If>
+
+          <If when={activeFilterCount()}>
+            <Btn
+              testID="submissions-clear-filters"
+              label={t("training.submissions.clearFilters")}
+              icon="filterX"
+              variant="ghost"
+              onPress={clearFilters}
+            />
+          </If>
+
+          <View style={{ flex: 1 }} />
+
+          <Segmented
+            items={modeItems()}
+            value={currentMode()}
+            onChange={setMode}
+            autoWidth
+          />
+          </View>
+        </View>
+
+        {/* Submissions list */}
+        <Scroll
+          testID="training-submissions-scroll"
+          style={{ flex: 1, minHeight: 0 }}
+          contentStyle={{ alignItems: "center", padding: SPACE[20], paddingBottom: SPACE[32] }}
+        >
+          <View style={{ width: "100%", maxWidth: 1120, gap: SPACE[12] }}>
+          <If
+            when={props.page.items.length > 0}
+            else={
+              <View testID="training-submissions-filter-empty" style={{ flex: 1 }}>
                 <FilterEmpty
                   message={t("training.submissions.emptyTitle")}
                   clearLabel={t("training.submissions.clearFilters")}
                   onClear={clearFilters}
                 />
-              </If>
-            </View>
-          }
-        >
-          <View
-            testID="training-submissions-table"
+              </View>
+            }
           >
-            <Each of={props.page.items} key={(r) => `${r.platform}:${r.submission_id}:${r.problem_key}`}>
-              {(row, idx) => {
-                const key = () => `${row().platform}:${row().submission_id}:${row().problem_key}`;
-                const probKey = () => `${row().platform}:${row().problem_key}`;
-                const libId = () => row().library_problem_id;
-                const readOnly = () => info().readOnly;
-                const isHovered = () => hoveredRowKey() === key();
-                return (
-                  <View>
-                    <If when={idx() > 0}>
-                      <View style={{ height: 1 }} class="bg-border" />
-                    </If>
-                    <View
-                      testID={`submission-row-${row().platform}-${row().problem_key}`}
-                      onMouseEnter={() => hoveredRowKey.set(key())}
-                      onMouseLeave={() => {
-                        if (hoveredRowKey() === key()) hoveredRowKey.set(undefined);
-                      }}
-                      class="hover:bg-muted/40"
-                      style={{
-                        height: ROW.table,
-                        paddingLeft: SPACE[4],
-                        paddingRight: SPACE[4],
-                        borderRadius: RADIUS.sm,
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: SPACE[8],
-                        ...colorTransition(),
-                      }}
-                    >
-                      {/* P-1: fixed gray key column, title (no repeated key / contest letter), tags on the same line */}
-                      <TruncText
-                        style={{ width: 96, flexShrink: 0, fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis" }}
-                        class="text-muted-foreground"
-                      >
-                        {formatSubmissionTitle(row()).key}
-                      </TruncText>
-                      <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
-                        <TruncText
-                          onPress={row().problem_url ? () => openExternal(row().problem_url) : undefined}
-                          style={{ fontSize: FONT_SIZE.body, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
-                          class={row().problem_url ? `text-foreground hover:text-ring ${FOCUS_RING}` : "text-foreground"}
-                        >
-                          {formatSubmissionTitle(row()).title}
-                        </TruncText>
-                        <If when={row().tags.filter((tg) => !isHiddenInternalTag(tg)).length > 0}>
-                          <TruncText
-                            style={{ fontSize: FONT_SIZE.caption, flexShrink: 2, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
-                            class="text-muted-foreground"
-                          >
-                            {row()
-                              .tags.filter((tg) => !isHiddenInternalTag(tg))
-                              .map((tag) => tagLabel(tag))
-                              .join("  ")}
-                          </TruncText>
-                        </If>
-                      </View>
-
-                      {/* Native difficulty badge (read-only; no priority override modal, Phase 8E B-1) */}
+            <View
+              testID="training-submissions-table"
+            >
+              <Each of={props.page.items} key={(r) => `${r.platform}:${r.submission_id}:${r.problem_key}`}>
+                {(row, idx) => {
+                  const key = () => `${row().platform}:${row().submission_id}:${row().problem_key}`;
+                  const probKey = () => `${row().platform}:${row().problem_key}`;
+                  const libId = () => row().library_problem_id;
+                  const readOnly = () => info().readOnly;
+                  const isHovered = () => hoveredRowKey() === key();
+                  return (
+                    <View>
+                      <If when={idx() > 0}>
+                        <View style={{ height: 1 }} class="bg-border" />
+                      </If>
                       <View
-                        testID={`submission-diff-${row().platform}-${row().problem_key}`}
+                        testID={`submission-row-${row().platform}-${row().problem_key}`}
+                        onMouseEnter={() => hoveredRowKey.set(key())}
+                        onMouseLeave={() => {
+                          if (hoveredRowKey() === key()) hoveredRowKey.set(undefined);
+                        }}
+                        class="hover:bg-muted/40"
                         style={{
-                          minWidth: 56,
-                          maxWidth: 112,
+                          height: ROW.table,
+                          paddingLeft: SPACE[4],
+                          paddingRight: SPACE[4],
+                          borderRadius: RADIUS.sm,
+                          flexDirection: "row",
                           alignItems: "center",
-                          justifyContent: "center",
-                          flexShrink: 0,
+                          gap: SPACE[8],
+                          ...colorTransition(),
                         }}
                       >
-                        <RatingBadge
-                          tone="oj"
-                          rating={row().raw_rating}
-                          platform={row().platform}
-                          label={row().difficulty_label}
-                          labelEn={row().difficulty_label_en}
-                          color={row().difficulty_color}
-                        />
-                      </View>
-
-                      {/* Verdict + fixed-width attempt-count slot so verdict column stays 100% aligned */}
-                      <View
-                        tooltip={row().language ? tip(row().language!) : undefined}
-                        style={{ width: 92, flexDirection: "row", alignItems: "center", gap: SPACE[4], flexShrink: 0 }}
-                      >
-                        <View style={{ flex: 1, flexDirection: "row", justifyContent: "flex-end" }}>
-                          <View
-                            class={verdictBadgeBgClass(row().verdict)}
-                            style={{ height: 20, paddingLeft: SPACE[6], paddingRight: SPACE[6], borderRadius: RADIUS.xs, justifyContent: "center" }} // token-exempt: compact verdict badge height
+                        {/* P-1: fixed gray key column, title (no repeated key / contest letter), tags on the same line */}
+                        <TruncText
+                          style={{ width: 96, flexShrink: 0, fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis" }}
+                          class="text-muted-foreground"
+                        >
+                          {formatSubmissionTitle(row()).key}
+                        </TruncText>
+                        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
+                          <TruncText
+                            onPress={row().problem_url ? () => openExternal(row().problem_url) : undefined}
+                            style={{ fontSize: FONT_SIZE.body, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
+                            class={row().problem_url ? `text-foreground hover:text-ring ${FOCUS_RING}` : "text-foreground"}
                           >
-                            <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }} class={verdictBadgeTextClass(row().verdict)}>
-                              {verdictDisplayLabel(row().verdict, isEn())}
-                            </Text>
+                            {formatSubmissionTitle(row()).title}
+                          </TruncText>
+                          <If when={row().tags.filter((tg) => !isHiddenInternalTag(tg)).length > 0}>
+                            <TruncText
+                              style={{ fontSize: FONT_SIZE.caption, flexShrink: 2, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
+                              class="text-muted-foreground"
+                            >
+                              {row()
+                                .tags.filter((tg) => !isHiddenInternalTag(tg))
+                                .map((tag) => tagLabel(tag))
+                                .join("  ")}
+                            </TruncText>
+                          </If>
+                        </View>
+
+                        {/* Native difficulty badge (read-only; no priority override modal, Phase 8E B-1) */}
+                        <View
+                          testID={`submission-diff-${row().platform}-${row().problem_key}`}
+                          style={{
+                            minWidth: 56,
+                            maxWidth: 112,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            flexShrink: 0,
+                          }}
+                        >
+                          <RatingBadge
+                            tone="oj"
+                            rating={row().raw_rating}
+                            platform={row().platform}
+                            label={row().difficulty_label}
+                            labelEn={row().difficulty_label_en}
+                            color={row().difficulty_color}
+                          />
+                        </View>
+
+                        {/* Verdict + fixed-width attempt-count slot so verdict column stays 100% aligned */}
+                        <View
+                          tooltip={row().language ? tip(row().language!) : undefined}
+                          style={{ width: 92, flexDirection: "row", alignItems: "center", gap: SPACE[4], flexShrink: 0 }}
+                        >
+                          <View style={{ flex: 1, flexDirection: "row", justifyContent: "flex-end" }}>
+                            <View
+                              class={verdictBadgeBgClass(row().verdict)}
+                              style={{ height: 20, paddingLeft: SPACE[6], paddingRight: SPACE[6], borderRadius: RADIUS.xs, justifyContent: "center" }} // token-exempt: compact verdict badge height
+                            >
+                              <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }} class={verdictBadgeTextClass(row().verdict)}>
+                                {verdictDisplayLabel(row().verdict, isEn())}
+                              </Text>
+                            </View>
+                          </View>
+                          <View style={{ width: 28, alignItems: "flex-start", flexShrink: 0 }}>
+                            <If when={props.filter.byProblem && row().attempt_count > 1}>
+                              <Text style={{ fontSize: FONT_SIZE.micro, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
+                                {`×${row().attempt_count}`}
+                              </Text>
+                            </If>
                           </View>
                         </View>
-                        <View style={{ width: 28, alignItems: "flex-start", flexShrink: 0 }}>
-                          <If when={props.filter.byProblem && row().attempt_count > 1}>
-                            <Text style={{ fontSize: FONT_SIZE.micro, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-                              {`×${row().attempt_count}`}
-                            </Text>
+
+                        {/* Submitted time */}
+                        <View style={{ width: 116, flexShrink: 0, alignItems: "flex-end" }}>
+                          <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
+                            {formatSubmissionTime(row().submitted_at)}
+                          </Text>
+                        </View>
+
+                        {/* Hover-only "加入题库" text button / already-in-library action slot (D-11) */}
+                        <View style={{ width: 96, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: SPACE[6], flexShrink: 0 }}>
+                          <If
+                            when={libId()}
+                            else={
+                              <View
+                                style={{
+                                  opacity: isHovered() ? 1 : 0,
+                                  pointerEvents: isHovered() ? "auto" : "none",
+                                  ...colorTransition(),
+                                }}
+                              >
+                                <Btn
+                                  testID={`submission-ingest-${row().problem_key}`}
+                                  label={t("training.submissions.ingest")}
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={readOnly() || ingestingKey() === probKey()}
+                                  onPress={() => ingestRow(row())}
+                                />
+                              </View>
+                            }
+                          >
+                            {(pid) => (
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+                                <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
+                                  {zhEn("已在题库", "In library")}
+                                </Text>
+                                <Text
+                                  testID={`submission-open-${row().problem_key}`}
+                                  onPress={() => openProblemEditorial(pid())}
+                                  style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, borderRadius: RADIUS.xs }}
+                                  class={`text-ring hover:opacity-80 ${FOCUS_RING}`}
+                                >
+                                  {t("training.submissions.open")}
+                                </Text>
+                              </View>
+                            )}
                           </If>
                         </View>
                       </View>
-
-                      {/* Submitted time */}
-                      <View style={{ width: 116, flexShrink: 0, alignItems: "flex-end" }}>
-                        <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-                          {formatSubmissionTime(row().submitted_at)}
-                        </Text>
-                      </View>
-
-                      {/* Hover-only "加入题库" text button / already-in-library action slot (D-11) */}
-                      <View style={{ width: 96, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: SPACE[6], flexShrink: 0 }}>
-                        <If
-                          when={libId()}
-                          else={
-                            <View
-                              style={{
-                                opacity: isHovered() ? 1 : 0,
-                                pointerEvents: isHovered() ? "auto" : "none",
-                                ...colorTransition(),
-                              }}
-                            >
-                              <Btn
-                                testID={`submission-ingest-${row().problem_key}`}
-                                label={t("training.submissions.ingest")}
-                                variant="ghost"
-                                size="sm"
-                                disabled={readOnly() || ingestingKey() === probKey()}
-                                onPress={() => ingestRow(row())}
-                              />
-                            </View>
-                          }
-                        >
-                          {(pid) => (
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-                              <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
-                                {zhEn("已在题库", "In library")}
-                              </Text>
-                              <Text
-                                testID={`submission-open-${row().problem_key}`}
-                                onPress={() => openProblemEditorial(pid())}
-                                style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, borderRadius: RADIUS.xs }}
-                                class={`text-ring hover:opacity-80 ${FOCUS_RING}`}
-                              >
-                                {t("training.submissions.open")}
-                              </Text>
-                            </View>
-                          )}
-                        </If>
-                      </View>
                     </View>
-                  </View>
-                );
-              }}
-            </Each>
-          </View>
-
-          {/* Pagination bar */}
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-            <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-              {t("training.submissions.pageSummary", {
-                start: rangeStart(),
-                end: rangeEnd(),
-                total: props.page.total,
-              })}
-            </Text>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-              <Btn
-                testID="submissions-prev-page"
-                label={t("training.submissions.prevPage")}
-                variant="outline"
-                disabled={!hasPrev()}
-                onPress={() => props.onPageChange(Math.max(0, props.page.offset - props.page.limit))}
-              />
-              <Btn
-                testID="submissions-next-page"
-                label={t("training.submissions.nextPage")}
-                variant="outline"
-                disabled={!hasNext()}
-                onPress={() => props.onPageChange(props.page.offset + props.page.limit)}
-              />
+                  );
+                }}
+              </Each>
             </View>
+
+            {/* Pagination bar */}
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
+                {t("training.submissions.pageSummary", {
+                  start: rangeStart(),
+                  end: rangeEnd(),
+                  total: props.page.total,
+                })}
+              </Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+                <Btn
+                  testID="submissions-prev-page"
+                  label={t("training.submissions.prevPage")}
+                  variant="outline"
+                  disabled={!hasPrev()}
+                  onPress={() => props.onPageChange(Math.max(0, props.page.offset - props.page.limit))}
+                />
+                <Btn
+                  testID="submissions-next-page"
+                  label={t("training.submissions.nextPage")}
+                  variant="outline"
+                  disabled={!hasNext()}
+                  onPress={() => props.onPageChange(props.page.offset + props.page.limit)}
+                />
+              </View>
+            </View>
+          </If>
           </View>
-        </If>
-        </View>
-      </Scroll>
+        </Scroll>
+      </If>
     </View>
   );
 }

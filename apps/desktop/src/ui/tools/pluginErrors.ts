@@ -1,6 +1,6 @@
 // Friendly localized error formatting for plugin install, repository fetch, and QuickJS UI sandbox errors.
 
-import { zhEn } from "../training/locale";
+import { t } from "../i18n";
 
 export interface PluginUiErrorInfo {
   title: string;
@@ -12,43 +12,34 @@ export interface PluginUiErrorInfo {
 /** Maps raw Core/CLI plugin error codes & transport errors into concise user-facing text. */
 export function formatPluginError(raw?: string | null, fallback?: string): string {
   const msg = (raw ?? "").trim();
-  if (!msg) return fallback ?? zhEn("操作失败", "Operation failed");
+  if (!msg) return fallback ?? t("tools.error.operationFailed");
 
   const upper = msg.toUpperCase();
   const lower = msg.toLowerCase();
 
   if (upper.includes("CHECKSUM_MISMATCH") || lower.includes("sha256") && lower.includes("mismatch")) {
-    return zhEn("安装包校验失败，可能已被篡改，已取消安装", "Package checksum mismatch; install cancelled for safety");
+    return t("tools.error.packageChecksumMismatchInstallCancelled");
   }
   if (upper.includes("SYMLINK_ESCAPE") || lower.includes("symlink") && lower.includes("escape")) {
-    return zhEn("插件包包含越界符号链接，已拒绝安装", "Plugin package contains an escaping symlink; install rejected");
+    return t("tools.error.pluginPackageContainsAnEscaping");
   }
   if (upper.includes("ZIP_SLIP") || lower.includes("path traversal")) {
-    return zhEn("插件包包含非法文件路径，已拒绝安装", "Plugin package contains an invalid file path; install rejected");
+    return t("tools.error.pluginPackageContainsAnInvalid");
   }
   if (upper.includes("PLUGIN_UNTRUSTED")) {
-    return zhEn(
-      "该插件尚未确认信任，请先在「设置 → 插件」中确认信任",
-      "This plugin is not trusted yet. Confirm trust in Settings → Plugins first",
-    );
+    return t("tools.error.thisPluginIsNotTrusted");
   }
   if (upper.includes("HTTP_NOT_ALLOWED")) {
-    return zhEn(
-      "仅允许添加 HTTPS 仓库地址（本地回环地址除外）",
-      "Only HTTPS repository URLs are allowed (except localhost)",
-    );
+    return t("tools.error.onlyHttpsRepositoryUrlsAre");
   }
   if (upper.includes("UNSUPPORTED_UI_ENTRY")) {
-    return zhEn(
-      "该插件使用旧版界面格式，请更新或重新安装最新版本的插件",
-      "This plugin uses an outdated UI format. Please update or reinstall the latest version",
-    );
+    return t("tools.error.thisPluginUsesAnOutdated");
   }
   if (upper.includes("INVALID_PLUGIN_ID") || upper.includes("INVALID_MANIFEST")) {
-    return zhEn("插件清单格式无效，无法安装或加载", "Invalid plugin manifest");
+    return t("tools.error.invalidPluginManifest");
   }
   if (upper.includes("PLUGIN_NOT_FOUND")) {
-    return zhEn("未找到该插件", "Plugin not found");
+    return t("tools.error.pluginNotFound");
   }
   const isNetworkError =
     lower.includes("dns error") ||
@@ -67,7 +58,7 @@ export function formatPluginError(raw?: string | null, fallback?: string): strin
     (upper.includes("HTTP_ERROR") && lower.includes("timed out"));
 
   if (isNetworkError) {
-    return zhEn("网络连接失败，无法访问插件仓库", "Network error: unable to reach plugin repository");
+    return t("tools.error.networkErrorUnableToReach");
   }
   if (
     upper.includes("TIMEOUT") ||
@@ -75,7 +66,7 @@ export function formatPluginError(raw?: string | null, fallback?: string): strin
     lower.includes("interrupted") ||
     msg.includes("超时")
   ) {
-    return zhEn("插件执行超时，已在沙箱中中止", "Plugin execution timed out and was stopped");
+    return t("tools.error.pluginExecutionTimedOutAnd");
   }
   if (
     upper.includes("MEMORY_LIMIT") ||
@@ -83,7 +74,7 @@ export function formatPluginError(raw?: string | null, fallback?: string): strin
     lower.includes("memory limit") ||
     msg.includes("内存超限")
   ) {
-    return zhEn("插件超出内存限制，已在沙箱中中止", "Plugin exceeded memory limit and was stopped");
+    return t("tools.error.pluginExceededMemoryLimitAnd");
   }
   if (
     upper.includes("JSON_ERROR") ||
@@ -91,17 +82,14 @@ export function formatPluginError(raw?: string | null, fallback?: string): strin
     lower.includes("eof while parsing") ||
     lower.includes("invalid json")
   ) {
-    return zhEn(
-      "仓库索引格式无效，请检查地址是否为有效的 index.json",
-      "Invalid repository index format (expected a valid index.json)",
-    );
+    return t("tools.error.invalidRepositoryIndexFormatExpected");
   }
   if (
     lower.includes("status 404") ||
     lower.includes("404 not found") ||
     lower.includes("http 404")
   ) {
-    return zhEn("未找到远程文件（404），请稍后重试或检查仓库地址", "Remote file not found (404). Check the repository URL or retry later");
+    return t("tools.error.remoteFileNotFound404");
   }
 
   // Strip duplicate error code prefixes like "FOO_BAR: FOO_BAR: ..." and raw HTTP_ERROR: prefixes.
@@ -123,11 +111,8 @@ export function classifyPluginUiError(
 
   if (upper.includes("PLUGIN_UNTRUSTED")) {
     return {
-      title: zhEn("插件尚未信任", "Plugin not trusted"),
-      summary: zhEn(
-        "该插件声明了敏感权限，请前往「设置 → 插件」确认信任后再使用。",
-        "This plugin requests sensitive permissions. Confirm trust in Settings → Plugins before using it.",
-      ),
+      title: t("tools.error.pluginNotTrusted"),
+      summary: t("tools.error.thisPluginRequestsSensitivePermissions"),
       untrusted: true,
     };
   }
@@ -148,45 +133,39 @@ export function classifyPluginUiError(
 
   if (phase === "mount") {
     return {
-      title: zhEn("插件界面加载失败", "Failed to load plugin UI"),
+      title: t("tools.error.failedToLoadPluginUi"),
       summary: isTimeout
-        ? zhEn("插件初始化超时，已在沙箱中自动中止。", "Plugin initialization timed out in the sandbox.")
+        ? t("tools.error.pluginInitializationTimedOutIn")
         : isOom
-          ? zhEn("插件初始化时超出内存限制，已在沙箱中自动中止。", "Plugin exceeded memory limit during initialization.")
+          ? t("tools.error.pluginExceededMemoryLimitDuring")
           : firstLine
             ? formatPluginError(firstLine)
-            : zhEn("插件界面初始化时发生异常，可尝试重新加载。", "An error occurred while initializing the plugin UI."),
+            : t("tools.error.anErrorOccurredWhileInitializing"),
       details: hasStack || (raw.length > 0 && raw !== firstLine) ? raw : raw || undefined,
     };
   }
 
   if (isTimeout) {
     return {
-      title: zhEn("插件操作超时", "Plugin action timed out"),
-      summary: zhEn(
-        "本次操作响应超时，已在沙箱中自动中止。可点击下方按钮重新加载插件。",
-        "This action timed out and was stopped in the sandbox. Reload the plugin to continue.",
-      ),
+      title: t("tools.error.pluginActionTimedOut"),
+      summary: t("tools.error.thisActionTimedOutAnd"),
       details: raw || undefined,
     };
   }
 
   if (isOom) {
     return {
-      title: zhEn("插件超出内存限制", "Plugin exceeded memory limit"),
-      summary: zhEn(
-        "本次操作内存占用超限，已在沙箱中自动中止。可点击下方按钮重新加载插件。",
-        "This action exceeded the memory limit and was stopped. Reload the plugin to continue.",
-      ),
+      title: t("tools.error.pluginExceededMemoryLimit"),
+      summary: t("tools.error.thisActionExceededTheMemory"),
       details: raw || undefined,
     };
   }
 
   return {
-    title: zhEn("插件操作执行失败", "Plugin action failed"),
+    title: t("tools.error.pluginActionFailed"),
     summary: firstLine
       ? formatPluginError(firstLine)
-      : zhEn("插件在响应交互时发生异常，可尝试重新加载。", "The plugin encountered an error while handling the action."),
+      : t("tools.error.thePluginEncounteredAnError"),
     details: raw || undefined,
   };
 }

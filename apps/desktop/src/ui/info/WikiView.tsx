@@ -48,7 +48,19 @@ import {
 } from "../store";
 import { popoverShadow } from "../theme";
 import { dismissToast, showToast } from "../Toast";
-import { colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, ROW, SPACE, TYPE } from "../tokens";
+import {
+  colorTransition,
+  CONTROL,
+  FONT_SIZE,
+  FONT_WEIGHT,
+  LINE_HEIGHT,
+  RADIUS,
+  ROW,
+  SIDEBAR,
+  SPACE,
+  TOOLBAR,
+  TYPE,
+} from "../tokens";
 import { fetchTrainingProgression } from "../training/progressionBridge";
 import type { SkillNodeState } from "../training/progressionLogic";
 import type { SkillWikiLink, WikiDoc, WikiNavNode, WikiPack, WikiSearchHit } from "./types";
@@ -86,7 +98,7 @@ import {
   type WikiTab,
 } from "./wikiLogic";
 
-const SIDEBAR_WIDTH = 268;
+const SIDEBAR_WIDTH = SIDEBAR.wide;
 /** The reading column keeps at least this width beside a docked sidebar (9c-polish S-2). */
 const READING_MIN_WIDTH = 560;
 
@@ -285,26 +297,28 @@ function SearchHitRow(props: { hit: WikiSearchHit; query: string; showPack: bool
 function NoPacksState(props: { onBrowseExtensions: () => void; onMount: () => void }) {
   return (
     <EmptyState
+      testID="wiki-empty"
+      inset={TOOLBAR}
       icon="bookOpen"
       title={t("info.wiki.empty.title")}
       hint={t("info.wiki.empty.desc")}
       action={
-        <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: SPACE[8] }}>
-          <Btn
-            testID="wiki-empty-browse-extensions"
-            variant="primary"
-            icon="wrench"
-            label={t("info.wiki.browseExtensions")}
-            onPress={props.onBrowseExtensions}
-          />
-          <Btn
-            testID="wiki-empty-mount-local"
-            variant="outline"
-            icon="folderPlus"
-            label={t("info.wiki.mountLocal")}
-            onPress={props.onMount}
-          />
-        </View>
+        <Btn
+          testID="wiki-empty-browse-extensions"
+          variant="primary"
+          icon="download"
+          label={t("info.wiki.browseExtensions")}
+          onPress={props.onBrowseExtensions}
+        />
+      }
+      secondary={
+        <Btn
+          testID="wiki-empty-mount-local"
+          variant="outline"
+          icon="folderPlus"
+          label={t("info.wiki.mountLocal")}
+          onPress={props.onMount}
+        />
       }
     />
   );

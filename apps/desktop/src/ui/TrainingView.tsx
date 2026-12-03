@@ -1,12 +1,12 @@
 // Training space shell (Phase 4B+ / Phase 6D §8.4):
-// 52pt Toolbar with 4-view underline tabs (Overview | Contests | Submissions | Editorials) on the left,
+// 52pt `SpaceTabs` (Phase 9D G-1) with underline tabs (Overview | Contests | Submissions | Editorials) on the left,
 // Overview-only time-range pill Segmented, spinning Sync IconBtn (last-synced in tooltip only),
 // and primary Manual Log ("记一题") button on the right.
 
 import { computed, effect, signal, untracked, View } from "nsh";
 import { resolveLocalized, t } from "./i18n";
-import { Btn, Chevron, FOCUS_RING, IconBtn, Segmented, tip, TruncText } from "./kit";
-import { GUTTER, Spacer, SubTabs, Toolbar } from "./layout";
+import { Btn, Chevron, FOCUS_RING, IconBtn, tip, TruncText } from "./kit";
+import { SpaceTabs, SubTabs } from "./layout";
 import { AppMenu, type MenuEntry } from "./Menu";
 import {
   globalLastSyncedAt,
@@ -908,51 +908,49 @@ export function TrainingView(props: TrainingViewProps) {
       style={{ flex: 1, height: "100%", minHeight: 0, overflow: "hidden", flexDirection: "column" }}
       class="bg-card"
     >
-      {/* Standard 52pt Toolbar: left navigation-level underline tabs, right page-level controls */}
-      <Toolbar testID="training-topbar" style={{ paddingLeft: GUTTER, paddingRight: GUTTER }}>
-        <Segmented
-          items={tabItems()}
-          value={tab()}
-          onChange={(next) => tab.set(next)}
-          autoWidth
-          underline
-        />
-        <Spacer />
-        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], flexShrink: 0 }}>
-          <If when={hasConfiguredAccounts()}>
-            <IconBtn
-              testID="training-sync-btn"
-              icon="rotateCcw"
-              disabled={syncing()}
-              tooltip={tip(syncTooltipLabel(), undefined, "bottom")}
-              style={
-                syncing()
-                  ? {
-                      animationName: "spin",
-                      animationDuration: 700,
-                      animationIterationCount: "infinite",
-                      animationTimingFunction: "linear",
-                      animationFrameRate: 30,
-                    }
-                  : undefined
-              }
-              onPress={() => void runSync()}
-            />
-          </If>
+      {/* The space's sub-pages (Phase 9D G-1): underline tabs left, page-level controls right */}
+      <SpaceTabs
+        testID="training-topbar"
+        items={tabItems()}
+        value={tab()}
+        onChange={(next) => tab.set(next)}
+        trailing={
+          <>
+              <If when={hasConfiguredAccounts()}>
+                <IconBtn
+                  testID="training-sync-btn"
+                  icon="refreshCw"
+                  disabled={syncing()}
+                  tooltip={tip(syncTooltipLabel(), undefined, "bottom")}
+                  style={
+                    syncing()
+                      ? {
+                          animationName: "spin",
+                          animationDuration: 700,
+                          animationIterationCount: "infinite",
+                          animationTimingFunction: "linear",
+                          animationFrameRate: 30,
+                        }
+                      : undefined
+                  }
+                  onPress={() => void runSync()}
+                />
+              </If>
 
-          <If when={!showingOnboarding()}>
-            <Btn
-              testID="training-manual-log-btn"
-              label={isNarrowToolbar() ? undefined : t("training.manualLog.button")}
-              tooltip={isNarrowToolbar() ? tip(t("training.manualLog.button"), undefined, "bottom") : undefined}
-              icon="plus"
-              variant="primary"
-              disabled={readOnly()}
-              onPress={() => manualLogOpen.set(true)}
-            />
-          </If>
-        </View>
-      </Toolbar>
+              <If when={!showingOnboarding()}>
+                <Btn
+                  testID="training-manual-log-btn"
+                  label={isNarrowToolbar() ? undefined : t("training.manualLog.button")}
+                  tooltip={isNarrowToolbar() ? tip(t("training.manualLog.button"), undefined, "bottom") : undefined}
+                  icon="plus"
+                  variant="primary"
+                  disabled={readOnly()}
+                  onPress={() => manualLogOpen.set(true)}
+                />
+              </If>
+          </>
+        }
+      />
 
       {/* Active tab body: full-width Scroll (scrollbar flush right) with centered maxWidth 1120 content inside each tab */}
       <View

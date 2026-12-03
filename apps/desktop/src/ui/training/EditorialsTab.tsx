@@ -23,7 +23,7 @@ import {
   type EditorialSummaryItem,
 } from "./types";
 
-import { CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE } from "../tokens";
+import { CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE, TOOLBAR } from "../tokens";
 interface DifficultyPreset {
   id: string;
   labelZh: string;
@@ -159,28 +159,25 @@ export function EditorialsTab(props: EditorialsTabProps) {
       <If
         when={props.total > 0 || hasActiveFilter()}
         else={
-          <View
+          <EmptyState
             testID="training-editorials-empty"
-            style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: SPACE[32] }}
-          >
-            <EmptyState
-              icon="fileText"
-              title={t("training.editorials.emptyTitle")}
-              hint={t("training.editorials.emptyDesc")}
-              action={
-                props.onOpenManualLog ? (
-                  <Btn
-                    testID="editorials-empty-manual-log-btn"
-                    label={t("training.editorials.emptyAction")}
-                    icon="filePenLine"
-                    variant="primary"
-                    disabled={readOnly()}
-                    onPress={props.onOpenManualLog}
-                  />
-                ) : undefined
-              }
-            />
-          </View>
+            inset={TOOLBAR}
+            icon="fileText"
+            title={t("training.editorials.emptyTitle")}
+            hint={t("training.editorials.emptyDesc")}
+            action={
+              props.onOpenManualLog ? (
+                <Btn
+                  testID="editorials-empty-manual-log-btn"
+                  label={t("training.editorials.emptyAction")}
+                  icon="filePenLine"
+                  variant="primary"
+                  disabled={readOnly()}
+                  onPress={props.onOpenManualLog}
+                />
+              ) : undefined
+            }
+          />
         }
       >
         <ResizablePanelGroup handleClass="bg-border w-px group-hover:bg-primary/50 group-active:bg-primary transition-colors">
