@@ -18,6 +18,7 @@ import {
   activeSnippetStudio,
   bumpSnippetsRevision,
   closeSnippetStudio,
+  goInfoWiki,
   goSettings,
   info,
   preview,
@@ -34,6 +35,8 @@ import {
 } from "./snippetLogic";
 import type { SnippetDetailPayload, SnippetVerifySpec, TrdSummaryItem } from "./types";
 import { runSnippetVerifyJob } from "./verifyJob";
+import { wikiResolveSkill } from "../info/wikiBridge";
+import { extractWikiRefsFromText } from "../info/wikiLogic";
 
 import { CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, ROW, SPACE } from "../tokens";
 type SnippetTab = "code" | "notes" | "verify";
@@ -270,6 +273,21 @@ export function SnippetStudio(props: { active: boolean }) {
   );
 
   const hasCode = () => Boolean(payload()?.detail.code);
+  const linkedWikiTarget = computed<{ docUid?: string; packId?: string; relPath?: string; anchor?: string } | null>(() => {
+    const p = payload();
+    if (!p || !info().infoEnabled) return null;
+    const refs = extractWikiRefsFromText(`${notesText()}\n${p.detail.meta.description ?? ""}`);
+    if (refs.length > 0) {
+      return { packId: refs[0].packId, relPath: refs[0].relPath, anchor: refs[0].anchor };
+    }
+    for (const tag of p.detail.meta.tags ?? []) {
+      const res = wikiResolveSkill(tag);
+      if (res && res.docs.length > 0) {
+        return { docUid: res.docs[0].doc_uid };
+      }
+    }
+    return null;
+  });
   const statusInfo = computed(() => {
     const p = payload();
     if (!p) return undefined;
@@ -360,6 +378,21 @@ export function SnippetStudio(props: { active: boolean }) {
         }
         trailing={
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+            <If when={linkedWikiTarget() !== null}>
+              <IconBtn
+                testID="snippet-studio-open-wiki"
+                icon="bookOpen"
+                tooltip={tip(t("snippets.action.openWiki"))}
+                tone="secondary-foreground"
+                onPress={() => {
+                  const tgt = linkedWikiTarget();
+                  if (tgt) {
+                    flushSave();
+                    goInfoWiki(tgt);
+                  }
+                }}
+              />
+            </If>
             <If when={hasCode()}>
               <Btn
                 variant="outline"

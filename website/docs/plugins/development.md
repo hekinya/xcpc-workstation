@@ -11,7 +11,7 @@ title: 插件开发指南
 | [工具插件开发](./tool-plugins.md) | 无头表单工具（Headless `tool`）、纯 Web `<WebView>` 工具、`[[tools.inputs]]`、`ToolOutputBlock`、`window.xcpc` 桥接与 `--xcpc-*` 主题变量。 |
 | [排版模板插件开发](./template-plugins.md) | `template` 能力、`[[templates]]`（题面 / 题解 / 团队参考手册（TRD））、`font_dirs` 字体捆绑与 `#let render(doc)` / `#let schema` 契约。 |
 | [训练成长包开发](./training-packs.md) | 零 JS 声明式 `training_pack` 能力、`[[skill_trees]]`（`preset` / `overlay`）、`[[problem_sheets]]` 题单与 `[[achievement_packs]]` 里程碑成就包。 |
-| [OJ 数据源与扩展点](./oj-and-extensions.md) | `oj_source` 钩子与凭据注入、`commands` / `importer` / `exporter` 扩展点、`host.workspace.*` 工作区读写、`host.render`、`host.archive` 与 `host.crypto`。 |
+| [OJ 数据源与扩展点](./oj-and-extensions.md) | `oj_source` 钩子与凭据注入、`info_source` 信息源与榜单、`knowledge_pack` 离线知识包、`commands` / `importer` / `exporter` 扩展点、`host.workspace.*`、`host.render`、`host.archive` 与 `host.crypto`。 |
 | [安全边界与信任门控](./security.md) | `pending_trust` 权限模型、QuickJS 沙箱配额、三层 WebView 隔离与路径防逃逸校验。 |
 
 > **权威 API 契约**（以仓库内 TypeScript 类型定义与 JSON Schema 为唯一事实源）：
@@ -24,7 +24,7 @@ title: 插件开发指南
 
 ## 1. 安装 `@xcpc-workstation/plugin-sdk`
 
-`@xcpc-workstation/plugin-sdk`（当前版本 `v0.4.0`）已发布至 npm，直接安装为开发依赖即可：
+`@xcpc-workstation/plugin-sdk`（当前版本 `v0.5.0`）已发布至 npm，直接安装为开发依赖即可：
 
 ```bash
 npm install -D @xcpc-workstation/plugin-sdk
@@ -45,7 +45,7 @@ npm install -D @xcpc-workstation/plugin-sdk
 
 ## 2. 初始化脚手架（`xcpc plugin init`）
 
-`xcpc plugin init` 覆盖全部六种插件形态，支持**免构建（零 Node 依赖）**与 **Vite + TypeScript 工程化**两条轨道（`--kind` 支持 `tool`、`oj`、`template`、`training-pack`、`info-source`；其中 `tool` 同时涵盖无头表单工具与纯 Web `<WebView>` 工具）：
+`xcpc plugin init` 覆盖全部七种插件形态，支持**免构建（零 Node 依赖）**与 **Vite + TypeScript 工程化**两条轨道（`--kind` 支持 `tool`、`oj`、`template`、`training-pack`、`info-source`、`knowledge-pack`；其中 `tool` 同时涵盖无头表单工具与纯 Web `<WebView>` 工具）：
 
 ```bash
 # 1. 免构建工具插件（默认 --kind tool；生成 manifest.toml + index.js + ui.html，
@@ -68,6 +68,9 @@ xcpc plugin init ./my-training-pack --kind training-pack
 
 # 6. 信息源插件（默认生成纯声明式导航包 manifest.toml + nav/starter.toml；也可扩展 [[declarative_feeds]]、QuickJS [[info_feeds]] 或 [[board_sources]]）
 xcpc plugin init ./my-info-source --kind info-source
+
+# 7. 知识包插件（纯声明式，零 JS，生成 manifest.toml + pack/pack.toml + pack/LICENSE + pack/docs/index.md）
+xcpc plugin init ./my-knowledge-pack --kind knowledge-pack
 ```
 
 > 在编辑器中为 `manifest.toml` 首行保留 `# yaml-language-server: $schema=./node_modules/@xcpc-workstation/plugin-sdk/manifest.schema.json`（或配合 Taplo 配置），即可获得字段补全与静态检查。
@@ -98,7 +101,7 @@ npm run dev   # 等价于 vite build --watch，保存即更新 dist/ 并触发�
 
 ### 放行敏感权限（`xcpc plugin trust`）
 
-若插件声明了 `domains`、`credentials`、`workspace_read = true` 或 `workspace_write = true`，链接或安装后处于 `pending_trust` 状态，需执行一次信任确认（纯声明式 `template`、`training_pack` 与仅含 `[[nav_packs]]`/`[[declarative_feeds]]` 的 `info_source` 插件无需 `index.js` 且免信任弹窗；详见 [安全边界与信任门控](./security.md)）：
+若插件声明了 `domains`、`credentials`、`workspace_read = true` 或 `workspace_write = true`，链接或安装后处于 `pending_trust` 状态，需执行一次信任确认（纯声明式 `template`、`training_pack`、`knowledge_pack` 与仅含 `[[nav_packs]]`/`[[declarative_feeds]]` 的 `info_source` 插件无需 `index.js` 且免信任弹窗；详见 [安全边界与信任门控](./security.md)）：
 
 ```bash
 xcpc plugin trust my-tool

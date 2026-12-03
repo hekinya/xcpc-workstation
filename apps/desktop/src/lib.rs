@@ -4615,6 +4615,270 @@ impl Preview {
     pub fn info_sync_vp_to_training(&self, session_id: String) -> JsonReportResultJs {
         self.app.info_sync_vp_to_training(session_id).into()
     }
+
+    // ── Phase 9C: Offline Algorithm Wiki & Knowledge Packs ───────────────────
+
+    /// Lists all mounted local directories, imported `.kpack.tar.zst` archives, and plugin wiki packs.
+    pub fn info_wiki_list_packs(&self) -> JsonReportResultJs {
+        self.app.info_wiki_list_packs().into()
+    }
+
+    /// Mounts a local Markdown / MkDocs / Git checkout directory directly (zero-copy) and indexes it.
+    pub fn info_wiki_mount_local(&self, path: String, name: Option<String>) -> JsonReportResultJs {
+        self.app.info_wiki_mount_local(path, name).into()
+    }
+
+    /// Prompts for a local wiki directory (e.g. OI-wiki, CP-Algorithms, or personal notes)
+    /// and mounts/indexes it on a background thread.
+    pub async fn info_wiki_mount_local_dialog(
+        this: Instance<Self>,
+        labels: Option<DialogLabelsJs>,
+    ) -> JsonReportResultJs {
+        if this.is_disposed() {
+            return JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some("disposed".to_owned()),
+                code: Some("disposed".to_owned()),
+            };
+        }
+        let title = label_or(
+            labels.as_ref().and_then(|l| l.title.as_deref()),
+            "挂载本地百科目录",
+        );
+        let button = label_or(
+            labels.as_ref().and_then(|l| l.button_label.as_deref()),
+            "挂载",
+        );
+        let dialog = OpenDialog::folders().title(title).button_label(button);
+        let picked = match pick_paths(dialog).await {
+            Ok(Some(paths)) => paths.into_iter().next(),
+            Ok(None) => None,
+            Err(err) => {
+                return JsonReportResultJs {
+                    ok: false,
+                    report_json: None,
+                    markdown: None,
+                    error: Some(err),
+                    code: Some("dialog".to_owned()),
+                };
+            }
+        };
+        let Some(path) = picked else {
+            return JsonReportResultJs {
+                ok: true,
+                report_json: Some("{\"cancelled\":true}".to_owned()),
+                markdown: None,
+                error: None,
+                code: None,
+            };
+        };
+        let state = this.with(|p| p.app.state.clone());
+        let path_str = path.to_string_lossy().into_owned();
+        blocking(move || state.info_wiki_mount_local(&path_str, None).into())
+            .await
+            .unwrap_or_else(|e| JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some(e.to_string()),
+                code: Some("internal".to_owned()),
+            })
+    }
+
+    /// Imports a `.kpack.tar.zst` archive directly from a filesystem path.
+    pub fn info_wiki_import_kpack(&self, path: String) -> JsonReportResultJs {
+        self.app.info_wiki_import_kpack(path).into()
+    }
+
+    /// Prompts for a `.kpack.tar.zst` archive file and imports/indexes it on a background thread.
+    pub async fn info_wiki_import_kpack_dialog(
+        this: Instance<Self>,
+        labels: Option<DialogLabelsJs>,
+    ) -> JsonReportResultJs {
+        if this.is_disposed() {
+            return JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some("disposed".to_owned()),
+                code: Some("disposed".to_owned()),
+            };
+        }
+        let title = label_or(
+            labels.as_ref().and_then(|l| l.title.as_deref()),
+            "导入知识包 (.kpack.tar.zst)",
+        );
+        let button = label_or(
+            labels.as_ref().and_then(|l| l.button_label.as_deref()),
+            "导入",
+        );
+        let filter_label = label_or(
+            labels.as_ref().and_then(|l| l.filter_label.as_deref()),
+            "知识包归档 (.kpack.tar.zst)",
+        );
+        let dialog = OpenDialog::files()
+            .title(title)
+            .button_label(button)
+            .filter(FileFilter::new(filter_label, ["zst"]));
+        let picked = match pick_paths(dialog).await {
+            Ok(Some(paths)) => paths.into_iter().next(),
+            Ok(None) => None,
+            Err(err) => {
+                return JsonReportResultJs {
+                    ok: false,
+                    report_json: None,
+                    markdown: None,
+                    error: Some(err),
+                    code: Some("dialog".to_owned()),
+                };
+            }
+        };
+        let Some(path) = picked else {
+            return JsonReportResultJs {
+                ok: true,
+                report_json: Some("{\"cancelled\":true}".to_owned()),
+                markdown: None,
+                error: None,
+                code: None,
+            };
+        };
+        let state = this.with(|p| p.app.state.clone());
+        let path_str = path.to_string_lossy().into_owned();
+        blocking(move || state.info_wiki_import_kpack(&path_str).into())
+            .await
+            .unwrap_or_else(|e| JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some(e.to_string()),
+                code: Some("internal".to_owned()),
+            })
+    }
+
+    /// Removes a mounted or imported wiki pack (preserving user notes as `orphaned`).
+    pub fn info_wiki_remove_pack(&self, pack_id: String) -> ActionResult {
+        self.app.info_wiki_remove_pack(pack_id).into()
+    }
+
+    /// Incrementally syncs one wiki pack (or all packs when `pack_id` is `None`) synchronously.
+    pub fn info_wiki_sync(&self, pack_id: Option<String>) -> JsonReportResultJs {
+        self.app.info_wiki_sync(pack_id).into()
+    }
+
+    /// Incrementally syncs one wiki pack (or all packs when `pack_id` is `None`) on a background thread.
+    pub async fn info_wiki_sync_async(
+        this: Instance<Self>,
+        pack_id: Option<String>,
+    ) -> JsonReportResultJs {
+        if this.is_disposed() {
+            return JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some("disposed".to_owned()),
+                code: Some("disposed".to_owned()),
+            };
+        }
+        let state = this.with(|p| p.app.state.clone());
+        blocking(move || state.info_wiki_sync(pack_id.as_deref()).into())
+            .await
+            .unwrap_or_else(|e| JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some(e.to_string()),
+                code: Some("internal".to_owned()),
+            })
+    }
+
+    /// Returns the navigation tree for a mounted / installed wiki pack.
+    pub fn info_wiki_get_nav(&self, pack_id: String) -> JsonReportResultJs {
+        self.app.info_wiki_get_nav(pack_id).into()
+    }
+
+    /// Returns a full rendered wiki document for the desktop reader.
+    pub fn info_wiki_get_doc(&self, doc_uid: String) -> JsonReportResultJs {
+        self.app.info_wiki_get_doc(doc_uid).into()
+    }
+
+    /// Resolves a `xcpc-wiki://<pack_id>/<rel_path>` target to its `doc_uid`.
+    pub fn info_wiki_resolve_path(&self, pack_id: String, rel_path: String) -> JsonReportResultJs {
+        self.app.info_wiki_resolve_path(pack_id, rel_path).into()
+    }
+
+    /// Safely reads a local image/asset inside a mounted wiki pack (`{ mime_type, base64 }`).
+    pub fn info_wiki_read_asset(&self, pack_id: String, rel_path: String) -> JsonReportResultJs {
+        self.app.info_wiki_read_asset(pack_id, rel_path).into()
+    }
+
+    /// Runs 3-layer hybrid Chinese FTS5 search across mounted wiki packs and notes.
+    pub fn info_wiki_search(
+        &self,
+        query: String,
+        pack_id: Option<String>,
+        skill_node_id: Option<String>,
+        limit: Option<u32>,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_wiki_search(query, pack_id, skill_node_id, limit.map(|n| n as usize))
+            .into()
+    }
+
+    /// Lists personal wiki notes filtered by optional `doc_uid`, `skill_node_id`, and `query`.
+    pub fn info_wiki_get_notes(
+        &self,
+        doc_uid: Option<String>,
+        skill_node_id: Option<String>,
+        query: Option<String>,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_wiki_get_notes(doc_uid, skill_node_id, query)
+            .into()
+    }
+
+    /// Creates or updates a personal note attached to a wiki document or section anchor.
+    pub fn info_wiki_upsert_note(
+        &self,
+        doc_uid: String,
+        anchor_id: Option<String>,
+        body_md: String,
+        tags_json: Option<String>,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_wiki_upsert_note(doc_uid, anchor_id, body_md, tags_json)
+            .into()
+    }
+
+    /// Deletes a personal wiki note by ID.
+    pub fn info_wiki_delete_note(&self, note_id: String) -> ActionResult {
+        self.app.info_wiki_delete_note(note_id).into()
+    }
+
+    /// Resolves a skill node to its linked wiki docs, personal notes, workspace proficiency, and snippets.
+    pub fn info_wiki_resolve_skill(&self, skill_node_id: String) -> JsonReportResultJs {
+        self.app.info_wiki_resolve_skill(skill_node_id).into()
+    }
+
+    /// Lists skill links for a wiki document, enriched with workspace proficiency when open.
+    pub fn info_wiki_get_skill_links_for_doc(&self, doc_uid: String) -> JsonReportResultJs {
+        self.app.info_wiki_get_skill_links_for_doc(doc_uid).into()
+    }
+
+    /// Saves a code block from a wiki document into `snippets/drafts/<slug>.<ext>` with TASL attribution.
+    pub fn info_wiki_save_snippet_draft(
+        &self,
+        doc_uid: String,
+        title: String,
+        code: String,
+        language: String,
+        skill_node_id: Option<String>,
+    ) -> JsonReportResultJs {
+        self.app
+            .info_wiki_save_snippet_draft(doc_uid, title, code, language, skill_node_id)
+            .into()
+    }
 }
 
 async fn open_in_external_editor(path: PathBuf) -> Result<(), String> {

@@ -66,6 +66,7 @@ fn minimal_manifest(id: &str, domains: &[&str], workspace_read: bool) -> PluginM
         declarative_feeds: Vec::new(),
         info_feeds: Vec::new(),
         board_sources: Vec::new(),
+        knowledge_packs: Vec::new(),
         nav_dynamic: None,
         difficulty: None,
         rating: None,
@@ -5367,5 +5368,402 @@ module.exports = { fetchBoardContest };
             contest_id: "c1".into(),
         })
         .unwrap_err();
+    assert_eq!(err.code(), "INVALID_PACKAGE");
+}
+
+#[test]
+fn knowledge_pack_manifest_validation_and_trust_exemption() {
+    // Serde serialization of PluginCapability::KnowledgePack.
+    assert_eq!(
+        serde_json::to_string(&PluginCapability::KnowledgePack).unwrap(),
+        "\"knowledge_pack\""
+    );
+
+    // Valid pure declarative knowledge_pack manifest: no script entry, no trust prompt.
+    let valid = PluginManifest::from_toml_str(
+        r#"id = "oi-notes"
+name = "OI Notes"
+version = "1.0.0"
+capabilities = ["knowledge_pack"]
+
+[[knowledge_packs]]
+id = "algo-notes"
+name = { zh = "算法笔记", en = "Algorithm Notes" }
+path = "pack"
+license = "CC-BY-SA-4.0"
+upstream_repo = "https://github.com/example/algo-notes"
+"#,
+    )
+    .unwrap();
+    assert!(valid.has_capability(PluginCapability::KnowledgePack));
+    assert!(!valid.requires_script_entry());
+    assert!(!valid.requires_trust());
+    assert_eq!(valid.knowledge_packs.len(), 1);
+    assert_eq!(valid.knowledge_packs[0].path, "pack");
+
+    // knowledge_pack capability without [[knowledge_packs]] fails.
+    let missing_packs = PluginManifest::from_toml_str(
+        r#"id = "kp-empty"
+name = "Empty KP"
+version = "1.0.0"
+capabilities = ["knowledge_pack"]
+"#,
+    )
+    .unwrap_err();
+    assert_eq!(missing_packs.code(), "INVALID_MANIFEST");
+
+    // [[knowledge_packs]] without knowledge_pack capability fails.
+    let missing_cap = PluginManifest::from_toml_str(
+        r#"id = "kp-no-cap"
+name = "No Cap"
+version = "1.0.0"
+capabilities = ["tool"]
+
+[[knowledge_packs]]
+id = "notes"
+name = "Notes"
+path = "pack"
+"#,
+    )
+    .unwrap_err();
+    assert_eq!(missing_cap.code(), "INVALID_MANIFEST");
+
+    // Duplicate knowledge_pack id fails.
+    let dup_id = PluginManifest::from_toml_str(
+        r#"id = "kp-dup"
+name = "Dup"
+version = "1.0.0"
+capabilities = ["knowledge_pack"]
+
+[[knowledge_packs]]
+id = "same"
+name = "One"
+path = "pack1"
+
+[[knowledge_packs]]
+id = "same"
+name = "Two"
+path = "pack2"
+"#,
+    )
+    .unwrap_err();
+    assert_eq!(dup_id.code(), "INVALID_MANIFEST");
+
+    // Path traversal (..), absolute path, and backslash are all rejected.
+    for bad_path in ["../escape", "/etc/passwd", "pack\\sub"] {
+        let err = PluginManifest::from_toml_str(&format!(
+            r#"id = "kp-bad-path"
+name = "Bad Path"
+version = "1.0.0"
+capabilities = ["knowledge_pack"]
+
+[[knowledge_packs]]
+id = "notes"
+name = "Notes"
+path = '{bad_path}'
+"#
+        ))
+        .unwrap_err();
+        assert_eq!(
+            err.code(),
+            "INVALID_MANIFEST",
+            "expected INVALID_MANIFEST for path '{bad_path}', got {err}"
+        );
+    }
+
+    // CC BY-NC-SA 4.0 / NonCommercial mixing is strictly rejected.
+    for bad_license in [
+        "CC-BY-NC-SA-4.0",
+        "CC BY-NC-SA 4.0",
+        "CC BY-SA 4.0 + CC BY-NC-SA 4.0",
+        "NonCommercial-4.0",
+    ] {
+        let err = PluginManifest::from_toml_str(&format!(
+            r#"id = "kp-bad-lic"
+name = "Bad License"
+version = "1.0.0"
+capabilities = ["knowledge_pack"]
+
+[[knowledge_packs]]
+id = "notes"
+name = "Notes"
+path = "pack"
+license = "{bad_license}"
+"#
+        ))
+        .unwrap_err();
+        assert_eq!(
+            err.code(),
+            "INVALID_MANIFEST",
+            "expected INVALID_MANIFEST for license '{bad_license}', got {err}"
+        );
+    }
+
+    // Non-HTTP(S) upstream_repo is rejected.
+    let bad_repo = PluginManifest::from_toml_str(
+        r#"id = "kp-bad-repo"
+name = "Bad Repo"
+version = "1.0.0"
+capabilities = ["knowledge_pack"]
+
+[[knowledge_packs]]
+id = "notes"
+name = "Notes"
+path = "pack"
+upstream_repo = "javascript:alert(1)"
+"#,
+    )
+    .unwrap_err();
+    assert_eq!(bad_repo.code(), "INVALID_MANIFEST");
+}
+
+#[test]
+fn knowledge_pack_toml_tasl_and_compliance_validation() {
+    let good_toml = r#"pack_id = "oi-wiki-core"
+name = { zh = "OI Wiki 精选", en = "OI Wiki Core" }
+version = "0.1.0"
+upstream_repo = "https://github.com/OI-wiki/OI-wiki"
+license = "CC-BY-SA-4.0"
+layout_flavor = "mkdocs"
+docs_dir = "docs"
+snippets_base_paths = ["docs"]
+redirects_file = "redirects.json"
+skill_map_file = "skills.toml"
+sata_notice = true
+
+[attribution]
+title = "OI Wiki"
+author = "OI Wiki Contributors"
+source = "https://oi-wiki.org/"
+license_url = "https://creativecommons.org/licenses/by-sa/4.0/"
+
+[files]
+"docs/index.md" = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+"#;
+    let meta = crate::validate_pack_toml_str(good_toml).unwrap();
+    assert_eq!(meta.pack_id, "oi-wiki-core");
+    assert_eq!(meta.layout_flavor, crate::KnowledgePackLayoutFlavor::Mkdocs);
+    assert_eq!(
+        meta.attribution.as_ref().unwrap().author,
+        "OI Wiki Contributors"
+    );
+    assert_eq!(meta.files.len(), 1);
+
+    // CC BY-SA 4.0 without [attribution] fails.
+    let missing_tasl = r#"pack_id = "no-tasl"
+name = "No TASL"
+version = "0.1.0"
+license = "CC-BY-SA-4.0"
+"#;
+    assert_eq!(
+        crate::validate_pack_toml_str(missing_tasl)
+            .unwrap_err()
+            .code(),
+        "INVALID_MANIFEST"
+    );
+
+    // CC BY-NC-SA 4.0 in license or license_url fails.
+    let nc_license = r#"pack_id = "usaco-mix"
+name = "Mixed"
+version = "0.1.0"
+license = "CC BY-NC-SA 4.0"
+"#;
+    assert_eq!(
+        crate::validate_pack_toml_str(nc_license)
+            .unwrap_err()
+            .code(),
+        "INVALID_MANIFEST"
+    );
+
+    let nc_license_url = r#"pack_id = "nc-url"
+name = "NC URL"
+version = "0.1.0"
+license = "CC-BY-SA-4.0"
+
+[attribution]
+title = "Pack"
+author = "Author"
+source = "https://example.com"
+license_url = "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+"#;
+    assert_eq!(
+        crate::validate_pack_toml_str(nc_license_url)
+            .unwrap_err()
+            .code(),
+        "INVALID_MANIFEST"
+    );
+
+    // Forbidden script/fetch/template keys are rejected.
+    for forbidden_line in [
+        "script = \"run.js\"",
+        "fetch = \"https://evil.example/pack\"",
+        "template_override = \"custom.typ\"",
+        "permissions = { workspace_write = true }",
+    ] {
+        let bad = format!(
+            r#"pack_id = "bad-key"
+name = "Bad Key"
+version = "0.1.0"
+license = "MIT"
+{forbidden_line}
+"#
+        );
+        assert_eq!(
+            crate::validate_pack_toml_str(&bad).unwrap_err().code(),
+            "INVALID_MANIFEST",
+            "expected rejection for '{forbidden_line}'"
+        );
+    }
+
+    // Traversal in docs_dir fails.
+    let bad_docs_dir = r#"pack_id = "bad-docs"
+name = "Bad Docs"
+version = "0.1.0"
+license = "MIT"
+docs_dir = "../outside"
+"#;
+    assert_eq!(
+        crate::validate_pack_toml_str(bad_docs_dir)
+            .unwrap_err()
+            .code(),
+        "ZIP_SLIP"
+    );
+}
+
+#[test]
+fn knowledge_pack_scaffold_check_pack_install_and_load() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let plugin_src = tmp.path().join("my-algo-wiki");
+    init_plugin_scaffold(&plugin_src, ScaffoldKind::KnowledgePack).unwrap();
+
+    // Pure declarative scaffold: manifest.toml, pack/pack.toml, pack/LICENSE, pack/docs/index.md, no index.js.
+    assert!(plugin_src.join("manifest.toml").is_file());
+    assert!(plugin_src.join("pack/pack.toml").is_file());
+    assert!(plugin_src.join("pack/LICENSE").is_file());
+    assert!(plugin_src.join("pack/docs/index.md").is_file());
+    assert!(!plugin_src.join("index.js").exists());
+
+    // Vite scaffold delegates to declarative scaffold for KnowledgePack.
+    let vite_dir = tmp.path().join("my-algo-wiki-vite");
+    crate::init_plugin_scaffold_vite(&vite_dir, ScaffoldKind::KnowledgePack).unwrap();
+    assert!(vite_dir.join("pack/pack.toml").is_file());
+    assert!(!vite_dir.join("package.json").exists());
+
+    // check_plugin_dir passes with 0 issues.
+    let report = crate::check_plugin_dir(&plugin_src);
+    assert!(
+        report.ok,
+        "knowledge_pack scaffold check failed: {:?}",
+        report.issues
+    );
+
+    // pack_plugin_dir bundles manifest + pack directory files cleanly.
+    let zip_out = tmp.path().join("my-algo-wiki.zip");
+    let packed = crate::pack_plugin_dir(&plugin_src, Some(&zip_out)).unwrap();
+    assert!(packed.files.iter().any(|f| f == "manifest.toml"));
+    assert!(packed.files.iter().any(|f| f == "pack/pack.toml"));
+    assert!(packed.files.iter().any(|f| f == "pack/LICENSE"));
+    assert!(packed.files.iter().any(|f| f == "pack/docs/index.md"));
+
+    // Installing from zip into PluginManager MUST NOT set pending_trust.
+    let data_dir = tmp.path().join("data");
+    let pm = PluginManager::new(&data_dir);
+    let installed = pm.install_from_zip(&zip_out).unwrap();
+    assert_eq!(installed.manifest.id, "my-algo-wiki");
+    assert!(!installed.pending_trust);
+    assert!(!installed.has_network);
+
+    // load_knowledge_packs discovers the pack cleanly.
+    let loaded = pm.load_knowledge_packs();
+    assert!(loaded.errors.is_empty(), "errors: {:?}", loaded.errors);
+    assert_eq!(loaded.packs.len(), 1);
+    let kp = &loaded.packs[0];
+    assert_eq!(kp.plugin_id, "my-algo-wiki");
+    assert_eq!(kp.pack_id, "my-algo-wiki");
+    assert_eq!(kp.target_kind, crate::KnowledgePackTargetKind::Directory);
+    assert_eq!(kp.license.as_deref(), Some("CC-BY-SA-4.0"));
+    assert!(kp.meta.is_some());
+    assert!(kp.size_bytes > 0);
+
+    // Removing LICENSE from a CC BY-SA pack fails check_plugin_dir.
+    std::fs::remove_file(plugin_src.join("pack/LICENSE")).unwrap();
+    let missing_lic = crate::check_plugin_dir(&plugin_src);
+    assert!(!missing_lic.ok);
+    assert!(
+        missing_lic
+            .issues
+            .iter()
+            .any(|i| i.message.contains("LICENSE"))
+    );
+}
+
+#[test]
+fn knowledge_pack_kpack_archive_and_size_guardrail() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let plugin_dir = tmp.path().join("kpack-archive-plugin");
+    std::fs::create_dir_all(&plugin_dir).unwrap();
+
+    std::fs::write(
+        plugin_dir.join("manifest.toml"),
+        r#"id = "kpack-archive-plugin"
+name = "Kpack Archive Plugin"
+version = "1.0.0"
+capabilities = ["knowledge_pack"]
+
+[[knowledge_packs]]
+id = "cp-algo"
+name = { zh = "CP-Algorithms", en = "CP-Algorithms" }
+path = "cp-algo.kpack.tar.zst"
+license = "CC-BY-SA-4.0"
+upstream_repo = "https://github.com/cp-algorithms/cp-algorithms"
+"#,
+    )
+    .unwrap();
+
+    // Non-empty .kpack.tar.zst archive succeeds.
+    std::fs::write(plugin_dir.join("cp-algo.kpack.tar.zst"), b"zstd-payload").unwrap();
+    let report = crate::check_plugin_dir(&plugin_dir);
+    assert!(report.ok, "check failed: {:?}", report.issues);
+
+    let manifest = PluginManifest::from_file(&plugin_dir.join("manifest.toml")).unwrap();
+    let packs = crate::load_knowledge_pack_from_dir(&plugin_dir, &manifest).unwrap();
+    assert_eq!(packs.len(), 1);
+    assert_eq!(
+        packs[0].target_kind,
+        crate::KnowledgePackTargetKind::KpackArchive
+    );
+    assert!(packs[0].meta.is_none());
+
+    // Empty .kpack.tar.zst archive is rejected.
+    std::fs::write(plugin_dir.join("cp-algo.kpack.tar.zst"), b"").unwrap();
+    let err = crate::load_knowledge_pack_from_dir(&plugin_dir, &manifest).unwrap_err();
+    assert_eq!(err.code(), "INVALID_PACKAGE");
+
+    // Oversized (> 64 MiB) .kpack.tar.zst archive is rejected (sparse file for instant test).
+    let f = std::fs::File::create(plugin_dir.join("cp-algo.kpack.tar.zst")).unwrap();
+    f.set_len(crate::MAX_KNOWLEDGE_PACK_BYTES + 1).unwrap();
+    drop(f);
+    let err = crate::load_knowledge_pack_from_dir(&plugin_dir, &manifest).unwrap_err();
+    assert_eq!(err.code(), "INVALID_PACKAGE");
+    assert!(err.to_string().contains("64 MiB"));
+
+    // Non-.kpack.tar.zst regular file is rejected.
+    std::fs::write(
+        plugin_dir.join("manifest.toml"),
+        r#"id = "kpack-archive-plugin"
+name = "Kpack Archive Plugin"
+version = "1.0.0"
+capabilities = ["knowledge_pack"]
+
+[[knowledge_packs]]
+id = "bad-ext"
+name = "Bad Ext"
+path = "notes.zip"
+"#,
+    )
+    .unwrap();
+    std::fs::write(plugin_dir.join("notes.zip"), b"PK\x03\x04").unwrap();
+    let bad_manifest = PluginManifest::from_file(&plugin_dir.join("manifest.toml")).unwrap();
+    let err = crate::load_knowledge_pack_from_dir(&plugin_dir, &bad_manifest).unwrap_err();
     assert_eq!(err.code(), "INVALID_PACKAGE");
 }

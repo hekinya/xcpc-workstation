@@ -594,7 +594,7 @@ enum PluginCommand {
     Init {
         /// Target directory to scaffold into.
         dir: PathBuf,
-        /// Plugin template kind (`tool`, `oj`, `template`, or `training-pack`).
+        /// Plugin template kind (`tool`, `oj`, `template`, `training-pack`, `info-source`, or `knowledge-pack`).
         #[arg(long, default_value = "tool")]
         kind: PluginScaffoldKind,
         /// Generate a Vite + TypeScript/JSX project using `@xcpc-workstation/plugin-sdk`.
@@ -672,6 +672,7 @@ enum PluginScaffoldKind {
     Template,
     TrainingPack,
     InfoSource,
+    KnowledgePack,
 }
 
 impl PluginScaffoldKind {
@@ -682,6 +683,7 @@ impl PluginScaffoldKind {
             PluginScaffoldKind::Template => "template",
             PluginScaffoldKind::TrainingPack => "training-pack",
             PluginScaffoldKind::InfoSource => "info-source",
+            PluginScaffoldKind::KnowledgePack => "knowledge-pack",
         }
     }
 
@@ -692,6 +694,7 @@ impl PluginScaffoldKind {
             PluginScaffoldKind::Template => xcpc_plugin::ScaffoldKind::Template,
             PluginScaffoldKind::TrainingPack => xcpc_plugin::ScaffoldKind::TrainingPack,
             PluginScaffoldKind::InfoSource => xcpc_plugin::ScaffoldKind::InfoSource,
+            PluginScaffoldKind::KnowledgePack => xcpc_plugin::ScaffoldKind::KnowledgePack,
         }
     }
 }
@@ -4163,6 +4166,7 @@ fn format_plugin_capability(cap: xcpc_plugin::PluginCapability) -> &'static str 
         xcpc_plugin::PluginCapability::Template => "template",
         xcpc_plugin::PluginCapability::TrainingPack => "training_pack",
         xcpc_plugin::PluginCapability::InfoSource => "info_source",
+        xcpc_plugin::PluginCapability::KnowledgePack => "knowledge_pack",
     }
 }
 
@@ -4376,7 +4380,9 @@ fn run_plugin(cli: &Cli, action: &PluginCommand) -> Result<ExitCode, Fatal> {
         PluginCommand::Init { dir, kind, vite } => {
             let is_declarative = matches!(
                 kind,
-                PluginScaffoldKind::Template | PluginScaffoldKind::TrainingPack
+                PluginScaffoldKind::Template
+                    | PluginScaffoldKind::TrainingPack
+                    | PluginScaffoldKind::KnowledgePack
             );
             let use_vite = *vite && !is_declarative;
             let files: Vec<&str> = if use_vite {
@@ -4409,7 +4415,9 @@ fn run_plugin(cli: &Cli, action: &PluginCommand) -> Result<ExitCode, Fatal> {
                         "manifest.toml",
                         "src/index.ts",
                     ],
-                    PluginScaffoldKind::Template | PluginScaffoldKind::TrainingPack => {
+                    PluginScaffoldKind::Template
+                    | PluginScaffoldKind::TrainingPack
+                    | PluginScaffoldKind::KnowledgePack => {
                         unreachable!()
                     }
                 }
@@ -4429,6 +4437,12 @@ fn run_plugin(cli: &Cli, action: &PluginCommand) -> Result<ExitCode, Fatal> {
                     PluginScaffoldKind::InfoSource => {
                         vec!["manifest.toml", "nav/starter.toml", "README.md"]
                     }
+                    PluginScaffoldKind::KnowledgePack => vec![
+                        "manifest.toml",
+                        "pack/pack.toml",
+                        "pack/LICENSE",
+                        "pack/docs/index.md",
+                    ],
                 }
             };
             if cli.json {

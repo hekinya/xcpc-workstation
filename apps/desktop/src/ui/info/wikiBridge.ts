@@ -1,0 +1,267 @@
+// Typed bridge wrapper for Phase 9C Offline Algorithm Wiki native IPC methods on `Preview`.
+// Safely guards optional methods and supports headless test mocks via `setWikiBridgeOverride`.
+
+import type { ActionResult, JsonReportResultJs } from "xcpc-workstation/native";
+import { preview } from "../store";
+import { parseInfoReport } from "./infoLogic";
+import type {
+  SkillWikiLink,
+  WikiAssetPayload,
+  WikiDoc,
+  WikiNavNode,
+  WikiNote,
+  WikiPack,
+  WikiSearchHit,
+  WikiSkillResolution,
+  WikiSnippetDraftResult,
+  WikiSyncReport,
+} from "./types";
+
+export interface WikiBridgeHost {
+  infoWikiListPacks?: () => JsonReportResultJs;
+  infoWikiMountLocal?: (path: string, name?: string | null) => JsonReportResultJs;
+  infoWikiMountLocalDialog?: () => Promise<JsonReportResultJs> | JsonReportResultJs;
+  infoWikiImportKpackDialog?: () => Promise<JsonReportResultJs> | JsonReportResultJs;
+  infoWikiRemovePack?: (packId: string) => ActionResult;
+  infoWikiSync?: (packId?: string | null) => JsonReportResultJs;
+  infoWikiSyncAsync?: (packId?: string | null) => Promise<JsonReportResultJs>;
+  infoWikiGetNav?: (packId: string) => JsonReportResultJs;
+  infoWikiGetDoc?: (docUid: string) => JsonReportResultJs;
+  infoWikiResolvePath?: (packId: string, relPath: string) => JsonReportResultJs;
+  infoWikiReadAsset?: (packId: string, relPath: string) => JsonReportResultJs;
+  infoWikiSearch?: (
+    query: string,
+    packId?: string | null,
+    skillNodeId?: string | null,
+    limit?: number | null,
+  ) => JsonReportResultJs;
+  infoWikiGetNotes?: (
+    docUid?: string | null,
+    skillNodeId?: string | null,
+    query?: string | null,
+  ) => JsonReportResultJs;
+  infoWikiUpsertNote?: (
+    docUid: string,
+    anchorId?: string | null,
+    bodyMd?: string,
+    tagsJson?: string | null,
+  ) => JsonReportResultJs;
+  infoWikiDeleteNote?: (noteId: string) => ActionResult;
+  infoWikiResolveSkill?: (skillNodeId: string) => JsonReportResultJs;
+  infoWikiGetSkillLinksForDoc?: (docUid: string) => JsonReportResultJs;
+  infoWikiSaveSnippetDraft?: (
+    docUid: string,
+    title: string,
+    code: string,
+    language: string,
+    skillNodeId?: string | null,
+  ) => JsonReportResultJs;
+}
+
+let bridgeOverride: WikiBridgeHost | null = null;
+
+/** Test-only hook to inject a mock wiki bridge in headless UI tests. */
+export function setWikiBridgeOverride(host: WikiBridgeHost | null): void {
+  bridgeOverride = host;
+}
+
+function host(): WikiBridgeHost {
+  return bridgeOverride ?? (preview as unknown as WikiBridgeHost);
+}
+
+export function wikiListPacks(): WikiPack[] {
+  const fn = host().infoWikiListPacks;
+  if (typeof fn !== "function") return [];
+  try {
+    return parseInfoReport<WikiPack[]>(fn.call(host()), []);
+  } catch {
+    return [];
+  }
+}
+
+export function wikiMountLocal(path: string, name?: string | null): { ok: boolean; pack?: WikiPack; error?: string | null } {
+  const fn = host().infoWikiMountLocal;
+  if (typeof fn !== "function") return { ok: false, error: "unavailable" };
+  const res = fn.call(host(), path, name ?? null);
+  return { ok: res.ok, pack: parseInfoReport<WikiPack | undefined>(res, undefined), error: res.error };
+}
+
+export async function wikiMountLocalDialog(): Promise<{ ok: boolean; cancelled?: boolean; pack?: WikiPack; error?: string | null }> {
+  const fn = host().infoWikiMountLocalDialog;
+  if (typeof fn !== "function") return { ok: false, error: "unavailable" };
+  const res = await fn.call(host());
+  if (!res.ok) {
+    return { ok: false, cancelled: res.code === "cancelled", error: res.error };
+  }
+  const parsed = parseInfoReport<(WikiPack & { cancelled?: boolean }) | { cancelled?: boolean } | undefined>(res, undefined);
+  if (parsed && "cancelled" in parsed && parsed.cancelled) {
+    return { ok: false, cancelled: true };
+  }
+  return { ok: true, pack: parsed as WikiPack | undefined };
+}
+
+export async function wikiImportKpackDialog(): Promise<{ ok: boolean; cancelled?: boolean; pack?: WikiPack; error?: string | null }> {
+  const fn = host().infoWikiImportKpackDialog;
+  if (typeof fn !== "function") return { ok: false, error: "unavailable" };
+  const res = await fn.call(host());
+  if (!res.ok) {
+    return { ok: false, cancelled: res.code === "cancelled", error: res.error };
+  }
+  const parsed = parseInfoReport<(WikiPack & { cancelled?: boolean }) | { cancelled?: boolean } | undefined>(res, undefined);
+  if (parsed && "cancelled" in parsed && parsed.cancelled) {
+    return { ok: false, cancelled: true };
+  }
+  return { ok: true, pack: parsed as WikiPack | undefined };
+}
+
+export function wikiRemovePack(packId: string): ActionResult {
+  const fn = host().infoWikiRemovePack;
+  if (typeof fn !== "function") return { ok: false, error: "unavailable" };
+  return fn.call(host(), packId);
+}
+
+export async function wikiSyncPack(packId?: string | null): Promise<{ ok: boolean; reports: WikiSyncReport[]; error?: string | null }> {
+  const h = host();
+  let res: JsonReportResultJs | undefined;
+  if (typeof h.infoWikiSyncAsync === "function") {
+    res = await h.infoWikiSyncAsync(packId ?? null);
+  } else if (typeof h.infoWikiSync === "function") {
+    res = h.infoWikiSync(packId ?? null);
+  } else {
+    return { ok: false, reports: [], error: "unavailable" };
+  }
+  if (!res.ok) return { ok: false, reports: [], error: res.error };
+  const parsed = parseInfoReport<WikiSyncReport | WikiSyncReport[] | null>(res, null);
+  const reports = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+  return { ok: true, reports };
+}
+
+export function wikiGetNav(packId: string): WikiNavNode[] {
+  const fn = host().infoWikiGetNav;
+  if (typeof fn !== "function") return [];
+  try {
+    return parseInfoReport<WikiNavNode[]>(fn.call(host(), packId), []);
+  } catch {
+    return [];
+  }
+}
+
+export function wikiGetDoc(docUid: string): WikiDoc | null {
+  const fn = host().infoWikiGetDoc;
+  if (typeof fn !== "function") return null;
+  try {
+    return parseInfoReport<WikiDoc | null>(fn.call(host(), docUid), null);
+  } catch {
+    return null;
+  }
+}
+
+export function wikiResolvePath(packId: string, relPath: string): { docUid?: string; doc?: WikiDoc } | null {
+  const fn = host().infoWikiResolvePath;
+  if (typeof fn !== "function") return null;
+  try {
+    const raw = parseInfoReport<{ doc_uid?: string; docUid?: string } | WikiDoc | string | null>(
+      fn.call(host(), packId, relPath),
+      null,
+    );
+    if (!raw) return null;
+    if (typeof raw === "string") return { docUid: raw };
+    if ("body_md" in raw && typeof raw.body_md === "string") {
+      return { docUid: raw.doc_uid, doc: raw as WikiDoc };
+    }
+    const rec = raw as { doc_uid?: string; docUid?: string };
+    return { docUid: rec.doc_uid ?? rec.docUid };
+  } catch {
+    return null;
+  }
+}
+
+export function wikiReadAsset(packId: string, relPath: string): WikiAssetPayload | null {
+  const fn = host().infoWikiReadAsset;
+  if (typeof fn !== "function") return null;
+  try {
+    return parseInfoReport<WikiAssetPayload | null>(fn.call(host(), packId, relPath), null);
+  } catch {
+    return null;
+  }
+}
+
+export function wikiSearch(
+  query: string,
+  opts?: { packId?: string | null; skillNodeId?: string | null; limit?: number | null },
+): WikiSearchHit[] {
+  const fn = host().infoWikiSearch;
+  if (typeof fn !== "function") return [];
+  try {
+    return parseInfoReport<WikiSearchHit[]>(
+      fn.call(host(), query, opts?.packId ?? null, opts?.skillNodeId ?? null, opts?.limit ?? 20),
+      [],
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function wikiGetNotes(opts?: { docUid?: string | null; skillNodeId?: string | null; query?: string | null }): WikiNote[] {
+  const fn = host().infoWikiGetNotes;
+  if (typeof fn !== "function") return [];
+  try {
+    return parseInfoReport<WikiNote[]>(
+      fn.call(host(), opts?.docUid ?? null, opts?.skillNodeId ?? null, opts?.query ?? null),
+      [],
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function wikiUpsertNote(
+  docUid: string,
+  bodyMd: string,
+  opts?: { anchorId?: string | null; tags?: string[] },
+): { ok: boolean; note?: WikiNote; error?: string | null } {
+  const fn = host().infoWikiUpsertNote;
+  if (typeof fn !== "function") return { ok: false, error: "unavailable" };
+  const tagsJson = JSON.stringify(opts?.tags ?? []);
+  const res = fn.call(host(), docUid, opts?.anchorId ?? null, bodyMd, tagsJson);
+  return { ok: res.ok, note: parseInfoReport<WikiNote | undefined>(res, undefined), error: res.error };
+}
+
+export function wikiDeleteNote(noteId: string): ActionResult {
+  const fn = host().infoWikiDeleteNote;
+  if (typeof fn !== "function") return { ok: false, error: "unavailable" };
+  return fn.call(host(), noteId);
+}
+
+export function wikiResolveSkill(skillNodeId: string): WikiSkillResolution | null {
+  const fn = host().infoWikiResolveSkill;
+  if (typeof fn !== "function") return null;
+  try {
+    return parseInfoReport<WikiSkillResolution | null>(fn.call(host(), skillNodeId), null);
+  } catch {
+    return null;
+  }
+}
+
+export function wikiGetSkillLinksForDoc(docUid: string): SkillWikiLink[] {
+  const fn = host().infoWikiGetSkillLinksForDoc;
+  if (typeof fn !== "function") return [];
+  try {
+    return parseInfoReport<SkillWikiLink[]>(fn.call(host(), docUid), []);
+  } catch {
+    return [];
+  }
+}
+
+export function wikiSaveSnippetDraft(
+  docUid: string,
+  title: string,
+  code: string,
+  language: string,
+  skillNodeId?: string | null,
+): { ok: boolean; result?: WikiSnippetDraftResult; error?: string | null } {
+  const fn = host().infoWikiSaveSnippetDraft;
+  if (typeof fn !== "function") return { ok: false, error: "unavailable" };
+  const res = fn.call(host(), docUid, title, code, language, skillNodeId ?? null);
+  return { ok: res.ok, result: parseInfoReport<WikiSnippetDraftResult | undefined>(res, undefined), error: res.error };
+}

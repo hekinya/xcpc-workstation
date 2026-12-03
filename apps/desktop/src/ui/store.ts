@@ -573,9 +573,9 @@ export function goSpace(next: Space) {
   savePrefs({ lastSpace: target, lastTarget: null, lastId: null, lastLabel: null });
 }
 
-// ── Phase 9A: Info Hub navigation state ──────────────────────────────────────
+// ── Phase 9A/9B/9C: Info Hub navigation state ────────────────────────────────
 
-export const infoSubTab = signal<"feed" | "nav" | "board">("nav");
+export const infoSubTab = signal<"feed" | "nav" | "board" | "wiki">("nav");
 export const infoRevision = signal(0);
 export const infoSourceManagerOpen = signal(false);
 export const infoSyncTrigger = signal(0);
@@ -583,16 +583,43 @@ export const activeVpSessionId = signal<string | null>(null);
 /** A board contest the picker should select next (set after a local import). */
 export const boardFocusContestId = signal<string | null>(null);
 
+export interface WikiFocusTargetState {
+  docUid?: string;
+  packId?: string;
+  relPath?: string;
+  anchor?: string;
+  skillNodeId?: string;
+  searchQuery?: string;
+  seq: number;
+}
+
+let wikiFocusSeq = 0;
+export const wikiFocusTarget = signal<WikiFocusTargetState | null>(null);
+
 export function bumpInfoRevision() {
   infoRevision.set(infoRevision() + 1);
 }
 
-export function goInfo(tab?: "feed" | "nav" | "board", opts?: { openSourceManager?: boolean; triggerSync?: boolean }) {
+export function goInfo(
+  tab?: "feed" | "nav" | "board" | "wiki",
+  opts?: { openSourceManager?: boolean; triggerSync?: boolean },
+) {
   if (!info().infoEnabled) return;
   batch(() => {
     if (tab) infoSubTab.set(tab);
     if (opts?.openSourceManager) infoSourceManagerOpen.set(true);
     if (opts?.triggerSync) infoSyncTrigger.set(infoSyncTrigger() + 1);
+  });
+  goSpace("info");
+}
+
+export function goInfoWiki(target?: Omit<WikiFocusTargetState, "seq">) {
+  if (!info().infoEnabled) return;
+  batch(() => {
+    infoSubTab.set("wiki");
+    if (target) {
+      wikiFocusTarget.set({ ...target, seq: ++wikiFocusSeq });
+    }
   });
   goSpace("info");
 }
@@ -677,6 +704,25 @@ export function openTrainingAchievements() {
     trainingRouteRequest.set({
       tab: "progression",
       subTab: "achievements",
+      seq: ++trainingRouteSeq,
+    });
+    space.set("training");
+  });
+  savePrefs({ lastSpace: "training", lastTarget: null, lastId: null, lastLabel: null });
+}
+
+/** Navigates directly to Training -> Progression -> Skill Tree and selects `nodeId`. */
+export function jumpToSkillNode(nodeId: string, domainId?: string) {
+  if (!info().trainingEnabled) return;
+  batch(() => {
+    studio.set(undefined);
+    activeSnippetStudio.set(undefined);
+    activeTrdStudio.set(undefined);
+    trainingRouteRequest.set({
+      tab: "progression",
+      subTab: "skills",
+      domainId,
+      nodeId,
       seq: ++trainingRouteSeq,
     });
     space.set("training");

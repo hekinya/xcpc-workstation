@@ -617,6 +617,61 @@ module.exports = { fetchBoardIndex, fetchBoardContest };
 
 ---
 
+## 5. Knowledge Pack Plugins (`knowledge_pack`) {#knowledge-pack}
+
+Declare `capabilities = ["knowledge_pack"]` and `[[knowledge_packs]]` in `manifest.toml` to distribute offline algorithm knowledge bases (as a directory or `.kpack.tar.zst` archive) for **Info → Wiki**. Pure declarative `knowledge_pack` plugins require **no `index.js`** and are **exempt from `pending_trust`** when no sensitive permissions are declared.
+
+Scaffold a new knowledge pack plugin with the CLI (generates `manifest.toml`, `pack/pack.toml`, `pack/LICENSE`, and `pack/docs/index.md`):
+
+```bash
+xcpc plugin init ./my-knowledge-pack --kind knowledge-pack
+```
+
+### `manifest.toml`
+
+```toml
+id = "my-knowledge-pack"
+name = "My Algorithm Notes"
+version = "0.1.0"
+capabilities = ["knowledge_pack"]
+
+[[knowledge_packs]]
+id = "my-notes"
+name = { zh = "个人算法笔记", en = "My Algorithm Notes" }
+path = "pack" # relative pack directory or .kpack.tar.zst archive inside the plugin
+license = "CC-BY-SA-4.0"
+upstream_repo = "https://github.com/example/my-algorithm-notes"
+```
+
+### `pack/pack.toml`
+
+`pack.toml` permits read-only declarative metadata only:
+
+```toml
+pack_id = "my-notes"
+name = { zh = "个人算法笔记", en = "My Algorithm Notes" }
+version = "0.1.0"
+upstream_repo = "https://github.com/example/my-algorithm-notes"
+license = "CC-BY-SA-4.0"
+layout_flavor = "flat_dir" # "mkdocs" | "literate_nav" | "flat_dir"
+docs_dir = "docs"
+
+[attribution]
+title = "My Algorithm Notes"
+author = "Example Author"
+source = "https://github.com/example/my-algorithm-notes"
+license_url = "https://creativecommons.org/licenses/by-sa/4.0/"
+```
+
+### Validation Guardrails & Licensing
+
+- **64 MiB Size Cap & Media Split**: Each pack directory or `.kpack.tar.zst` archive is capped at **64 MiB** (`pack.toml` is capped at 2 MiB). Running `xcpc info wiki pack-build <source-dir> --out <dir>` automatically splits large bitmaps into a companion `*-media.kpack.tar.zst` pack when over limit and generates SHA-256 checksums.
+- **Read-Only Metadata & Path Isolation**: Forbidden script, template override, network permission, or remote fetch keys in `pack.toml` are rejected; all paths enforce traversal and symlink isolation.
+- **CC BY-SA 4.0 TASL Attribution**: CC BY-SA 4.0 packs must include all four `[attribution]` fields (`title`, `author`, `source`, `license_url`) and a `LICENSE` file.
+- **NonCommercial License Prohibition**: Packaging or mixing CC BY-NC-SA 4.0 or any NonCommercial (NC) license (such as USACO Guide) is strictly forbidden and rejected by both `xcpc plugin check` and the loader.
+
+---
+
 ## Further Reading
 
 - [Plugin Development Guide](./development.md): SDK installation, scaffolding, hot reload, validation, packaging, and publishing.

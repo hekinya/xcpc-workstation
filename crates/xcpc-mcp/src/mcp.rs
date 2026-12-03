@@ -196,6 +196,11 @@ impl Server {
             "info_list_boards" => self.tool_info_list_boards(obj),
             "info_get_board_summary" => self.tool_info_get_board_summary(obj),
             "info_list_vp_sessions" => self.tool_info_list_vp_sessions(obj),
+            "wiki_search" => self.tool_wiki_search(obj),
+            "wiki_get_toc" => self.tool_wiki_get_toc(obj),
+            "wiki_get_section" => self.tool_wiki_get_section(obj),
+            "wiki_get_notes" => self.tool_wiki_get_notes(obj),
+            "wiki_resolve_skill" => self.tool_wiki_resolve_skill(obj),
             _ => Err(None),
         }
     }
@@ -2259,6 +2264,11 @@ fn is_known_tool(name: &str) -> bool {
             | "info_list_boards"
             | "info_get_board_summary"
             | "info_list_vp_sessions"
+            | "wiki_search"
+            | "wiki_get_toc"
+            | "wiki_get_section"
+            | "wiki_get_notes"
+            | "wiki_resolve_skill"
     )
 }
 
@@ -3486,6 +3496,11 @@ mod tests {
                 "info_list_boards",
                 "info_get_board_summary",
                 "info_list_vp_sessions",
+                "wiki_search",
+                "wiki_get_toc",
+                "wiki_get_section",
+                "wiki_get_notes",
+                "wiki_resolve_skill",
             ]
         );
         assert!(

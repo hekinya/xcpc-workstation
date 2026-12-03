@@ -65,6 +65,7 @@ fn capability_str(cap: PluginCapability) -> &'static str {
         PluginCapability::Template => "template",
         PluginCapability::TrainingPack => "training_pack",
         PluginCapability::InfoSource => "info_source",
+        PluginCapability::KnowledgePack => "knowledge_pack",
     }
 }
 
@@ -1219,7 +1220,7 @@ impl State {
 
     // ---- Phase 8: Training Progression (Skill Tree, Problem Sheets & Achievements) -----
 
-    fn compute_current_progression(
+    pub(crate) fn compute_current_progression(
         &self,
         preset: Option<String>,
     ) -> Result<xcpc_sync::TrainingProgression, JsonReportResultJs> {

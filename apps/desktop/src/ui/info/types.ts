@@ -2,7 +2,7 @@
 
 import type { LocalizedText } from "../i18n";
 
-export type InfoSubTab = "feed" | "nav" | "board";
+export type InfoSubTab = "feed" | "nav" | "board" | "wiki";
 
 export type SourceKind =
   | "feed_url"
@@ -358,4 +358,197 @@ export interface VpTrainingSyncReport {
 
 export interface BoardCacheClearReport {
   removed: number;
+}
+
+// ── Phase 9C: Offline Algorithm Wiki & Knowledge Packs ───────────────────────
+
+export type WikiPackKind = "local_dir" | "kpack" | "plugin_pack";
+export type WikiLayoutFlavor = "mkdocs" | "literate_nav" | "flat_dir";
+export type WikiDocStatus = "active" | "orphaned";
+
+export interface TaslAttribution {
+  title: string;
+  author: string;
+  source: string;
+  license_url: string;
+  sata_notice?: string | null;
+  extra_credits?: string[];
+}
+
+export interface WikiPack {
+  pack_id: string;
+  name: string;
+  kind: WikiPackKind;
+  layout_flavor: WikiLayoutFlavor;
+  root_path: string;
+  docs_dir: string;
+  snippets_base_paths?: string[];
+  plugin_id?: string | null;
+  version?: string | null;
+  upstream_repo?: string | null;
+  license?: string | null;
+  attribution?: TaslAttribution | null;
+  copyright?: string | null;
+  doc_count: number;
+  last_synced_at?: number | null;
+  created_at: number;
+}
+
+export interface WikiNavNode {
+  title: string;
+  rel_path?: string | null;
+  doc_uid?: string | null;
+  children?: WikiNavNode[];
+}
+
+export interface WikiCodeBlock {
+  id: string;
+  language: string;
+  label?: string | null;
+  source_file?: string | null;
+  section_id?: string | null;
+  code: string;
+}
+
+export interface WikiMathDiagnostic {
+  latex: string;
+  display: boolean;
+  error: string;
+}
+
+export interface WikiMathFormula {
+  index: number;
+  latex: string;
+  display: boolean;
+  typst?: string | null;
+  error?: string | null;
+}
+
+export interface WikiSectionMeta {
+  section_id: string;
+  heading: string;
+  level: number;
+  heading_path: string;
+  anchor: string;
+  est_tokens: number;
+  code_languages?: string[];
+}
+
+export interface WikiDocToc {
+  doc_uid: string;
+  pack_id: string;
+  rel_path: string;
+  title: string;
+  tags?: string[];
+  prerequisites?: string[];
+  license?: string | null;
+  attribution?: TaslAttribution | null;
+  upstream_url?: string | null;
+  skill_links?: SkillWikiLink[];
+  note_count: number;
+  notes_summary?: string[];
+  sections?: WikiSectionMeta[];
+}
+
+export interface WikiDoc {
+  doc_uid: string;
+  pack_id: string;
+  rel_path: string;
+  title: string;
+  tags?: string[];
+  prerequisites?: string[];
+  body_md: string;
+  sections?: WikiSectionMeta[];
+  code_blocks?: WikiCodeBlock[];
+  math_formulas?: WikiMathFormula[];
+  math_diagnostics?: WikiMathDiagnostic[];
+  license?: string | null;
+  attribution?: TaslAttribution | null;
+  upstream_url?: string | null;
+  skill_links?: SkillWikiLink[];
+  notes?: WikiNote[];
+}
+
+export interface WikiSearchHit {
+  doc_uid: string;
+  pack_id: string;
+  pack_name: string;
+  rel_path: string;
+  title: string;
+  heading_path: string;
+  section_id: string;
+  excerpt: string;
+  est_tokens: number;
+  has_personal_note: boolean;
+  score: number;
+}
+
+export interface WikiNote {
+  note_id: string;
+  doc_uid: string;
+  anchor_id?: string | null;
+  body_md: string;
+  tags?: string[];
+  updated_at: number;
+  doc_status?: WikiDocStatus;
+  doc_title?: string | null;
+  pack_id?: string | null;
+}
+
+export interface SkillWikiLink {
+  skill_node_id: string;
+  pack_id: string;
+  target_doc_uid: string;
+  fallback_path?: string | null;
+  anchor_hint?: string | null;
+  link_kind: string;
+  origin: string;
+}
+
+export interface WikiSkillResolution {
+  skill_node_id: string;
+  docs: WikiDocToc[];
+  notes: WikiNote[];
+}
+
+export interface WikiSyncReport {
+  pack_id: string;
+  files_scanned: number;
+  files_skipped_stat: number;
+  files_skipped_hash: number;
+  files_parsed: number;
+  files_invalidated_by_snippet: number;
+  docs_removed_or_orphaned: number;
+  docs_migrated_uid: number;
+  chunks_indexed: number;
+  redirects_loaded: number;
+  math_fallbacks: number;
+  warnings?: string[];
+  elapsed_ms: number;
+}
+
+export interface WikiAssetPayload {
+  pack_id: string;
+  rel_path: string;
+  mime_type: string;
+  data_uri?: string;
+  base64?: string;
+  bytes?: number[];
+}
+
+export interface WikiSnippetDraftResult {
+  path?: string;
+  rel_path?: string;
+  slug?: string;
+  title?: string;
+}
+
+export interface WikiFocusTarget {
+  docUid?: string;
+  packId?: string;
+  relPath?: string;
+  anchor?: string;
+  skillNodeId?: string;
+  searchQuery?: string;
+  seq?: number;
 }

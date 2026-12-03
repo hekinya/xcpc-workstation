@@ -22,6 +22,8 @@ import {
   Toolbar,
 } from "../layout";
 import { StatusMark } from "../studio/StatusSlot";
+import { wikiResolveSkill } from "../info/wikiBridge";
+import { extractWikiRefsFromText } from "../info/wikiLogic";
 import { AppMenu, MoreTrigger, type MenuEntry } from "../Menu";
 import { Modal } from "../Modal";
 import { PreviewCanvas, type CanvasController } from "../studio/PreviewCanvas";
@@ -30,6 +32,7 @@ import {
   activeRevision,
   bundlerModalOpen,
   bumpSnippetsRevision,
+  goInfoWiki,
   goSettings,
   info,
   jumpToProblem,
@@ -762,6 +765,22 @@ function SnippetDetailPane(props: {
   const relatedProblems = () => detail()?.reverse_refs?.related_problems ?? [];
   const hasRelations = () => deps().length > 0 || reverseDeps().length > 0 || relatedProblems().length > 0;
 
+  const linkedWikiTarget = computed<{ docUid?: string; packId?: string; relPath?: string; anchor?: string } | null>(() => {
+    const d = detail();
+    if (!d || !info().infoEnabled) return null;
+    const refs = extractWikiRefsFromText(`${d.notes?.text ?? ""}\n${d.meta.description ?? ""}`);
+    if (refs.length > 0) {
+      return { packId: refs[0].packId, relPath: refs[0].relPath, anchor: refs[0].anchor };
+    }
+    for (const tag of d.meta.tags ?? []) {
+      const res = wikiResolveSkill(tag);
+      if (res && res.docs.length > 0) {
+        return { docUid: res.docs[0].doc_uid };
+      }
+    }
+    return null;
+  });
+
   const failedCases = computed(() =>
     (payload()?.report?.cases ?? []).filter((c) => !c.passed),
   );
@@ -830,6 +849,18 @@ function SnippetDetailPane(props: {
           }
           actions={
             <>
+              <If when={linkedWikiTarget() !== null}>
+                <Btn
+                  testID="snippet-open-wiki-btn"
+                  variant="outline"
+                  icon="bookOpen"
+                  label={t("snippets.action.openWiki")}
+                  onPress={() => {
+                    const tgt = linkedWikiTarget();
+                    if (tgt) goInfoWiki(tgt);
+                  }}
+                />
+              </If>
               <Btn variant="primary" icon="pencil" label={t("common.edit")} onPress={() => openSnippetStudio(props.slug)} />
               <If when={hasCode()}>
                 <Btn

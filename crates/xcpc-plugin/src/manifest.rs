@@ -24,6 +24,18 @@ pub enum PluginCapability {
     Template,
     TrainingPack,
     InfoSource,
+    KnowledgePack,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KnowledgePackSpec {
+    pub id: String,
+    pub name: xcpc_domain::LocalizedText,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream_repo: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -375,6 +387,8 @@ pub struct PluginManifest {
     pub info_feeds: Vec<InfoFeedSpec>,
     #[serde(default)]
     pub board_sources: Vec<BoardSourceDecl>,
+    #[serde(default)]
+    pub knowledge_packs: Vec<KnowledgePackSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nav_dynamic: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -409,8 +423,8 @@ impl PluginManifest {
 
     /// Returns `true` when the plugin declares any QuickJS-backed capability and therefore
     /// requires a script `entry` file on disk. Pure declarative `template`, `training_pack`,
-    /// and declarative-only `info_source` (`[[nav_packs]]` / `[[declarative_feeds]]`) plugins
-    /// do not need `index.js`.
+    /// `knowledge_pack`, and declarative-only `info_source` (`[[nav_packs]]` / `[[declarative_feeds]]`)
+    /// plugins do not need `index.js`.
     pub fn requires_script_entry(&self) -> bool {
         if self.capabilities.is_empty() {
             return true;
@@ -421,6 +435,7 @@ impl PluginManifest {
                 PluginCapability::Template
                     | PluginCapability::TrainingPack
                     | PluginCapability::InfoSource
+                    | PluginCapability::KnowledgePack
             )
         }) || !self.tools.is_empty()
             || !self.commands.is_empty()
@@ -575,6 +590,61 @@ impl PluginManifest {
             return Err(PluginError::ManifestInvalid(
                 "[[board_sources]] requires the 'info_source' capability".into(),
             ));
+        }
+        if self.has_capability(PluginCapability::KnowledgePack) && self.knowledge_packs.is_empty() {
+            return Err(PluginError::ManifestInvalid(
+                "knowledge_pack capability requires at least one [[knowledge_packs]] entry".into(),
+            ));
+        }
+        if !self.knowledge_packs.is_empty() && !self.has_capability(PluginCapability::KnowledgePack)
+        {
+            return Err(PluginError::ManifestInvalid(
+                "[[knowledge_packs]] requires the 'knowledge_pack' capability".into(),
+            ));
+        }
+        let mut seen_kp_ids = std::collections::HashSet::new();
+        for kp in &self.knowledge_packs {
+            validate_plugin_id(&kp.id)?;
+            if !seen_kp_ids.insert(kp.id.as_str()) {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "duplicate knowledge_pack id '{}' in plugin '{}'",
+                    kp.id, self.id
+                )));
+            }
+            if kp.name.resolve("en").trim().is_empty() {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "knowledge_pack '{}' name cannot be empty",
+                    kp.id
+                )));
+            }
+            if kp.path.contains('\\') {
+                return Err(PluginError::ManifestInvalid(format!(
+                    "manifest.knowledge_packs[].path '{}' cannot contain backslashes",
+                    kp.path
+                )));
+            }
+            validate_relative_entry(&kp.path, "knowledge_packs[].path")?;
+            if let Some(ref license) = kp.license {
+                crate::knowledge::validate_knowledge_pack_license(
+                    license,
+                    &format!("knowledge_packs['{}'].license", kp.id),
+                )?;
+            }
+            if let Some(ref repo) = kp.upstream_repo {
+                let trimmed = repo.trim();
+                let parsed = url::Url::parse(trimmed).map_err(|e| {
+                    PluginError::ManifestInvalid(format!(
+                        "invalid knowledge_packs['{}'].upstream_repo URL '{repo}': {e}",
+                        kp.id
+                    ))
+                })?;
+                if !matches!(parsed.scheme(), "http" | "https") {
+                    return Err(PluginError::ManifestInvalid(format!(
+                        "knowledge_packs['{}'].upstream_repo '{repo}' must use http or https",
+                        kp.id
+                    )));
+                }
+            }
         }
         let mut seen_nav_pack_ids = std::collections::HashSet::new();
         for np in &self.nav_packs {

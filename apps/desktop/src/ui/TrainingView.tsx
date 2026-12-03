@@ -10,6 +10,7 @@ import { GUTTER, Spacer, SubTabs, Toolbar } from "./layout";
 import { AppMenu, type MenuEntry } from "./Menu";
 import {
   globalLastSyncedAt,
+  goInfoWiki,
   info,
   jumpToSnippet,
   openStudio,
@@ -1057,6 +1058,7 @@ export function TrainingView(props: TrainingViewProps) {
               onOpenSheetSection={openSheetSection}
               onDrilldownNode={handleDrilldownSkillNode}
               onOpenSnippet={openSnippet}
+              onOpenWiki={(target) => goInfoWiki(target)}
               onOpenProblemEditorial={openProblemEditorial}
             />
           </If>

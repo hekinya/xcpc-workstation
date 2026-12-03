@@ -2098,6 +2098,128 @@ impl AppController {
         self.state.info_sync_vp_to_training(&session_id)
     }
 
+    // ---- Phase 9C: Offline Algorithm Wiki & Knowledge Packs ----------------------------
+
+    /// Lists all mounted local directories, imported `.kpack.tar.zst` archives, and plugin wiki packs.
+    pub fn info_wiki_list_packs(&self) -> JsonReportResultJs {
+        self.state.info_wiki_list_packs()
+    }
+
+    /// Mounts a local Markdown / MkDocs / Git checkout directory directly (zero-copy) and syncs it.
+    pub fn info_wiki_mount_local(&self, path: String, name: Option<String>) -> JsonReportResultJs {
+        self.state.info_wiki_mount_local(&path, name.as_deref())
+    }
+
+    /// Imports a `.kpack.tar.zst` archive into `<dataDir>/wiki_packs/<pack_id>` and syncs it.
+    pub fn info_wiki_import_kpack(&self, path: String) -> JsonReportResultJs {
+        self.state.info_wiki_import_kpack(&path)
+    }
+
+    /// Removes a mounted or imported wiki pack (preserving user notes as `orphaned`).
+    pub fn info_wiki_remove_pack(&self, pack_id: String) -> ActionResult {
+        self.state.info_wiki_remove_pack(&pack_id)
+    }
+
+    /// Incrementally syncs one wiki pack (or all packs when `pack_id` is `None`).
+    pub fn info_wiki_sync(&self, pack_id: Option<String>) -> JsonReportResultJs {
+        self.state.info_wiki_sync(pack_id.as_deref())
+    }
+
+    /// Returns the navigation tree for a mounted / installed wiki pack.
+    pub fn info_wiki_get_nav(&self, pack_id: String) -> JsonReportResultJs {
+        self.state.info_wiki_get_nav(&pack_id)
+    }
+
+    /// Returns a full rendered wiki document for the desktop reader.
+    pub fn info_wiki_get_doc(&self, doc_uid: String) -> JsonReportResultJs {
+        self.state.info_wiki_get_doc(&doc_uid)
+    }
+
+    /// Resolves a `xcpc-wiki://<pack_id>/<rel_path>` target to its `doc_uid`.
+    pub fn info_wiki_resolve_path(&self, pack_id: String, rel_path: String) -> JsonReportResultJs {
+        self.state.info_wiki_resolve_path(&pack_id, &rel_path)
+    }
+
+    /// Safely reads a local image/asset inside a mounted wiki pack (`{ mime_type, base64 }`).
+    pub fn info_wiki_read_asset(&self, pack_id: String, rel_path: String) -> JsonReportResultJs {
+        self.state.info_wiki_read_asset(&pack_id, &rel_path)
+    }
+
+    /// Runs 3-layer hybrid Chinese FTS5 search across mounted wiki packs and notes.
+    pub fn info_wiki_search(
+        &self,
+        query: String,
+        pack_id: Option<String>,
+        skill_node_id: Option<String>,
+        limit: Option<usize>,
+    ) -> JsonReportResultJs {
+        self.state
+            .info_wiki_search(&query, pack_id.as_deref(), skill_node_id.as_deref(), limit)
+    }
+
+    /// Lists personal wiki notes filtered by optional `doc_uid`, `skill_node_id`, and `query`.
+    pub fn info_wiki_get_notes(
+        &self,
+        doc_uid: Option<String>,
+        skill_node_id: Option<String>,
+        query: Option<String>,
+    ) -> JsonReportResultJs {
+        self.state.info_wiki_get_notes(
+            doc_uid.as_deref(),
+            skill_node_id.as_deref(),
+            query.as_deref(),
+        )
+    }
+
+    /// Creates or updates a personal note attached to a wiki document or section anchor.
+    pub fn info_wiki_upsert_note(
+        &self,
+        doc_uid: String,
+        anchor_id: Option<String>,
+        body_md: String,
+        tags_json: Option<String>,
+    ) -> JsonReportResultJs {
+        self.state.info_wiki_upsert_note(
+            &doc_uid,
+            anchor_id.as_deref(),
+            &body_md,
+            tags_json.as_deref(),
+        )
+    }
+
+    /// Deletes a personal wiki note by ID.
+    pub fn info_wiki_delete_note(&self, note_id: String) -> ActionResult {
+        self.state.info_wiki_delete_note(&note_id)
+    }
+
+    /// Resolves a skill node to its linked wiki docs, personal notes, workspace proficiency, and snippets.
+    pub fn info_wiki_resolve_skill(&self, skill_node_id: String) -> JsonReportResultJs {
+        self.state.info_wiki_resolve_skill(&skill_node_id)
+    }
+
+    /// Lists skill links for a wiki document, enriched with workspace proficiency when open.
+    pub fn info_wiki_get_skill_links_for_doc(&self, doc_uid: String) -> JsonReportResultJs {
+        self.state.info_wiki_get_skill_links_for_doc(&doc_uid)
+    }
+
+    /// Saves a code block from a wiki document into `snippets/drafts/<slug>.<ext>` with TASL attribution.
+    pub fn info_wiki_save_snippet_draft(
+        &self,
+        doc_uid: String,
+        title: String,
+        code: String,
+        language: String,
+        skill_node_id: Option<String>,
+    ) -> JsonReportResultJs {
+        self.state.info_wiki_save_snippet_draft(
+            &doc_uid,
+            &title,
+            &code,
+            &language,
+            skill_node_id.as_deref(),
+        )
+    }
+
     /// Makes `ws` the active workspace: cancels in-flight renders, swaps watcher outside
     /// the mutex, refreshes the index, and returns the new [`WorkspaceInfo`].
     pub fn switch(&self, ws: Workspace) -> WorkspaceInfo {

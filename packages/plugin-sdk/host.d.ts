@@ -897,6 +897,46 @@ export interface ProblemSheetSpec {
   file?: string;
 }
 
+// ---- Declarative Knowledge Pack (`knowledge_pack`) Types (Phase 9C) ----
+
+export type KnowledgePackLayoutFlavor = "mkdocs" | "literate_nav" | "flat_dir";
+
+export interface KnowledgePackTaslAttribution {
+  title: string;
+  author: string;
+  source: string;
+  license_url: string;
+}
+
+export interface KnowledgePackSpec {
+  id: string;
+  name: LocalizedText;
+  /** Relative path to a pack directory containing `pack.toml` or a `.kpack.tar.zst` archive (max 64 MiB). */
+  path: string;
+  /** Optional license identifier (e.g. `CC-BY-SA-4.0`; CC BY-NC-SA 4.0 mixing is forbidden). */
+  license?: string;
+  /** Optional upstream repository URL (`http://` or `https://`). */
+  upstream_repo?: string;
+}
+
+export interface KnowledgePackMeta {
+  pack_id: string;
+  name: LocalizedText;
+  version: string;
+  description?: LocalizedText;
+  upstream_repo?: string;
+  license: string;
+  attribution?: KnowledgePackTaslAttribution;
+  layout_flavor?: KnowledgePackLayoutFlavor;
+  docs_dir?: string;
+  snippets_base_paths?: string[];
+  redirects_file?: string;
+  skill_map_file?: string;
+  files?: Record<string, string>;
+  sata_notice?: boolean;
+  companion_media_pack?: string;
+}
+
 export interface HostApi {
   readonly http: {
     fetch(req: HostHttpRequest): HostHttpResponse;

@@ -83,9 +83,9 @@ All security boundaries are enforced inside the Rust Core rather than relying on
 
 ---
 
-## Complete MCP Tool Reference (59 Tools)
+## Complete MCP Tool Reference (64 Tools)
 
-The tables below list all 59 tools exposed by `xcpc mcp`, grouped by functional domain. The **Read-Only** column reflects each tool's `readOnlyHint` annotation and `--read-only` policy.
+The tables below list all 64 tools exposed by `xcpc mcp`, grouped by functional domain. The **Read-Only** column reflects each tool's `readOnlyHint` annotation and `--read-only` policy.
 
 ### 1. Typesetting, Preview & Templates (6 Tools)
 
@@ -169,9 +169,9 @@ The tables below list all 59 tools exposed by `xcpc mcp`, grouped by functional 
 | `compose_trd` | No | Create or update TRD chapters and metadata (`id`, `chapters`, optional `name`, `author`, `date`, `template`); rejects edits to finalized TRDs |
 | `freeze_trd` | No | Validate, export PDF, archive source and template snapshots, and finalize a TRD (`id`, optional `strict: true` requiring all code snippets to pass verification) |
 
-### 7. Info Hub Read-Only Queries (7 Tools)
+### 7. Info Hub & Offline Wiki Read-Only Queries (12 Tools)
 
-All Info Hub tools are strictly read-only: they query the local `<dataDir>/info.db` and `<dataDir>/board_cache/` caches without modifying sources or initiating unauthorized network requests, and remain available under `--read-only`.
+All Info Hub and Offline Wiki tools are strictly read-only: they query the local `<dataDir>/info.db`, `<dataDir>/board_cache/`, and `<dataDir>/wiki_index.db` stores without modifying sources or knowledge packs or initiating unauthorized network requests, and remain available under `--read-only`.
 
 | Tool Name | Read-Only | Description & Core Parameters |
 | :--- | :---: | :--- |
@@ -182,6 +182,11 @@ All Info Hub tools are strictly read-only: they query the local `<dataDir>/info.
 | `info_list_boards` | Yes | Search indexed contest scoreboards (title, year, category, problem count, local cache status; optional `source_id`, `query`, `year`, `category`, `cached_only`, `limit` default 20, max 100). Never performs network requests |
 | `info_get_board_summary` | Yes | Read-only offline summary of a locally cached contest scoreboard: Gold/Silver/Bronze medal cutoff lines, per-problem solve statistics and First Bloods, and top or filtered team/organization rankings (required `contest_id`; optional `team_query`, `org_query`, `group_filter`, `rule_set: "original" \| "icpc" \| "ccpc2026"`, `cutoff_minutes`, `apply_freeze`, `top_n` default 10, max 50). Returns `not_cached` if standings payload is not cached locally |
 | `info_list_vp_sessions` | Yes | List local Virtual Participation (VP) history including contest title, team name, final rank/medal, solved count, penalty, and post-contest Markdown review notes (optional `contest_id`, `limit` default 20, max 100) |
+| `wiki_search` | Yes | Three-layer hybrid search over locally mounted offline algorithm wikis (required `query`; optional `pack_id`, `skill_node_id`, `include_notes`, `limit` default 8). Returns lightweight metadata and a ≤180-character excerpt (`doc_uid`, `title`, `heading_path`, `section_id`, `est_tokens`, `has_personal_note`) — never full article bodies |
+| `wiki_get_toc` | Yes | Retrieve an article's title, license attribution, linked `skill_nodes`, personal note summary, and full H2/H3 table of contents with per-section `est_tokens` and `code_languages` (`doc_uid`) |
+| `wiki_get_section` | Yes | Fetch a single H2/H3 section on demand (`doc_uid`, `section_id`; optional `include_intro` default `true`, `code_lang` such as `"cpp"` / `"none"` to filter multi-language tabs, `max_chars` character cap) |
+| `wiki_get_notes` | Yes | Query personal wiki notes stored in `<dataDir>/info.db` (optional `doc_uid`, `skill_node_id`, `query`) |
+| `wiki_resolve_skill` | Yes | One-stop resolution from a Skill Tree `skill_node_id` to linked offline wiki outlines, personal note summaries, active workspace proficiency, and matching workspace `snippets/` paths |
 
 ---
 

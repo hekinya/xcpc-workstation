@@ -30,6 +30,13 @@ pub mod opml;
 pub mod sanitize;
 pub mod security;
 pub mod service;
+pub mod wiki_db;
+pub mod wiki_kpack;
+pub mod wiki_model;
+pub mod wiki_nav;
+pub mod wiki_parser;
+pub mod wiki_service;
+pub mod wiki_sync;
 
 pub use board_cache::{BOARD_CACHE_DIRNAME, BoardCache};
 pub use board_engine::{StandingsOptions, VIRTUAL_TEAM_ID, compute_standings, team_timeline};
@@ -77,8 +84,39 @@ pub use security::{
     validate_source_url,
 };
 pub use service::{InfoService, LOCAL_BOARD_SOURCE_ID, MAX_SYNC_CONCURRENCY};
+pub use wiki_db::{
+    BUILTIN_ALGO_ALIASES, WIKI_INDEX_DB_FILENAME, WIKI_INDEX_SCHEMA_VERSION, WikiIndexDb,
+    tokenize_for_short_fts, tokenize_query_for_short_fts,
+};
+pub use wiki_kpack::{
+    build_kpack, build_kpack_with_limit, import_kpack, parse_and_validate_kpack_manifest,
+    validate_kpack_manifest,
+};
+pub use wiki_model::{
+    KPACK_MAX_BYTES, KPACK_MAX_ENTRIES, KPACK_MAX_UNCOMPRESSED_BYTES, KpackBuildReport,
+    KpackManifest, SkillWikiLink, TaslAttribution, WIKI_EXCERPT_MAX_CHARS, WIKI_MAX_SNIPPET_DEPTH,
+    WikiAssetData, WikiCodeBlock, WikiDoc, WikiDocRegistryEntry, WikiDocStatus, WikiDocToc,
+    WikiLayoutFlavor, WikiMathDiagnostic, WikiMathFormula, WikiNavNode, WikiNote, WikiNoteInput,
+    WikiPack, WikiPackKind, WikiRedirect, WikiRedirectSource, WikiSearchHit, WikiSearchQuery,
+    WikiSection, WikiSectionMeta, WikiSkillResolution, WikiSyncReport, estimate_tokens,
+    normalize_rel_path,
+};
+pub use wiki_nav::{
+    ParsedPackConfig, build_flat_dir_nav, detect_cp_redirect_stub, detect_pack_config,
+    parse_literate_nav, parse_mkdocs_yml, parse_redirects_file, parse_zensical_toml,
+    resolve_relative_md,
+};
+pub use wiki_parser::{
+    ParsedWikiChunk, ParsedWikiDocument, SnippetExpansionResult, WikiFrontmatter, WikiParseContext,
+    apply_mitex_compat_preamble, convert_wiki_math_isolated, expand_snippets,
+    normalize_math_delimiters, parse_wiki_document, sanitize_wiki_html, strip_frontmatter,
+    transform_admonitions_and_tabs, uslugify,
+};
+pub use wiki_sync::{BUILTIN_SKILL_WIKI_PATHS, sync_wiki_pack};
 
 #[cfg(test)]
 mod board_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wiki_tests;

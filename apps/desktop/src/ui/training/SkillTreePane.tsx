@@ -37,6 +37,8 @@ import {
   TYPE,
 } from "../tokens";
 import { ProblemRow } from "./ProblemRow";
+import { wikiResolveSkill } from "../info/wikiBridge";
+import type { WikiDocToc } from "../info/types";
 import {
   computeChainHighlight,
   computeFitTransform,
@@ -227,6 +229,7 @@ export function SkillTreePane(props: {
   onOpenSheetSection?: (sheetId: string, sectionId: string) => void;
   onDrilldownNode: (node: SkillNodeState) => void;
   onOpenSnippet?: (slug: string) => void;
+  onOpenWiki?: (target: { docUid: string; anchor?: string }) => void;
   onOpenProblemEditorial?: (problemId: string) => void;
 }) {
   const paneWidth = signal(1120);
@@ -281,6 +284,17 @@ export function SkillTreePane(props: {
     const sel = selectedNode();
     if (!sel || sel.bound_sections.length === 0) return [];
     return resolveBoundSections(sheets(), sel.bound_sections);
+  });
+
+  const linkedWikiDocs = signal<WikiDocToc[]>([]);
+  effect(() => {
+    const sel = selectedNode();
+    if (!sel) {
+      linkedWikiDocs.set([]);
+      return;
+    }
+    const res = wikiResolveSkill(sel.id);
+    linkedWikiDocs.set(res?.docs ?? []);
   });
 
   const fitCanvas = () => {
@@ -742,6 +756,42 @@ export function SkillTreePane(props: {
                           class="text-foreground"
                         >
                           {snip().title || snip().slug}
+                        </TruncText>
+                      </View>
+                    )}
+                  </Each>
+                </View>
+              </View>
+            </If>
+
+            {/* Offline Wiki references backing this skill (links into Info -> Wiki) */}
+            <If when={linkedWikiDocs().length > 0}>
+              <View style={{ gap: SPACE[8] }}>
+                {sectionLabel(t("training.progression.wikiTitle"))}
+                <View>
+                  <Each of={linkedWikiDocs()} key={(d) => d.doc_uid}>
+                    {(doc) => (
+                      <View
+                        testID={`skill-wiki-card-${doc().doc_uid}`}
+                        onPress={() => props.onOpenWiki?.({ docUid: doc().doc_uid })}
+                        class={`hover:bg-muted ${FOCUS_RING}`}
+                        style={{
+                          height: CONTROL.lg,
+                          paddingLeft: SPACE[4],
+                          paddingRight: SPACE[4],
+                          borderRadius: RADIUS.sm,
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: SPACE[8],
+                          ...colorTransition(),
+                        }}
+                      >
+                        <Icon name="bookOpen" size="sm" tone="primary" />
+                        <TruncText
+                          style={[TYPE.caption, { flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }]}
+                          class="text-foreground"
+                        >
+                          {doc().title}
                         </TruncText>
                       </View>
                     )}

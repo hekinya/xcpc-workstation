@@ -19,9 +19,57 @@ use crate::model::{
 };
 use crate::sanitize::{build_summary, sanitize_content};
 use crate::security::{compute_stable_item_key, short_hash, validate_external_url};
+use crate::wiki_model::{
+    SkillWikiLink, WikiDocRegistryEntry, WikiDocStatus, WikiNote, WikiNoteInput, WikiRedirect,
+    WikiRedirectSource,
+};
 
 pub const DB_FILENAME: &str = "info.db";
-pub const SCHEMA_VERSION: i32 = 6;
+pub const SCHEMA_VERSION: i32 = 7;
+
+const MIGRATION_V7_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS wiki_doc_registry (
+    doc_uid             TEXT PRIMARY KEY,
+    pack_id             TEXT NOT NULL,
+    current_rel_path    TEXT NOT NULL,
+    title_norm          TEXT NOT NULL,
+    first_h1            TEXT NOT NULL DEFAULT '',
+    content_fingerprint TEXT NOT NULL,
+    status              TEXT NOT NULL DEFAULT 'active'
+);
+CREATE INDEX IF NOT EXISTS idx_wiki_doc_reg_pack_path ON wiki_doc_registry(pack_id, current_rel_path);
+CREATE INDEX IF NOT EXISTS idx_wiki_doc_reg_fp ON wiki_doc_registry(pack_id, title_norm, content_fingerprint);
+
+CREATE TABLE IF NOT EXISTS pack_redirects (
+    pack_id       TEXT NOT NULL,
+    old_rel_path  TEXT NOT NULL,
+    new_rel_path  TEXT NOT NULL,
+    source        TEXT NOT NULL,
+    PRIMARY KEY (pack_id, old_rel_path)
+);
+
+CREATE TABLE IF NOT EXISTS skill_wiki_links (
+    skill_node_id   TEXT NOT NULL,
+    pack_id         TEXT NOT NULL,
+    target_doc_uid  TEXT NOT NULL REFERENCES wiki_doc_registry(doc_uid) ON DELETE CASCADE,
+    fallback_path   TEXT,
+    anchor_hint     TEXT,
+    link_kind       TEXT NOT NULL DEFAULT 'primary',
+    origin          TEXT NOT NULL DEFAULT 'builtin',
+    PRIMARY KEY (skill_node_id, target_doc_uid)
+);
+CREATE INDEX IF NOT EXISTS idx_skill_wiki_links_doc ON skill_wiki_links(target_doc_uid);
+
+CREATE TABLE IF NOT EXISTS wiki_notes (
+    note_id     TEXT PRIMARY KEY,
+    doc_uid     TEXT NOT NULL REFERENCES wiki_doc_registry(doc_uid) ON DELETE CASCADE,
+    anchor_id   TEXT,
+    body_md     TEXT NOT NULL,
+    tags_json   TEXT NOT NULL DEFAULT '[]',
+    updated_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_wiki_notes_doc ON wiki_notes(doc_uid, updated_at DESC);
+"#;
 
 const MIGRATION_V5_SQL: &str = "ALTER TABLE info_sources ADD COLUMN filter_json TEXT;";
 
@@ -312,6 +360,14 @@ impl InfoDb {
             let tx = self.conn.transaction()?;
             tx.execute_batch(MIGRATION_V6_SQL)?;
             tx.pragma_update(None, "user_version", 6)?;
+            tx.commit()?;
+            version = 6;
+        }
+
+        if version < 7 {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(MIGRATION_V7_SQL)?;
+            tx.pragma_update(None, "user_version", 7)?;
             tx.commit()?;
         }
 
@@ -2164,6 +2220,442 @@ impl InfoDb {
             .execute("DELETE FROM vp_runs WHERE id = ?1", params![run_id])?;
         Ok(rows > 0)
     }
+
+    // -----------------------------------------------------------------------
+    // Wiki Private Data (doc_registry, pack_redirects, skill_wiki_links, wiki_notes)
+    // -----------------------------------------------------------------------
+
+    pub fn upsert_wiki_doc_registry(&self, entry: &WikiDocRegistryEntry) -> Result<()> {
+        self.conn.execute(
+            r#"
+            INSERT INTO wiki_doc_registry (
+                doc_uid, pack_id, current_rel_path, title_norm, first_h1, content_fingerprint, status
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            ON CONFLICT(doc_uid) DO UPDATE SET
+                pack_id = excluded.pack_id,
+                current_rel_path = excluded.current_rel_path,
+                title_norm = excluded.title_norm,
+                first_h1 = excluded.first_h1,
+                content_fingerprint = excluded.content_fingerprint,
+                status = excluded.status
+            "#,
+            params![
+                entry.doc_uid,
+                entry.pack_id,
+                entry.current_rel_path,
+                entry.title_norm,
+                entry.first_h1,
+                entry.content_fingerprint,
+                entry.status.as_str(),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_wiki_doc_registry(&self, doc_uid: &str) -> Result<Option<WikiDocRegistryEntry>> {
+        let row = self
+            .conn
+            .query_row(
+                r#"
+                SELECT doc_uid, pack_id, current_rel_path, title_norm, first_h1, content_fingerprint, status
+                FROM wiki_doc_registry
+                WHERE doc_uid = ?1
+                "#,
+                params![doc_uid],
+                row_to_wiki_doc_registry,
+            )
+            .optional()?;
+        row.transpose()
+    }
+
+    pub fn get_wiki_doc_registry_by_path(
+        &self,
+        pack_id: &str,
+        rel_path: &str,
+    ) -> Result<Option<WikiDocRegistryEntry>> {
+        let row = self
+            .conn
+            .query_row(
+                r#"
+                SELECT doc_uid, pack_id, current_rel_path, title_norm, first_h1, content_fingerprint, status
+                FROM wiki_doc_registry
+                WHERE pack_id = ?1 AND current_rel_path = ?2
+                ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END
+                LIMIT 1
+                "#,
+                params![pack_id, rel_path],
+                row_to_wiki_doc_registry,
+            )
+            .optional()?;
+        row.transpose()
+    }
+
+    pub fn list_wiki_doc_registry_for_pack(
+        &self,
+        pack_id: &str,
+    ) -> Result<Vec<WikiDocRegistryEntry>> {
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT doc_uid, pack_id, current_rel_path, title_norm, first_h1, content_fingerprint, status
+            FROM wiki_doc_registry
+            WHERE pack_id = ?1
+            "#,
+        )?;
+        let rows = stmt.query_map(params![pack_id], row_to_wiki_doc_registry)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r??);
+        }
+        Ok(out)
+    }
+
+    pub fn mark_wiki_doc_orphaned(&self, doc_uid: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE wiki_doc_registry SET status = 'orphaned' WHERE doc_uid = ?1",
+            params![doc_uid],
+        )?;
+        Ok(())
+    }
+
+    pub fn mark_pack_docs_orphaned(&self, pack_id: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE wiki_doc_registry SET status = 'orphaned' WHERE pack_id = ?1",
+            params![pack_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn replace_pack_redirects(
+        &mut self,
+        pack_id: &str,
+        redirects: &[(String, String, WikiRedirectSource)],
+    ) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "DELETE FROM pack_redirects WHERE pack_id = ?1",
+            params![pack_id],
+        )?;
+        let mut count = 0usize;
+        {
+            let mut stmt = tx.prepare(
+                r#"
+                INSERT OR REPLACE INTO pack_redirects (pack_id, old_rel_path, new_rel_path, source)
+                VALUES (?1, ?2, ?3, ?4)
+                "#,
+            )?;
+            for (old_p, new_p, src) in redirects {
+                if old_p != new_p && !old_p.is_empty() && !new_p.is_empty() {
+                    stmt.execute(params![pack_id, old_p, new_p, src.as_str()])?;
+                    count += 1;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(count)
+    }
+
+    pub fn list_pack_redirects(&self, pack_id: &str) -> Result<Vec<WikiRedirect>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT pack_id, old_rel_path, new_rel_path, source FROM pack_redirects WHERE pack_id = ?1",
+        )?;
+        let rows = stmt.query_map(params![pack_id], |r| {
+            let src_s: String = r.get(3)?;
+            let pack_id: String = r.get(0)?;
+            let old_rel_path: String = r.get(1)?;
+            let new_rel_path: String = r.get(2)?;
+            Ok((|| -> Result<WikiRedirect> {
+                let source: WikiRedirectSource = src_s.parse()?;
+                Ok(WikiRedirect {
+                    pack_id,
+                    old_rel_path,
+                    new_rel_path,
+                    source,
+                })
+            })())
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r??);
+        }
+        Ok(out)
+    }
+
+    pub fn get_pack_redirect_map(&self, pack_id: &str) -> Result<HashMap<String, String>> {
+        let list = self.list_pack_redirects(pack_id)?;
+        let mut raw: HashMap<String, String> = HashMap::new();
+        for item in list {
+            raw.insert(item.old_rel_path, item.new_rel_path);
+        }
+        // Compute transitive closure (bounded to 8 hops to prevent cycles)
+        let keys: Vec<String> = raw.keys().cloned().collect();
+        let mut resolved = HashMap::with_capacity(keys.len());
+        for k in keys {
+            let mut cur = raw.get(&k).cloned().unwrap_or_default();
+            let mut hops = 0usize;
+            while let Some(next) = raw.get(&cur) {
+                if next == &cur || next == &k || hops >= 8 {
+                    break;
+                }
+                cur = next.clone();
+                hops += 1;
+            }
+            resolved.insert(k, cur);
+        }
+        Ok(resolved)
+    }
+
+    pub fn upsert_skill_wiki_link(&self, link: &SkillWikiLink) -> Result<()> {
+        self.conn.execute(
+            r#"
+            INSERT INTO skill_wiki_links (
+                skill_node_id, pack_id, target_doc_uid, fallback_path, anchor_hint, link_kind, origin
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            ON CONFLICT(skill_node_id, target_doc_uid) DO UPDATE SET
+                pack_id = excluded.pack_id,
+                fallback_path = COALESCE(excluded.fallback_path, skill_wiki_links.fallback_path),
+                anchor_hint = COALESCE(excluded.anchor_hint, skill_wiki_links.anchor_hint),
+                link_kind = excluded.link_kind
+            "#,
+            params![
+                link.skill_node_id,
+                link.pack_id,
+                link.target_doc_uid,
+                link.fallback_path,
+                link.anchor_hint,
+                link.link_kind,
+                link.origin,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_skill_wiki_links_for_skill(
+        &self,
+        skill_node_id: &str,
+    ) -> Result<Vec<SkillWikiLink>> {
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT skill_node_id, pack_id, target_doc_uid, fallback_path, anchor_hint, link_kind, origin
+            FROM skill_wiki_links
+            WHERE skill_node_id = ?1
+            ORDER BY CASE WHEN link_kind = 'primary' THEN 0 ELSE 1 END, target_doc_uid ASC
+            "#,
+        )?;
+        let rows = stmt.query_map(params![skill_node_id], row_to_skill_wiki_link)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    pub fn list_skill_wiki_links_for_doc(&self, doc_uid: &str) -> Result<Vec<SkillWikiLink>> {
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT skill_node_id, pack_id, target_doc_uid, fallback_path, anchor_hint, link_kind, origin
+            FROM skill_wiki_links
+            WHERE target_doc_uid = ?1
+            ORDER BY skill_node_id ASC
+            "#,
+        )?;
+        let rows = stmt.query_map(params![doc_uid], row_to_skill_wiki_link)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    pub fn upsert_wiki_note(&self, input: &WikiNoteInput, now: i64) -> Result<WikiNote> {
+        let note_id = input
+            .note_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| {
+                let seed = format!(
+                    "{}:{}:{}:{}",
+                    input.doc_uid,
+                    input.anchor_id.as_deref().unwrap_or(""),
+                    now,
+                    short_hash(&input.body_md)
+                );
+                format!("wn_{}", short_hash(&seed))
+            });
+        let anchor_id = input
+            .anchor_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
+        let tags_json = serde_json::to_string(&input.tags)?;
+
+        self.conn.execute(
+            r#"
+            INSERT INTO wiki_notes (note_id, doc_uid, anchor_id, body_md, tags_json, updated_at)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            ON CONFLICT(note_id) DO UPDATE SET
+                anchor_id = excluded.anchor_id,
+                body_md = excluded.body_md,
+                tags_json = excluded.tags_json,
+                updated_at = excluded.updated_at
+            "#,
+            params![
+                note_id,
+                input.doc_uid,
+                anchor_id,
+                input.body_md,
+                tags_json,
+                now
+            ],
+        )?;
+
+        let reg = self.get_wiki_doc_registry(&input.doc_uid)?;
+        Ok(WikiNote {
+            note_id,
+            doc_uid: input.doc_uid.clone(),
+            anchor_id,
+            body_md: input.body_md.clone(),
+            tags: input.tags.clone(),
+            updated_at: now,
+            doc_status: reg.as_ref().map_or(WikiDocStatus::Active, |r| r.status),
+            doc_title: reg.as_ref().map(|r| {
+                if r.first_h1.is_empty() {
+                    r.title_norm.clone()
+                } else {
+                    r.first_h1.clone()
+                }
+            }),
+            pack_id: reg.map(|r| r.pack_id),
+        })
+    }
+
+    pub fn delete_wiki_note(&self, note_id: &str) -> Result<bool> {
+        let changed = self.conn.execute(
+            "DELETE FROM wiki_notes WHERE note_id = ?1",
+            params![note_id],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn list_wiki_notes(
+        &self,
+        doc_uid: Option<&str>,
+        skill_node_id: Option<&str>,
+        query: Option<&str>,
+    ) -> Result<Vec<WikiNote>> {
+        let mut sql = String::from(
+            r#"
+            SELECT DISTINCT n.note_id, n.doc_uid, n.anchor_id, n.body_md, n.tags_json, n.updated_at,
+                   r.status, r.first_h1, r.title_norm, r.pack_id
+            FROM wiki_notes n
+            LEFT JOIN wiki_doc_registry r ON r.doc_uid = n.doc_uid
+            "#,
+        );
+        let mut p: Vec<rusqlite::types::Value> = Vec::new();
+        if let Some(sid) = skill_node_id {
+            sql.push_str(" INNER JOIN skill_wiki_links l ON l.target_doc_uid = n.doc_uid");
+            sql.push_str(" WHERE l.skill_node_id = ?");
+            p.push(rusqlite::types::Value::Text(sid.to_string()));
+        } else {
+            sql.push_str(" WHERE 1=1");
+        }
+        if let Some(uid) = doc_uid {
+            sql.push_str(" AND n.doc_uid = ?");
+            p.push(rusqlite::types::Value::Text(uid.to_string()));
+        }
+        if let Some(q) = query.map(str::trim).filter(|s| !s.is_empty()) {
+            let pat = format!(
+                "%{}%",
+                q.replace('\\', "\\\\")
+                    .replace('%', "\\%")
+                    .replace('_', "\\_")
+            );
+            sql.push_str(" AND (n.body_md LIKE ? ESCAPE '\\' OR n.tags_json LIKE ? ESCAPE '\\')");
+            p.push(rusqlite::types::Value::Text(pat.clone()));
+            p.push(rusqlite::types::Value::Text(pat));
+        }
+        sql.push_str(" ORDER BY n.updated_at DESC, n.note_id ASC");
+
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(p), |row| {
+            let tags_raw: String = row.get(4)?;
+            let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
+            let status_s: Option<String> = row.get(6)?;
+            let doc_status = status_s
+                .as_deref()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(WikiDocStatus::Active);
+            let first_h1: Option<String> = row.get(7)?;
+            let title_norm: Option<String> = row.get(8)?;
+            let doc_title = first_h1.filter(|s| !s.is_empty()).or(title_norm);
+            Ok(WikiNote {
+                note_id: row.get(0)?,
+                doc_uid: row.get(1)?,
+                anchor_id: row.get(2)?,
+                body_md: row.get(3)?,
+                tags,
+                updated_at: row.get(5)?,
+                doc_status,
+                doc_title,
+                pack_id: row.get(9)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    pub fn doc_uids_with_wiki_notes(&self) -> Result<HashSet<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT DISTINCT doc_uid FROM wiki_notes")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        let mut set = HashSet::new();
+        for r in rows {
+            set.insert(r?);
+        }
+        Ok(set)
+    }
+}
+
+fn row_to_wiki_doc_registry(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<Result<WikiDocRegistryEntry>> {
+    let status_s: String = row.get(6)?;
+    let doc_uid: String = row.get(0)?;
+    let pack_id: String = row.get(1)?;
+    let current_rel_path: String = row.get(2)?;
+    let title_norm: String = row.get(3)?;
+    let first_h1: String = row.get(4)?;
+    let content_fingerprint: String = row.get(5)?;
+    Ok((|| {
+        let status: WikiDocStatus = status_s.parse()?;
+        Ok(WikiDocRegistryEntry {
+            doc_uid,
+            pack_id,
+            current_rel_path,
+            title_norm,
+            first_h1,
+            content_fingerprint,
+            status,
+        })
+    })())
+}
+
+fn row_to_skill_wiki_link(row: &rusqlite::Row<'_>) -> rusqlite::Result<SkillWikiLink> {
+    Ok(SkillWikiLink {
+        skill_node_id: row.get(0)?,
+        pack_id: row.get(1)?,
+        target_doc_uid: row.get(2)?,
+        fallback_path: row.get(3)?,
+        anchor_hint: row.get(4)?,
+        link_kind: row.get(5)?,
+        origin: row.get(6)?,
+    })
 }
 
 fn row_to_board_contest(

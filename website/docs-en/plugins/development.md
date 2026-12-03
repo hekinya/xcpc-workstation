@@ -11,7 +11,7 @@ This page is the **workflow and CLI hub** for developing XCPC Workstation plugin
 | [Tool Plugins](./tool-plugins.md) | Headless form tools, pure-Web `<WebView>` tools, `[[tools.inputs]]`, `ToolOutputBlock`, the `window.xcpc` bridge, and `--xcpc-*` theme variables. |
 | [Typesetting Template Plugins](./template-plugins.md) | `template` capability, `[[templates]]` (statement / editorial / Team Reference Document (TRD)), bundled `font_dirs`, and `#let render(doc)` / `#let schema`. |
 | [Training Packs](./training-packs.md) | Zero-JS declarative `training_pack` capability, `[[skill_trees]]` (`preset` / `overlay`), `[[problem_sheets]]`, and `[[achievement_packs]]`. |
-| [OJ Sources & Extensions](./oj-and-extensions.md) | `oj_source` hooks and credential injection, `commands` / `importer` / `exporter` extension points, `host.workspace.*`, `host.render`, `host.archive`, and `host.crypto`. |
+| [OJ Sources & Extensions](./oj-and-extensions.md) | `oj_source` hooks and credential injection, `info_source` feeds and scoreboards, `knowledge_pack` offline wikis, `commands` / `importer` / `exporter` extension points, `host.workspace.*`, `host.render`, `host.archive`, and `host.crypto`. |
 | [Security Boundaries & Trust Gate](./security.md) | `pending_trust` permission model, QuickJS sandbox limits, three-layer WebView isolation, and path-escape checks. |
 
 > **Authoritative API contracts** (TypeScript definitions and JSON Schema in the repository are the single source of truth):
@@ -24,7 +24,7 @@ This page is the **workflow and CLI hub** for developing XCPC Workstation plugin
 
 ## 1. Installing `@xcpc-workstation/plugin-sdk`
 
-`@xcpc-workstation/plugin-sdk` (current version `v0.4.0`) is published on npm and can be installed directly as a dev dependency:
+`@xcpc-workstation/plugin-sdk` (current version `v0.5.0`) is published on npm and can be installed directly as a dev dependency:
 
 ```bash
 npm install -D @xcpc-workstation/plugin-sdk
@@ -45,7 +45,7 @@ When scaffolding a project with `xcpc plugin init <dir> --vite`, this dependency
 
 ## 2. Scaffolding (`xcpc plugin init`)
 
-`xcpc plugin init` covers all six plugin modes across a **zero-build (no Node.js)** track and a **Vite + TypeScript** track (`--kind` accepts `tool`, `oj`, `template`, `training-pack`, and `info-source`; `tool` covers both headless form tools and pure-Web `<WebView>` tools):
+`xcpc plugin init` covers all seven plugin modes across a **zero-build (no Node.js)** track and a **Vite + TypeScript** track (`--kind` accepts `tool`, `oj`, `template`, `training-pack`, `info-source`, and `knowledge-pack`; `tool` covers both headless form tools and pure-Web `<WebView>` tools):
 
 ```bash
 # 1. Zero-build tool plugin (default --kind tool; generates manifest.toml + index.js + ui.html;
@@ -68,6 +68,9 @@ xcpc plugin init ./my-training-pack --kind training-pack
 
 # 6. Info source plugin (generates declarative nav pack manifest.toml + nav/starter.toml; extensible with [[declarative_feeds]], QuickJS [[info_feeds]], or [[board_sources]])
 xcpc plugin init ./my-info-source --kind info-source
+
+# 7. Knowledge pack plugin (declarative, zero JS; generates manifest.toml + pack/pack.toml + pack/LICENSE + pack/docs/index.md)
+xcpc plugin init ./my-knowledge-pack --kind knowledge-pack
 ```
 
 > Keep `# yaml-language-server: $schema=./node_modules/@xcpc-workstation/plugin-sdk/manifest.schema.json` on the first line of `manifest.toml` (or configure Taplo) to enable editor autocompletion and static checks.
@@ -98,7 +101,7 @@ npm run dev   # equivalent to vite build --watch; updates dist/ on save and trig
 
 ### Approving Sensitive Permissions (`xcpc plugin trust`)
 
-If a plugin declares `domains`, `credentials`, `workspace_read = true`, or `workspace_write = true`, it enters `pending_trust` after linking or installation and must be trusted once (declarative `template`, `training_pack`, and declarative-only `info_source` plugins using `[[nav_packs]]`/`[[declarative_feeds]]` require neither `index.js` nor a trust prompt; see [Security Boundaries & Trust Gate](./security.md)):
+If a plugin declares `domains`, `credentials`, `workspace_read = true`, or `workspace_write = true`, it enters `pending_trust` after linking or installation and must be trusted once (declarative `template`, `training_pack`, `knowledge_pack`, and declarative-only `info_source` plugins using `[[nav_packs]]`/`[[declarative_feeds]]` require neither `index.js` nor a trust prompt; see [Security Boundaries & Trust Gate](./security.md)):
 
 ```bash
 xcpc plugin trust my-tool

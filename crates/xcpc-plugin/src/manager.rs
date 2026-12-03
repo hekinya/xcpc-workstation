@@ -24,7 +24,7 @@ pub const OFFICIAL_PLUGIN_REPO_URL: &str =
 pub const LEGACY_OFFICIAL_PLUGIN_REPO_URL: &str =
     "https://raw.githubusercontent.com/lihaoze123/xcpc-plugins/main/index.json";
 pub const OFFICIAL_PLUGIN_SDK_PACKAGE: &str = "@xcpc-workstation/plugin-sdk";
-pub const OFFICIAL_PLUGIN_SDK_VERSION: &str = "^0.3.1";
+pub const OFFICIAL_PLUGIN_SDK_VERSION: &str = "^0.5.0";
 pub const OFFICIAL_PLUGIN_REPO_NAME: &str = "XCPC Official";
 pub const OFFICIAL_PLUGIN_REPO_ENV: &str = "XCPC_OFFICIAL_PLUGIN_REPO";
 
@@ -270,6 +270,7 @@ pub enum ScaffoldKind {
     Template,
     TrainingPack,
     InfoSource,
+    KnowledgePack,
 }
 
 /// A validated skill tree preset (`mode = "preset"`) loaded from an enabled `training_pack` plugin.
@@ -1447,6 +1448,50 @@ impl PluginManager {
             .map(|s| (s.plugin_id, s.sheet))
             .collect()
     }
+
+    /// Loads and validates declarative `knowledge_pack` entries from all enabled, trusted plugins
+    /// declaring `knowledge_pack`.
+    ///
+    /// Plugins are processed in deterministic lexicographical order by `plugin_id`.
+    /// Any plugin whose pack fails validation emits a structured
+    /// [`crate::knowledge::KnowledgePackLoadError`] and is skipped cleanly without affecting other plugins.
+    pub fn load_knowledge_packs(&self) -> crate::knowledge::LoadedKnowledgePacks {
+        let Ok(mut plugins) = self.list_plugins() else {
+            return crate::knowledge::LoadedKnowledgePacks::default();
+        };
+        plugins.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
+
+        let mut loaded = crate::knowledge::LoadedKnowledgePacks::default();
+        for plugin in plugins {
+            if !plugin.enabled
+                || plugin.pending_trust
+                || !plugin
+                    .manifest
+                    .has_capability(PluginCapability::KnowledgePack)
+                || plugin.manifest.knowledge_packs.is_empty()
+            {
+                continue;
+            }
+            let Some(root) = plugin.local_dir else {
+                continue;
+            };
+            match crate::knowledge::load_knowledge_pack_from_dir(&root, &plugin.manifest) {
+                Ok(packs) => {
+                    loaded.packs.extend(packs);
+                }
+                Err(e) => {
+                    loaded
+                        .errors
+                        .push(crate::knowledge::KnowledgePackLoadError {
+                            plugin_id: plugin.manifest.id,
+                            code: e.code().to_string(),
+                            message: e.detail(),
+                        });
+                }
+            }
+        }
+        loaded
+    }
 }
 
 /// Loads and validates all declarative `skill_trees`, `problem_sheets`, and `achievement_packs`
@@ -1793,6 +1838,10 @@ pub fn validate_plugin_package_limits(dir: &Path, manifest: &PluginManifest) -> 
         let _ = read_plugin_file_safe(&canonical_dir, &tpl.entry, "templates[].entry")?;
     }
 
+    if !manifest.knowledge_packs.is_empty() {
+        let _ = crate::knowledge::load_knowledge_pack_from_dir(&canonical_dir, manifest)?;
+    }
+
     if !manifest.skill_trees.is_empty()
         || !manifest.achievement_packs.is_empty()
         || !manifest.problem_sheets.is_empty()
@@ -2025,7 +2074,11 @@ pub fn extract_zip_safe(zip_bytes: &[u8], dest_dir: &Path) -> Result<()> {
                 std::fs::create_dir_all(parent)?;
             }
             let remaining_total = MAX_ZIP_TOTAL_BYTES.saturating_sub(total_written);
-            let max_for_entry = MAX_ZIP_FILE_BYTES.min(remaining_total);
+            let max_for_entry = if raw_name.to_ascii_lowercase().ends_with(".kpack.tar.zst") {
+                crate::knowledge::MAX_KNOWLEDGE_PACK_BYTES.min(remaining_total)
+            } else {
+                MAX_ZIP_FILE_BYTES.min(remaining_total)
+            };
             let mut out_file = std::fs::File::create(&out_path)?;
             let mut limited = (&mut file).take(max_for_entry.saturating_add(1));
             let written = std::io::copy(&mut limited, &mut out_file)?;
@@ -2087,8 +2140,9 @@ fn copy_dir_recursive(src: &Path, dest: &Path) -> Result<()> {
 // --- DX Helpers ---
 
 /// Scaffolds a new plain-JS plugin directory (or pure declarative Typst template bundle when
-/// `kind == ScaffoldKind::Template`, or pure declarative training pack when
-/// `kind == ScaffoldKind::TrainingPack`).
+/// `kind == ScaffoldKind::Template`, pure declarative training pack when
+/// `kind == ScaffoldKind::TrainingPack`, or pure declarative knowledge pack when
+/// `kind == ScaffoldKind::KnowledgePack`).
 pub fn init_plugin_scaffold(dir: &Path, kind: ScaffoldKind) -> Result<()> {
     std::fs::create_dir_all(dir)?;
     let id = derive_scaffold_id(dir);
@@ -2103,9 +2157,15 @@ pub fn init_plugin_scaffold(dir: &Path, kind: ScaffoldKind) -> Result<()> {
     if kind == ScaffoldKind::InfoSource {
         return init_info_source_scaffold(dir, &id, &display_name);
     }
+    if kind == ScaffoldKind::KnowledgePack {
+        return init_knowledge_pack_scaffold(dir, &id, &display_name);
+    }
 
     let (manifest, index_js, ui_html) = match kind {
-        ScaffoldKind::Template | ScaffoldKind::TrainingPack | ScaffoldKind::InfoSource => {
+        ScaffoldKind::Template
+        | ScaffoldKind::TrainingPack
+        | ScaffoldKind::InfoSource
+        | ScaffoldKind::KnowledgePack => {
             unreachable!()
         }
         ScaffoldKind::Oj => (
@@ -2714,9 +2774,104 @@ fn title_case_id(id: &str) -> String {
     }
 }
 
+fn init_knowledge_pack_scaffold(dir: &Path, id: &str, display_name: &str) -> Result<()> {
+    std::fs::create_dir_all(dir.join("pack").join("docs"))?;
+
+    let manifest = format!(
+        r#"id = "{id}"
+name = "{display_name}"
+version = "0.1.0"
+description = "Declarative offline algorithm knowledge pack for XCPC Workstation."
+capabilities = ["knowledge_pack"]
+
+[[knowledge_packs]]
+id = "{id}"
+name = {{ zh = "{display_name}", en = "{display_name}" }}
+path = "pack"
+license = "CC-BY-SA-4.0"
+upstream_repo = "https://example.com/{id}"
+"#
+    );
+
+    let pack_toml = format!(
+        r#"pack_id = "{id}"
+name = {{ zh = "{display_name}", en = "{display_name}" }}
+version = "0.1.0"
+license = "CC-BY-SA-4.0"
+upstream_repo = "https://example.com/{id}"
+layout_flavor = "flat_dir"
+docs_dir = "docs"
+
+[attribution]
+title = "{display_name}"
+author = "Contributors"
+source = "https://example.com/{id}"
+license_url = "https://creativecommons.org/licenses/by-sa/4.0/"
+"#
+    );
+
+    let license_txt = format!(
+        r#"{display_name}
+
+This work is licensed under the Creative Commons Attribution-ShareAlike 4.0
+International License (CC BY-SA 4.0).
+
+To view a copy of this license, visit:
+https://creativecommons.org/licenses/by-sa/4.0/
+"#
+    );
+
+    let index_md = format!(
+        r#"---
+title: {display_name}
+tags:
+  - algorithm
+  - notes
+---
+
+# {display_name}
+
+Welcome to this offline algorithm knowledge pack.
+
+## Getting Started
+
+Place your Markdown articles under `pack/docs/` and update `pack/pack.toml` with
+accurate upstream repository and TASL attribution metadata.
+
+## Sample Complexity Note
+
+Binary search runs in $O(\log n)$ time on a sorted sequence.
+
+```cpp
+int lower_bound_idx(const vector<int>& a, int target) {{
+    int l = 0, r = (int)a.size();
+    while (l < r) {{
+        int mid = l + (r - l) / 2;
+        if (a[mid] < target) l = mid + 1;
+        else r = mid;
+    }}
+    return l;
+}}
+```
+"#
+    );
+
+    write_atomic(&dir.join("manifest.toml"), manifest.as_bytes())?;
+    write_atomic(&dir.join("pack").join("pack.toml"), pack_toml.as_bytes())?;
+    write_atomic(&dir.join("pack").join("LICENSE"), license_txt.as_bytes())?;
+    write_atomic(
+        &dir.join("pack").join("docs").join("index.md"),
+        index_md.as_bytes(),
+    )?;
+    Ok(())
+}
+
 /// Scaffolds a Vite + TypeScript WebView plugin project using `@xcpc-workstation/plugin-sdk`.
 pub fn init_plugin_scaffold_vite(dir: &Path, kind: ScaffoldKind) -> Result<()> {
-    if matches!(kind, ScaffoldKind::Template | ScaffoldKind::TrainingPack) {
+    if matches!(
+        kind,
+        ScaffoldKind::Template | ScaffoldKind::TrainingPack | ScaffoldKind::KnowledgePack
+    ) {
         return init_plugin_scaffold(dir, kind);
     }
     std::fs::create_dir_all(dir.join("src"))?;
@@ -2768,7 +2923,9 @@ export default defineConfig({
     let gitignore = "node_modules/\ndist/\n*.zip\n";
 
     let (manifest_toml, index_ts, web_files) = match kind {
-        ScaffoldKind::Template | ScaffoldKind::TrainingPack => unreachable!(),
+        ScaffoldKind::Template
+        | ScaffoldKind::TrainingPack
+        | ScaffoldKind::KnowledgePack => unreachable!(),
         ScaffoldKind::Oj => (
             format!(
                 r#"# yaml-language-server: $schema=./node_modules/@xcpc-workstation/plugin-sdk/manifest.schema.json
@@ -3180,7 +3337,8 @@ pub fn check_plugin_dir(dir: &Path) -> PluginCheckReport {
                                 }
                                 PluginCapability::Credentials
                                 | PluginCapability::Template
-                                | PluginCapability::TrainingPack => {}
+                                | PluginCapability::TrainingPack
+                                | PluginCapability::KnowledgePack => {}
                             }
                         }
                     }
@@ -3369,6 +3527,26 @@ pub fn pack_plugin_dir(dir: &Path, out_zip: Option<&Path>) -> Result<PluginPackR
     }
     for df in &manifest.declarative_feeds {
         push_if_safe(&df.entry)?;
+    }
+    for kp in &manifest.knowledge_packs {
+        let kp_candidate = canonical_dir.join(&kp.path);
+        let kp_canon = xcpc_storage::canonicalize_clean(&kp_candidate)?;
+        if !kp_canon.starts_with(&canonical_dir) {
+            return Err(PluginError::SymlinkEscape(format!(
+                "knowledge_pack path '{}' escapes plugin directory",
+                kp.path
+            )));
+        }
+        if kp_canon.is_file() {
+            push_if_safe(&kp.path)?;
+        } else if kp_canon.is_dir() {
+            let mut collected = Vec::new();
+            collect_template_pack_files(&kp_canon, &canonical_dir, &mut collected)?;
+            collected.sort();
+            for rel in collected {
+                push_if_safe(&rel)?;
+            }
+        }
     }
     // For template plugins, recursively pack template files, companion assets, and font_dirs
     // while skipping hidden/temporary/build artifacts.

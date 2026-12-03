@@ -716,9 +716,9 @@ fn sqlite_migration_v5_to_v6_cache_clear_and_full_vp_lifecycle() {
         .unwrap();
     }
 
-    let mut svc = InfoService::open(&db_path).expect("migrate v5 -> v6");
+    let mut svc = InfoService::open(&db_path).expect("migrate v5 -> latest");
     assert_eq!(svc.db().schema_version().unwrap(), SCHEMA_VERSION);
-    assert_eq!(SCHEMA_VERSION, 6);
+    assert_eq!(SCHEMA_VERSION, 7);
     assert!(svc.get_source("feed:legacy").unwrap().is_some());
 
     // Register plugin board source and ingest index + full data

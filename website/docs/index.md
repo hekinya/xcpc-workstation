@@ -49,7 +49,7 @@ hide:
   </a>
   <a class="xcpc-card" href="info/">
     <div class="xcpc-card-title">信息中心</div>
-    <p class="xcpc-card-desc">聚合精选资源导航、按需订阅的动态资讯流以及终榜查阅与 5 小时防剧透本地 VP，原生支持 RSS / Atom / JSON Feed、OPML 2.0、RankLand / XCPCIO / CLICS 榜单协议及 <code>info_source</code> 插件扩展。</p>
+    <p class="xcpc-card-desc">聚合精选资源导航、按需订阅的动态资讯流、终榜查阅与 5 小时防剧透本地 VP 以及离线算法百科，原生支持 RSS / Atom / JSON Feed、OPML 2.0、RankLand / XCPCIO / CLICS 榜单协议、本地挂载 OI-wiki / CP-Algorithms 与 <code>info_source</code> / <code>knowledge_pack</code> 插件扩展。</p>
   </a>
   <a class="xcpc-card" href="cli-mcp/cli/">
     <div class="xcpc-card-title">CLI 与 AI Agent</div>

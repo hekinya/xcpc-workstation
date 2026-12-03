@@ -61,7 +61,8 @@
           "credentials",
           "template",
           "training_pack",
-          "info_source"
+          "info_source",
+          "knowledge_pack"
         ]
       },
       "description": "Declared extension points implemented by this plugin."
@@ -359,6 +360,49 @@
         }
       },
       "description": "Dynamic QuickJS-backed standings / board sources provided by an info_source plugin (requires entry script exporting fetchBoardIndex and optional fetchBoardContest)."
+    },
+    "knowledge_packs": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "path"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "description": "Unique knowledge pack identifier within this plugin."
+          },
+          "name": {
+            "oneOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": { "type": "string", "minLength": 1 }
+              }
+            ],
+            "description": "Display name (plain string or locale map such as { zh = \"...\", en = \"...\" })."
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Relative path inside the plugin directory pointing to either a pack directory containing pack.toml or a .kpack.tar.zst archive (max 64 MiB)."
+          },
+          "license": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional SPDX/license identifier (e.g. 'CC-BY-SA-4.0'; CC BY-NC-SA 4.0 / NonCommercial mixing is forbidden)."
+          },
+          "upstream_repo": {
+            "type": "string",
+            "format": "uri",
+            "description": "Optional upstream repository URL (http:// or https://)."
+          }
+        }
+      },
+      "description": "Pure declarative offline algorithm knowledge packs provided by a knowledge_pack plugin (zero JavaScript, no trust prompt, 64 MiB guardrail)."
     },
     "nav_dynamic": {
       "type": "boolean",

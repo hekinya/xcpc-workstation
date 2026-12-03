@@ -26,6 +26,8 @@ import { hasEnabledFeedSources, hasRefreshableBoardSources, hasRefreshableNavSou
 import { NavView } from "./NavView";
 import { SourceManagerModal, type AddMode } from "./SourceManagerModal";
 import type { InfoSource, OpmlImportReport, SyncResult } from "./types";
+import { wikiMountLocalDialog } from "./wikiBridge";
+import { WikiView } from "./WikiView";
 
 export function InfoView(props: { active: boolean }) {
   const sources = signal<InfoSource[]>([]);
@@ -59,7 +61,10 @@ export function InfoView(props: { active: boolean }) {
             showToast({
               tone: "issues",
               text: t("info.sync.failedCount", { count: failed }),
-              action: { label: t("info.sync.view"), run: () => openManager(infoSubTab()) },
+              action: {
+                label: t("info.sync.view"),
+                run: () => openManager(infoSubTab() === "wiki" ? "nav" : (infoSubTab() as AddMode)),
+              },
             });
           } else {
             refreshedFlag.trigger();
@@ -152,55 +157,78 @@ export function InfoView(props: { active: boolean }) {
             { value: "nav" as const, label: t("info.tab.nav"), testID: "info-tab-nav" },
             { value: "feed" as const, label: t("info.tab.feed"), testID: "info-tab-feed" },
             { value: "board" as const, label: t("info.tab.board"), testID: "info-tab-board" },
+            { value: "wiki" as const, label: t("info.tab.wiki"), testID: "info-tab-wiki" },
           ]}
           value={infoSubTab()}
           onChange={(v) => infoSubTab.set(v)}
         />
         <Spacer />
-        {/* Refresh is leftmost so appearing never moves the other two. */}
-        <If when={canRefresh()}>
-          <View style={{ width: CONTROL.md, height: CONTROL.md, alignItems: "center", justifyContent: "center" }}>
-            <If
-              when={!syncing()}
-              else={<DelayedSpinner active size={14} />}
-            >
-              <IconBtn
-                testID="info-toolbar-refresh"
-                icon={refreshedFlag.active() ? "check" : "refreshCw"}
-                tone={refreshedFlag.active() ? "primary" : "secondary-foreground"}
-                tooltip={tip(t("info.action.refresh"), infoSubTab() === "feed" ? "r" : undefined)}
-                onPress={() => void runSync(true, false)}
-              />
-            </If>
-          </View>
+        <If when={infoSubTab() !== "wiki"}>
+          {/* Refresh is leftmost so appearing never moves the other two. */}
+          <If when={canRefresh()}>
+            <View style={{ width: CONTROL.md, height: CONTROL.md, alignItems: "center", justifyContent: "center" }}>
+              <If
+                when={!syncing()}
+                else={<DelayedSpinner active size={14} />}
+              >
+                <IconBtn
+                  testID="info-toolbar-refresh"
+                  icon={refreshedFlag.active() ? "check" : "refreshCw"}
+                  tone={refreshedFlag.active() ? "primary" : "secondary-foreground"}
+                  tooltip={tip(t("info.action.refresh"), infoSubTab() === "feed" ? "r" : undefined)}
+                  onPress={() => void runSync(true, false)}
+                />
+              </If>
+            </View>
+          </If>
+          <Btn
+            testID="info-toolbar-add"
+            variant="outline"
+            icon="plus"
+            label={t("info.action.add")}
+            tooltip={tip(
+              infoSubTab() === "feed"
+                ? t("info.action.addFeed")
+                : infoSubTab() === "board"
+                  ? t("info.action.addBoardSource")
+                  : t("info.action.addLink"),
+            )}
+            onPress={() =>
+              infoSubTab() === "feed"
+                ? openManager("feed")
+                : infoSubTab() === "board"
+                  ? openManager("board")
+                  : addLinkOpen.set(true)
+            }
+          />
+          <Btn
+            testID="info-toolbar-manage-sources"
+            variant="outline"
+            icon="slidersHorizontal"
+            label={t("info.action.manageSources")}
+            onPress={() => openManager(infoSubTab() === "wiki" ? "nav" : (infoSubTab() as AddMode))}
+          />
         </If>
-        <Btn
-          testID="info-toolbar-add"
-          variant="outline"
-          icon="plus"
-          label={t("info.action.add")}
-          tooltip={tip(
-            infoSubTab() === "feed"
-              ? t("info.action.addFeed")
-              : infoSubTab() === "board"
-                ? t("info.action.addBoardSource")
-                : t("info.action.addLink"),
-          )}
-          onPress={() =>
-            infoSubTab() === "feed"
-              ? openManager("feed")
-              : infoSubTab() === "board"
-                ? openManager("board")
-                : addLinkOpen.set(true)
-          }
-        />
-        <Btn
-          testID="info-toolbar-manage-sources"
-          variant="outline"
-          icon="slidersHorizontal"
-          label={t("info.action.manageSources")}
-          onPress={() => openManager(infoSubTab())}
-        />
+        <If when={infoSubTab() === "wiki"}>
+          <Btn
+            testID="info-toolbar-wiki-mount"
+            variant="outline"
+            icon="folderPlus"
+            label={t("info.wiki.mountLocal")}
+            onPress={() => {
+              void wikiMountLocalDialog().then((res) => {
+                if (res.ok) {
+                  bumpInfoRevision();
+                  if (res.pack) {
+                    showToast({ tone: "success", text: t("info.wiki.mounted", { name: res.pack.name }) });
+                  }
+                } else if (!res.cancelled && res.error) {
+                  showToast({ tone: "issues", text: res.error });
+                }
+              });
+            }}
+          />
+        </If>
       </Toolbar>
 
       <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
@@ -228,6 +256,12 @@ export function InfoView(props: { active: boolean }) {
             active={props.active && infoSubTab() === "board"}
             onOpenSourceManager={() => openManager("board")}
             onBrowsePacks={() => openToolsCatalog("info_source")}
+          />
+        </If>
+        <If when={infoSubTab() === "wiki"}>
+          <WikiView
+            active={props.active && infoSubTab() === "wiki"}
+            onBrowsePacks={() => openToolsCatalog("knowledge_pack")}
           />
         </If>
       </View>

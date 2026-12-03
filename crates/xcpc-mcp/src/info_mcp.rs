@@ -5,12 +5,13 @@
 //!   requests or mutates sources/items/nav.
 //! - All 4 tools are permitted under `--read-only`.
 
+use std::collections::HashSet;
 use std::str::FromStr;
 
 use serde_json::{Map, Value, json};
 use xcpc_info::{
-    BoardContestQuery, BoardRuleSet, DB_FILENAME, FeedQuery, InfoService, NavListResult, NavQuery,
-    SourceKind, StandingsOptions, compute_standings,
+    BoardContestQuery, BoardRuleSet, DB_FILENAME, FeedQuery, InfoError, InfoService, NavListResult,
+    NavQuery, SourceKind, StandingsOptions, WikiSearchQuery, compute_standings,
 };
 
 use crate::mcp::{
@@ -401,6 +402,207 @@ impl Server {
             .map_err(|e| fail("db", e.to_string()))?;
         Ok(structured(json!({ "sessions": sessions })))
     }
+
+    // ── Phase 9C: Progressive Read-Only Offline Wiki MCP Tools (5 tools) ─────
+
+    pub(crate) fn tool_wiki_search(&mut self, args: &Map<String, Value>) -> Result<Value, ToolErr> {
+        reject_unknown_keys(
+            args,
+            &[
+                "query",
+                "pack_id",
+                "skill_node_id",
+                "include_notes",
+                "limit",
+            ],
+            "wiki_search",
+        )
+        .map_err(|m| fail("invalid_arguments", m))?;
+        let query = req_str(args, "query").map_err(|m| fail("invalid_arguments", m))?;
+        let pack_id = opt_str(args, "pack_id")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let skill_node_id = opt_str(args, "skill_node_id")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let include_notes = opt_bool(args, "include_notes")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .unwrap_or(false);
+        let limit = opt_usize(args, "limit")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .unwrap_or(8)
+            .clamp(1, 50);
+
+        let db_path = resolve_info_db_path()?;
+        if !db_path.exists() {
+            return Ok(structured(json!({ "hits": [] })));
+        }
+        let svc = InfoService::open(&db_path).map_err(|e| fail("db", e.to_string()))?;
+        let hits = svc
+            .wiki_search(&WikiSearchQuery {
+                query,
+                pack_id,
+                skill_node_id,
+                include_notes,
+                limit: Some(limit),
+            })
+            .map_err(|e| fail("db", e.to_string()))?;
+        Ok(structured(json!({ "hits": hits })))
+    }
+
+    pub(crate) fn tool_wiki_get_toc(
+        &mut self,
+        args: &Map<String, Value>,
+    ) -> Result<Value, ToolErr> {
+        reject_unknown_keys(args, &["doc_uid"], "wiki_get_toc")
+            .map_err(|m| fail("invalid_arguments", m))?;
+        let doc_uid = req_str(args, "doc_uid").map_err(|m| fail("invalid_arguments", m))?;
+
+        let db_path = resolve_info_db_path()?;
+        if !db_path.exists() {
+            return Err(fail(
+                "not_found",
+                format!("wiki document not found: {doc_uid}"),
+            ));
+        }
+        let svc = InfoService::open(&db_path).map_err(|e| fail("db", e.to_string()))?;
+        let toc = svc.wiki_get_toc(&doc_uid).map_err(wiki_tool_err)?;
+        Ok(structured(
+            serde_json::to_value(&toc).expect("serializable"),
+        ))
+    }
+
+    pub(crate) fn tool_wiki_get_section(
+        &mut self,
+        args: &Map<String, Value>,
+    ) -> Result<Value, ToolErr> {
+        reject_unknown_keys(
+            args,
+            &[
+                "doc_uid",
+                "section_id",
+                "include_intro",
+                "code_lang",
+                "max_chars",
+            ],
+            "wiki_get_section",
+        )
+        .map_err(|m| fail("invalid_arguments", m))?;
+        let doc_uid = req_str(args, "doc_uid").map_err(|m| fail("invalid_arguments", m))?;
+        let section_id = req_str(args, "section_id").map_err(|m| fail("invalid_arguments", m))?;
+        let include_intro = opt_bool(args, "include_intro")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .unwrap_or(true);
+        let code_lang = opt_str(args, "code_lang")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let max_chars = opt_usize(args, "max_chars").map_err(|m| fail("invalid_arguments", m))?;
+
+        let db_path = resolve_info_db_path()?;
+        if !db_path.exists() {
+            return Err(fail(
+                "not_found",
+                format!("wiki document not found: {doc_uid}"),
+            ));
+        }
+        let svc = InfoService::open(&db_path).map_err(|e| fail("db", e.to_string()))?;
+        let section = svc
+            .wiki_get_section(
+                &doc_uid,
+                &section_id,
+                include_intro,
+                code_lang.as_deref(),
+                max_chars,
+            )
+            .map_err(wiki_tool_err)?;
+        Ok(structured(
+            serde_json::to_value(&section).expect("serializable"),
+        ))
+    }
+
+    pub(crate) fn tool_wiki_get_notes(
+        &mut self,
+        args: &Map<String, Value>,
+    ) -> Result<Value, ToolErr> {
+        reject_unknown_keys(
+            args,
+            &["doc_uid", "skill_node_id", "query"],
+            "wiki_get_notes",
+        )
+        .map_err(|m| fail("invalid_arguments", m))?;
+        let doc_uid = opt_str(args, "doc_uid")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let skill_node_id = opt_str(args, "skill_node_id")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let query = opt_str(args, "query")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+
+        let db_path = resolve_info_db_path()?;
+        if !db_path.exists() {
+            return Ok(structured(json!({ "notes": [] })));
+        }
+        let svc = InfoService::open(&db_path).map_err(|e| fail("db", e.to_string()))?;
+        let notes = svc
+            .wiki_get_notes(
+                doc_uid.as_deref(),
+                skill_node_id.as_deref(),
+                query.as_deref(),
+            )
+            .map_err(wiki_tool_err)?;
+        Ok(structured(json!({ "notes": notes })))
+    }
+
+    pub(crate) fn tool_wiki_resolve_skill(
+        &mut self,
+        args: &Map<String, Value>,
+    ) -> Result<Value, ToolErr> {
+        reject_unknown_keys(args, &["skill_node_id"], "wiki_resolve_skill")
+            .map_err(|m| fail("invalid_arguments", m))?;
+        let skill_node_id =
+            req_str(args, "skill_node_id").map_err(|m| fail("invalid_arguments", m))?;
+
+        let db_path = resolve_info_db_path()?;
+        let (docs, notes) = if db_path.exists() {
+            let svc = InfoService::open(&db_path).map_err(|e| fail("db", e.to_string()))?;
+            let res = svc
+                .wiki_resolve_skill(&skill_node_id)
+                .map_err(wiki_tool_err)?;
+            (res.docs, res.notes)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+
+        let snippets = xcpc_app::info::find_workspace_snippets_for_skill(
+            &self.ws,
+            &skill_node_id,
+            &[],
+            &HashSet::new(),
+        );
+
+        Ok(structured(json!({
+            "skill_node_id": skill_node_id,
+            "docs": docs,
+            "notes": notes,
+            "snippets": snippets,
+        })))
+    }
+}
+
+fn wiki_tool_err(err: InfoError) -> ToolErr {
+    match err {
+        InfoError::NotFound(m) => fail("not_found", m),
+        InfoError::Validation(m) => fail("invalid_arguments", m),
+        other => fail("db", other.to_string()),
+    }
 }
 
 pub(crate) fn info_tools() -> Value {
@@ -617,6 +819,133 @@ pub(crate) fn info_tools() -> Value {
                         "description": "Maximum number of VP sessions to return (default 20, max 100)."
                     }
                 },
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true }
+        },
+        {
+            "name": "wiki_search",
+            "title": "Search offline algorithm wiki",
+            "description": "Read-only 3-layer hybrid Chinese FTS5 search over mounted offline algorithm wiki packs (OI-wiki, CP-Algorithms, personal notes). Returns lightweight metadata and <=180-char excerpts only (never full document text); follow up with `wiki_get_toc` and `wiki_get_section`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Search query (supports 1–2 char CJK, >=3 char trigram, and contest aliases like DP/SAM/BIT)."
+                    },
+                    "pack_id": {
+                        "type": "string",
+                        "description": "Optional wiki pack ID filter."
+                    },
+                    "skill_node_id": {
+                        "type": "string",
+                        "description": "Optional skill tree node ID filter (e.g. `segtree`)."
+                    },
+                    "include_notes": {
+                        "type": "boolean",
+                        "description": "When true, also include matching personal notes from `<dataDir>/info.db`."
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 50,
+                        "description": "Maximum number of search hits to return (default 8, max 50)."
+                    }
+                },
+                "required": ["query"],
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true }
+        },
+        {
+            "name": "wiki_get_toc",
+            "title": "Get offline wiki document outline",
+            "description": "Read-only lookup of a single offline wiki document's title, CC BY-SA TASL attribution, linked skill nodes, personal note summaries, and H2/H3 section outline (with per-section token estimates and code languages).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "doc_uid": {
+                        "type": "string",
+                        "description": "Logical wiki document UID (from `wiki_search` or `wiki_resolve_skill`)."
+                    }
+                },
+                "required": ["doc_uid"],
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true }
+        },
+        {
+            "name": "wiki_get_section",
+            "title": "Get offline wiki section body",
+            "description": "Read-only fetch of one H2/H3 (or `intro`) section from an offline wiki document, optionally prepending the H1 intro, filtering code blocks by language (`cpp`, `python`, or `none`), and enforcing a strict character cap.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "doc_uid": {
+                        "type": "string",
+                        "description": "Logical wiki document UID."
+                    },
+                    "section_id": {
+                        "type": "string",
+                        "description": "Section ID from `wiki_get_toc` or `wiki_search` (e.g. `intro` or a heading anchor)."
+                    },
+                    "include_intro": {
+                        "type": "boolean",
+                        "description": "When true (default), include the parent H1 intro chunk for symbol definitions."
+                    },
+                    "code_lang": {
+                        "type": "string",
+                        "description": "Optional code language filter (e.g. `cpp`, `python`, or `none` to strip code blocks)."
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "Optional character cap to keep section output within token budget."
+                    }
+                },
+                "required": ["doc_uid", "section_id"],
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true }
+        },
+        {
+            "name": "wiki_get_notes",
+            "title": "List personal wiki notes",
+            "description": "Read-only query over personal wiki annotations and pitfall notes stored in `<dataDir>/info.db`, filtered by optional `doc_uid`, `skill_node_id`, or text `query`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "doc_uid": {
+                        "type": "string",
+                        "description": "Optional logical wiki document UID filter."
+                    },
+                    "skill_node_id": {
+                        "type": "string",
+                        "description": "Optional skill tree node ID filter."
+                    },
+                    "query": {
+                        "type": "string",
+                        "description": "Optional substring filter over note body and tags."
+                    }
+                },
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true }
+        },
+        {
+            "name": "wiki_resolve_skill",
+            "title": "Resolve skill node to wiki docs, notes, and snippets",
+            "description": "Read-only one-stop lookup from a skill tree node ID (`skill_node_id`) returning linked offline wiki document outlines, personal notes, and matching local workspace `snippets/` paths.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "skill_node_id": {
+                        "type": "string",
+                        "description": "Skill tree node ID (e.g. `segtree`, `max-flow`)."
+                    }
+                },
+                "required": ["skill_node_id"],
                 "additionalProperties": false
             },
             "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true }

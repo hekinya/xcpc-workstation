@@ -19,6 +19,8 @@ import { showToast } from "./Toast";
 import { parseJsonPayload } from "./snippets/snippetLogic";
 import type { SnippetListPayload, TrdSummaryItem } from "./snippets/types";
 import { runSnippetVerifyJob } from "./snippets/verifyJob";
+import { wikiGetNotes, wikiListPacks, wikiResolveSkill, wikiSearch } from "./info/wikiBridge";
+import { parseWikiPalettePrefix, resolvePackIdByHint } from "./info/wikiLogic";
 import {
   parseJsonReport,
   type PluginCommandAction,
@@ -31,6 +33,7 @@ import {
   bundlerModalOpen,
   dialog,
   goInfo,
+  goInfoWiki,
   goSettings,
   goSpace,
   hasWorkspace,
@@ -286,6 +289,7 @@ function actions(): Action[] {
     { id: "a:info-nav", category: "nav", icon: "globe", label: t("palette.action.infoNav"), keywords: ["info", "nav", "directory", "links", "bookmark", "信息", "导航", "链接", "daohang"], run: () => goInfo("nav"), when: () => hasWorkspace() && info().infoEnabled },
     { id: "a:info-feed", category: "nav", icon: "rss", label: t("palette.action.infoFeed"), keywords: ["info", "feed", "rss", "news", "blog", "信息", "动态", "订阅", "dongtai"], run: () => goInfo("feed"), when: () => hasWorkspace() && info().infoEnabled },
     { id: "a:info-board", category: "nav", icon: "trophy", label: t("palette.action.infoBoard"), keywords: ["info", "board", "standings", "vp", "xcpcio", "srk", "榜单", "模拟赛", "bangdan"], run: () => goInfo("board"), when: () => hasWorkspace() && info().infoEnabled },
+    { id: "a:info-wiki", category: "nav", icon: "bookOpen", label: t("palette.action.infoWiki"), keywords: ["info", "wiki", "oi-wiki", "cp-algorithms", "knowledge", "百科", "算法百科", "baike"], run: () => goInfo("wiki"), when: () => hasWorkspace() && info().infoEnabled },
     { id: "a:info-refresh", category: "context", icon: "refreshCw", label: t("palette.action.infoRefresh"), keywords: ["info", "refresh", "sync", "feed", "刷新", "信息源", "同步", "shuaxin"], run: () => goInfo(undefined, { triggerSync: true }), when: () => hasWorkspace() && info().infoEnabled, contextWhen: () => !inStudio && curSpace === "info" },
     { id: "a:info-manage-sources", category: "context", icon: "slidersHorizontal", label: t("palette.action.infoManageSources"), keywords: ["info", "source", "sources", "rss", "opml", "manage", "管理", "信息源", "订阅源", "guanli"], run: () => goInfo(undefined, { openSourceManager: true }), when: () => hasWorkspace() && info().infoEnabled, contextWhen: () => !inStudio && curSpace === "info" },
     { id: "a:space-tools", category: "nav", icon: "wrench", label: t("space.tools"), keywords: ["tools", "toolbox", "plugin", "extension", "工具", "扩展", "插件", "gongju"], shortcut: spaceShortcut("tools"), run: () => goSpace("tools") },
@@ -566,10 +570,95 @@ function PaletteBody(props: { anchored: boolean; width: number }) {
     return out.slice(0, q ? 12 : space() === "snippets" ? 8 : 0);
   });
 
+  interface WikiPaletteHit {
+    id: string;
+    kind: "doc" | "note" | "skill";
+    docUid: string;
+    anchor?: string;
+    label: string;
+    meta?: string;
+    group: string;
+  }
+
+  const wikiPrefix = computed(() => parseWikiPalettePrefix(query()));
+
+  const wikiHits = computed<WikiPaletteHit[]>(() => {
+    if (!paletteOpen() || !hasWorkspace() || !info().infoEnabled || actionMode()) return [];
+    const pref = wikiPrefix();
+    if (pref) {
+      if (pref.mode === "pack") {
+        const packs = wikiListPacks();
+        const packId = resolvePackIdByHint(packs, pref.packHint);
+        const q = pref.query;
+        if (!q) return [];
+        const hits = wikiSearch(q, { packId, limit: 10 });
+        return hits.map((h, i) => ({
+          id: `w:${i}:${h.doc_uid}`,
+          kind: "doc",
+          docUid: h.doc_uid,
+          anchor: h.section_id !== "intro" ? h.section_id : undefined,
+          label: h.title,
+          meta: h.heading_path || h.pack_name,
+          group: t("palette.group.wiki"),
+        }));
+      }
+      if (pref.mode === "note") {
+        const notes = wikiGetNotes({ query: pref.query || null }).slice(0, 10);
+        return notes.map((n, i) => ({
+          id: `w:n:${i}:${n.note_id}`,
+          kind: "note",
+          docUid: n.doc_uid,
+          anchor: n.anchor_id ?? undefined,
+          label: n.doc_title || n.body_md.split("\n")[0]?.slice(0, 60) || n.doc_uid,
+          meta: n.body_md.split("\n")[0]?.slice(0, 48),
+          group: t("palette.group.wikiNotes"),
+        }));
+      }
+      if (pref.mode === "skill") {
+        if (!pref.query) return [];
+        const res = wikiResolveSkill(pref.query);
+        if (res && res.docs.length > 0) {
+          return res.docs.slice(0, 10).map((d, i) => ({
+            id: `w:sk:${i}:${d.doc_uid}`,
+            kind: "skill",
+            docUid: d.doc_uid,
+            label: d.title,
+            meta: res.skill_node_id,
+            group: t("palette.group.wikiSkills"),
+          }));
+        }
+        const hits = wikiSearch(pref.query, { skillNodeId: pref.query, limit: 10 });
+        return hits.map((h, i) => ({
+          id: `w:sk:${i}:${h.doc_uid}`,
+          kind: "skill",
+          docUid: h.doc_uid,
+          anchor: h.section_id !== "intro" ? h.section_id : undefined,
+          label: h.title,
+          meta: h.heading_path || h.pack_name,
+          group: t("palette.group.wikiSkills"),
+        }));
+      }
+    }
+
+    const q = query().trim();
+    if (q.length < 2) return [];
+    const hits = wikiSearch(q, { limit: 6 });
+    return hits.map((h, i) => ({
+      id: `w:${i}:${h.doc_uid}`,
+      kind: "doc",
+      docUid: h.doc_uid,
+      anchor: h.section_id !== "intro" ? h.section_id : undefined,
+      label: h.title,
+      meta: h.pack_name,
+      group: t("palette.group.wiki"),
+    }));
+  });
+
   const allActions = computed(() => (paletteOpen() ? actions() : []));
   const actionById = computed(() => new Map(allActions().map((a) => [a.id, a])));
   const jumpById = computed(() => new Map(jumps().map((h) => [`j:${h.visitKey}`, h])));
   const snipHitById = computed(() => new Map(snippetHits().map((h) => [h.id, h])));
+  const wikiHitById = computed(() => new Map(wikiHits().map((h) => [h.id, h])));
 
   const built = computed(() =>
     buildPaletteItems(query(), jumps(), allActions(), activeContest(), {
@@ -615,6 +704,15 @@ function PaletteBody(props: { anchored: boolean; width: number }) {
       return out;
     }
 
+    const wikiItems: CommandItem[] = wikiHits().map((w) => ({
+      id: w.id,
+      label: w.label,
+      group: w.group,
+      shortcut: null,
+    }));
+    if (wikiPrefix()) {
+      return wikiItems;
+    }
     const snipItems: CommandItem[] = snippetHits().map((x) => ({
       id: x.id,
       label: x.label,
@@ -627,14 +725,22 @@ function PaletteBody(props: { anchored: boolean; width: number }) {
       group: x.groupLabel,
       shortcut: x.shortcut ?? null,
     }));
-    return q.length > 0 ? [...snipItems, ...baseItems] : baseItems;
+    return q.length > 0 ? [...snipItems, ...baseItems, ...wikiItems] : baseItems;
   });
 
   function select(id: string) {
-    // Capture action / jump BEFORE close() sets paletteOpen(false), which clears allActions/actionById.
+    // Capture action / jump / wiki hit BEFORE close() sets paletteOpen(false), which clears maps.
     const action = id.startsWith("a:") ? actionById().get(id) : undefined;
-    const hit = !id.startsWith("s:") && !id.startsWith("t:") && !id.startsWith("a:") ? jumpById().get(id) : undefined;
+    const wikiHit = id.startsWith("w:") ? wikiHitById().get(id) : undefined;
+    const hit =
+      !id.startsWith("s:") && !id.startsWith("t:") && !id.startsWith("a:") && !id.startsWith("w:")
+        ? jumpById().get(id)
+        : undefined;
     close();
+    if (wikiHit) {
+      goInfoWiki({ docUid: wikiHit.docUid, anchor: wikiHit.anchor });
+      return;
+    }
     if (id.startsWith("s:")) {
       openSnippetStudio(id.slice(2));
       return;
@@ -658,13 +764,20 @@ function PaletteBody(props: { anchored: boolean; width: number }) {
 
   const hitOf = (id: string) => jumpById().get(id);
   const snipHitOf = (id: string) => snipHitById().get(id);
+  const wikiHitOf = (id: string) => wikiHitById().get(id);
   const meta = (id: string) => {
+    const wh = wikiHitOf(id);
+    if (wh) return wh.meta;
     const sh = snipHitOf(id);
     if (sh) return sh.slug;
     const hit = hitOf(id);
     return hit && hit.kind !== "contest_item" ? hit.id : undefined;
   };
   const lead = (id: string) => {
+    const wh = wikiHitOf(id);
+    if (wh) {
+      return <Icon name={wh.kind === "note" ? "filePenLine" : wh.kind === "skill" ? "activity" : "bookOpen"} size="md" />;
+    }
     const sh = snipHitOf(id);
     if (sh) {
       return <Icon name={sh.kind === "trd" ? "bookOpen" : sh.hasCode === false ? "sigma" : "code"} size="md" />;

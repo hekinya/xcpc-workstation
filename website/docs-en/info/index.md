@@ -1,16 +1,17 @@
 ---
-title: Info Hub (Directory, Feed & Standings)
+title: Info Hub (Directory, Feed, Standings & Wiki)
 ---
 
-# Info Hub (Directory, Feed & Standings)
+# Info Hub (Directory, Feed, Standings & Wiki)
 
-The **Info** space (`Ctrl+5`, or `⌘+5` on macOS) provides a unified information and contest-simulation workspace with three views in the top segmented bar — **Directory | Feed | Standings** (defaulting to **Directory**):
+The **Info** space (`Ctrl+5`, or `⌘+5` on macOS) provides a unified information, contest-simulation, and offline reference workspace with four views in the top segmented bar — **Directory | Feed | Standings | Wiki** (defaulting to **Directory**):
 
 - **Directory**: Aggregates curated online judges, standings boards, official schedules, algorithm references, community groups, and personal entries.
 - **Feed**: An opt-in local reader for competitor blogs, technical columns, and community subscriptions.
 - **Standings**: Offline-first historical contest scoreboards and an anti-spoiler 5-hour local Virtual Participation (VP) workbench.
+- **Wiki**: An offline algorithm reference engine for locally mounted Git repositories (such as OI-wiki, CP-Algorithms, or personal Markdown notes) and `.kpack.tar.zst` knowledge packs, featuring three-layer CJK/ASCII FTS5 search, personal notes, and bidirectional linkages with the Skill Tree, Algorithm Snippets, and read-only MCP tools.
 
-Metadata and personal records live in the user-global database `<dataDir>/info.db` (shared across workspaces and isolated from problem repositories), while full contest team/run payloads are cached as compressed files in `<dataDir>/board_cache/`. The desktop app, the `xcpc info` CLI, and read-only MCP tools all share the same Rust Core. The left navigation rail never displays unread red dots or numeric badges.
+Metadata and personal records live in the user-global database `<dataDir>/info.db` (shared across workspaces and isolated from problem repositories), full contest team/run payloads are cached as compressed files in `<dataDir>/board_cache/`, and rebuildable offline wiki full-text indices are stored separately in `<dataDir>/wiki_index.db`. The desktop app, the `xcpc info` CLI, and read-only MCP tools all share the same Rust Core. The left navigation rail never displays unread red dots or numeric badges.
 
 ---
 
@@ -81,6 +82,35 @@ The **Standings** view has a single contest picker: select a contest, then eithe
 - **Post-VP Review & Training Sync**:
   - The VP ends by itself when time is up; press **End** and confirm to finish early. The scoreboard then unfreezes, one summary line shows your final rank, medal, solved count, and penalty, and numbered badges on the problem headers give the **recommended upsolve order** by real contest solve rate. Review notes live in a side panel and save automatically.
   - Click **Sync to training log** (or run `xcpc info vp sync-training <session-id>`) to atomically append AC, attempted, and recommended upsolve entries to the active workspace's `training/logs.jsonl` (disabled with a clear explanation when no workspace is open or in `--read-only` mode).
+
+---
+
+## Offline Algorithm Wiki & Knowledge Packs
+
+The **Wiki** view turns local open-source algorithm repositories and personal Markdown notes into an offline, millisecond-searchable reference book with personal notes and Skill Tree / Algorithm Snippets / MCP linkages — with zero Python, MkDocs, or Node.js runtime dependencies.
+
+### Dual-Track Content Sources & Licensing
+
+- **Direct Local Directory Mount (Recommended)**: Mount a local `git clone --depth=1` checkout of OI-wiki, CP-Algorithms, or your own Markdown notes directory directly (or run `xcpc info wiki mount <dir>`). The engine reads the directory without copying or writing back to upstream files; after running `git pull`, incremental sync updates the index in seconds.
+- **Declarative `.kpack.tar.zst` Knowledge Packs & `knowledge_pack` Plugins**: Import standalone `.kpack.tar.zst` archives or install pure declarative `knowledge_pack` plugins (zero JavaScript, exempt from `pending_trust` prompts). Each pack enforces a **64 MiB** size cap (`xcpc info wiki pack-build` automatically splits large bitmaps into a companion `*-media.kpack.tar.zst` archive when exceeded). CC BY-SA 4.0 packs require full TASL attribution (`title`, `author`, `source`, `license_url`) plus a `LICENSE` file and render a fixed attribution footer on every article. **Packaging or mixing CC BY-NC-SA 4.0 or any NonCommercial license is strictly prohibited.**
+
+### Pure-Rust Offline Parsing & Rendering
+
+- **Tolerant Navigation Parsing**: Natively parses `mkdocs.yml` (safely ignoring Python-specific tags), `zensical.toml`, `literate-nav` (`navigation.md` / `SUMMARY.md`), and flat directory trees.
+- **Static Markdown Extensions**: Safely expands `--8<--` snippet inclusions (strictly confined to the pack directory with cycle/depth guards and zero remote URL fetching), and renders `!!!` / `???` / `???+` admonitions and `===` tabbed code blocks.
+- **Offline Math & Asset Sandbox**: Renders inline and display math formulas offline with per-formula fault isolation (a malformed formula falls back cleanly to monospace source without breaking the article). Local static images are validated against path traversal, while remote `http://` / `https://` images are automatically blocked and replaced with offline placeholder cards.
+
+### Three-Layer Hybrid Search & Incremental Sync
+
+- **Short-to-Long Query Recall**: Combines instant title and competitive-programming alias routing (e.g., `DP`, `BIT`, `SAM`), an external-content FTS5 `trigram` body index, and a pre-tokenized CJK bigram / ASCII short-term index for millisecond recall from single characters to full phrases.
+- **Incremental Sync & Refactor-Resilient Identity**: Incremental sync short-circuits unchanged files via metadata and SHA-256 hashes while tracking `--8<--` reverse dependencies. `<dataDir>/info.db` maintains logical `doc_uid` identities and transitive upstream redirect chains so personal notes and skill links survive upstream directory reorganizations.
+
+### Reading Workflow, Personal Notes & Bidirectional Linkages
+
+- **Multi-Tab & Keyboard Flow**: Supports multi-tab browsing (`Ctrl+T` / `Ctrl+W`), in-page search (`Ctrl+F` / `/`), and breadcrumb navigation. The global Command Palette (`Ctrl+K`) supports Zeal/Dash-style prefix routing: `oi:` (OI-wiki), `cp:` (CP-Algorithms), `note:` (personal notes), and `skill:` (skill nodes).
+- **Personal Notes**: Write article-level or section-level Markdown notes in the right inspector panel; notes save automatically to `<dataDir>/info.db` without ever modifying upstream files.
+- **Skill Tree Linkage**: Article headers display linked Skill Tree nodes with live workspace proficiency (clicking jumps to **Training → Progression**), and the Skill Tree node inspector links directly to associated offline wiki articles.
+- **Algorithm Snippets Linkage**: Code blocks offer a one-click **Save as Snippet Draft** action that writes to `snippets/drafts/` in the active workspace with header metadata (`skill_node_id`, `xcpc-wiki://` backlink, upstream URL, and CC BY-SA 4.0 attribution). Linked snippets in the **Snippets** space can jump back to the corresponding offline wiki article in one click.
 
 ---
 
@@ -180,6 +210,6 @@ info = false
 
 ## Next Steps
 
-- Manage sources, sync feeds, inspect scoreboards, run local VP sessions, and import/export OPML from the terminal: [CLI Reference](../cli-mcp/cli.md)
-- Query cached feeds, directory entries, scoreboards, and VP sessions from AI agents via 7 read-only tools: [MCP Server](../cli-mcp/mcp.md)
-- Build custom `info_source` plugins: [OJ Sources, Info Sources & Extensions](../plugins/oj-and-extensions.md)
+- Manage sources, sync feeds, inspect scoreboards, run local VP sessions, manage offline wikis, and import/export OPML from the terminal: [CLI Reference](../cli-mcp/cli.md)
+- Query cached feeds, directory entries, scoreboards, VP sessions, and offline algorithm wikis from AI agents via 12 read-only tools: [MCP Server](../cli-mcp/mcp.md)
+- Build custom `info_source` or `knowledge_pack` plugins: [OJ Sources, Info Sources & Extensions](../plugins/oj-and-extensions.md)

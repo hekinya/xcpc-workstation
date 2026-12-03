@@ -6,6 +6,7 @@ pub mod error;
 pub mod http;
 pub mod info;
 pub mod io_ext;
+pub mod knowledge;
 pub mod kv;
 pub mod manager;
 pub mod manifest;
@@ -45,6 +46,13 @@ pub use io_ext::{
     ImportDraft, ImportFileInput, ProblemDraft, RegisteredExporter, RegisteredImporter,
     apply_import_draft, write_export_output,
 };
+pub use knowledge::{
+    KnowledgePackLayoutFlavor, KnowledgePackLoadError, KnowledgePackMeta, KnowledgePackTargetKind,
+    KnowledgePackTaslAttribution, LoadedKnowledgePack, LoadedKnowledgePacks,
+    MAX_KNOWLEDGE_PACK_BYTES, MAX_KNOWLEDGE_PACK_TOML_BYTES, is_cc_by_sa_license,
+    is_forbidden_nc_license, load_knowledge_pack_from_dir, validate_knowledge_pack_license,
+    validate_pack_toml_str,
+};
 pub use kv::KvStore;
 pub use manager::{
     AggregatedRepoCatalog, AggregatedRepoPlugin, InstalledPlugin, LEGACY_OFFICIAL_PLUGIN_REPO_URL,
@@ -62,10 +70,10 @@ pub use manager::{
 pub use manifest::{
     AchievementPackSpec, BoardSourceDecl, CommandContext, CommandSpec, CredentialFieldSpec,
     DeclarativeFeedSpec, DifficultyKind, DifficultySpec, DifficultyTierSpec, ExporterSpec,
-    ImporterSpec, InfoFeedSpec, NavPackSpec, OjMetaSpec, OjPluginMetadata, OjWebLoginSpec,
-    PluginCapability, PluginManifest, PluginPermissionSummary, PluginPermissions, ProblemSheetSpec,
-    RatingSpec, RatingTierSpec, SkillTreeMode, SkillTreeSpec, TemplateSpec, ToolInputSpec,
-    ToolSpec, is_domain_allowed, requires_trust,
+    ImporterSpec, InfoFeedSpec, KnowledgePackSpec, NavPackSpec, OjMetaSpec, OjPluginMetadata,
+    OjWebLoginSpec, PluginCapability, PluginManifest, PluginPermissionSummary, PluginPermissions,
+    ProblemSheetSpec, RatingSpec, RatingTierSpec, SkillTreeMode, SkillTreeSpec, TemplateSpec,
+    ToolInputSpec, ToolSpec, is_domain_allowed, requires_trust,
 };
 pub use oj::{
     OjAccountSync, OjContest, OjContext, OjPluginClient, OjProblemDetail, OjRatingChange, OjSample,

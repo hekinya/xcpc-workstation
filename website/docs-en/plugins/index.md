@@ -10,9 +10,9 @@ XCPC Workstation uses a **hybrid sandbox plugin architecture**: core logic runs 
 
 ---
 
-## Six Plugin Modes
+## Seven Plugin Modes
 
-Whether authored as zero-build plain files or built with Vite, the host recognizes a single self-contained plugin directory layout (`manifest.toml` + optional `index.js` / `ui.html` / `templates/*.typ` / `trees/*.toml` / `achievements/*.toml` / `nav/*.toml` / `feeds/*.toml`). Based on declared capabilities, plugins fall into six primary modes:
+Whether authored as zero-build plain files or built with Vite, the host recognizes a single self-contained plugin directory layout (`manifest.toml` + optional `index.js` / `ui.html` / `templates/*.typ` / `trees/*.toml` / `achievements/*.toml` / `nav/*.toml` / `feeds/*.toml` / `pack/pack.toml` or `.kpack.tar.zst`). Based on declared capabilities, plugins fall into seven primary modes:
 
 | Mode | Key Declarations | Runtime Environment | Use Cases & Developer Guides |
 | :--- | :--- | :--- | :--- |
@@ -22,8 +22,9 @@ Whether authored as zero-build plain files or built with Vite, the host recogniz
 | **Typesetting Template Plugin** (`template`) | `capabilities = ["template"]` + `[[templates]]` (optional `font_dirs`) | Read-only virtual mount `/plugins/<id>/...` | Distribute statement, editorial (`kind = "editorial"`), or Team Reference Document (TRD) Typst templates and bundled fonts with `plugin:<id>/<tpl>` live references, one-click eject to workspace, and offline frozen snapshots. See [Typesetting Template Plugins](./template-plugins.md). |
 | **Training Pack Plugin** (`training_pack`) | `capabilities = ["training_pack"]` + `[[skill_trees]]` / `[[problem_sheets]]` / `[[achievement_packs]]` | Core declarative validation & evaluation (zero JS, no trust gate) | Distribute custom algorithm skill tree presets (`preset`), additive overlays (`overlay`), curated problem sheets, and declarative milestone achievement packs. See [Training Packs](./training-packs.md). |
 | **Info Source Plugin** (`info_source`) | `capabilities = ["info_source"]` + `[[nav_packs]]` / `[[declarative_feeds]]` / `[[info_feeds]]` / `[[board_sources]]` / `nav_dynamic` | Core declarative parsing (zero JS, no trust gate) or Core QuickJS sandbox | Provide curated resource directory packs, pure declarative feed descriptors, dynamic QuickJS feeds (`fetchInfoFeed` / `fetchInfoNav`), or contest standings indices and custom board adapters (`fetchBoardIndex` / `fetchBoardContest`) for the Info Hub. See [OJ Sources & Extensions](./oj-and-extensions.md#info-source). |
+| **Knowledge Pack Plugin** (`knowledge_pack`) | `capabilities = ["knowledge_pack"]` + `[[knowledge_packs]]` | Core declarative indexing (zero JS, no trust gate) | Distribute offline algorithm wiki directories or `.kpack.tar.zst` archives for **Info → Wiki** (up to 64 MiB per pack, with CC BY-SA 4.0 TASL attribution). See [OJ Sources & Extensions](./oj-and-extensions.md#knowledge-pack). |
 
-In addition to these six primary modes, `manifest.toml` supports `commands` (Command Palette entries), `importer` (custom importers), `exporter` (custom exporters), and `credentials` (OS-managed credentials). See [`manifest.schema.json`](https://github.com/lihaoze123/xcpc-workstation/blob/main/packages/plugin-sdk/manifest.schema.json) and [`host.d.ts`](https://github.com/lihaoze123/xcpc-workstation/blob/main/packages/plugin-sdk/host.d.ts) in the repository for the complete schema.
+In addition to these seven primary modes, `manifest.toml` supports `commands` (Command Palette entries), `importer` (custom importers), `exporter` (custom exporters), and `credentials` (OS-managed credentials). See [`manifest.schema.json`](https://github.com/lihaoze123/xcpc-workstation/blob/main/packages/plugin-sdk/manifest.schema.json) and [`host.d.ts`](https://github.com/lihaoze123/xcpc-workstation/blob/main/packages/plugin-sdk/host.d.ts) in the repository for the complete schema.
 
 ---
 
@@ -55,7 +56,7 @@ Core tool plugins available in the official repository:
 
 ### Desktop Management
 
-- **Extensions catalog & plugin management (`Tools → Browse Extensions`)**: The **Tools** space in the left sidebar (`Ctrl+6` by default) is the single entry point for extensions and plugins. Click **Browse Extensions** at the bottom of the sidebar to open the extensions catalog directly in the main area (when no tools are installed, the sidebar is hidden and the catalog is shown directly with one-click installation for recommended official tools). From here you can browse tools, templates, training packs, and info source plugins, install or uninstall extensions, toggle enabled state, review trust permissions, restore built-in versions, and manage third-party repositories. Installing a plugin that declares sensitive permissions opens a permission confirmation dialog and completes directly upon approval. The left plugin list collapses into a slim rail, and pure-Web tools render full-height with their own toolbar and canvas without stacking a redundant host header bar.
+- **Extensions catalog & plugin management (`Tools → Browse Extensions`)**: The **Tools** space in the left sidebar (`Ctrl+6` by default) is the single entry point for extensions and plugins. Click **Browse Extensions** at the bottom of the sidebar to open the extensions catalog directly in the main area (when no tools are installed, the sidebar is hidden and the catalog is shown directly with one-click installation for recommended official tools). From here you can browse tools, templates, training packs, info sources, and knowledge pack plugins, install or uninstall extensions, toggle enabled state, review trust permissions, restore built-in versions, and manage third-party repositories. Installing a plugin that declares sensitive permissions opens a permission confirmation dialog and completes directly upon approval. The left plugin list collapses into a slim rail, and pure-Web tools render full-height with their own toolbar and canvas without stacking a redundant host header bar.
 - **OJ accounts & sync (`Settings → Accounts`)**: Open **Settings → Accounts** to manage OJ handles, built-in web sign-in, manual cookies (tucked in each row's `⋯` menu), and sync toggles, or click **Add OJ…** at the bottom to install additional `oj_source` plugins on demand.
 
 ### CLI Management (`xcpc plugin`)

@@ -616,6 +616,61 @@ module.exports = { fetchBoardIndex, fetchBoardContest };
 
 ---
 
+## 5. 知识包插件（`knowledge_pack`） {#knowledge-pack}
+
+在 `manifest.toml` 中声明 `capabilities = ["knowledge_pack"]` 与 `[[knowledge_packs]]`，即可向「信息 → 百科」分发离线算法知识库（目录或 `.kpack.tar.zst` 归档）。纯声明式 `knowledge_pack` 插件**无需 `index.js`**，未声明敏感权限时**不触发** `pending_trust` 信任弹窗。
+
+使用 CLI 一键初始化脚手架（生成 `manifest.toml`、`pack/pack.toml`、`pack/LICENSE` 与 `pack/docs/index.md`）：
+
+```bash
+xcpc plugin init ./my-knowledge-pack --kind knowledge-pack
+```
+
+### `manifest.toml`
+
+```toml
+id = "my-knowledge-pack"
+name = "My Algorithm Notes"
+version = "0.1.0"
+capabilities = ["knowledge_pack"]
+
+[[knowledge_packs]]
+id = "my-notes"
+name = { zh = "个人算法笔记", en = "My Algorithm Notes" }
+path = "pack" # 插件目录内的知识包目录，或单个 .kpack.tar.zst 归档路径
+license = "CC-BY-SA-4.0"
+upstream_repo = "https://github.com/example/my-algorithm-notes"
+```
+
+### `pack/pack.toml`
+
+`pack.toml` 仅允许声明只读知识包元数据：
+
+```toml
+pack_id = "my-notes"
+name = { zh = "个人算法笔记", en = "My Algorithm Notes" }
+version = "0.1.0"
+upstream_repo = "https://github.com/example/my-algorithm-notes"
+license = "CC-BY-SA-4.0"
+layout_flavor = "flat_dir" # "mkdocs" | "literate_nav" | "flat_dir"
+docs_dir = "docs"
+
+[attribution]
+title = "My Algorithm Notes"
+author = "Example Author"
+source = "https://github.com/example/my-algorithm-notes"
+license_url = "https://creativecommons.org/licenses/by-sa/4.0/"
+```
+
+### 校验门禁与版权规范
+
+- **体积门禁与媒体拆分**：单个知识包目录或 `.kpack.tar.zst` 归档上限为 **`64 MiB`**（`pack.toml` 上限 `2 MiB`）。使用 `xcpc info wiki pack-build <source-dir> --out <dir>` 打包时，超限会自动将大体积位图拆分为伴生媒体包 `*-media.kpack.tar.zst` 并生成文件 SHA-256 校验表。
+- **只读与路径隔离**：禁止在 `pack.toml` 中出现任何脚本、模板覆写、网络权限或远端拉取键；所有相对路径拒绝 `..` 穿越与符号链接逃逸。
+- **CC BY-SA 4.0 TASL 署名**：CC BY-SA 4.0 知识包必须填写完整 `[attribution]`（`title`、`author`、`source`、`license_url`）并附带 `LICENSE` 文件。
+- **严禁 NonCommercial 许可**：严禁打包或混编 CC BY-NC-SA 4.0 或任何 NonCommercial（NC）许可内容（如 USACO Guide），`xcpc plugin check` 与加载阶段会直接拒绝。
+
+---
+
 ## 延伸阅读
 
 - [插件开发指南](./development.md)：安装 SDK、脚手架初始化、热重载联调、校验打包与上架。

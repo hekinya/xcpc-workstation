@@ -35,6 +35,7 @@ use crate::security::{
     MAX_BOARD_BYTES, MAX_DECLARATIVE_RESPONSE_BYTES, MAX_FEED_BYTES, MAX_NAV_BYTES,
     native_source_id, plugin_source_id, sha256_hex, short_hash, validate_source_url,
 };
+use crate::wiki_db::{WIKI_INDEX_DB_FILENAME, WikiIndexDb};
 
 /// Default concurrency cap for silent/manual multi-source network refreshes (§4.3).
 pub const MAX_SYNC_CONCURRENCY: usize = 4;
@@ -46,49 +47,73 @@ static VP_ID_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 /// High-level facade for `xcpc-app`, `xcpc-mcp`, and CLI consumers.
 pub struct InfoService {
-    db: InfoDb,
+    pub(crate) db: InfoDb,
     fetcher: Arc<dyn Fetcher>,
     retention_limit: usize,
     board_cache: Option<BoardCache>,
     mem_board_cache: Mutex<HashMap<String, BoardContestData>>,
+    pub(crate) wiki_index: WikiIndexDb,
+    pub(crate) wiki_packs_dir: Option<PathBuf>,
 }
 
 impl InfoService {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
         let db = InfoDb::open(path)?;
-        let cache_dir = path
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .join(BOARD_CACHE_DIRNAME);
+        let data_dir = path.parent().unwrap_or_else(|| Path::new("."));
+        let cache_dir = data_dir.join(BOARD_CACHE_DIRNAME);
+        let wiki_index = WikiIndexDb::open(data_dir.join(WIKI_INDEX_DB_FILENAME))?;
+        let wiki_packs_dir = Some(data_dir.join("wiki_packs"));
         Ok(Self {
             db,
             fetcher: Arc::new(HttpFetcher::new()),
             retention_limit: DEFAULT_RETENTION_LIMIT,
             board_cache: Some(BoardCache::new(cache_dir)),
             mem_board_cache: Mutex::new(HashMap::new()),
+            wiki_index,
+            wiki_packs_dir,
         })
     }
 
     pub fn open_in_memory() -> Result<Self> {
         let db = InfoDb::open_in_memory()?;
+        let wiki_index = WikiIndexDb::open_in_memory()?;
         Ok(Self {
             db,
             fetcher: Arc::new(HttpFetcher::new()),
             retention_limit: DEFAULT_RETENTION_LIMIT,
             board_cache: None,
             mem_board_cache: Mutex::new(HashMap::new()),
+            wiki_index,
+            wiki_packs_dir: None,
         })
     }
 
     pub fn with_fetcher(db: InfoDb, fetcher: Arc<dyn Fetcher>) -> Self {
+        let wiki_index = WikiIndexDb::open_in_memory()
+            .expect("in-memory wiki_index.db initialization should not fail");
         Self {
             db,
             fetcher,
             retention_limit: DEFAULT_RETENTION_LIMIT,
             board_cache: None,
             mem_board_cache: Mutex::new(HashMap::new()),
+            wiki_index,
+            wiki_packs_dir: None,
         }
+    }
+
+    pub fn with_wiki_packs_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.wiki_packs_dir = Some(dir.into());
+        self
+    }
+
+    pub fn wiki_index(&self) -> &WikiIndexDb {
+        &self.wiki_index
+    }
+
+    pub fn wiki_index_mut(&mut self) -> &mut WikiIndexDb {
+        &mut self.wiki_index
     }
 
     pub fn with_board_cache_dir(mut self, dir: impl Into<PathBuf>) -> Self {

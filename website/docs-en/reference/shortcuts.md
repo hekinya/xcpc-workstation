@@ -14,7 +14,7 @@ Press `Ctrl+/` (`⌘+/` on macOS) anywhere in the desktop app to open the search
 
 | Action | Shortcut | Scope & Notes |
 | :--- | :--- | :--- |
-| Command Palette | `Ctrl+K` | Global. Supports English, Chinese, and Pinyin search, ranked by frecency. |
+| Command Palette | `Ctrl+K` | Global. Supports English, Chinese, and Pinyin search ranked by frecency, `>` action filtering, and `oi:` / `cp:` / `note:` / `skill:` offline wiki prefixes. |
 | Keyboard Shortcuts | `Ctrl+/` | Global. |
 | Go to Problems | `Ctrl+1` | Main navigation. |
 | Go to Contests | `Ctrl+2` | Main navigation. |
@@ -40,7 +40,7 @@ Press `Ctrl+/` (`⌘+/` on macOS) anywhere in the desktop app to open the search
 
 ---
 
-## Info Hub (Feed View)
+## Info Hub (Feed & Wiki Views)
 
 | Action | Shortcut | Scope & Notes |
 | :--- | :--- | :--- |
@@ -49,6 +49,9 @@ Press `Ctrl+/` (`⌘+/` on macOS) anywhere in the desktop app to open the search
 | Toggle star | `s` | Info → Feed. |
 | Open original link in browser | `o` | Info → Feed. |
 | Refresh feed sources | `r` | Info → Feed. |
+| Open new wiki tab | `Ctrl+T` | Info → Wiki. |
+| Close current wiki tab | `Ctrl+W` | Info → Wiki. |
+| In-page search | `Ctrl+F` or `/` | Info → Wiki. |
 
 ---
 

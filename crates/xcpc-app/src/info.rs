@@ -10,6 +10,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use xcpc_domain::{TrainingLogEntry, TrainingLogStatus};
@@ -22,16 +23,17 @@ use xcpc_info::{
     Fetcher, HttpFetcher, InfoError, InfoService, InfoSource, LocalizedText as InfoLocalizedText,
     MAX_BOARD_BYTES, MAX_SYNC_CONCURRENCY, NavCategoryInput,
     NavColumnLabels as InfoNavColumnLabels, NavEntryInput, NavLayout, NavPayloadInput, NavQuery,
-    SourceKind, StandingsOptions, SyncResult, SyncStatus, compute_standings, default_problem_label,
-    fetch_clics_contest_remote, fetch_xcpcio_contest_remote, parse_declarative_descriptor,
-    parse_srk_bytes, team_timeline,
+    SourceKind, StandingsOptions, SyncResult, SyncStatus, WikiNoteInput, WikiPackKind,
+    WikiSearchQuery, compute_standings, default_problem_label, fetch_clics_contest_remote,
+    fetch_xcpcio_contest_remote, parse_declarative_descriptor, parse_srk_bytes, team_timeline,
 };
 use xcpc_plugin::{
     CredentialStore, DeclarativeFeedMode as PluginDeclarativeMode, HttpClient,
     InfoFeedFetchContext, InfoFeedItemInput, InfoNavFetchResult, InstalledPlugin,
-    NavColumnLabels as PluginNavColumnLabels, NavPackDocument, PluginBoardContestContext,
-    PluginBoardContestData, PluginBoardIndexContext, PluginBoardIndexEntry, PluginBoardMedals,
-    PluginCapability, PluginManager, SystemKeyringStore, UreqHttpClient, load_info_pack_from_dir,
+    KnowledgePackTargetKind, NavColumnLabels as PluginNavColumnLabels, NavPackDocument,
+    PluginBoardContestContext, PluginBoardContestData, PluginBoardIndexContext,
+    PluginBoardIndexEntry, PluginBoardMedals, PluginCapability, PluginManager, SystemKeyringStore,
+    UreqHttpClient, load_info_pack_from_dir,
 };
 use xcpc_storage::Workspace;
 use xcpc_sync::now_rfc3339_utc;
@@ -611,6 +613,76 @@ pub fn sync_plugins_into_info_service(
             {
                 let _ = svc.remove_source(&src.id);
             }
+        }
+    }
+
+    // 5. Pure declarative `knowledge_pack` plugins (Phase 9C)
+    sync_knowledge_packs_into_info_service(pm, svc)?;
+
+    Ok(())
+}
+
+/// Synchronizes all enabled pure-declarative `knowledge_pack` plugins into `InfoService`'s
+/// offline wiki index (`wiki_index.db`), removing stale plugin packs (while preserving user
+/// notes as `orphaned`).
+pub fn sync_knowledge_packs_into_info_service(
+    pm: &PluginManager,
+    svc: &mut InfoService,
+) -> Result<(), InfoError> {
+    let loaded = pm.load_knowledge_packs();
+    let existing_packs = svc.wiki_list_packs()?;
+
+    let mut active_plugin_pack_ids: HashSet<String> = HashSet::new();
+    let existing_by_id: HashMap<String, xcpc_info::WikiPack> = existing_packs
+        .iter()
+        .filter(|p| p.kind == WikiPackKind::PluginPack)
+        .map(|p| (p.pack_id.clone(), p.clone()))
+        .collect();
+
+    for kp in &loaded.packs {
+        let effective_pack_id = if !kp.pack_id.trim().is_empty() {
+            kp.pack_id.trim().to_owned()
+        } else {
+            format!("plugin-{}", kp.plugin_id)
+        };
+        active_plugin_pack_ids.insert(effective_pack_id.clone());
+
+        // Avoid re-extracting unchanged `.kpack.tar.zst` archives on every listing/sync.
+        if kp.target_kind == KnowledgePackTargetKind::KpackArchive
+            && let Some(existing) = existing_by_id.get(&effective_pack_id)
+            && existing.plugin_id.as_deref() == Some(kp.plugin_id.as_str())
+            && existing.version.as_deref() == Some(kp.plugin_version.as_str())
+        {
+            continue;
+        }
+
+        let display_name = {
+            let zh = kp.name.resolve("zh");
+            if !zh.trim().is_empty() {
+                zh.to_owned()
+            } else {
+                let en = kp.name.resolve("en");
+                if !en.trim().is_empty() {
+                    en.to_owned()
+                } else {
+                    effective_pack_id.clone()
+                }
+            }
+        };
+
+        let _ = svc.wiki_register_plugin_pack(
+            &kp.plugin_id,
+            &effective_pack_id,
+            &display_name,
+            &kp.resolved_path,
+        );
+    }
+
+    for existing in &existing_packs {
+        if existing.kind == WikiPackKind::PluginPack
+            && !active_plugin_pack_ids.contains(&existing.pack_id)
+        {
+            let _ = svc.wiki_remove_pack(&existing.pack_id);
         }
     }
 
@@ -2159,6 +2231,596 @@ impl State {
             Err((code, msg)) => err_json(code, msg),
         }
     }
+
+    // ── Phase 9C: Offline Algorithm Wiki & Knowledge Packs ───────────────────
+
+    pub fn info_wiki_list_packs(&self) -> JsonReportResultJs {
+        let (dir, mut svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        let pm = PluginManager::new(&dir);
+        let _ = sync_knowledge_packs_into_info_service(&pm, &mut svc);
+        match svc.wiki_list_packs() {
+            Ok(packs) => ok_json(&packs),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_wiki_mount_local(&self, path: &str, name: Option<&str>) -> JsonReportResultJs {
+        let (_, mut svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.wiki_mount_local(Path::new(path), name) {
+            Ok((pack, report)) => ok_json(&json!({ "pack": pack, "report": report })),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_wiki_import_kpack(&self, path: &str) -> JsonReportResultJs {
+        let (_, mut svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.wiki_import_kpack(Path::new(path)) {
+            Ok((pack, report)) => ok_json(&json!({ "pack": pack, "report": report })),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_wiki_remove_pack(&self, pack_id: &str) -> ActionResult {
+        let (_, mut svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return ActionResult::err(code, msg),
+        };
+        match svc.wiki_remove_pack(pack_id) {
+            Ok(true) => ActionResult::ok(),
+            Ok(false) => ActionResult::err("not_found", format!("wiki pack not found: {pack_id}")),
+            Err(e) => ActionResult::err(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_wiki_sync(&self, pack_id: Option<&str>) -> JsonReportResultJs {
+        let (dir, mut svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        let pm = PluginManager::new(&dir);
+        let _ = sync_knowledge_packs_into_info_service(&pm, &mut svc);
+        let target = pack_id.map(str::trim).filter(|s| !s.is_empty());
+        match svc.wiki_sync(target, false) {
+            Ok(reports) => ok_json(&reports),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_wiki_get_nav(&self, pack_id: &str) -> JsonReportResultJs {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.wiki_get_pack_nav(pack_id) {
+            Ok(nodes) => ok_json(&nodes),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_wiki_get_doc(&self, doc_uid: &str) -> JsonReportResultJs {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.wiki_get_doc(doc_uid) {
+            Ok(doc) => ok_json(&doc),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_wiki_resolve_path(&self, pack_id: &str, rel_path: &str) -> JsonReportResultJs {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.wiki_resolve_doc_by_path(pack_id, rel_path) {
+            Ok(doc_uid) => ok_json(&json!({ "doc_uid": doc_uid })),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_wiki_read_asset(&self, pack_id: &str, rel_path: &str) -> JsonReportResultJs {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.wiki_read_asset(pack_id, rel_path) {
+            Ok(asset) => {
+                let b64 = base64::engine::general_purpose::STANDARD.encode(&asset.bytes);
+                ok_json(&json!({
+                    "pack_id": asset.pack_id,
+                    "rel_path": asset.rel_path,
+                    "mime_type": asset.mime_type,
+                    "base64": b64,
+                }))
+            }
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_wiki_search(
+        &self,
+        query: &str,
+        pack_id: Option<&str>,
+        skill_node_id: Option<&str>,
+        limit: Option<usize>,
+    ) -> JsonReportResultJs {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        let q = WikiSearchQuery {
+            query: query.to_owned(),
+            pack_id: pack_id
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned),
+            skill_node_id: skill_node_id
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned),
+            include_notes: true,
+            limit,
+        };
+        match svc.wiki_search(&q) {
+            Ok(hits) => ok_json(&hits),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_wiki_get_notes(
+        &self,
+        doc_uid: Option<&str>,
+        skill_node_id: Option<&str>,
+        query: Option<&str>,
+    ) -> JsonReportResultJs {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        match svc.wiki_get_notes(
+            doc_uid.map(str::trim).filter(|s| !s.is_empty()),
+            skill_node_id.map(str::trim).filter(|s| !s.is_empty()),
+            query.map(str::trim).filter(|s| !s.is_empty()),
+        ) {
+            Ok(notes) => ok_json(&notes),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_wiki_upsert_note(
+        &self,
+        doc_uid: &str,
+        anchor_id: Option<&str>,
+        body_md: &str,
+        tags_json: Option<&str>,
+    ) -> JsonReportResultJs {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        let tags: Vec<String> = match tags_json.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(raw) => match serde_json::from_str::<Vec<String>>(raw) {
+                Ok(v) => v,
+                Err(e) => {
+                    return err_json("invalid_arguments", format!("invalid tags_json: {e}"));
+                }
+            },
+            None => Vec::new(),
+        };
+        let input = WikiNoteInput {
+            note_id: None,
+            doc_uid: doc_uid.to_owned(),
+            anchor_id: anchor_id
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned),
+            body_md: body_md.to_owned(),
+            tags,
+        };
+        match svc.wiki_upsert_note(&input) {
+            Ok(note) => ok_json(&note),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_wiki_delete_note(&self, note_id: &str) -> ActionResult {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return ActionResult::err(code, msg),
+        };
+        match svc.wiki_delete_note(note_id) {
+            Ok(true) => ActionResult::ok(),
+            Ok(false) => ActionResult::err("not_found", format!("wiki note not found: {note_id}")),
+            Err(e) => ActionResult::err(info_err_code(&e), e.to_string()),
+        }
+    }
+
+    pub fn info_wiki_resolve_skill(&self, skill_node_id: &str) -> JsonReportResultJs {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        let res = match svc.wiki_resolve_skill(skill_node_id) {
+            Ok(r) => r,
+            Err(e) => return err_json(info_err_code(&e), e.to_string()),
+        };
+
+        let ws = {
+            let core = self.core.lock().unwrap();
+            core.workspace.clone()
+        };
+
+        let mut proficiency: Option<u8> = None;
+        let mut level: Option<String> = None;
+        let mut skill_name: Option<xcpc_domain::LocalizedText> = None;
+        let mut node_tags: Vec<String> = Vec::new();
+        let mut verified_slugs: HashSet<String> = HashSet::new();
+
+        if ws.is_some()
+            && let Ok(prog) = self.compute_current_progression(None)
+            && let Some(node) = prog.nodes.iter().find(|n| n.id == skill_node_id)
+        {
+            proficiency = Some(node.proficiency);
+            level = Some(format!("{:?}", node.level).to_ascii_lowercase());
+            skill_name = Some(node.name.clone());
+            node_tags = node.tags.clone();
+            for vs in &node.verified_snippets {
+                verified_slugs.insert(vs.slug.clone());
+            }
+        }
+
+        let snippets = ws
+            .as_ref()
+            .map(|w| {
+                find_workspace_snippets_for_skill(w, skill_node_id, &node_tags, &verified_slugs)
+            })
+            .unwrap_or_default();
+
+        ok_json(&json!({
+            "skill_node_id": res.skill_node_id,
+            "docs": res.docs,
+            "notes": res.notes,
+            "proficiency": proficiency,
+            "level": level,
+            "skill_name": skill_name,
+            "snippets": snippets,
+        }))
+    }
+
+    pub fn info_wiki_get_skill_links_for_doc(&self, doc_uid: &str) -> JsonReportResultJs {
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        let links = match svc.wiki_get_skill_links_for_doc(doc_uid) {
+            Ok(l) => l,
+            Err(e) => return err_json(info_err_code(&e), e.to_string()),
+        };
+
+        let ws_open = self.core.lock().unwrap().workspace.is_some();
+        let prog_nodes: HashMap<String, (u8, String, xcpc_domain::LocalizedText)> = if ws_open
+            && !links.is_empty()
+            && let Ok(prog) = self.compute_current_progression(None)
+        {
+            prog.nodes
+                .into_iter()
+                .map(|n| {
+                    let lvl = format!("{:?}", n.level).to_ascii_lowercase();
+                    (n.id, (n.proficiency, lvl, n.name))
+                })
+                .collect()
+        } else {
+            HashMap::new()
+        };
+
+        let enriched: Vec<Value> = links
+            .into_iter()
+            .map(|link| {
+                let mut val = serde_json::to_value(&link).unwrap_or_else(|_| json!({}));
+                if let Some((prof, lvl, name)) = prog_nodes.get(&link.skill_node_id)
+                    && let Some(obj) = val.as_object_mut()
+                {
+                    obj.insert("proficiency".to_owned(), json!(prof));
+                    obj.insert("level".to_owned(), json!(lvl));
+                    obj.insert("skill_name".to_owned(), json!(name));
+                }
+                val
+            })
+            .collect();
+
+        ok_json(&enriched)
+    }
+
+    pub fn info_wiki_save_snippet_draft(
+        &self,
+        doc_uid: &str,
+        title: &str,
+        code: &str,
+        language: &str,
+        skill_node_id: Option<&str>,
+    ) -> JsonReportResultJs {
+        let ws = {
+            let core = self.core.lock().unwrap();
+            core.workspace.clone()
+        };
+        let Some(ws) = ws else {
+            return err_json(
+                "no_workspace",
+                "no workspace is open; open a workspace before saving a snippet draft",
+            );
+        };
+        if ws.is_read_only() {
+            return err_json(
+                "read_only",
+                "the workspace is open read-only; cannot save snippet draft",
+            );
+        }
+
+        let (_, svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        let doc = match svc.wiki_get_doc(doc_uid) {
+            Ok(d) => d,
+            Err(e) => return err_json(info_err_code(&e), e.to_string()),
+        };
+
+        let effective_skill = skill_node_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .or_else(|| doc.skill_links.first().map(|l| l.skill_node_id.clone()));
+
+        let effective_title = {
+            let t = title.trim();
+            if t.is_empty() { doc.title.as_str() } else { t }
+        };
+
+        let base_slug = slugify_draft_name(effective_title, &doc.rel_path);
+        let ext = ext_for_snippet_language(language);
+        let (slug, rel_path) = pick_unique_draft_path(&ws, &base_slug, ext);
+
+        let wiki_ref = format!("xcpc-wiki://{}/{}", doc.pack_id, doc.rel_path);
+        let header = build_snippet_draft_header(
+            effective_title,
+            effective_skill.as_deref(),
+            &wiki_ref,
+            doc.upstream_url.as_deref(),
+            doc.license.as_deref(),
+            doc.attribution.as_ref(),
+            language,
+        );
+
+        let mut content = String::with_capacity(header.len() + code.len() + 2);
+        content.push_str(&header);
+        content.push('\n');
+        content.push_str(code.trim_end());
+        content.push('\n');
+
+        if let Err(e) = ws.write(&rel_path, content.as_bytes()) {
+            return err_json(e.code(), e.to_string());
+        }
+        self.revision.fetch_add(1, Ordering::AcqRel);
+
+        ok_json(&json!({
+            "path": rel_path,
+            "abs_path": ws.root().join(&rel_path).display().to_string(),
+            "slug": slug,
+            "skill_node_id": effective_skill,
+            "wiki_ref": wiki_ref,
+        }))
+    }
+}
+
+/// Finds workspace snippets (`snippets/<slug>/` and `snippets/drafts/*`) matching `skill_node_id`
+/// or any of `node_tags` (plus any snippets already verified for this skill node).
+pub fn find_workspace_snippets_for_skill(
+    ws: &Workspace,
+    skill_node_id: &str,
+    node_tags: &[String],
+    verified_slugs: &HashSet<String>,
+) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    let mut seen_paths: HashSet<String> = HashSet::new();
+
+    let skill_lower = skill_node_id.to_ascii_lowercase();
+    let tag_set: HashSet<String> = node_tags
+        .iter()
+        .map(|t| t.trim().to_ascii_lowercase())
+        .filter(|t| !t.is_empty())
+        .collect();
+
+    if let Ok(summaries) = ws.list_snippet_summaries() {
+        for s in summaries {
+            let is_verified = verified_slugs.contains(&s.slug);
+            let slug_lower = s.slug.to_ascii_lowercase();
+            let tag_match = s.tags.iter().any(|t| {
+                let tl = t.trim().to_ascii_lowercase();
+                tl == skill_lower || tag_set.contains(&tl)
+            });
+            let slug_match = slug_lower == skill_lower
+                || skill_lower
+                    .split(['.', '-', '_'])
+                    .filter(|seg| seg.len() >= 3)
+                    .any(|seg| slug_lower.contains(seg));
+            if is_verified || tag_match || slug_match {
+                let path = if s.has_code {
+                    format!("snippets/{}/code.hpp", s.slug)
+                } else {
+                    format!("snippets/{}/snippet.toml", s.slug)
+                };
+                if seen_paths.insert(path.clone()) {
+                    out.push(json!({
+                        "slug": s.slug,
+                        "title": s.title,
+                        "path": path,
+                        "verified": is_verified,
+                        "draft": false,
+                    }));
+                }
+            }
+        }
+    }
+
+    // Also scan `snippets/drafts/` for saved wiki drafts referencing this `skill_node_id`.
+    let drafts_dir = ws.root().join("snippets").join("drafts");
+    if let Ok(entries) = std::fs::read_dir(&drafts_dir) {
+        let mut draft_paths: Vec<std::path::PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file())
+            .collect();
+        draft_paths.sort();
+        for p in draft_paths {
+            let Ok(head) = std::fs::read_to_string(&p) else {
+                continue;
+            };
+            let header_slice: String = head.lines().take(12).collect::<Vec<_>>().join("\n");
+            if header_slice.contains(skill_node_id) {
+                let file_name = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("draft.cpp");
+                let slug = p
+                    .file_stem()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("draft")
+                    .to_owned();
+                let rel = format!("snippets/drafts/{file_name}");
+                if seen_paths.insert(rel.clone()) {
+                    out.push(json!({
+                        "slug": slug,
+                        "title": file_name,
+                        "path": rel,
+                        "verified": false,
+                        "draft": true,
+                    }));
+                }
+            }
+        }
+    }
+
+    out
+}
+
+fn slugify_draft_name(title: &str, rel_path: &str) -> String {
+    let mut slug = String::new();
+    let mut prev_dash = false;
+    for ch in title.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+            prev_dash = false;
+        } else if (ch == '-' || ch == '_' || ch.is_whitespace() || ch == '/')
+            && !prev_dash
+            && !slug.is_empty()
+        {
+            slug.push('-');
+            prev_dash = true;
+        }
+    }
+    let slug = slug.trim_matches('-').to_owned();
+    if !slug.is_empty() {
+        return slug.chars().take(64).collect();
+    }
+    // Fallback to rel_path stem for non-ASCII titles (e.g. pure Chinese titles)
+    let stem = Path::new(rel_path)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("wiki-draft");
+    let mut fallback = String::new();
+    for ch in stem.chars() {
+        if ch.is_ascii_alphanumeric() {
+            fallback.push(ch.to_ascii_lowercase());
+        } else if (ch == '-' || ch == '_') && !fallback.ends_with('-') && !fallback.is_empty() {
+            fallback.push('-');
+        }
+    }
+    let fallback = fallback.trim_matches('-').to_owned();
+    if fallback.is_empty() {
+        "wiki-draft".to_owned()
+    } else {
+        fallback.chars().take(64).collect()
+    }
+}
+
+fn ext_for_snippet_language(language: &str) -> &'static str {
+    match language.trim().to_ascii_lowercase().as_str() {
+        "cpp" | "c++" | "cc" | "cxx" | "hpp" => "cpp",
+        "c" => "c",
+        "py" | "python" | "python3" => "py",
+        "rs" | "rust" => "rs",
+        "java" => "java",
+        "go" | "golang" => "go",
+        "js" | "javascript" => "js",
+        "ts" | "typescript" => "ts",
+        "sh" | "bash" | "zsh" => "sh",
+        _ => "cpp",
+    }
+}
+
+fn pick_unique_draft_path(ws: &Workspace, base_slug: &str, ext: &str) -> (String, String) {
+    let first_rel = format!("snippets/drafts/{base_slug}.{ext}");
+    if !ws.root().join(&first_rel).exists() {
+        return (base_slug.to_owned(), first_rel);
+    }
+    for idx in 2u32..=999 {
+        let candidate_slug = format!("{base_slug}-{idx}");
+        let rel = format!("snippets/drafts/{candidate_slug}.{ext}");
+        if !ws.root().join(&rel).exists() {
+            return (candidate_slug, rel);
+        }
+    }
+    (base_slug.to_owned(), first_rel)
+}
+
+fn build_snippet_draft_header(
+    title: &str,
+    skill_node_id: Option<&str>,
+    wiki_ref: &str,
+    upstream_url: Option<&str>,
+    license: Option<&str>,
+    attribution: Option<&xcpc_info::TaslAttribution>,
+    language: &str,
+) -> String {
+    let prefix = match language.trim().to_ascii_lowercase().as_str() {
+        "py" | "python" | "python3" | "sh" | "bash" | "zsh" => "#",
+        _ => "//",
+    };
+    let mut lines: Vec<String> = Vec::new();
+    lines.push(format!("{prefix} Snippet Draft: {title}"));
+    if let Some(sid) = skill_node_id {
+        lines.push(format!("{prefix} skill_node_id: {sid}"));
+    }
+    lines.push(format!("{prefix} wiki_ref: {wiki_ref}"));
+    if let Some(url) = upstream_url {
+        lines.push(format!("{prefix} upstream: {url}"));
+    }
+    if let Some(attr) = attribution {
+        lines.push(format!(
+            "{prefix} Attribution (TASL): \"{}\" by {} ({}) — licensed under {} ({})",
+            attr.title,
+            attr.author,
+            attr.source,
+            license.unwrap_or("CC BY-SA 4.0"),
+            attr.license_url
+        ));
+    } else {
+        let lic = license.unwrap_or("CC BY-SA 4.0");
+        lines.push(format!(
+            "{prefix} License / Attribution (TASL): \"{title}\" — {wiki_ref} ({lic}, https://creativecommons.org/licenses/by-sa/4.0/)"
+        ));
+    }
+    lines.join("\n")
 }
 
 fn default_true() -> bool {
@@ -3584,5 +4246,200 @@ module.exports = {{ syncSummary, syncSubmissions }};
         let _ = std::fs::remove_dir_all(&data_dir);
         let _ = std::fs::remove_dir_all(&ws_dir);
         let _ = std::fs::remove_dir_all(&oj_plugin_src);
+    }
+
+    #[test]
+    fn wiki_lifecycle_mount_plugin_pack_search_notes_skill_and_snippet_draft() {
+        let data_dir = temp_dir("xcpc-app-wiki-data");
+        let ws_dir = temp_dir("xcpc-app-wiki-ws");
+        let local_wiki = temp_dir("xcpc-app-wiki-local");
+        let plugin_src = temp_dir("xcpc-app-wiki-plugin");
+        xcpc_storage::init_workspace(&ws_dir).unwrap();
+
+        // 1. Create a mini local OI-wiki-like directory with mkdocs.yml, docs/ds/seg.md, and an image.
+        std::fs::create_dir_all(local_wiki.join("docs/ds")).unwrap();
+        std::fs::create_dir_all(local_wiki.join("docs/assets")).unwrap();
+        std::fs::write(
+            local_wiki.join("mkdocs.yml"),
+            r#"site_name: Mini OI-wiki
+docs_dir: docs
+repo_url: https://github.com/OI-wiki/OI-wiki
+nav:
+  - 数据结构:
+      - 线段树: ds/seg.md
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            local_wiki.join("docs/ds/seg.md"),
+            r#"# 线段树
+
+线段树维护区间和与区间修改，支持 $O(\log n)$ 查询。
+
+## 区间求和
+
+```cpp
+struct SegTree {
+    int sum[400005];
+};
+```
+"#,
+        )
+        .unwrap();
+        std::fs::write(local_wiki.join("docs/assets/fig.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+
+        let ctrl = AppController::new(Some(data_dir.display().to_string()));
+
+        // 2. Mount local wiki directory.
+        let mounted = ctrl.info_wiki_mount_local(
+            local_wiki.display().to_string(),
+            Some("Mini OI-wiki".to_owned()),
+        );
+        assert!(mounted.ok, "{:?}", mounted.error);
+        let mounted_val: Value =
+            serde_json::from_str(mounted.report_json.as_deref().unwrap()).unwrap();
+        let pack_id = mounted_val["pack"]["pack_id"].as_str().unwrap().to_owned();
+        assert_eq!(mounted_val["pack"]["doc_count"], 1);
+
+        // 3. Scaffold and install a pure declarative `knowledge_pack` plugin (zero JS, no pending_trust).
+        xcpc_plugin::init_plugin_scaffold(&plugin_src, xcpc_plugin::ScaffoldKind::KnowledgePack)
+            .unwrap();
+        let inst = ctrl.state.install_plugin_from_path(&plugin_src, false);
+        assert!(inst.ok, "{:?}", inst.error);
+
+        // Listing packs auto-syncs the installed `knowledge_pack` plugin.
+        let packs_res = ctrl.info_wiki_list_packs();
+        assert!(packs_res.ok, "{:?}", packs_res.error);
+        let packs: Vec<Value> =
+            serde_json::from_str(packs_res.report_json.as_deref().unwrap()).unwrap();
+        assert_eq!(packs.len(), 2, "expected local + plugin pack: {packs:?}");
+        assert!(packs.iter().any(|p| p["kind"] == "plugin_pack"));
+
+        // 4. Nav, path resolution, doc read, asset read, search.
+        let nav_res = ctrl.info_wiki_get_nav(pack_id.clone());
+        assert!(nav_res.ok, "{:?}", nav_res.error);
+        let resolved_res = ctrl.info_wiki_resolve_path(pack_id.clone(), "ds/seg.md".to_owned());
+        assert!(resolved_res.ok, "{:?}", resolved_res.error);
+        let doc_uid = serde_json::from_str::<Value>(resolved_res.report_json.as_deref().unwrap())
+            .unwrap()["doc_uid"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        let doc_res = ctrl.info_wiki_get_doc(doc_uid.clone());
+        assert!(doc_res.ok, "{:?}", doc_res.error);
+        let doc_val: Value = serde_json::from_str(doc_res.report_json.as_deref().unwrap()).unwrap();
+        assert_eq!(doc_val["title"], "线段树");
+
+        let asset_res = ctrl.info_wiki_read_asset(pack_id.clone(), "assets/fig.png".to_owned());
+        assert!(asset_res.ok, "{:?}", asset_res.error);
+        let asset_val: Value =
+            serde_json::from_str(asset_res.report_json.as_deref().unwrap()).unwrap();
+        assert_eq!(asset_val["mime_type"], "image/png");
+        assert!(!asset_val["base64"].as_str().unwrap().is_empty());
+
+        let search_res =
+            ctrl.info_wiki_search("线段树".to_owned(), Some(pack_id.clone()), None, Some(5));
+        assert!(search_res.ok, "{:?}", search_res.error);
+        let hits: Vec<Value> =
+            serde_json::from_str(search_res.report_json.as_deref().unwrap()).unwrap();
+        assert!(!hits.is_empty());
+        assert_eq!(hits[0]["doc_uid"], doc_uid);
+
+        // 5. Personal notes CRUD.
+        let note_res = ctrl.info_wiki_upsert_note(
+            doc_uid.clone(),
+            Some("区间求和".to_owned()),
+            "注意开 4 倍空间".to_owned(),
+            Some(r#"["pitfall","ds"]"#.to_owned()),
+        );
+        assert!(note_res.ok, "{:?}", note_res.error);
+        let note_id = serde_json::from_str::<Value>(note_res.report_json.as_deref().unwrap())
+            .unwrap()["note_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        let notes_res =
+            ctrl.info_wiki_get_notes(Some(doc_uid.clone()), None, Some("4 倍".to_owned()));
+        assert!(notes_res.ok, "{:?}", notes_res.error);
+        let notes: Vec<Value> =
+            serde_json::from_str(notes_res.report_json.as_deref().unwrap()).unwrap();
+        assert_eq!(notes.len(), 1);
+
+        // 6. Save snippet draft guards: no_workspace -> read_only -> writable.
+        let no_ws = ctrl.info_wiki_save_snippet_draft(
+            doc_uid.clone(),
+            "Segment Tree".to_owned(),
+            "struct SegTree {};".to_owned(),
+            "cpp".to_owned(),
+            Some("segtree".to_owned()),
+        );
+        assert!(!no_ws.ok);
+        assert_eq!(no_ws.code.as_deref(), Some("no_workspace"));
+
+        let ro_ws = xcpc_storage::Workspace::open(&ws_dir, true).unwrap();
+        ctrl.switch(ro_ws);
+        let ro_res = ctrl.info_wiki_save_snippet_draft(
+            doc_uid.clone(),
+            "Segment Tree".to_owned(),
+            "struct SegTree {};".to_owned(),
+            "cpp".to_owned(),
+            Some("segtree".to_owned()),
+        );
+        assert!(!ro_res.ok);
+        assert_eq!(ro_res.code.as_deref(), Some("read_only"));
+
+        let rw_ws = xcpc_storage::Workspace::open(&ws_dir, false).unwrap();
+        ctrl.switch(rw_ws);
+        let saved = ctrl.info_wiki_save_snippet_draft(
+            doc_uid.clone(),
+            "Segment Tree".to_owned(),
+            "struct SegTree {};".to_owned(),
+            "cpp".to_owned(),
+            Some("segtree".to_owned()),
+        );
+        assert!(saved.ok, "{:?}", saved.error);
+        let saved_val: Value = serde_json::from_str(saved.report_json.as_deref().unwrap()).unwrap();
+        let rel_draft = saved_val["path"].as_str().unwrap();
+        assert_eq!(rel_draft, "snippets/drafts/segment-tree.cpp");
+        let draft_body = std::fs::read_to_string(ws_dir.join(rel_draft)).unwrap();
+        assert!(draft_body.contains("skill_node_id: segtree"));
+        assert!(draft_body.contains(&format!("xcpc-wiki://{pack_id}/ds/seg.md")));
+        assert!(draft_body.contains("CC BY-SA 4.0"));
+        assert!(draft_body.contains("struct SegTree {};"));
+
+        // 7. Skill resolution & doc skill links enriched with workspace proficiency & snippets.
+        let skill_res = ctrl.info_wiki_resolve_skill("segtree".to_owned());
+        assert!(skill_res.ok, "{:?}", skill_res.error);
+        let skill_val: Value =
+            serde_json::from_str(skill_res.report_json.as_deref().unwrap()).unwrap();
+        assert!(skill_val["proficiency"].is_number());
+        assert!(
+            skill_val["snippets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["path"] == "snippets/drafts/segment-tree.cpp")
+        );
+
+        let links_res = ctrl.info_wiki_get_skill_links_for_doc(doc_uid.clone());
+        assert!(links_res.ok, "{:?}", links_res.error);
+        let links: Vec<Value> =
+            serde_json::from_str(links_res.report_json.as_deref().unwrap()).unwrap();
+        assert!(
+            links
+                .iter()
+                .any(|l| l["skill_node_id"] == "segtree" && l["proficiency"].is_number())
+        );
+
+        // 8. Delete note & remove pack.
+        assert!(ctrl.info_wiki_delete_note(note_id).ok);
+        assert!(ctrl.info_wiki_remove_pack(pack_id).ok);
+
+        let _ = std::fs::remove_dir_all(&data_dir);
+        let _ = std::fs::remove_dir_all(&ws_dir);
+        let _ = std::fs::remove_dir_all(&local_wiki);
+        let _ = std::fs::remove_dir_all(&plugin_src);
     }
 }
