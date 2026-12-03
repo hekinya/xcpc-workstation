@@ -155,4 +155,4 @@ xcpc plugin pack ./dist -o ./release/my-tool-0.1.0.zip
 1. 执行 `xcpc plugin pack ./dist`，记录生成的 `.zip` 文件与终端打印的 SHA-256 校验和；
 2. 将 `.zip` 上传至你的 GitHub Release（或任何支持 HTTPS 的静态托管地址）；
 3. 用户即可通过本地 `.zip` 文件或 `xcpc plugin install <path-or-id>` 安装；
-4. 如希望上架至默认内置的官方索引，向 [lihaoze123/xcpc-plugins](https://github.com/lihaoze123/xcpc-plugins) 提交 PR，在 `registry.toml` 中登记插件元数据、HTTPS `download_url` 与 `sha256`。仓库 CI 会自动拉取安装包、校验 SHA-256 与安全规则，合并后自动更新 `index.json`。
+4. 如希望上架至默认内置的官方索引，向 [lihaoze123/xcpc-plugins](https://github.com/lihaoze123/xcpc-plugins) 提交 PR，在 `registry.toml` 中登记插件元数据、HTTPS `download_url` 与 `sha256`。仓库 CI 会自动拉取安装包、校验 SHA-256 与安全规则，合并后自动更新 `index.json`。信息源插件的索引条目会带上 `provides`（`nav` / `feed` / `board`，取自 `xcpc plugin check --json` 按 manifest 推导的结果，无需手写），桌面端据此在信息各段的「获取更多」弹窗里只列出对应的插件。

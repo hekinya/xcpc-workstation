@@ -21,7 +21,7 @@ import {
   bumpSnippetsRevision,
   closeTrdStudio,
   info,
-  openExtensions,
+  openGetMore,
   preview,
   revision,
   snippetsRevision,
@@ -868,12 +868,9 @@ export function TrdStudio(props: { active: boolean }) {
                       </Text>
                       <Btn
                         variant="primary"
-                        label={t("template.openPluginsSettings")}
-                        icon="squareCode"
-                        onPress={() => {
-                          closeTrdStudio();
-                          openExtensions("template");
-                        }}
+                        label={t("getMore.title.template")}
+                        icon="download"
+                        onPress={() => openGetMore("template")}
                       />
                     </View>
                   </If>

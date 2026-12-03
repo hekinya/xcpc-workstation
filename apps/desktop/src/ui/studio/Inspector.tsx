@@ -15,7 +15,7 @@ import { Icon } from "../Icon";
 import { Btn, DelayedSpinner, FOCUS_RING, IconBtn, Segmented, tip, TruncText } from "../kit";
 import { Modal } from "../Modal";
 import { colorTransition, panelExitMs, panelTransform, panelTransition } from "../tokens";
-import { activeRevision, errorOf, goSettings, info, openExtensions, preview, refresh, unfreezeFor, type UiError } from "../store";
+import { activeRevision, errorOf, goSettings, info, openGetMore, preview, refresh, unfreezeFor, type UiError } from "../store";
 import {
   editorialTemplates,
   encodeSingleOptionPatch,
@@ -975,9 +975,9 @@ function ContestLayoutTab(props: {
                       <If when={!!pluginRef()}>
                         <Btn
                           variant="primary"
-                          label={t("template.openPluginsSettings")}
-                          icon="squareCode"
-                          onPress={() => openExtensions("template")}
+                          label={t("getMore.title.template")}
+                          icon="download"
+                          onPress={() => openGetMore("template")}
                         />
                       </If>
                       <If when={canInstallMissingPreset()}>
@@ -1098,9 +1098,9 @@ function ContestLayoutTab(props: {
               <If when={!locked() && !!edPluginRef()}>
                 <Btn
                   variant="primary"
-                  label={t("template.openPluginsSettings")}
-                  icon="squareCode"
-                  onPress={() => openExtensions("template")}
+                  label={t("getMore.title.template")}
+                  icon="download"
+                  onPress={() => openGetMore("template")}
                 />
               </If>
             </View>

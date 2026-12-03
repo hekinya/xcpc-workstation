@@ -20,7 +20,7 @@ import type { Book, LibraryGroupBy, Space } from "./logic";
 import { clampRatio, isLibraryGroupBy } from "./logic";
 import { parseOjPlatformsMetadata, type OjPlatformMetadata } from "./training/difficulty";
 import { ojPlatformsMetadata, ojPlatformsMetadataMap, setOjPlatformsMetadata } from "./training/difficultyState";
-import type { ExtFilter } from "./extensionCategories";
+import type { ExtCategory, ExtFilter } from "./extensionCategories";
 export { ojPlatformsMetadata, ojPlatformsMetadataMap };
 import {
   languagePref,
@@ -396,6 +396,19 @@ export type SettingsSection =
 export const settingsSection = signal<SettingsSection>("workspace");
 /** Category filter of Settings → Extensions (Phase 9D §5.1). */
 export const extensionsFilter = signal<ExtFilter>("all");
+
+/** Which info segment a「获取更多」request is for (`RepoPluginEntry.provides`). */
+export type InfoProvides = "nav" | "feed" | "board";
+export interface GetMoreScope {
+  category: ExtCategory;
+  provides?: InfoProvides;
+}
+/** The in-place install dialog (Phase 9D §5.2); `undefined` while closed. */
+export const getMoreScope = signal<GetMoreScope | undefined>(undefined);
+
+export function openGetMore(category: ExtCategory, provides?: InfoProvides) {
+  getMoreScope.set({ category, provides });
+}
 export const brandReplayOpen = signal(false);
 export const newWorkspaceModalOpen = signal(false);
 

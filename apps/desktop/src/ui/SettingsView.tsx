@@ -43,7 +43,7 @@ import {
   info,
   notifyPluginsChanged,
   openError,
-  openExtensions,
+  openGetMore,
   openRecent,
   pickWorkspace,
   pluginsRevision,
@@ -650,9 +650,9 @@ function LayoutPane(props: { active: boolean }) {
                   >
                     <Btn
                       variant="outline"
-                      label={t("template.openPluginsSettings")}
-                      icon="wrench"
-                      onPress={() => openExtensions("template")}
+                      label={t("getMore.title.template")}
+                      icon="download"
+                      onPress={() => openGetMore("template")}
                     />
                   </If>
                 </View>
@@ -742,9 +742,9 @@ function LayoutPane(props: { active: boolean }) {
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[6], paddingTop: SPACE[2] }}>
                   <Btn
                     variant="outline"
-                    label={t("template.openPluginsSettings")}
-                    icon="wrench"
-                    onPress={() => openExtensions("template")}
+                    label={t("getMore.title.template")}
+                    icon="download"
+                    onPress={() => openGetMore("template")}
                   />
                 </View>
               </If>

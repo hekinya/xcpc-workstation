@@ -5,14 +5,14 @@
 // plain-language failure reason). OPML sits in the footer menu next to 「获取更多」. The dialog
 // never changes height as sources come and go or as the kind switches.
 
-import { colorScheme, computed, effect, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, Scroll, signal, Text, View } from "nsh";
 import { Input, Switch } from "nsh/base";
 import { locale, resolveLocalized, t } from "../i18n";
 import { Btn, FOCUS_RING, IconBtn, Segmented, tip, TruncText } from "../kit";
 import { AppMenu, type MenuEntry } from "../Menu";
 import { DialogHeader, Modal } from "../Modal";
 import { boardFocusContestId, preview } from "../store";
-import { token } from "../theme";
+import { cardFadeImage } from "../theme";
 import { showToast } from "../Toast";
 import { colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE, TYPE } from "../tokens";
 import {
@@ -35,13 +35,6 @@ const LIST_HEIGHT = 300;
 const BOARD_ROW = CONTROL.sm + SPACE[6];
 /** The list's bottom edge fades out instead of cutting a row in half. */
 const LIST_FADE = SPACE[24];
-
-/** `#RRGGBB` at zero alpha, so the fade blends into the dialog surface rather than through grey. */
-function clearOf(hex: string): string {
-  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex);
-  if (!m) return "rgba(0,0,0,0)";
-  return `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},0)`;
-}
 
 function sourceKindOf(src: InfoSource): AddMode {
   return isFeedSourceKind(src.kind) ? "feed" : isBoardSourceKind(src.kind) ? "board" : "nav";
@@ -298,8 +291,8 @@ export function SourceManagerModal(props: {
   onClose: () => void;
   sources: InfoSource[];
   onChanged: () => void;
-  /** 「获取更多」: the catalog of info-source plugins. */
-  onGoToTools: () => void;
+  /** 「获取更多」: the shared install dialog for the selected kind. */
+  onGetMore: (mode: AddMode) => void;
 }) {
   const addMode = signal<AddMode>(props.initialMode);
   const boardKind = signal<BoardSourceKindInput>("auto");
@@ -322,11 +315,6 @@ export function SourceManagerModal(props: {
   const ordered = computed(() => {
     const ofKind = props.sources.filter((s) => sourceKindOf(s) === addMode());
     return [...ofKind.filter(isNativeSource), ...ofKind.filter((s) => !isNativeSource(s))];
-  });
-  const fadeImage = computed(() => {
-    void colorScheme();
-    const card = token("card");
-    return `linear-gradient(to bottom, ${clearOf(card)}, ${card})`;
   });
 
   async function syncOne(id: string) {
@@ -617,7 +605,7 @@ export function SourceManagerModal(props: {
                 bottom: 0,
                 height: LIST_FADE,
                 pointerEvents: "none",
-                backgroundImage: fadeImage(),
+                backgroundImage: cardFadeImage(),
               }}
             />
           </If>
@@ -641,8 +629,9 @@ export function SourceManagerModal(props: {
               icon="download"
               label={t("info.sources.getMore")}
               onPress={() => {
+                const mode = addMode();
                 props.onClose();
-                props.onGoToTools();
+                props.onGetMore(mode);
               }}
             />
             <Btn variant="outline" label={t("common.close")} onPress={props.onClose} />

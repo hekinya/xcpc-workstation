@@ -36,6 +36,7 @@ import {
   infoRevision,
   jumpToSnippet,
   openExtensions,
+  openGetMore,
   pluginsRevision,
   preview,
   pushWikiRecent,
@@ -1031,7 +1032,7 @@ export function WikiView(props: { active: boolean }) {
         when={packs().length > 0}
         else={
           <NoPacksState
-            onBrowseExtensions={() => openExtensions("knowledge")}
+            onBrowseExtensions={() => openGetMore("knowledge")}
             onMount={() => void handleMountLocal()}
           />
         }
@@ -1157,7 +1158,8 @@ export function WikiView(props: { active: boolean }) {
         packs={packs()}
         busyPackId={busyPackId()}
         justSynced={justSynced()}
-        onBrowseExtensions={() => openExtensions("knowledge")}
+        onGetMore={() => openGetMore("knowledge")}
+        onManageInExtensions={() => openExtensions("knowledge")}
         onMount={() => void handleMountLocal()}
         onImport={() => void handleImportKpack()}
         onSync={(p) => void handleSync(p)}

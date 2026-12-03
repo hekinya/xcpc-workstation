@@ -62,6 +62,7 @@
   - **纯声明式（零 JS、免信任弹窗）**：声明 `[[nav_packs]]`（`.toml` 或 `.json` 精选资源导航清单）与/或 `[[declarative_feeds]]`（Tier-2 非图灵完备 HTML/JSON 提取描述符），**无需提供 `index.js`**，未声明敏感权限时**不触发** `pending_trust`。
   - **QuickJS 动态信息源**：声明 `[[info_feeds]]`（需导出 `fetchInfoFeed(ctx)`）、`nav_dynamic = true`（需导出 `fetchInfoNav()`）与/或 `[[board_sources]]`（需导出 `fetchBoardIndex(ctx)` 与可选 `fetchBoardContest(ctx)`），需要 `entry = "index.js"`；若声明 `[permissions].domains` / `[[credentials]]` / `workspace_*`，一律进入 `pending_trust = true` 信任门。
 - Core 在加载与 `xcpc plugin check` 阶段强制执行安全护栏：仅读取插件目录内 UTF-8 `.toml` / `.json` 文件（拒绝 `..` 路径穿越与任何符号链接）；单插件所有 `nav_packs` 总大小 `≤ 2 MiB`，单包 `≤ 64` 分类、`≤ 1000` 条目、ID 唯一；分类 `layout` 仅允许 `"grid"`（默认）或 `"table"`（支持 `column_labels.{copy, meta, note}`）；每条导航项至少包含非空 `url`（仅允许 `http://`/`https://`）或 `copy_value`（`≤ 256` 字符），可选 `copy_label` / `meta` / `note` / `detail`（`≤ 4096` 字符）与 `icon`（导航包内相对路径的 `.png` / `.svg` / `.ico` / `.jpg` / `.webp` / `.gif` 文件，`≤ 256 KiB`，不得越出插件目录；或 `https://` 图标地址；QuickJS `fetchInfoNav()` 只接受 `https://`）。省略 `icon` 时，桌面端直接从条目网址所在站点获取 favicon（不经第三方服务、不带 `Referer`，缓存于 `<dataDir>/favicons/`），取不到时显示首字母徽标；单个 `declarative_feeds` 描述符 `≤ 256 KiB`、`schema_version = 1`、URL 强制 `https://`（本地回环豁免）、`mode` 仅限 `"html"` 或 `"json"`。
+- 宿主按上述声明推导插件填充的信息分段（`provides`：`nav` / `feed` / `board`），用于「获取更多」弹窗的按段筛选，见 §3.5。
 - 导出契约见 [`InfoSourcePlugin`](../packages/plugin-sdk/host.d.ts)。
 
 ### 模式 G：知识包插件（`knowledge_pack`）
@@ -203,6 +204,7 @@ xcpc plugin pack ./dist -o ./release/my-tool-0.1.0.zip
 将 `xcpc plugin pack` 生成的 `.zip` 上传至你的 GitHub Release 后：
 - 用户可直接通过本地路径或 `xcpc plugin install <path-or-id>` 安装；
 - 若希望上架到默认内置的官方索引，向 [`lihaoze123/xcpc-plugins`](https://github.com/lihaoze123/xcpc-plugins) 提交 PR，在 `registry.toml` 中登记元数据、`download_url`（HTTPS）与 `sha256`，CI 会自动下载校验并合入 `index.json`。
+- 索引条目（`RepoPluginEntry`）的 `provides` 字段（`nav` / `feed` / `board`）不手写：`xcpc plugin check --json` 按 manifest 推导并输出（`[[nav_packs]]` / `nav_dynamic` → `nav`，`[[info_feeds]]` / `[[declarative_feeds]]` → `feed`，`[[board_sources]]` → `board`，非 `info_source` 插件为空），索引生成脚本原样写入；已安装插件直接从 manifest 判断。桌面端信息各段的共用「获取更多」弹窗按它只列对应插件；缺少该字段的旧索引条目在信息的每一段都会列出。
 
 ---
 

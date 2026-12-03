@@ -13,8 +13,8 @@ use crate::error::{PluginError, Result};
 use crate::http::{HttpClient, HttpRequest, MockHttpClient};
 use crate::kv::{KvStore, write_atomic};
 use crate::manifest::{
-    PluginCapability, PluginManifest, PluginPermissionSummary, SkillTreeMode, requires_trust,
-    validate_plugin_id,
+    InfoProvides, PluginCapability, PluginManifest, PluginPermissionSummary, SkillTreeMode,
+    requires_trust, validate_plugin_id,
 };
 use crate::runtime::{HostContext, PluginLogEntry, PluginRuntime, SandboxLimits};
 use crate::workspace::WorkspaceReader;
@@ -231,6 +231,9 @@ pub struct RepoPluginEntry {
     pub official: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permissions: Option<PluginPermissionSummary>,
+    /// Info segments an `info_source` entry fills; generated from the manifest by the index builder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub provides: Vec<InfoProvides>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -376,6 +379,10 @@ pub struct PluginCheckReport {
     pub exports: Vec<String>,
     #[serde(default)]
     pub has_ui: bool,
+    /// Info segments the plugin fills (see [`PluginManifest::provides`]); index builders copy it
+    /// into `index.json`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub provides: Vec<InfoProvides>,
     #[serde(default)]
     pub issues: Vec<PluginCheckIssue>,
 }
@@ -3197,6 +3204,7 @@ pub fn check_plugin_dir(dir: &Path) -> PluginCheckReport {
             version: None,
             exports: Vec::new(),
             has_ui: false,
+            provides: Vec::new(),
             issues,
         };
     }
@@ -3211,6 +3219,7 @@ pub fn check_plugin_dir(dir: &Path) -> PluginCheckReport {
                 version: None,
                 exports: Vec::new(),
                 has_ui: false,
+                provides: Vec::new(),
                 issues,
             };
         }
@@ -3226,6 +3235,7 @@ pub fn check_plugin_dir(dir: &Path) -> PluginCheckReport {
                 version: None,
                 exports: Vec::new(),
                 has_ui: false,
+                provides: Vec::new(),
                 issues,
             };
         }
@@ -3234,6 +3244,7 @@ pub fn check_plugin_dir(dir: &Path) -> PluginCheckReport {
     let plugin_id = manifest.id.clone();
     let version = manifest.version.clone();
     let has_ui = manifest.ui_entry.is_some();
+    let provides = manifest.provides();
 
     // Check entry file existence + sandbox + dry-run load when script capability is declared
     // (pure template plugins without index.js skip the QuickJS check).
@@ -3458,6 +3469,7 @@ pub fn check_plugin_dir(dir: &Path) -> PluginCheckReport {
         version: Some(version),
         exports,
         has_ui,
+        provides,
         issues,
     }
 }

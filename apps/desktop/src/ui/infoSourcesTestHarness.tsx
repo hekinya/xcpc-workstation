@@ -21,7 +21,7 @@ const noop = () => {};
 export default function InfoSourcesTestHarness() {
   return (
     <View style={{ flex: 1 }} class="bg-card">
-      <SourceManagerModal open initialMode="feed" onClose={noop} sources={SOURCES} onChanged={noop} onGoToTools={noop} />
+      <SourceManagerModal open initialMode="feed" onClose={noop} sources={SOURCES} onChanged={noop} onGetMore={noop} />
     </View>
   );
 }

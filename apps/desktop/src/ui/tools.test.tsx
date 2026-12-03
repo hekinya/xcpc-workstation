@@ -2,6 +2,8 @@ import { describe, expect, open, test } from "nsh/test";
 import { Preview } from "xcpc-workstation/native";
 import { extCategoriesOf } from "./extensionCategories";
 import { buildExtensionRows } from "./ExtensionsPane";
+import { inGetMoreScope, type ExtensionRow } from "./extensionCatalog";
+import { getMoreRowAction, getMoreTitleKey } from "./GetMoreModal";
 import { languagePref } from "./i18n";
 import type { ExtendedPluginSummary } from "./OjAccountsCard";
 import { spaceName, windowTitle } from "./logic";
@@ -375,7 +377,7 @@ describe("Phase 9D-3a Settings → Extensions and the Tools space", () => {
     }
   });
 
-  test("「获取工具」 opens the tool extensions, from the empty state or the sidebar footer", async () => {
+  test("「获取工具」 opens the in-place dialog for tools, from the empty state or the sidebar footer", async () => {
     const app = await open("./toolsEmptyHarness.tsx", { width: 960, height: 640, platform: "linux" });
     // The headless runner shares the user's plugin directory, so either branch may show.
     await app.waitUntil(() => app.layout("id:tools-empty") !== null || app.layout("id:tools-sidebar") !== null);
@@ -386,7 +388,74 @@ describe("Phase 9D-3a Settings → Extensions and the Tools space", () => {
     } else {
       await app.press("id:tools-get-more");
     }
-    await app.waitUntil(() => app.texts().includes("settings/extensions/tool"));
+    await app.waitUntil(() => app.texts().includes("get-more/tool"));
   });
 });
 
+describe("Phase 9D-3b the shared「获取更多」dialog", () => {
+  const row = (over: Partial<ExtensionRow> & { provides?: string[]; installedProvides?: string[] }): ExtensionRow => ({
+    id: "x",
+    name: "X",
+    description: "",
+    categories: over.categories ?? ["info"],
+    catalog: {
+      repoUrl: "r",
+      repoName: "R",
+      entry: { id: "x", name: "X", version: "1", provides: over.provides ?? [] },
+    } as unknown as ExtensionRow["catalog"],
+    installed: over.installedProvides
+      ? ({ id: "x", provides: over.installedProvides } as unknown as ExtendedPluginSummary)
+      : over.installed,
+  });
+
+  test("scope filters by category and, for info, by the segment the plugin fills", () => {
+    expect(inGetMoreScope(row({ provides: ["feed"] }), { category: "info", provides: "feed" })).toBe(true);
+    expect(inGetMoreScope(row({ provides: ["feed"] }), { category: "info", provides: "board" })).toBe(false);
+    expect(inGetMoreScope(row({ provides: ["nav", "board"] }), { category: "info", provides: "board" })).toBe(true);
+    expect(inGetMoreScope(row({ provides: ["feed"] }), { category: "info" })).toBe(true);
+    // An index built before `provides` existed: shown for every info segment.
+    expect(inGetMoreScope(row({}), { category: "info", provides: "nav" })).toBe(true);
+    // The installed manifest wins over the repository entry.
+    expect(inGetMoreScope(row({ provides: [], installedProvides: ["board"] }), { category: "info", provides: "feed" })).toBe(false);
+    expect(inGetMoreScope(row({ categories: ["tool"] }), { category: "info" })).toBe(false);
+    // Installed-only plugins (no repository entry) are not offered for install.
+    expect(inGetMoreScope({ ...row({}), catalog: undefined }, { category: "info" })).toBe(false);
+  });
+
+  test("titles name what is being fetched", () => {
+    expect(getMoreTitleKey({ category: "info", provides: "board" })).toBe("getMore.title.board");
+    expect(getMoreTitleKey({ category: "info" })).toBe("getMore.title.info");
+    expect(getMoreTitleKey({ category: "template" })).toBe("getMore.title.template");
+  });
+
+  test("row action follows the installed state", () => {
+    const inst = (over: Record<string, unknown>) =>
+      ({ ...row({}), installed: { id: "x", version: "1", enabled: true, pendingTrust: false, ...over } }) as unknown as ExtensionRow;
+    expect(getMoreRowAction(row({}))).toBe("install");
+    expect(getMoreRowAction(inst({}))).toBe("installed");
+    expect(getMoreRowAction(inst({ enabled: false }))).toBe("enable");
+    expect(getMoreRowAction(inst({ pendingTrust: true, enabled: false }))).toBe("trust");
+    expect(getMoreRowAction(inst({ sourceRepo: "r", version: "0.9" }))).toBe("update");
+  });
+
+  test("the dialog lists only the requested kind and keeps one height across scopes", async () => {
+    const app = await open("./getMoreHarness.tsx", { width: 960, height: 720, platform: "linux" });
+    await app.press("id:open-feed");
+    await app.waitFor("id:get-more-row-feed-pack");
+    expect(app.texts()).toContain("获取订阅源");
+    expect(app.layout("id:get-more-row-legacy-info")).not.toBeNull();
+    expect(app.layout("id:get-more-row-board-pack")).toBeNull();
+    expect(app.layout("id:get-more-row-nav-pack")).toBeNull();
+    const feedHeight = app.layout("id:get-more-list")!.height;
+
+    await app.press("id:get-more-manage");
+    await app.waitUntil(() => app.layout("id:get-more-row-feed-pack") === null);
+    await app.press("id:open-tool");
+    await app.waitFor("id:get-more-row-calc");
+    expect(app.texts()).toContain("获取工具");
+    expect(app.layout("id:get-more-installed-calc")).not.toBeNull();
+    expect(app.layout("id:get-more-enable-calc-disabled")).not.toBeNull();
+    expect(app.layout("id:get-more-row-feed-pack")).toBeNull();
+    expect(app.layout("id:get-more-list")!.height).toBe(feedHeight);
+  });
+});

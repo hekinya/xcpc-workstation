@@ -16,7 +16,7 @@ use xcpc_domain::{
 use xcpc_plugin::{
     CommandContext, CreateProblemInput, DraftSample, ExportContext, HostContext, ImportFileInput,
     OjContext, OjPluginClient, PluginCapability, PluginManager, PluginOrigin, RenderMathOptions,
-    RenderTypstOptions, SandboxLimits, SetSamplesResult, StorageWorkspaceBridge,
+    RenderTypstOptions, RepoPluginEntry, SandboxLimits, SetSamplesResult, StorageWorkspaceBridge,
     UpdateProblemPatch, UpsertSnippetInput, UreqHttpClient, WorkspaceProblemDetail,
     WorkspaceReader, WorkspaceSample, WorkspaceSnippetDetail, WorkspaceWriter, apply_import_draft,
     render_math_snippet, render_typst_snippet, svg_to_png_base64, write_export_output,
@@ -66,6 +66,34 @@ fn capability_str(cap: PluginCapability) -> &'static str {
         PluginCapability::TrainingPack => "training_pack",
         PluginCapability::InfoSource => "info_source",
         PluginCapability::KnowledgePack => "knowledge_pack",
+    }
+}
+
+fn provides_strs(provides: &[xcpc_plugin::InfoProvides]) -> Vec<String> {
+    provides.iter().map(|p| p.as_str().to_owned()).collect()
+}
+
+fn repo_entry_js(p: RepoPluginEntry) -> RepoPluginEntryJs {
+    RepoPluginEntryJs {
+        capabilities: p
+            .capabilities
+            .iter()
+            .map(|c| capability_str(*c).to_owned())
+            .collect(),
+        provides: provides_strs(&p.provides),
+        permissions: p.permissions.map(|perm| RepoPluginPermissionJs {
+            domains: perm.domains,
+            workspace_read: perm.workspace_read,
+            workspace_write: perm.workspace_write,
+        }),
+        id: p.id,
+        name: p.name,
+        version: p.version,
+        description: p.description,
+        download_url: p.download_url,
+        sha256: p.sha256,
+        has_ui: p.has_ui,
+        official: p.official,
     }
 }
 
@@ -519,6 +547,7 @@ impl State {
                     .effective_rating_spec()
                     .and_then(|r| serde_json::to_string(&r).ok());
                 let oj_json = m.oj.as_ref().and_then(|o| serde_json::to_string(o).ok());
+                let provides = provides_strs(&m.provides());
 
                 PluginSummaryJs {
                     id,
@@ -539,6 +568,7 @@ impl State {
                     workspace_read: m.permissions.workspace_read,
                     workspace_write: m.permissions.workspace_write,
                     has_ui: m.ui_entry.is_some(),
+                    provides,
                     is_linked: p.is_linked,
                     link_target: p.link_target.map(|t| t.to_string_lossy().into_owned()),
                     source_repo: p.source_repo,
@@ -744,30 +774,7 @@ impl State {
                 if !catalog.name.trim().is_empty() {
                     let _ = pm.add_repo(url.trim(), Some(catalog.name.clone()));
                 }
-                let plugins = catalog
-                    .plugins
-                    .into_iter()
-                    .map(|p| RepoPluginEntryJs {
-                        id: p.id,
-                        name: p.name,
-                        version: p.version,
-                        description: p.description,
-                        download_url: p.download_url,
-                        sha256: p.sha256,
-                        capabilities: p
-                            .capabilities
-                            .iter()
-                            .map(|c| capability_str(*c).to_owned())
-                            .collect(),
-                        has_ui: p.has_ui,
-                        official: p.official,
-                        permissions: p.permissions.map(|perm| RepoPluginPermissionJs {
-                            domains: perm.domains,
-                            workspace_read: perm.workspace_read,
-                            workspace_write: perm.workspace_write,
-                        }),
-                    })
-                    .collect();
+                let plugins = catalog.plugins.into_iter().map(repo_entry_js).collect();
                 RepoCatalogResultJs {
                     ok: true,
                     name: catalog.name,
@@ -801,32 +808,10 @@ impl State {
                 let plugins = agg
                     .plugins
                     .into_iter()
-                    .map(|item| {
-                        let p = item.entry;
-                        AggregatedRepoPluginJs {
-                            repo_url: item.repo_url,
-                            repo_name: item.repo_name,
-                            entry: RepoPluginEntryJs {
-                                id: p.id,
-                                name: p.name,
-                                version: p.version,
-                                description: p.description,
-                                download_url: p.download_url,
-                                sha256: p.sha256,
-                                capabilities: p
-                                    .capabilities
-                                    .iter()
-                                    .map(|c| capability_str(*c).to_owned())
-                                    .collect(),
-                                has_ui: p.has_ui,
-                                official: p.official,
-                                permissions: p.permissions.map(|perm| RepoPluginPermissionJs {
-                                    domains: perm.domains,
-                                    workspace_read: perm.workspace_read,
-                                    workspace_write: perm.workspace_write,
-                                }),
-                            },
-                        }
+                    .map(|item| AggregatedRepoPluginJs {
+                        repo_url: item.repo_url,
+                        repo_name: item.repo_name,
+                        entry: repo_entry_js(item.entry),
                     })
                     .collect();
                 let errors = agg

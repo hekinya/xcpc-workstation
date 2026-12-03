@@ -10,7 +10,7 @@ import {
   activeToolMode,
   activeToolPayload,
   activeToolPluginId,
-  openExtensions,
+  openGetMore,
   pluginsRevision,
   preview,
   setSidebarOpen,
@@ -103,7 +103,7 @@ export function ToolsView(props: { active?: boolean }) {
     });
   };
 
-  const getTools = () => openExtensions("tool");
+  const getTools = () => openGetMore("tool");
 
   return (
     <View testID="tools-view" style={{ flex: 1, flexDirection: "row", minHeight: 0 }} class="bg-card">

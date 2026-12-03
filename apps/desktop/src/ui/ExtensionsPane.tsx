@@ -4,8 +4,8 @@
 
 import { computed, signal, Text, View } from "nsh";
 import { Input, Switch } from "nsh/base";
-import type { PluginRepoConfigJs, PluginSummaryJs, RepoPluginEntryJs } from "xcpc-workstation/native";
-import { EXT_CATEGORIES, extCategoriesOf, type ExtCategory, type ExtFilter } from "./extensionCategories";
+import type { PluginRepoConfigJs, PluginSummaryJs } from "xcpc-workstation/native";
+import { EXT_CATEGORIES, type ExtCategory, type ExtFilter } from "./extensionCategories";
 import { t } from "./i18n";
 import { Icon } from "./Icon";
 import { Btn, IconBtn, Segmented, tip, TruncText } from "./kit";
@@ -17,10 +17,27 @@ import {
   isOverridesBuiltin,
   isPendingTrust,
   PluginBadges,
-  pluginDescription,
   type ExtendedPluginSummary,
 } from "./OjAccountsCard";
 import { PluginTrustModal } from "./PluginTrustModal";
+import {
+  busyStages,
+  catalogItems,
+  deferTrustToast,
+  ensureCatalog,
+  fetchedRepoNames,
+  finishInstall,
+  buildExtensionRows,
+  hasDistinctRepoName,
+  installCatalogEntry,
+  installedPlugins,
+  loadCatalog,
+  loadingCatalog,
+  repoErrors,
+  trustInstalledPlugin,
+  type CatalogEntryItem,
+} from "./extensionCatalog";
+export { buildExtensionRows } from "./extensionCatalog";
 import {
   cachedPluginsOverview,
   extensionsFilter,
@@ -40,189 +57,12 @@ import { FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE, TYPE } from "./toke
 const DEFAULT_OFFICIAL_REPO_URL =
   "https://github.com/lihaoze123/xcpc-plugins/releases/download/official-latest/index.json";
 
-export interface CatalogEntryItem {
-  repoUrl: string;
-  repoName: string;
-  entry: RepoPluginEntryJs;
-}
-
-interface RepoFetchError {
-  repoUrl: string;
-  repoLabel: string;
-  message: string;
-}
-
-export interface ExtensionRow {
-  id: string;
-  name: string;
-  description: string;
-  categories: ExtCategory[];
-  catalog?: CatalogEntryItem;
-  installed?: ExtendedPluginSummary;
-}
-
 function isOfficialRepo(repo: PluginRepoConfigJs): boolean {
   const url = repo.url.trim();
   if (url === DEFAULT_OFFICIAL_REPO_URL) return true;
   if (url.includes("lihaoze123/xcpc-plugins")) return true;
   if ((repo.name ?? "").trim() === "XCPC Official Plugins") return true;
   return false;
-}
-
-function hasDistinctRepoName(repo: PluginRepoConfigJs): boolean {
-  const name = (repo.name ?? "").trim();
-  const url = repo.url.trim();
-  return name.length > 0 && name !== url;
-}
-
-function deduplicateRepoErrors(errors: RepoFetchError[]): RepoFetchError[] {
-  const seen = new Set<string>();
-  const out: RepoFetchError[] = [];
-  for (const err of errors) {
-    const key = `${err.repoUrl.trim()}\0${err.message.trim()}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(err);
-  }
-  return out;
-}
-
-// Catalog state lives at module level so leaving and re-entering the pane neither refetches
-// the repositories nor drops an install that is still running.
-const fetchedRepoNames = signal<Record<string, string>>({});
-const catalogItems = signal<CatalogEntryItem[]>([]);
-const repoErrors = signal<RepoFetchError[]>([]);
-const loadingCatalog = signal(false);
-const busyStages = signal<Record<string, string>>({});
-let catalogLoadedOnce = false;
-
-const overview = () => cachedPluginsOverview() ?? { repos: [], plugins: [] };
-const repos = (): PluginRepoConfigJs[] => overview().repos ?? [];
-const installedPlugins = (): ExtendedPluginSummary[] => (overview().plugins ?? []) as ExtendedPluginSummary[];
-
-function setBusyStage(id: string, stage: string | undefined) {
-  const next = { ...busyStages() };
-  if (stage === undefined) delete next[id];
-  else next[id] = stage;
-  busyStages.set(next);
-}
-
-async function loadCatalog() {
-  catalogLoadedOnce = true;
-  loadingCatalog.set(true);
-  repoErrors.set([]);
-  try {
-    const repoList = refreshPluginsOverview(false).repos ?? [];
-    if (repoList.length === 0) {
-      catalogItems.set([]);
-      return;
-    }
-
-    const collected: CatalogEntryItem[] = [];
-    const errors: RepoFetchError[] = [];
-    const namesPatch: Record<string, string> = { ...fetchedRepoNames() };
-
-    if (typeof preview.fetchAllPluginRepoCatalogs === "function") {
-      const catalog = await preview.fetchAllPluginRepoCatalogs();
-      for (const item of catalog.plugins ?? []) {
-        if (item.repoName && item.repoName.trim() && item.repoName.trim() !== item.repoUrl.trim()) {
-          namesPatch[item.repoUrl.trim()] = item.repoName.trim();
-        }
-        collected.push({ repoUrl: item.repoUrl, repoName: item.repoName || item.repoUrl, entry: item.entry });
-      }
-      for (const e of catalog.errors ?? []) {
-        errors.push({
-          repoUrl: e.repoUrl,
-          repoLabel:
-            e.repoName && e.repoName.trim() && e.repoName.trim() !== e.repoUrl.trim() ? e.repoName.trim() : e.repoUrl,
-          message: formatPluginError(e.error, t("ext.unableToReachRepository")),
-        });
-      }
-      if (!catalog.ok && catalog.error && errors.length === 0) {
-        errors.push({ repoUrl: "", repoLabel: t("ext.pluginRepository"), message: formatPluginError(catalog.error) });
-      }
-    } else if (typeof preview.fetchPluginRepoCatalog === "function") {
-      const seen = new Set<string>();
-      for (const repo of repoList) {
-        const repoLabel = hasDistinctRepoName(repo) ? repo.name!.trim() : repo.url;
-        try {
-          const res = await preview.fetchPluginRepoCatalog(repo.url);
-          if (!res?.ok) {
-            errors.push({
-              repoUrl: repo.url,
-              repoLabel,
-              message: formatPluginError(res?.error, t("ext.unableToReachRepository")),
-            });
-            continue;
-          }
-          if (res.name && res.name.trim() && res.name.trim() !== repo.url.trim()) {
-            namesPatch[repo.url.trim()] = res.name.trim();
-          }
-          for (const entry of res.plugins ?? []) {
-            if (seen.has(entry.id)) continue;
-            seen.add(entry.id);
-            collected.push({ repoUrl: repo.url, repoName: res.name || repo.name || repo.url, entry });
-          }
-        } catch (err) {
-          errors.push({
-            repoUrl: repo.url,
-            repoLabel,
-            message: formatPluginError(err instanceof Error ? err.message : String(err)),
-          });
-        }
-      }
-    }
-
-    fetchedRepoNames.set(namesPatch);
-    catalogItems.set(collected);
-    repoErrors.set(deduplicateRepoErrors(errors));
-  } catch (err) {
-    repoErrors.set([
-      {
-        repoUrl: "",
-        repoLabel: t("ext.pluginRepository"),
-        message: formatPluginError(err instanceof Error ? err.message : String(err)),
-      },
-    ]);
-  } finally {
-    loadingCatalog.set(false);
-  }
-}
-
-/** Builds the unified rows: repository entries first (catalog order), then installed-only plugins. */
-export function buildExtensionRows(
-  catalog: readonly CatalogEntryItem[],
-  installed: readonly ExtendedPluginSummary[],
-): ExtensionRow[] {
-  const byId = new Map(installed.map((p) => [p.id, p]));
-  const seen = new Set<string>();
-  const rows: ExtensionRow[] = [];
-  for (const item of catalog) {
-    const id = item.entry.id;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const inst = byId.get(id);
-    rows.push({
-      id,
-      name: inst?.name || item.entry.name,
-      description: (inst ? pluginDescription(inst) : "") || item.entry.description || "",
-      categories: extCategoriesOf(inst?.capabilities ?? item.entry.capabilities),
-      catalog: item,
-      installed: inst,
-    });
-  }
-  for (const inst of installed) {
-    if (seen.has(inst.id)) continue;
-    seen.add(inst.id);
-    rows.push({
-      id: inst.id,
-      name: inst.name,
-      description: pluginDescription(inst),
-      categories: extCategoriesOf(inst.capabilities),
-      installed: inst,
-    });
-  }
-  return rows;
 }
 
 function CategoryTag(props: { category: ExtCategory }) {
@@ -245,9 +85,10 @@ function CategoryTag(props: { category: ExtCategory }) {
   );
 }
 
+const repos = (): PluginRepoConfigJs[] => cachedPluginsOverview()?.repos ?? [];
+
 export function ExtensionsPane() {
-  if (cachedPluginsOverview() === undefined) refreshPluginsOverview(false);
-  if (!catalogLoadedOnce) void loadCatalog();
+  ensureCatalog();
 
   const newRepoUrl = signal("");
   const pendingRemoveRepo = signal<PluginRepoConfigJs | undefined>(undefined);
@@ -283,37 +124,9 @@ export function ExtensionsPane() {
     notifyPluginsChanged();
   };
 
-  const afterInstall = (id: string | undefined, successText: string) => {
-    notifyPluginsChanged(id ? [id] : []);
-    const installed = id ? installedPlugins().find((p) => p.id === id) : undefined;
-    if (installed && isPendingTrust(installed)) {
-      pendingTrustPlugin.set(installed);
-    } else {
-      showToast({ tone: "success", text: successText });
-    }
-  };
-
   const installFromRepo = async (item: CatalogEntryItem) => {
-    const id = item.entry.id;
-    if (busyStages()[id]) return;
-    setBusyStage(id, t("ext.downloading"));
-    const stageTimer = setTimeout(() => {
-      if (busyStages()[id]) setBusyStage(id, t("tools.installing"));
-    }, 1400);
-    try {
-      const res = await preview.installPluginFromRepo(item.repoUrl, id);
-      if (res.ok) {
-        cachedPluginsOverview.set(res.overview ?? refreshPluginsOverview(true));
-        afterInstall(id, t("tools.installedToast", { name: item.entry.name }));
-      } else {
-        showToast({ tone: "issues", text: formatPluginError(res.error, t("tools.uiLoadFailed")) });
-      }
-    } catch (err) {
-      showToast({ tone: "issues", text: formatPluginError(err instanceof Error ? err.message : String(err)) });
-    } finally {
-      clearTimeout(stageTimer);
-      setBusyStage(id, undefined);
-    }
+    const pending = await installCatalogEntry(item);
+    if (pending) pendingTrustPlugin.set(pending);
   };
 
   const installFromDialog = async (kind: "dir" | "zip") => {
@@ -326,7 +139,8 @@ export function ExtensionsPane() {
       if (res.cancelled) return;
       if (res.ok) {
         cachedPluginsOverview.set(res.overview ?? refreshPluginsOverview(true));
-        afterInstall(res.pluginId ?? undefined, t("settings.plugins.installSuccess", { id: res.pluginId ?? "" }));
+        const pending = finishInstall(res.pluginId ?? undefined, t("settings.plugins.installSuccess", { id: res.pluginId ?? "" }));
+        if (pending) pendingTrustPlugin.set(pending);
       } else if (res.error) {
         showToast({ tone: "issues", text: formatPluginError(res.error) });
       }
@@ -368,21 +182,14 @@ export function ExtensionsPane() {
   };
 
   const confirmTrustPlugin = (plugin: PluginSummaryJs) => {
-    const res = preview.trustPlugin(plugin.id);
     pendingTrustPlugin.set(undefined);
-    refreshPluginsOverview(true);
-    notifyPluginsChanged([plugin.id]);
-    if (res.ok) {
-      showToast({ tone: "success", text: t("ext.trustedAndEnabled", { name: plugin.name }) });
-    } else if (res.error) {
-      showToast({ tone: "issues", text: formatPluginError(res.error) });
-    }
+    trustInstalledPlugin(plugin);
   };
 
   const cancelTrustPlugin = () => {
     if (!pendingTrustPlugin()) return;
     pendingTrustPlugin.set(undefined);
-    showToast({ tone: "info", text: t("ext.extensionInstalledAwaitingTrustConfirmation") });
+    deferTrustToast();
   };
 
   const addRepo = async () => {

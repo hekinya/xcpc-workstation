@@ -19,7 +19,10 @@ export interface WikiPackManagerProps {
   busyPackId: string | null;
   /** Packs synced moments ago (their row says so briefly). */
   justSynced: ReadonlySet<string>;
-  onBrowseExtensions: () => void;
+  /** 「获取知识包」: the shared in-place install dialog. */
+  onGetMore: () => void;
+  /** A plugin pack's wrench: Settings → Extensions. */
+  onManageInExtensions: () => void;
   onMount: () => void;
   onImport: () => void;
   onSync: (pack: WikiPack) => void;
@@ -183,7 +186,7 @@ export function WikiPackManager(props: WikiPackManagerProps) {
                 onRemove={() => props.onRemove(p())}
                 onManageInExtensions={() => {
                   props.onClose();
-                  props.onBrowseExtensions();
+                  props.onManageInExtensions();
                 }}
               />
             )}
@@ -193,11 +196,11 @@ export function WikiPackManager(props: WikiPackManagerProps) {
           <Btn
             testID="wiki-manager-browse-extensions"
             variant="primary"
-            icon="wrench"
-            label={t("info.wiki.browseExtensions")}
+            icon="download"
+            label={t("info.wiki.empty.browse")}
             onPress={() => {
               props.onClose();
-              props.onBrowseExtensions();
+              props.onGetMore();
             }}
           />
           <Btn testID="wiki-manager-mount" variant="outline" icon="folderPlus" label={t("info.wiki.mountLocal")} onPress={props.onMount} />

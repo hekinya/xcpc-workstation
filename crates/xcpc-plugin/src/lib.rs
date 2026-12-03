@@ -70,10 +70,10 @@ pub use manager::{
 pub use manifest::{
     AchievementPackSpec, BoardSourceDecl, CommandContext, CommandSpec, CredentialFieldSpec,
     DeclarativeFeedSpec, DifficultyKind, DifficultySpec, DifficultyTierSpec, ExporterSpec,
-    ImporterSpec, InfoFeedSpec, KnowledgePackSpec, NavPackSpec, OjMetaSpec, OjPluginMetadata,
-    OjWebLoginSpec, PluginCapability, PluginManifest, PluginPermissionSummary, PluginPermissions,
-    ProblemSheetSpec, RatingSpec, RatingTierSpec, SkillTreeMode, SkillTreeSpec, TemplateSpec,
-    ToolInputSpec, ToolSpec, is_domain_allowed, requires_trust,
+    ImporterSpec, InfoFeedSpec, InfoProvides, KnowledgePackSpec, NavPackSpec, OjMetaSpec,
+    OjPluginMetadata, OjWebLoginSpec, PluginCapability, PluginManifest, PluginPermissionSummary,
+    PluginPermissions, ProblemSheetSpec, RatingSpec, RatingTierSpec, SkillTreeMode, SkillTreeSpec,
+    TemplateSpec, ToolInputSpec, ToolSpec, is_domain_allowed, requires_trust,
 };
 pub use oj::{
     OjAccountSync, OjContest, OjContext, OjPluginClient, OjProblemDetail, OjRatingChange, OjSample,

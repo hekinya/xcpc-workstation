@@ -19,6 +19,7 @@ import { NavRail } from "./src/ui/NavRail";
 import { NewWorkspaceModal } from "./src/ui/NewWorkspaceModal";
 import { NoWorkspaceView } from "./src/ui/NoWorkspaceView";
 import { OjWebFetchProxyHost } from "./src/ui/ojWebSession";
+import { GetMoreModal } from "./src/ui/GetMoreModal";
 import { formatAppVersion, readAboutInfo, SettingsView } from "./src/ui/SettingsView";
 import { ShortcutsModal, shortcutsOpen } from "./src/ui/ShortcutsModal";
 import { BundlerModal } from "./src/ui/snippets/BundlerModal";
@@ -584,6 +585,7 @@ function App() {
         <BrandReplayOverlay version={appVersion} />
       </If>
       <ShortcutsModal />
+      <GetMoreModal />
       <NewWorkspaceModal open={newWorkspaceModalOpen()} onClose={() => newWorkspaceModalOpen.set(false)} />
       <OjWebFetchProxyHost />
       <ToastHost />

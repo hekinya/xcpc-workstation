@@ -589,6 +589,14 @@ export function dangerSolid(): string {
   return colorScheme() === "dark" ? "#DC2626" : "#B91C1C";
 }
 
+/** A bottom fade into the dialog surface (`card`), so a scrolled list never shows half a row.
+ *  The clear end is `card` at zero alpha, so the fade blends rather than passing through grey. */
+export function cardFadeImage(): string {
+  void colorScheme();
+  const card = token("card");
+  return `linear-gradient(to bottom, ${withAlpha(card, 0)}, ${card})`;
+}
+
 /** The dark appearance's 1px brightened inner rim of floating layers (§4); none in light. */
 export function rim(): string {
   return colorScheme() === "dark" ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0)";

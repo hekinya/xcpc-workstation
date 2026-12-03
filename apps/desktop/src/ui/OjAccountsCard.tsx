@@ -2,14 +2,13 @@
 // and Training Overview empty state ("绑定 OJ 账号").
 // Supports handle verification with resolved identity display, automatic per-platform
 // sync with single-slot Toast feedback (including needsLogin action), web_login status
-// hints, and an inline "添加 OJ…" picker for installing oj_source plugins from repos.
+// hints, and「添加 OJ…」opening the shared「获取更多」dialog for oj_source plugins.
 
 import { computed, effect, signal, Text, View, type InputRef, type JSX } from "nsh";
-import { Input, Popover, Switch } from "nsh/base";
+import { Input, Switch } from "nsh/base";
 import type {
   PlatformSyncReportJs,
   PluginSummaryJs,
-  RepoPluginEntryJs,
   VerifyPluginResultJs,
 } from "xcpc-workstation/native";
 import { t, type MessageKey } from "./i18n";
@@ -21,13 +20,13 @@ import { PluginTrustModal } from "./PluginTrustModal";
 import {
   cachedPluginsOverview,
   notifyPluginsChanged,
+  openGetMore,
   pluginsRevision,
   preview,
   refresh,
   refreshPluginsOverview,
   setGlobalLastSyncedAt,
 } from "./store";
-import { popoverShadow } from "./theme";
 import { showToast } from "./Toast";
 import { formatPluginError } from "./tools/pluginErrors";
 import {
@@ -39,19 +38,13 @@ import { ojPlatformsMetadataMap } from "./training/difficultyState";
 import { isEn, zhEn } from "./training/locale";
 import { platformDisplayName } from "./training/types";
 import {
-  anchorOrigin,
   colorTransition,
   CONTROL,
   FONT_SIZE,
   FONT_WEIGHT,
   LINE_HEIGHT,
-  overlayTransform,
-  overlayTransition,
-  popupEndingStyle,
-  popupStartingStyle,
   RADIUS,
   SPACE,
-  type AnchorPlacement,
 } from "./tokens";
 
 export type ExtendedPluginSummary = PluginSummaryJs & {
@@ -464,7 +457,7 @@ function OjAccountRow(props: {
     }
   });
 
-  // Auto-focus handle input when this OJ was just installed via "添加 OJ…".
+  // Auto-focus the handle input when this OJ was just trusted.
   effect(() => {
     if (props.autoFocus && inputRef) {
       const ref = inputRef;
@@ -969,206 +962,6 @@ function OjAccountRow(props: {
   );
 }
 
-interface AvailableOjRepoItem {
-  repoUrl: string;
-  entry: RepoPluginEntryJs;
-}
-
-/** Compact "添加 OJ…" popover menu listing uninstalled `oj_source` plugins from subscribed repos (C-1). */
-function AddOjPicker(props: {
-  installedIds: readonly string[];
-  onInstalled: (plugin: ExtendedPluginSummary | undefined, pluginId: string) => void;
-}) {
-  const open = signal(false);
-  const loading = signal(false);
-  const error = signal<string | undefined>(undefined);
-  const catalogItems = signal<AvailableOjRepoItem[]>([]);
-  const installingId = signal<string | undefined>(undefined);
-  const actualPlacement = signal<AnchorPlacement>("bottom");
-
-  const availableItems = computed(() => {
-    const installed = new Set(props.installedIds.map((id) => id.toLowerCase()));
-    return catalogItems().filter((it) => !installed.has(it.entry.id.toLowerCase()));
-  });
-
-  const loadCatalog = async () => {
-    if (loading()) return;
-    loading.set(true);
-    error.set(undefined);
-    try {
-      const collected: AvailableOjRepoItem[] = [];
-      const seen = new Set<string>();
-      if (typeof preview.fetchAllPluginRepoCatalogs === "function") {
-        const res = await preview.fetchAllPluginRepoCatalogs();
-        for (const item of res.plugins ?? []) {
-          const caps = item.entry.capabilities ?? [];
-          if (!caps.includes("oj_source")) continue;
-          if (seen.has(item.entry.id)) continue;
-          seen.add(item.entry.id);
-          collected.push({ repoUrl: item.repoUrl, entry: item.entry });
-        }
-        if (collected.length === 0 && (res.errors?.length ?? 0) > 0) {
-          error.set(formatPluginError(res.errors![0]!.error, zhEn("无法连接插件仓库", "Unable to reach plugin repository")));
-        }
-      } else if (typeof preview.fetchPluginRepoCatalog === "function") {
-        const ov = cachedPluginsOverview() ?? refreshPluginsOverview(false);
-        for (const repo of ov.repos ?? []) {
-          const res = await preview.fetchPluginRepoCatalog(repo.url);
-          if (!res?.ok) continue;
-          for (const entry of res.plugins ?? []) {
-            const caps = entry.capabilities ?? [];
-            if (!caps.includes("oj_source")) continue;
-            if (seen.has(entry.id)) continue;
-            seen.add(entry.id);
-            collected.push({ repoUrl: repo.url, entry });
-          }
-        }
-      }
-      catalogItems.set(collected);
-    } catch (err) {
-      error.set(formatPluginError(err instanceof Error ? err.message : String(err)));
-    } finally {
-      loading.set(false);
-    }
-  };
-
-  const installOj = async (item: AvailableOjRepoItem) => {
-    if (installingId()) return;
-    open.set(false);
-    installingId.set(item.entry.id);
-    showToast({
-      tone: "info",
-      text: zhEn(`正在安装「${item.entry.name}」…`, `Installing "${item.entry.name}"…`),
-      durationMs: 60_000,
-    });
-    try {
-      const res = await preview.installPluginFromRepo(item.repoUrl, item.entry.id);
-      if (res.ok) {
-        const nextOverview = res.overview ?? refreshPluginsOverview(true);
-        cachedPluginsOverview.set(nextOverview);
-        notifyPluginsChanged([item.entry.id]);
-        const installed = (nextOverview.plugins ?? []).find(
-          (p) => p.id === item.entry.id,
-        ) as ExtendedPluginSummary | undefined;
-        props.onInstalled(installed, item.entry.id);
-      } else {
-        showToast({
-          tone: "issues",
-          text: formatPluginError(res.error, zhEn("安装失败", "Install failed")),
-        });
-      }
-    } catch (err) {
-      showToast({
-        tone: "issues",
-        text: formatPluginError(err instanceof Error ? err.message : String(err)),
-      });
-    } finally {
-      installingId.set(undefined);
-    }
-  };
-
-  return (
-    <Popover
-      open={open()}
-      onOpenChange={(e) => {
-        open.set(e.open);
-        if (e.open) void loadCatalog();
-      }}
-      placement="bottom"
-      align="start"
-      offset={4}
-      onPosition={(e) => actualPlacement.set(e.placement)}
-      onClose={() => actualPlacement.set("bottom")}
-      trigger={
-        <Btn
-          testID="oj-add-btn"
-          variant="ghost"
-          size="sm"
-          icon="plus"
-          disabled={Boolean(installingId())}
-          label={zhEn("添加 OJ…", "Add OJ…")}
-        />
-      }
-      popupClass="bg-popover border border-border"
-      popupStyle={{
-        width: 264,
-        padding: SPACE[4],
-        borderRadius: RADIUS.lg,
-        boxShadow: popoverShadow(),
-        transformOrigin: anchorOrigin(actualPlacement(), "start"),
-        opacity: 1,
-        transform: overlayTransform(true),
-        ...overlayTransition(true),
-      }}
-      popupStartingStyle={popupStartingStyle()}
-      popupEndingStyle={popupEndingStyle()}
-    >
-      <View testID="oj-add-menu" style={{ gap: SPACE[2] }}>
-        <If when={loading() && availableItems().length === 0}>
-          <View style={{ padding: SPACE[12], alignItems: "center" }}>
-            <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
-              {zhEn("正在获取可用 OJ…", "Loading available OJs…")}
-            </Text>
-          </View>
-        </If>
-
-        <If when={!loading() && Boolean(error()) && availableItems().length === 0}>
-          <View style={{ padding: SPACE[8], gap: SPACE[6] }}>
-            <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-destructive">
-              {error()}
-            </Text>
-            <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-              <Btn variant="outline" size="sm" label={zhEn("重试", "Retry")} onPress={() => void loadCatalog()} />
-            </View>
-          </View>
-        </If>
-
-        <If when={!loading() && !error() && availableItems().length === 0}>
-          <View style={{ padding: SPACE[12], alignItems: "center" }}>
-            <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
-              {zhEn("仓库中的 OJ 插件均已安装", "All available OJ plugins are installed")}
-            </Text>
-          </View>
-        </If>
-
-        <Each of={availableItems()} key={(it) => `${it.repoUrl}:${it.entry.id}`}>
-          {(item) => (
-            <View
-              testID={`oj-add-option-${item().entry.id}`}
-              onPress={() => void installOj(item())}
-              class={`hover:bg-accent active:bg-accent ${FOCUS_RING}`}
-              style={{
-                paddingLeft: SPACE[8],
-                paddingRight: SPACE[8],
-                paddingTop: SPACE[6],
-                paddingBottom: SPACE[6],
-                borderRadius: RADIUS.sm,
-                gap: SPACE[2],
-                ...colorTransition(),
-              }}
-            >
-              <Text
-                style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold }}
-                class="text-foreground"
-              >
-                {item().entry.name}
-              </Text>
-              <If when={Boolean(item().entry.description)}>
-                <TruncText
-                  style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption, numberOfLines: 1, textOverflow: "ellipsis" }}
-                  class="text-muted-foreground"
-                >
-                  {item().entry.description}
-                </TruncText>
-              </If>
-            </View>
-          )}
-        </Each>
-      </View>
-    </Popover>
-  );
-}
-
 function sourceToStubPlugin(src: OnboardingOjSourceLike): ExtendedPluginSummary {
   const ojSpec: OjMetaSpec = {};
   if (src.handlePlaceholder) ojSpec.handle_placeholder = src.handlePlaceholder;
@@ -1274,22 +1067,6 @@ export function OjAccountsCard(props: OjAccountsCardProps) {
     }
   };
 
-  const handleOjInstalled = (installed: ExtendedPluginSummary | undefined, pluginId: string) => {
-    handleReload();
-    if (installed && isPendingTrust(installed)) {
-      localPendingTrust.set(installed);
-      return;
-    }
-    autoFocusId.set(pluginId);
-    showToast({
-      tone: "success",
-      text: zhEn(
-        `已安装「${installed?.name ?? pluginId}」`,
-        `Installed "${installed?.name ?? pluginId}"`,
-      ),
-    });
-  };
-
   const confirmLocalTrust = (plugin: PluginSummaryJs) => {
     const res = preview.trustPlugin(plugin.id);
     localPendingTrust.set(undefined);
@@ -1353,9 +1130,13 @@ export function OjAccountsCard(props: OjAccountsCardProps) {
           alignItems: "center",
         }}
       >
-        <AddOjPicker
-          installedIds={resolvedPlugins().map((p) => p.id)}
-          onInstalled={handleOjInstalled}
+        <Btn
+          testID="oj-add-btn"
+          variant="ghost"
+          size="sm"
+          icon="plus"
+          label={zhEn("添加 OJ…", "Add OJ…")}
+          onPress={() => openGetMore("oj")}
         />
       </View>
 

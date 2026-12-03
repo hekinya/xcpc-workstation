@@ -16,7 +16,7 @@ import {
   activeVpSessionId,
   boardOpenContestId,
   bumpInfoRevision,
-  openExtensions,
+  openGetMore,
   wikiManagerOpen,
   pluginsRevision,
   infoRevision,
@@ -204,7 +204,7 @@ export function InfoView(props: { active: boolean }) {
             active={props.active && infoSubTab() === "feed"}
             sources={sources()}
             onOpenSourceManager={openManager}
-            onBrowsePacks={() => openExtensions("info")}
+            onBrowsePacks={() => openGetMore("info", "feed")}
             onRefresh={() => void runSync(true, false)}
           />
         </If>
@@ -215,7 +215,7 @@ export function InfoView(props: { active: boolean }) {
             addLinkOpen={addLinkOpen()}
             onCloseAddLink={() => addLinkOpen.set(false)}
             onOpenAddLink={() => addLinkOpen.set(true)}
-            onBrowsePacks={() => openExtensions("info")}
+            onBrowsePacks={() => openGetMore("info", "nav")}
           />
         </If>
         <If when={boardMounted()}>
@@ -235,7 +235,7 @@ export function InfoView(props: { active: boolean }) {
             <BoardView
               active={props.active && infoSubTab() === "board"}
               onOpenSourceManager={openManager}
-              onBrowsePacks={() => openExtensions("info")}
+              onBrowsePacks={() => openGetMore("info", "board")}
             />
           </View>
         </If>
@@ -253,7 +253,7 @@ export function InfoView(props: { active: boolean }) {
           loadSources();
           bumpInfoRevision();
         }}
-        onGoToTools={() => openExtensions("info")}
+        onGetMore={(mode) => openGetMore("info", mode)}
       />
     </View>
   );

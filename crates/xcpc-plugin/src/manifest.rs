@@ -27,6 +27,27 @@ pub enum PluginCapability {
     KnowledgePack,
 }
 
+/// Which「信息」segment an `info_source` plugin fills (Phase 9D §5.2). Derived from the manifest,
+/// never declared by hand: `nav` ← `[[nav_packs]]` / `nav_dynamic`, `feed` ← `[[info_feeds]]` /
+/// `[[declarative_feeds]]`, `board` ← `[[board_sources]]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InfoProvides {
+    Nav,
+    Feed,
+    Board,
+}
+
+impl InfoProvides {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Nav => "nav",
+            Self::Feed => "feed",
+            Self::Board => "board",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KnowledgePackSpec {
     pub id: String,
@@ -818,6 +839,25 @@ impl PluginManifest {
 
     pub fn has_capability(&self, cap: PluginCapability) -> bool {
         self.capabilities.contains(&cap)
+    }
+
+    /// Info segments this plugin fills, in `nav` / `feed` / `board` order (empty unless it
+    /// declares the `info_source` capability).
+    pub fn provides(&self) -> Vec<InfoProvides> {
+        if !self.has_capability(PluginCapability::InfoSource) {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        if !self.nav_packs.is_empty() || self.nav_dynamic.unwrap_or(false) {
+            out.push(InfoProvides::Nav);
+        }
+        if !self.info_feeds.is_empty() || !self.declarative_feeds.is_empty() {
+            out.push(InfoProvides::Feed);
+        }
+        if !self.board_sources.is_empty() {
+            out.push(InfoProvides::Board);
+        }
+        out
     }
 
     pub fn permission_summary(&self) -> PluginPermissionSummary {

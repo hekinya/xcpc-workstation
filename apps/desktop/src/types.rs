@@ -1691,6 +1691,8 @@ pub struct PluginSummaryJs {
     #[prop(default)]
     pub has_ui: bool,
     #[prop(default)]
+    pub provides: Vec<String>,
+    #[prop(default)]
     pub is_linked: bool,
     #[prop(skip_none)]
     pub link_target: Option<String>,
@@ -1808,6 +1810,8 @@ pub struct RepoPluginEntryJs {
     pub official: bool,
     #[prop(skip_none)]
     pub permissions: Option<RepoPluginPermissionJs>,
+    #[prop(default)]
+    pub provides: Vec<String>,
 }
 
 /// Result of fetching a decentralized repository's `index.json` catalog.
@@ -4379,6 +4383,7 @@ impl From<xcpc_app::PluginSummaryJs> for PluginSummaryJs {
             workspace_read: v.workspace_read,
             workspace_write: v.workspace_write,
             has_ui: v.has_ui,
+            provides: v.provides,
             is_linked: v.is_linked,
             link_target: v.link_target,
             source_repo: v.source_repo,
@@ -4410,6 +4415,7 @@ impl From<PluginSummaryJs> for xcpc_app::PluginSummaryJs {
             workspace_read: v.workspace_read,
             workspace_write: v.workspace_write,
             has_ui: v.has_ui,
+            provides: v.provides,
             is_linked: v.is_linked,
             link_target: v.link_target,
             source_repo: v.source_repo,
@@ -4543,6 +4549,7 @@ impl From<xcpc_app::RepoPluginEntryJs> for RepoPluginEntryJs {
             has_ui: v.has_ui,
             official: v.official,
             permissions: v.permissions.map(Into::into),
+            provides: v.provides,
         }
     }
 }
@@ -4560,6 +4567,7 @@ impl From<RepoPluginEntryJs> for xcpc_app::RepoPluginEntryJs {
             has_ui: v.has_ui,
             official: v.official,
             permissions: v.permissions.map(Into::into),
+            provides: v.provides,
         }
     }
 }

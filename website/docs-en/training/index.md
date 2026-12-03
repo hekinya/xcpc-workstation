@@ -15,7 +15,7 @@ Training data synchronization is powered by built-in and third-party `oj_source`
 - **`codeforces`**: Syncs account profile, contest rating history, submissions, contest schedule, and login-free statement/sample import (gracefully degrading to metadata-only if rate-limited or challenged).
 - **`atcoder`**: Syncs account profile, contest rating history, submissions, contest schedule, and login-free statement/sample import (preferring English statements with Japanese fallback).
 
-To connect additional platforms (such as Luogu, NowCoder, or QOJ), click **Add OJ…** at the bottom of either the **Training** onboarding empty state or **Settings → Accounts** to install official/community `oj_source` plugins directly—selecting one installs it, prompts for trust confirmation when needed, and focuses its handle input automatically—or build your own (see [Plugin Ecosystem & Development](../plugins/index.md)).
+To connect additional platforms (such as Luogu, NowCoder, or QOJ), click **Add OJ…** at the bottom of either the **Training** onboarding empty state or **Settings → Accounts** to open the Get More dialog listing only OJ plugins and install official/community `oj_source` plugins directly—it prompts for trust confirmation when needed, and the account row appears in the list once installed—or build your own (see [Plugin Ecosystem & Development](../plugins/index.md)).
 
 ### Web Sign-in & Manual Cookie Auth
 

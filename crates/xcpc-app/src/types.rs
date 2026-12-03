@@ -1705,6 +1705,8 @@ pub struct PluginSummaryJs {
     pub workspace_read: bool,
     pub workspace_write: bool,
     pub has_ui: bool,
+    /// Info segments (`nav` / `feed` / `board`) an `info_source` plugin fills.
+    pub provides: Vec<String>,
     pub is_linked: bool,
     pub link_target: Option<String>,
     pub source_repo: Option<String>,
@@ -1776,6 +1778,8 @@ pub struct RepoPluginEntryJs {
     pub has_ui: bool,
     pub official: bool,
     pub permissions: Option<RepoPluginPermissionJs>,
+    /// Info segments (`nav` / `feed` / `board`) an `info_source` entry fills.
+    pub provides: Vec<String>,
 }
 
 /// Result of fetching a decentralized repository's `index.json` catalog.

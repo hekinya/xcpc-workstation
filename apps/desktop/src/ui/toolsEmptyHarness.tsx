@@ -1,15 +1,15 @@
 // Headless harness for `tools.test.tsx` (Phase 9D §5.3): the Tools space with no tool plugins
-// installed, plus a probe line showing where「获取工具」navigated.
+// installed, plus a probe line showing which「获取更多」dialog「获取工具」asked for.
 
 import "./theme";
 import { mount, Text, View } from "nsh";
-import { extensionsFilter, settingsSection, space } from "./store";
+import { getMoreScope } from "./store";
 import { ToolsView } from "./ToolsView";
 
 function App() {
   return (
     <View style={{ flex: 1, flexDirection: "column" }}>
-      <Text testID="probe">{`${space()}/${settingsSection()}/${extensionsFilter()}`}</Text>
+      <Text testID="probe">{`get-more/${getMoreScope()?.category ?? "closed"}`}</Text>
       <View style={{ flex: 1, flexDirection: "row" }}>
         <ToolsView active />
       </View>

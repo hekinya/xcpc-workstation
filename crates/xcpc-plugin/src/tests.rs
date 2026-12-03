@@ -1004,6 +1004,7 @@ capabilities = ["oj_source"]
             has_ui: false,
             official: false,
             permissions: None,
+            provides: Vec::new(),
         }],
     };
     let catalog_json = serde_json::to_string(&catalog).unwrap();
@@ -1990,6 +1991,7 @@ capabilities = ["oj_source"]
         has_ui: false,
         official: false,
         permissions: None,
+        provides: Vec::new(),
     };
     let zip_clone = spoofed_zip.clone();
     let repo_http =
@@ -2599,6 +2601,7 @@ workspace_read = false
         has_ui: false,
         official: false,
         permissions: None,
+        provides: Vec::new(),
     };
 
     // 1. Install from repo A -> pending_trust = true, source_repo = Some(repo_a).
@@ -4740,6 +4743,56 @@ name = "Feed 1"
         .filter(|i| i.code == "MISSING_EXPORT")
         .count();
     assert_eq!(missing_count, 2, "issues: {:?}", report.issues);
+    // `provides` is reported even when the check fails, so index builders can copy it.
+    assert_eq!(
+        report.provides,
+        vec![crate::InfoProvides::Nav, crate::InfoProvides::Feed]
+    );
+}
+
+#[test]
+fn info_source_provides_derived_from_manifest() {
+    let parse = |extra: &str| {
+        PluginManifest::from_toml_str(&format!(
+            "id = \"p\"\nname = \"P\"\nversion = \"1.0.0\"\ncapabilities = [\"info_source\"]\n{extra}"
+        ))
+        .unwrap()
+        .provides()
+    };
+    use crate::InfoProvides::{Board, Feed, Nav};
+    assert_eq!(
+        parse("[[nav_packs]]\nid = \"n\"\nname = \"N\"\nentry = \"nav.toml\"\n"),
+        vec![Nav]
+    );
+    assert_eq!(parse("nav_dynamic = true\n"), vec![Nav]);
+    assert_eq!(
+        parse("[[declarative_feeds]]\nid = \"d\"\nname = \"D\"\nentry = \"feed.toml\"\n"),
+        vec![Feed]
+    );
+    assert_eq!(
+        parse(
+            "nav_dynamic = true\n[[board_sources]]\nid = \"b\"\nname = \"B\"\n[[info_feeds]]\nid = \"f\"\nname = \"F\"\n"
+        ),
+        vec![Nav, Feed, Board]
+    );
+
+    // Non-info plugins provide nothing, and the field stays out of serialized index entries.
+    let tool = PluginManifest::from_toml_str(
+        "id = \"t\"\nname = \"T\"\nversion = \"1.0.0\"\ncapabilities = [\"tool\"]\n",
+    )
+    .unwrap();
+    assert!(tool.provides().is_empty());
+    let entry: crate::RepoPluginEntry = serde_json::from_str(
+        r#"{"id":"x","name":"X","version":"1","download_url":"https://e.com/x.zip","sha256":"00","provides":["feed","board"]}"#,
+    )
+    .unwrap();
+    assert_eq!(entry.provides, vec![Feed, Board]);
+    let legacy: crate::RepoPluginEntry = serde_json::from_str(
+        r#"{"id":"x","name":"X","version":"1","download_url":"https://e.com/x.zip","sha256":"00"}"#,
+    )
+    .unwrap();
+    assert!(legacy.provides.is_empty());
+    assert!(!serde_json::to_string(&legacy).unwrap().contains("provides"));
 }
 
 #[test]
@@ -4990,6 +5043,7 @@ name = "XCPCIO"
     )
     .unwrap();
     assert_eq!(valid.board_sources.len(), 2);
+    assert_eq!(valid.provides(), vec![crate::InfoProvides::Board]);
     assert!(valid.requires_script_entry());
     assert!(valid.requires_trust());
 
