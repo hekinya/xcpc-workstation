@@ -282,9 +282,9 @@ pub(crate) enum InfoBoardCommand {
         /// Optional year filter (e.g. `2025`).
         #[arg(long)]
         year: Option<i32>,
-        /// Optional category filter (`icpc`, `ccpc`, `provincial`, `invitational`, `custom`).
+        /// Optional top-level group filter, case-insensitive (e.g. `ICPC`, `省赛`).
         #[arg(long)]
-        category: Option<String>,
+        group: Option<String>,
         /// Filter by source ID.
         #[arg(long)]
         source: Option<String>,
@@ -1147,7 +1147,7 @@ pub(crate) fn run_info(cli: &Cli, action: &InfoCommand) -> Result<ExitCode, Fata
             InfoBoardCommand::List {
                 query,
                 year,
-                category,
+                group,
                 source,
                 cached_only,
                 limit,
@@ -1158,7 +1158,7 @@ pub(crate) fn run_info(cli: &Cli, action: &InfoCommand) -> Result<ExitCode, Fata
                         source_id: source.clone(),
                         query: query.clone(),
                         year: *year,
-                        category: category.clone(),
+                        group: group.clone(),
                         cached_only: *cached_only,
                         limit: *limit,
                         offset: None,
@@ -1182,10 +1182,14 @@ pub(crate) fn run_info(cli: &Cli, action: &InfoCommand) -> Result<ExitCode, Fata
                             .year
                             .map(|y| y.to_string())
                             .unwrap_or_else(|| "-".to_owned());
-                        let cat_str = c.category.as_deref().unwrap_or("-");
+                        let group_str = if c.meta.group.is_empty() {
+                            "-".to_owned()
+                        } else {
+                            c.meta.group.join(" / ")
+                        };
                         println!(
                             "{}\t{}\t{}\t{}\t{}",
-                            c.id, year_str, cat_str, cached_mark, c.title
+                            c.id, year_str, group_str, cached_mark, c.title
                         );
                     }
                 }

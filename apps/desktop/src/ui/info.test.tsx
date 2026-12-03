@@ -33,14 +33,16 @@ import {
   NAV_PINNED,
   navTableRequiredWidth,
   boardDisplayTitle,
-  buildBoardCategoryBuckets,
+  boardGroupPath,
+  boardRowDate,
+  boardShortName,
+  BOARD_TYPE_ORDER,
+  buildBoardTree,
   formatContestMonthDay,
-  groupBoardEntriesByYear,
   isWarmupContest,
   pairBoardWarmups,
   computeVpProgress,
   evaluateTrainingSyncGuard,
-  extractBoardCategories,
   extractBoardYears,
   filterBoardContests,
   filterStandingsRows,
@@ -54,7 +56,6 @@ import {
   isBoardSourceKind,
   isVpFinished,
   isVpStandingsSpoilerSafe,
-  normalizeBoardCategory,
   resolveProblemLabels,
   vpRemainingSeconds,
 } from "./info/infoLogic";
@@ -559,7 +560,6 @@ function makeBoardContest(partial: Partial<BoardContestSummary> & Pick<BoardCont
   return {
     source_id: "xcpcio:1",
     year: 2025,
-    category: "icpc",
     start_time: 1740000000,
     duration_seconds: 18000,
     frozen_seconds: 3600,
@@ -569,7 +569,6 @@ function makeBoardContest(partial: Partial<BoardContestSummary> & Pick<BoardCont
       source_id: partial.source_id ?? "xcpcio:1",
       title: partial.title,
       year: partial.year ?? 2025,
-      category: partial.category ?? "icpc",
       duration_seconds: 18000,
       frozen_seconds: 3600,
       problem_count: 13,
@@ -598,17 +597,17 @@ describe("Phase 9B Boards & Local VP logic", () => {
     expect(hasRefreshableBoardSources([localSrc, xcpcioSrc])).toBe(true);
   });
 
-  test("filters board contests by query, year, category, and cache state", () => {
+  test("filters board contests by query (incl. group and short name), year, and cache state", () => {
     const list = [
-      makeBoardContest({ id: "c1", title: "ICPC Nanjing 2025", year: 2025, category: "icpc", is_cached: true }),
-      makeBoardContest({ id: "c2", title: "CCPC Harbin 2024", year: 2024, category: "ccpc", is_cached: false }),
-      makeBoardContest({ id: "c3", title: "Zhejiang Provincial 2025", year: 2025, category: "provincial", is_cached: true }),
+      makeBoardContest({ id: "c1", title: "ICPC Nanjing 2025", year: 2025, is_cached: true }),
+      makeBoardContest({ id: "c2", title: "CCPC Harbin 2024", year: 2024, is_cached: false }),
+      makeBoardContest({ id: "c3", title: "Zhejiang Provincial 2025", year: 2025, is_cached: true }),
     ];
+    list[2].meta = { ...list[2].meta, group: ["省赛", "浙江省赛"], short_title: "2025 浙江" };
 
     expect(extractBoardYears(list)).toEqual([2025, 2024]);
-    expect(extractBoardCategories(list)).toEqual(["ccpc", "icpc", "provincial"]);
     expect(filterBoardContests(list, { year: 2025 }).map((c) => c.id)).toEqual(["c1", "c3"]);
-    expect(filterBoardContests(list, { category: "ccpc" }).map((c) => c.id)).toEqual(["c2"]);
+    expect(filterBoardContests(list, { query: "浙江省赛" }).map((c) => c.id)).toEqual(["c3"]);
     expect(filterBoardContests(list, { query: "nanjing" }).map((c) => c.id)).toEqual(["c1"]);
     expect(filterBoardContests(list, { cachedOnly: true }).map((c) => c.id)).toEqual(["c1", "c3"]);
   });
@@ -683,24 +682,7 @@ describe("Phase 9B Boards & Local VP logic", () => {
     ).toBe(true);
   });
 
-  test("buckets categories, folds warmups under their contest, and groups the picker by year", () => {
-    const list = [
-      makeBoardContest({ id: "c1", title: "ICPC Nanjing 2025", year: 2025, category: "icpc", is_cached: true }),
-      makeBoardContest({ id: "c2", title: "CCPC Harbin 2024", year: 2024, category: "ccpc", is_cached: false }),
-      makeBoardContest({ id: "c3", title: "Zhejiang Provincial 2025", year: 2025, category: "provincial", is_cached: true }),
-      makeBoardContest({ id: "c4", title: "Campus Spring 2025", year: 2025, category: "school", is_cached: false }),
-    ];
-
-    expect(normalizeBoardCategory("ICPC")).toBe("icpc");
-    expect(normalizeBoardCategory("校赛")).toBe("school");
-    expect(normalizeBoardCategory("unknown-type")).toBe("custom");
-    expect(buildBoardCategoryBuckets(list)).toEqual([
-      { key: "icpc", count: 1 },
-      { key: "ccpc", count: 1 },
-      { key: "provincial", count: 1 },
-      { key: "school", count: 1 },
-    ]);
-
+  test("folds warmups under their contest and builds the browse tree from the sources' groups", () => {
     expect(boardDisplayTitle("第 12 届 CCPC 中国大学生程序设计竞赛厦门站 - 正式赛")).toBe("第 12 届 CCPC 中国大学生程序设计竞赛厦门站");
     expect(boardDisplayTitle("第十八届四川省大学生程序设计竞赛")).toBe("第十八届四川省大学生程序设计竞赛");
     expect(isWarmupContest({ id: "x::ccpc/12th/xiamen-warmup", title: "厦门站 - 热身赛" })).toBe(true);
@@ -721,9 +703,66 @@ describe("Phase 9B Boards & Local VP logic", () => {
       ["s::lonely-warmup", null],
       ["s::undated", null],
     ]);
-    const sections = groupBoardEntriesByYear(paired);
-    expect(sections.map((sec) => sec.year)).toEqual([2026, 2025, null]);
-    expect(sections[0].entries.map((e) => e.contest.id)).toEqual(["s::prov/2026/shanghai", "s::ccpc/12th/xiamen"]);
+    // No group: 「其他 › 开赛年份」, newest year first, the undated one last; newest contest first.
+    const fallback = buildBoardTree(paired, "其他", "未注明年份");
+    expect(fallback.map((tab) => tab.key)).toEqual(["其他"]);
+    expect(fallback[0].sections.map((sec) => sec.label)).toEqual(["2026", "2025", "未注明年份"]);
+    expect(fallback[0].sections[0].entries.map((e) => e.contest.id)).toEqual(["s::prov/2026/shanghai", "s::ccpc/12th/xiamen"]);
+    expect(boardGroupPath({ year: null, meta: paired[0].contest.meta }, "Other", "Undated")).toEqual({ type: "Other", section: "Undated", fallback: true });
+
+    // Groups from the sources: fixed type order first, then by the sources' order; sections in
+    // the sources' order; same-named types and sections from two sources merge, nothing deduplicated.
+    const grouped = (id: string, group: string[], order: number, extra: Partial<BoardContestSummary> = {}, short?: string) => {
+      const c = makeBoardContest({ id, title: `${id} 正式赛`, source_id: id.slice(0, 1), ...extra });
+      c.meta = { ...c.meta, group, index_order: order, short_title: short };
+      return c;
+    };
+    const tree = buildBoardTree(
+      pairBoardWarmups([
+        grouped("a::ucup", ["Universal Cup", "Season 3"], 0, { start_time: 10 }),
+        grouped("a::bj", ["省赛", "北京市赛"], 1, { start_time: 10 }),
+        grouped("a::hb", ["省赛", "河北省赛"], 2, { start_time: 10 }),
+        grouped("a::icpc-xa", ["ICPC", "ICPC 2026 (51st)"], 3, { start_time: 30 }, "西安站"),
+        grouped("a::icpc-old", ["ICPC", "ICPC 2025 (50th)"], 4, { start_time: 5 }),
+        grouped("b::icpc-nj", ["ICPC", "ICPC 2026 (51st)"], 0, { start_time: 40 }, "南京站"),
+        grouped("b::icpc-xa", ["ICPC", "ICPC 2026 (51st)"], 1, { start_time: 30 }, "西安站"),
+        grouped("a::ccpc", ["CCPC"], 5, { start_time: 10 }),
+        makeBoardContest({ id: "a::loose", title: "Loose Cup", year: 2024 }),
+      ]),
+      "其他",
+      "未注明年份",
+    );
+    expect(BOARD_TYPE_ORDER.slice(0, 2)).toEqual(["ICPC", "CCPC"]);
+    expect(tree.map((tab) => tab.key)).toEqual(["ICPC", "CCPC", "省赛", "Universal Cup", "其他"]);
+    const icpc = tree[0];
+    expect(icpc.count).toBe(4);
+    expect(icpc.sections.map((sec) => sec.label)).toEqual(["ICPC 2026 (51st)", "ICPC 2025 (50th)"]);
+    expect(icpc.sections[0].entries.map((e) => e.contest.id)).toEqual(["b::icpc-nj", "a::icpc-xa", "b::icpc-xa"]);
+    expect(tree[1].sections.map((sec) => sec.label)).toEqual([null]);
+    expect(tree[2].sections.map((sec) => sec.label)).toEqual(["北京市赛", "河北省赛"]);
+
+    // Two sources' lists interleave by each one's own order (not one source wholly first).
+    const merged = buildBoardTree(
+      pairBoardWarmups([
+        grouped("a::bj", ["省赛", "北京市赛"], 300),
+        grouped("a::ln", ["省赛", "辽宁省赛"], 301),
+        grouped("a::sh", ["省赛", "上海市赛"], 302),
+        grouped("b::ln", ["省赛", "辽宁省赛"], 2),
+        grouped("b::sh", ["省赛", "上海市赛"], 3),
+      ]),
+      "其他",
+      "未注明年份",
+    );
+    expect(merged[0].sections.map((sec) => sec.label)).toEqual(["北京市赛", "辽宁省赛", "上海市赛"]);
+    expect(tree[4].sections.map((sec) => sec.label)).toEqual(["2024"]);
+
+    expect(boardShortName(icpc.sections[0].entries[0].contest)).toBe("南京站");
+
+    // Row dates: `MM-DD` under a section named by its year, the full date under a province.
+    expect(boardRowDate({ start_time: 1795838400, year: 2026 }, "ICPC 2026 (51st)")).toMatch(/^\d{2}-\d{2}$/);
+    expect(boardRowDate({ start_time: 1795838400, year: 2026 }, "北京市赛")).toMatch(/^2026-\d{2}-\d{2}$/);
+    expect(boardRowDate({ start_time: null, year: 2016 }, "北京市赛")).toBe("2016");
+    expect(boardShortName(icpc.sections[1].entries[0].contest)).toBe("a::icpc-old");
     expect(formatContestMonthDay(null)).toBe("");
     expect(formatContestMonthDay(1795838400)).toMatch(/^\d{2}-\d{2}$/);
   });
@@ -803,9 +842,12 @@ describe("Phase 9B Boards & Local VP logic", () => {
     expect(filterStandingsRows(mockRows, true).map((r) => r.team_id)).toEqual(["o1", "vp"]);
 
     // One rank column: overall rank, or official rank while 「仅正式队」 is on
-    expect(displayRank(mockRows[1], false)).toBe("2");
-    expect(displayRank(mockRows[2], true)).toBe("2");
-    expect(displayRank({ ...mockRows[0], rank: null, official_rank: null }, false)).toBe("—");
+    // One rank column: star teams `*`, everyone else (the VP row too) the official rank
+    expect(displayRank(mockRows[0])).toBe("1");
+    expect(displayRank(mockRows[1])).toBe("*");
+    expect(displayRank(mockRows[2])).toBe("2");
+    expect(displayRank({ ...mockRows[0], rank: 4, official_rank: null })).toBe("4");
+    expect(displayRank({ ...mockRows[0], rank: null, official_rank: null })).toBe("—");
 
     // Medal cutoff lines go under the last official medalist of each tier
     const medalRows: BoardRow[] = [
@@ -827,7 +869,7 @@ describe("Phase 9B Boards & Local VP logic", () => {
     expect(evaluateTrainingSyncGuard("/tmp/ws", false)).toEqual({ allowed: true });
   });
 
-  test("renders one rank column, star tag, medal line, official-only toggle, and reactive <If> VP transition", async () => {
+  test("renders one rank column, star ranks, medal line, official-only toggle, and reactive <If> VP transition", async () => {
     const app = await open("./infoBoardTestHarness.tsx", {
       width: 900,
       height: 600,
@@ -842,7 +884,8 @@ describe("Phase 9B Boards & Local VP logic", () => {
     expect(texts).toContain("#");
     expect(texts).not.toContain("R#");
     expect(texts).not.toContain("S#");
-    expect(texts).toContain("打星");
+    expect(texts).toContain("*");
+    expect(texts).not.toContain("打星");
     expect(texts).toContain("1/9");
     expect(texts).toContain("2/114");
     expect(texts).toContain("-2");

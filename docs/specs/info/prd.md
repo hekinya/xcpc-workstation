@@ -42,7 +42,7 @@ XCPC 选手在日常刷题、组队模拟赛与区域赛备赛中，高频依赖
 | 期次 | 顶部分段增量 | 核心价值与战略定位 | 首批官方配套 |
 | :--- | :--- | :--- | :--- |
 | **Phase 1-Lite** | `动态 \| 导航` | 快速搭建「信息」槽位、SQLite 缓存、三层源扩展机制与零打扰阅读底座，主动做减法不恋战 | ① `official-xcpc-starter-pack`（纯声明式免弹窗启航包）<br>② `official-xcpc-core-feeds`（窄白名单 QuickJS 动态源） |
-| **Phase 2（P0 护城河）** | `+ 榜单` | 打造相对网页工具不可替代的桌面端护城河：三大开放协议离线看榜 + 防剧透 5h 本地 VP（统一赛站选择器 + 置顶行记分浮层 + 封榜进度条）+ `training/logs.jsonl` 复盘闭环 | ③ `official-rankland-xcpcio-index`（目录发现插件，不打包 AGPL-3.0 数据） |
+| **Phase 2（P0 护城河）** | `+ 榜单` | 打造相对网页工具不可替代的桌面端护城河：三大开放协议离线看榜 + 防剧透 5h 本地 VP（统一赛站选择器 + 置顶行记分浮层 + 封榜进度条）+ `training/logs.jsonl` 复盘闭环 | ③ `rankland-index`（目录发现插件，不打包 AGPL-3.0 数据） |
 | **Phase 3** | `+ 百科` | 本地 Git 直挂 + `.tar.zst` 纯声明式知识包，纯 Rust 解析 + 三层中文 FTS5 + 技能树/算法库/渐进式只读 MCP 全链路闭环 | 本地直挂 OI-wiki / CP-Algorithms + 纯声明式 `kpack` 打包器 |
 
 ---

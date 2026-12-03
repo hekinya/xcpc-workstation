@@ -1039,23 +1039,29 @@ impl InfoService {
         let normalized: Vec<BoardContestMeta> = contests
             .iter()
             .cloned()
-            .map(|mut m| {
+            .enumerate()
+            .map(|(i, mut m)| {
                 m.source_id = source_id.to_string();
                 if !m.id.contains("::") {
                     m.id = format!("{source_id}::{}", m.id);
                 }
+                m.index_order = Some(u32::try_from(i).unwrap_or(u32::MAX));
                 m.ensure_problem_labels();
                 m
             })
             .collect();
         let upserted = self.db.upsert_board_contests_batch(&normalized)?;
+        // The index is the source's whole catalog: contests it dropped go too (unless a VP uses them).
+        let keep: Vec<String> = normalized.iter().map(|m| m.id.clone()).collect();
+        let (pruned, blobs) = self.db.prune_board_contests_for_source(source_id, &keep)?;
+        self.remove_board_blobs(&blobs);
         self.db
             .record_sync_success(source_id, now, None, None, None)?;
         Ok(SyncResult {
             source_id: source_id.to_string(),
             status: SyncStatus::Updated,
             items_upserted: upserted,
-            items_pruned: 0,
+            items_pruned: pruned,
             warnings: Vec::new(),
             error: None,
         })
@@ -1223,9 +1229,33 @@ impl InfoService {
         Ok(removed)
     }
 
+    /// Best-effort removal of cached contest blobs (disk files or in-memory entries).
+    fn remove_board_blobs(&self, blob_paths: &[String]) {
+        for bp in blob_paths {
+            if bp.starts_with("mem://") {
+                continue;
+            }
+            if let Some(ref cache) = self.board_cache {
+                let _ = cache.remove_file(Path::new(bp));
+            }
+        }
+    }
+
     fn store_board_contest_data(&self, data: &BoardContestData, now: i64) -> Result<()> {
         let mut meta = data.meta.clone();
         meta.ensure_problem_labels();
+        // Full contest data rarely carries the index's browse placement: keep what the index set.
+        if let Some((existing, _)) = self.db.get_board_contest(&meta.id)? {
+            if meta.group.is_empty() {
+                meta.group = existing.meta.group;
+            }
+            if meta.short_title.is_none() {
+                meta.short_title = existing.meta.short_title;
+            }
+            if meta.index_order.is_none() {
+                meta.index_order = existing.meta.index_order;
+            }
+        }
         self.db.upsert_board_contest(&meta)?;
 
         let blob_path = if let Some(ref cache) = self.board_cache {

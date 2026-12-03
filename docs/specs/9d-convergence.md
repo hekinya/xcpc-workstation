@@ -21,6 +21,11 @@
 | | 3b 就地安装 | §5.2 共用「获取更多」弹窗、各空间入口接通（含 §4.6 的「获取…」按钮）、`provides` 与外部索引重新生成 | `v0.9.0-rc.0` |
 
 - 2a 已于 2026-12-03 本地实施（含 §4.6 四段空态文案与按钮；§4.6 中「榜单无数据时不渲染侧栏与搜索条」随 2b 改版落地）。
+- 2b 已于 2026-12-03 本地实施（§4.1 全部；外部插件 `rankland-index` 1.1.0（原 id `official-rankland-xcpcio-index`；只剩 RankLand 一个源后改名）改为直连 `algoux/srk-collection`，并按用户决定（2026-12-03）只保留这一个榜单源，去掉 XCPCIO 部分（两者大量重叠且不去重时同一节成对出现；XCPCIO 仍可在「管理源」直接添加或本地导入），本地挂载验收，随 `v0.9.0` 发布）。实施中的细化：
+  - 「其他 › 开赛年份」兜底放在前端（`infoLogic.boardGroupPath`），因为「其他」要跟随界面语言；Core 只负责存取 `group` / `short_title`，并按源索引顺序填 `index_order`。
+  - 多个源的同名分节按各源内的相对顺序合并（不直接比较两个源的下标），否则一个源的分节会整体排在另一个源前面（用户自行添加的榜单源与插件同时存在时仍会用到）。
+  - 行内日期：分节名含年份（赛季、年份兜底）时写 `MM-DD`，省份 / 学校分节跨年，写完整日期，否则同一省份的几届无法区分。
+  - Core 的 XCPCIO 解析器顺带兼容 2026 年起的 `team.json`（`members` 为带本地化名字的对象数组）；新格式的学校名改在 `organizations.json`，尚未接入，这些比赛的终榜暂不显示学校。
 - 9D-2 期间，§4.6 四段空态的「获取…」按钮暂时仍跳到工具目录（`openToolsCatalog`），到 3b 再换成共用弹窗，所以 9D-2 不必等 9D-3。
 - `rc.0` 完整走一遍 §6 的双 profile 实机复测，并同步双语文档站；没有问题再发 **`v0.9.0`** 与 `@xcpc-workstation/plugin-sdk` **`v0.5.0`**。插件契约的变化（`group`、`short_title`、`provides`）全部随 SDK `v0.5.0` 一次发布。
 
@@ -255,10 +260,10 @@
 - 修订 [info/hub.md](./info/hub.md)（动态空态按钮、阅读器改为 `TextView`）、[info/board-vp.md](./info/board-vp.md)（分层浏览、比赛页、终榜单元格、深层页顶栏）、[info/wiki.md](./info/wiki.md)（侧栏宽度与迁移）。
 - 收口 [info/9a-polish.md](./info/9a-polish.md) 的 D-1（不做）、D-4、N-6、N-8，以及 [info/9c-polish.md](./info/9c-polish.md) §7 的 `Cmd+K` 分段过滤。
 - 外部插件仓（不在主仓实施）：
-  - **2b**：`official-rankland-xcpcio-index` 的 RankLand 部分不再爬 `rl.algoux.*` 网站，改为直连开源仓库 `algoux/srk-collection`：
+  - **2b**：`rankland-index` 的 RankLand 部分不再爬 `rl.algoux.*` 网站，改为直连开源仓库 `algoux/srk-collection`：
     - 索引用 `official/config.yaml`，单场数据用 `official/<path>.srk.json`；经 `cdn.jsdelivr.net/gh/algoux/srk-collection@master/…` 拉取，`raw.githubusercontent.com` 兜底；
     - 运行时按需拉取，不打包数据文件；`domains` 白名单改为这两个域名（原 `rl.algoux.org` / `rl.algoux.cn` 白名单问题随之消失）；
     - 从源的树生成 `group` 与 `short_title`：叶子名去掉日期前缀即短名；叶子只剩年份时（省赛如「2026」），短名取上一级的「北京市赛」；
-    - XCPCIO 部分按同一套类型名补上 `group`；
+    - 去掉 XCPCIO 部分，插件只提供 srk-collection（2026-12-03 用户决定，见 §0）；
     - 本地挂载验收，随 `v0.9.0` 与 SDK `v0.5.0` 正式发布。
   - **3b**：索引生成脚本增加 `provides` 推导，重新生成仓库索引。

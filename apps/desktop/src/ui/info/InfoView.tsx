@@ -1,6 +1,9 @@
 // Info Hub top-level space (`docs/specs/info/hub.md` §8.1, `9a-polish.md` P-2 / P-7).
 // Top `SpaceTabs` (Phase 9D G-1): `导航 | 动态 | 榜单 | 百科` on the left; on the right one fixed set of slots shared by both
 // views (refresh as an icon that spins in place, `添加` acting on the current view, `管理源`).
+// The board stays mounted once opened (hidden, not unmounted), so switching segments and back
+// returns to the same page and scroll position and a running VP keeps its clock. On the board's
+// deep pages (a contest, its standings, a VP) the source controls on the right hide.
 // Background refresh on enter is silent; a refresh the user asked for reports failures in one
 // plain-language toast that opens the source manager.
 
@@ -10,6 +13,8 @@ import { Btn, createTransientFlag, DelayedSpinner, IconBtn, tip } from "../kit";
 import { CONTROL } from "../tokens";
 import { SpaceTabs } from "../layout";
 import {
+  activeVpSessionId,
+  boardOpenContestId,
   bumpInfoRevision,
   openToolsCatalog,
   wikiManagerOpen,
@@ -113,6 +118,12 @@ export function InfoView(props: { active: boolean }) {
     }
   });
 
+  const boardMounted = signal(false);
+  effect(() => {
+    if (infoSubTab() === "board") boardMounted.set(true);
+  });
+  const boardDeep = computed(() => infoSubTab() === "board" && Boolean(boardOpenContestId() || activeVpSessionId()));
+
   const canRefresh = computed(
     () =>
       hasEnabledFeedSources(sources()) ||
@@ -134,7 +145,7 @@ export function InfoView(props: { active: boolean }) {
         onChange={(v) => infoSubTab.set(v)}
         trailing={
           <>
-            <If when={infoSubTab() !== "wiki"}>
+            <If when={infoSubTab() !== "wiki" && !boardDeep()}>
               {/* Refresh is leftmost so appearing never moves the other two. */}
               <If when={canRefresh()}>
                 <View style={{ width: CONTROL.md, height: CONTROL.md, alignItems: "center", justifyContent: "center" }}>
@@ -187,7 +198,7 @@ export function InfoView(props: { active: boolean }) {
         }
       />
 
-      <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+      <View style={{ flex: 1, minHeight: 0, flexDirection: "column", position: "relative" }}>
         <If when={infoSubTab() === "feed"}>
           <FeedView
             active={props.active && infoSubTab() === "feed"}
@@ -207,12 +218,26 @@ export function InfoView(props: { active: boolean }) {
             onBrowsePacks={() => openToolsCatalog("info_source")}
           />
         </If>
-        <If when={infoSubTab() === "board"}>
-          <BoardView
-            active={props.active && infoSubTab() === "board"}
-            onOpenSourceManager={openManager}
-            onBrowsePacks={() => openToolsCatalog("info_source")}
-          />
+        <If when={boardMounted()}>
+          {/* Stacked and hidden, not `display: none` (which tears down the native views and their scroll offsets). */}
+          <View
+            style={{
+              position: "absolute",
+              top: 0,
+              right: 0,
+              bottom: 0,
+              left: 0,
+              flexDirection: "column",
+              visibility: infoSubTab() === "board" ? "visible" : "hidden",
+              pointerEvents: infoSubTab() === "board" ? "auto" : "none",
+            }}
+          >
+            <BoardView
+              active={props.active && infoSubTab() === "board"}
+              onOpenSourceManager={openManager}
+              onBrowsePacks={() => openToolsCatalog("info_source")}
+            />
+          </View>
         </If>
         <If when={infoSubTab() === "wiki"}>
           <WikiView active={props.active && infoSubTab() === "wiki"} />

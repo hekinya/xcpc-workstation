@@ -5772,3 +5772,31 @@ path = "notes.zip"
     let err = crate::load_knowledge_pack_from_dir(&plugin_dir, &bad_manifest).unwrap_err();
     assert_eq!(err.code(), "INVALID_PACKAGE");
 }
+
+#[test]
+fn board_index_group_and_short_title_are_validated() {
+    use crate::info::{PluginBoardIndexResult, validate_board_index_result};
+    let parse =
+        |v: serde_json::Value| -> PluginBoardIndexResult { serde_json::from_value(v).unwrap() };
+
+    let ok = parse(serde_json::json!({ "contests": [{
+        "id": "icpc2026xi_an",
+        "title": "第 51 届 ICPC 区域赛西安站",
+        "group": ["ICPC", "ICPC 2026 (51st)"],
+        "short_title": "西安站",
+        // An old plugin's `category` is ignored, never an error.
+        "category": "icpc"
+    }]}));
+    validate_board_index_result(&ok).unwrap();
+    assert_eq!(ok.contests[0].group, vec!["ICPC", "ICPC 2026 (51st)"]);
+    assert_eq!(ok.contests[0].short_title.as_deref(), Some("西安站"));
+
+    for bad in [
+        serde_json::json!({ "id": "a", "title": "A", "group": ["x", "y", "z"] }),
+        serde_json::json!({ "id": "a", "title": "A", "group": ["ICPC", " "] }),
+        serde_json::json!({ "id": "a", "title": "A", "short_title": "" }),
+    ] {
+        let res = parse(serde_json::json!({ "contests": [bad] }));
+        assert!(validate_board_index_result(&res).is_err());
+    }
+}

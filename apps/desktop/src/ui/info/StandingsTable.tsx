@@ -1,15 +1,20 @@
 // The one scoreboard of the board space (`docs/specs/info/board-vp.md` §2): final standings,
 // a live VP and its review all render this table.
-// - One rank column `#`: the overall rank, or the official rank while 「仅正式队」 is on (then
-//   star teams are hidden). Star teams carry a muted 「打星」 tag instead of `*` ranks.
+// - One rank column `#`: the official rank; star teams show `*` (「仅正式队」, on by default,
+//   hides them).
 // - Medal tiers show as the 3px bar at the row start and a thin cutoff line under the last
 //   medalist of each tier; rank numbers stay uncolored.
 // - Problem headers: label and solved count only (no balloon colors); a review can mark its
 //   upsolve order with a small numbered badge.
 // - The pinned VP row is the scoring surface: each cell opens a popover (never pushes layout).
+// - Cells say their state by text color alone (accepted green, rejected red, pending after the
+//   freeze muted); only a first blood keeps a solid fill.
+// - Rank and team stay pinned on the left while the problem columns scroll sideways: the left
+//   block follows the horizontal offset on the compositor (`translateX`), and its card backing
+//   fades in only once scrolled, so at rest it never covers the row's hover or zebra tint.
 // - `tabular-nums` for every figure; one-line fixed-height text always ellipsizes.
 
-import { colorScheme, Scroll, signal, Text, View, type JSX } from "nsh";
+import { colorScheme, createAnimatedValue, Scroll, signal, Text, View, type AnimatedNode, type JSX } from "nsh";
 import { Input, Popover, Switch } from "nsh/base";
 import { t } from "../i18n";
 import { Icon } from "../Icon";
@@ -99,9 +104,11 @@ interface CellPalette {
   bg?: string;
   fg?: string;
   bold?: boolean;
+  /** Muted text (pending after the freeze). */
+  muted?: boolean;
 }
 
-/** OKLCH-calibrated restrained cell palette for light and dark themes. */
+/** Text color per cell state (light and dark); only a first blood has a fill. */
 export function standingsCellPalette(cell: BoardProblemCell, dark: boolean): CellPalette {
   switch (cell.status) {
     case "first_blood": {
@@ -109,29 +116,21 @@ export function standingsCellPalette(cell: BoardProblemCell, dark: boolean): Cel
       const fg = oklchToHex({ l: 0.98, c: 0.008, h: 158 });
       return { bg, fg, bold: true };
     }
-    case "accepted": {
-      const base = oklchToHex({ l: dark ? 0.64 : 0.56, c: 0.09, h: 155 });
-      const fg = oklchToHex({ l: dark ? 0.84 : 0.36, c: 0.09, h: 155 });
-      return { bg: withAlpha(base, dark ? 0.20 : 0.15), fg, bold: true };
-    }
-    case "attempted": {
-      const base = oklchToHex({ l: dark ? 0.62 : 0.58, c: 0.11, h: 18 });
-      const fg = oklchToHex({ l: dark ? 0.78 : 0.46, c: 0.12, h: 18 });
-      return { bg: withAlpha(base, dark ? 0.18 : 0.12), fg };
-    }
-    case "frozen": {
-      const base = oklchToHex({ l: dark ? 0.64 : 0.58, c: 0.08, h: 235 });
-      const fg = oklchToHex({ l: dark ? 0.82 : 0.42, c: 0.09, h: 235 });
-      return { bg: withAlpha(base, dark ? 0.20 : 0.14), fg, bold: true };
-    }
+    case "accepted":
+      return { fg: oklchToHex({ l: dark ? 0.78 : 0.48, c: 0.13, h: 152 }), bold: true };
+    case "attempted":
+      return { fg: oklchToHex({ l: dark ? 0.72 : 0.54, c: 0.16, h: 25 }) };
+    case "frozen":
+      return { muted: true };
     default:
       return {};
   }
 }
 
-/** The rank shown in the single `#` column: official while 「仅正式队」 is on, overall otherwise. */
-export function displayRank(row: BoardRow, officialOnly: boolean): string {
-  const r = officialOnly ? (row.official_rank ?? row.rank) : row.rank;
+/** The `#` column: `*` for a star team, else the official rank (the overall one when absent). */
+export function displayRank(row: BoardRow): string {
+  if (row.is_unofficial && !row.is_virtual) return "*";
+  const r = row.official_rank ?? row.rank;
   return r != null ? String(r) : "—";
 }
 
@@ -198,6 +197,7 @@ function ProblemCell(props: { cell: BoardProblemCell | undefined; dark: boolean;
             numberOfLines: 1,
             textOverflow: "ellipsis",
           }}
+          class={palette().fg ? undefined : palette().muted ? "text-muted-foreground" : "text-foreground"}
         >
           {text()}
         </Text>
@@ -252,7 +252,6 @@ function TeamCell(props: { row: BoardRow; pinned?: PinnedRowConfig | null }) {
     if (next && next !== props.row.team_name) props.pinned?.onRename?.(next);
   };
   const subtitle = () => props.pinned?.subtitle ?? props.row.organization ?? "";
-  const star = () => Boolean(props.row.is_unofficial && !props.row.is_virtual);
   return (
     <View style={{ width: COL_TEAM_W, minWidth: COL_TEAM_W, flexShrink: 0, gap: SPACE[2], paddingRight: SPACE[8], justifyContent: "center" }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], minWidth: 0, height: LINE_HEIGHT.caption }}>
@@ -294,11 +293,6 @@ function TeamCell(props: { row: BoardRow; pinned?: PinnedRowConfig | null }) {
             style={{ flex: 1, height: LINE_HEIGHT.caption + SPACE[4], fontSize: FONT_SIZE.caption, borderRadius: RADIUS.xs, paddingHorizontal: SPACE[4] }}
           />
         </If>
-        {star() ? (
-          <Text style={{ fontSize: FONT_SIZE.micro, lineHeight: LINE_HEIGHT.micro, numberOfLines: 1, flexShrink: 0 }} class="text-muted-foreground">
-            {t("info.board.star")}
-          </Text>
-        ) : null}
       </View>
       {subtitle() ? (
         <TruncText
@@ -312,11 +306,45 @@ function TeamCell(props: { row: BoardRow; pinned?: PinnedRowConfig | null }) {
   );
 }
 
+/** How the left block follows the table's sideways scroll (offset, and the backing's opacity). */
+interface StickLeft {
+  x: AnimatedNode;
+  backing: AnimatedNode;
+}
+
+/**
+ * Accent bar, rank and team: pinned at the left edge while the problem columns scroll sideways.
+ * `tint` repeats the row's own background on the backing so a scrolled row keeps its look.
+ */
+function LeftBlock(props: { stick?: StickLeft; tint?: string; padded?: boolean; children: JSX.Element }) {
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        alignSelf: "stretch",
+        gap: SPACE[4],
+        flexShrink: 0,
+        paddingVertical: props.padded ? SPACE[4] : 0,
+        zIndex: 1,
+        transform: props.stick ? [{ translateX: props.stick.x }] : undefined,
+      }}
+    >
+      {props.stick ? (
+        <View class="bg-card border-r border-border" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, opacity: props.stick.backing }}>
+          {props.tint ? <View class={props.tint} style={{ flex: 1 }} /> : null}
+        </View>
+      ) : null}
+      {props.children}
+    </View>
+  );
+}
+
 function StandingsRowView(props: {
   row: BoardRow;
   rowIndex: number;
   dark: boolean;
-  officialOnly: boolean;
+  stick?: StickLeft;
   pinned?: PinnedRowConfig | null;
   selected?: boolean;
   onSelectTeam?: (row: BoardRow) => void;
@@ -325,59 +353,51 @@ function StandingsRowView(props: {
   const medalBar = !row.is_unofficial && !row.is_virtual ? medalAccentStyle(row.medal, props.dark)?.bar : undefined;
   const clickable = Boolean(props.onSelectTeam && !row.is_virtual);
   const zebra = !props.pinned && !props.selected && !row.is_virtual && props.rowIndex % 2 === 1;
+  const tint = props.pinned || row.is_virtual ? "bg-primary/8" : props.selected ? "bg-accent" : zebra ? "bg-muted/25" : undefined;
 
   return (
     <View
       testID={props.pinned ? "vp-pinned-row" : `board-row-${row.team_id}`}
-      class={
-        props.pinned
-          ? "bg-primary/8 border-b border-border"
-          : props.selected
-            ? "bg-accent border-b border-border"
-            : row.is_virtual
-              ? "bg-primary/8 border-b border-border"
-              : zebra
-                ? "bg-muted/25 border-b border-border hover:bg-muted/45"
-                : "border-b border-border hover:bg-muted/45"
-      }
+      class={tint ? `${tint} border-b border-border` : "border-b border-border hover:bg-muted/45"}
       style={{
         flexDirection: "row",
         alignItems: "center",
         minHeight: ROW_MIN_H,
-        paddingVertical: SPACE[4],
         paddingRight: SPACE[8],
         gap: SPACE[4],
       }}
       onPress={clickable ? () => props.onSelectTeam?.(row) : undefined}
     >
-      <View
-        class={row.is_virtual || props.pinned ? "bg-primary" : undefined}
-        style={{
-          width: ACCENT_W,
-          alignSelf: "stretch",
-          borderTopRightRadius: RADIUS.xs,
-          borderBottomRightRadius: RADIUS.xs,
-          backgroundColor: row.is_virtual || props.pinned ? undefined : medalBar,
-          flexShrink: 0,
-        }}
-      />
-
-      <View style={{ width: COL_RANK_W, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-        <Text
+      <LeftBlock stick={props.stick} tint={tint} padded>
+        <View
+          class={row.is_virtual || props.pinned ? "bg-primary" : undefined}
           style={{
-            fontSize: FONT_SIZE.caption,
-            fontWeight: row.is_virtual || props.pinned ? FONT_WEIGHT.semibold : FONT_WEIGHT.regular,
-            fontVariant: ["tabular-nums"],
-            numberOfLines: 1,
-            textOverflow: "ellipsis",
+            width: ACCENT_W,
+            alignSelf: "stretch",
+            borderTopRightRadius: RADIUS.xs,
+            borderBottomRightRadius: RADIUS.xs,
+            backgroundColor: row.is_virtual || props.pinned ? undefined : medalBar,
+            flexShrink: 0,
           }}
-          class={row.is_unofficial && !row.is_virtual ? "text-muted-foreground" : "text-foreground"}
-        >
-          {displayRank(row, props.officialOnly)}
-        </Text>
-      </View>
+        />
 
-      <TeamCell row={row} pinned={props.pinned} />
+        <View style={{ width: COL_RANK_W, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <Text
+            style={{
+              fontSize: FONT_SIZE.caption,
+              fontWeight: row.is_virtual || props.pinned ? FONT_WEIGHT.semibold : FONT_WEIGHT.regular,
+              fontVariant: ["tabular-nums"],
+              numberOfLines: 1,
+              textOverflow: "ellipsis",
+            }}
+            class={row.is_unofficial && !row.is_virtual ? "text-muted-foreground" : "text-foreground"}
+          >
+            {displayRank(row)}
+          </Text>
+        </View>
+
+        <TeamCell row={row} pinned={props.pinned} />
+      </LeftBlock>
 
       <View style={{ width: COL_SOLVED_W, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
         <Text
@@ -461,6 +481,8 @@ export function StandingsTable(props: {
 }) {
   const visibleLimit = signal(PAGE_SIZE);
   const dark = () => colorScheme() === "dark";
+  const scrollX = createAnimatedValue(0);
+  const stick: StickLeft = { x: scrollX, backing: scrollX.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }) };
   const rows = () => filterStandingsRows(props.standings.rows, props.officialOnly).filter((r) => !(props.pinned && r.is_virtual));
   const shownRows = () => rows().slice(0, visibleLimit());
   const cutoffs = () => medalCutoffIndices(shownRows());
@@ -506,24 +528,26 @@ export function StandingsTable(props: {
         {props.trailing}
       </View>
 
-      <Scroll horizontal style={{ flex: 1, minHeight: 0 }}>
+      <Scroll horizontal scrollValue={scrollX} style={{ flex: 1, minHeight: 0 }}>
         <View style={{ minWidth: minTableWidth(), flex: 1, minHeight: 0, flexDirection: "column" }}>
           {/* Column header */}
           <View
             class="bg-muted/50 border-b border-border"
             style={{ flexDirection: "row", alignItems: "center", height: HEADER_H, paddingRight: SPACE[8], gap: SPACE[4], flexShrink: 0 }}
           >
-            <View style={{ width: ACCENT_W, flexShrink: 0 }} />
-            <View style={{ width: COL_RANK_W, alignItems: "center", flexShrink: 0 }} testID="board-col-rank">
-              <Text style={{ ...TYPE.caption, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1 }} class="text-muted-foreground">
-                {t("info.board.col.rank")}
-              </Text>
-            </View>
-            <View style={{ width: COL_TEAM_W, minWidth: COL_TEAM_W, flexShrink: 0 }}>
-              <Text style={{ ...TYPE.caption, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1 }} class="text-muted-foreground">
-                {t("info.board.col.team")}
-              </Text>
-            </View>
+            <LeftBlock stick={stick} tint="bg-muted/50">
+              <View style={{ width: ACCENT_W, flexShrink: 0 }} />
+              <View style={{ width: COL_RANK_W, alignItems: "center", flexShrink: 0 }} testID="board-col-rank">
+                <Text style={{ ...TYPE.caption, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1 }} class="text-muted-foreground">
+                  {t("info.board.col.rank")}
+                </Text>
+              </View>
+              <View style={{ width: COL_TEAM_W, minWidth: COL_TEAM_W, flexShrink: 0 }}>
+                <Text style={{ ...TYPE.caption, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1 }} class="text-muted-foreground">
+                  {t("info.board.col.team")}
+                </Text>
+              </View>
+            </LeftBlock>
             <View style={{ width: COL_SOLVED_W, alignItems: "center", flexShrink: 0 }}>
               <Text style={{ ...TYPE.caption, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1 }} class="text-muted-foreground">
                 {t("info.board.col.solved")}
@@ -571,7 +595,7 @@ export function StandingsTable(props: {
           </View>
 
           {props.pinned ? (
-            <StandingsRowView row={props.pinned.row} rowIndex={0} dark={dark()} officialOnly={props.officialOnly} pinned={props.pinned} />
+            <StandingsRowView row={props.pinned.row} rowIndex={0} dark={dark()} stick={stick} pinned={props.pinned} />
           ) : null}
 
           <Scroll style={{ flex: 1, minHeight: 0 }}>
@@ -582,7 +606,7 @@ export function StandingsTable(props: {
                     row={row}
                     rowIndex={idx}
                     dark={dark()}
-                    officialOnly={props.officialOnly}
+                    stick={stick}
                     selected={props.selectedTeamId === row.team_id}
                     onSelectTeam={props.onSelectTeam}
                   />

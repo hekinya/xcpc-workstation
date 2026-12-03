@@ -25,7 +25,7 @@ use crate::wiki_model::{
 };
 
 pub const DB_FILENAME: &str = "info.db";
-pub const SCHEMA_VERSION: i32 = 7;
+pub const SCHEMA_VERSION: i32 = 8;
 
 const MIGRATION_V7_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS wiki_doc_registry (
@@ -70,6 +70,9 @@ CREATE TABLE IF NOT EXISTS wiki_notes (
 );
 CREATE INDEX IF NOT EXISTS idx_wiki_notes_doc ON wiki_notes(doc_uid, updated_at DESC);
 "#;
+
+/// Board browse paths come from the source (`meta_json.group`), not a keyword-inferred column.
+const MIGRATION_V8_SQL: &str = "ALTER TABLE board_contests DROP COLUMN category;";
 
 const MIGRATION_V5_SQL: &str = "ALTER TABLE info_sources ADD COLUMN filter_json TEXT;";
 
@@ -368,6 +371,14 @@ impl InfoDb {
             let tx = self.conn.transaction()?;
             tx.execute_batch(MIGRATION_V7_SQL)?;
             tx.pragma_update(None, "user_version", 7)?;
+            tx.commit()?;
+            version = 7;
+        }
+
+        if version < 8 {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(MIGRATION_V8_SQL)?;
+            tx.pragma_update(None, "user_version", 8)?;
             tx.commit()?;
         }
 
@@ -1690,14 +1701,13 @@ impl InfoDb {
         self.conn.execute(
             r#"
             INSERT INTO board_contests (
-                id, source_id, title, year, category, start_time,
+                id, source_id, title, year, start_time,
                 duration_seconds, frozen_seconds, problem_count, meta_json
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
             ON CONFLICT(id) DO UPDATE SET
                 source_id = excluded.source_id,
                 title = excluded.title,
                 year = excluded.year,
-                category = excluded.category,
                 start_time = excluded.start_time,
                 duration_seconds = excluded.duration_seconds,
                 frozen_seconds = excluded.frozen_seconds,
@@ -1712,7 +1722,6 @@ impl InfoDb {
                 meta.source_id,
                 meta.title,
                 meta.year,
-                meta.category,
                 meta.start_time,
                 meta.duration_seconds as i64,
                 meta.frozen_seconds as i64,
@@ -1730,14 +1739,13 @@ impl InfoDb {
             let mut stmt = tx.prepare(
                 r#"
                 INSERT INTO board_contests (
-                    id, source_id, title, year, category, start_time,
+                    id, source_id, title, year, start_time,
                     duration_seconds, frozen_seconds, problem_count, meta_json
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
                 ON CONFLICT(id) DO UPDATE SET
                     source_id = excluded.source_id,
                     title = excluded.title,
                     year = excluded.year,
-                    category = excluded.category,
                     start_time = excluded.start_time,
                     duration_seconds = excluded.duration_seconds,
                     frozen_seconds = excluded.frozen_seconds,
@@ -1755,7 +1763,6 @@ impl InfoDb {
                     meta.source_id,
                     meta.title,
                     meta.year,
-                    meta.category,
                     meta.start_time,
                     meta.duration_seconds as i64,
                     meta.frozen_seconds as i64,
@@ -1767,6 +1774,40 @@ impl InfoDb {
         }
         tx.commit()?;
         Ok(count)
+    }
+
+    /// Deletes this source's indexed contests that are not in `keep_ids`, except contests a VP
+    /// session still refers to. Returns the cache blob paths of the deleted rows.
+    pub fn prune_board_contests_for_source(
+        &mut self,
+        source_id: &str,
+        keep_ids: &[String],
+    ) -> Result<(usize, Vec<String>)> {
+        let keep: std::collections::HashSet<&str> = keep_ids.iter().map(String::as_str).collect();
+        let tx = self.conn.transaction()?;
+        let stale: Vec<(String, Option<String>)> = {
+            let mut stmt = tx.prepare(
+                r#"
+                SELECT id, data_blob_path FROM board_contests
+                WHERE source_id = ?1
+                  AND id NOT IN (SELECT contest_id FROM vp_sessions)
+                "#,
+            )?;
+            stmt.query_map(params![source_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<std::result::Result<Vec<_>, _>>()?
+                .into_iter()
+                .filter(|(id, _): &(String, Option<String>)| !keep.contains(id.as_str()))
+                .collect()
+        };
+        let mut blobs = Vec::new();
+        for (id, blob) in &stale {
+            tx.execute("DELETE FROM board_contests WHERE id = ?1", params![id])?;
+            if let Some(b) = blob {
+                blobs.push(b.clone());
+            }
+        }
+        tx.commit()?;
+        Ok((stale.len(), blobs))
     }
 
     pub fn set_board_contest_cache(
@@ -1806,7 +1847,7 @@ impl InfoDb {
             .conn
             .query_row(
                 r#"
-                SELECT id, source_id, title, year, category, start_time,
+                SELECT id, source_id, title, year, start_time,
                        duration_seconds, frozen_seconds, problem_count,
                        meta_json, data_cached_at, data_blob_path
                 FROM board_contests
@@ -1829,7 +1870,7 @@ impl InfoDb {
     ) -> Result<Vec<BoardContestSummary>> {
         let mut stmt = self.conn.prepare(
             r#"
-            SELECT id, source_id, title, year, category, start_time,
+            SELECT id, source_id, title, year, start_time,
                    duration_seconds, frozen_seconds, problem_count,
                    meta_json, data_cached_at, data_blob_path
             FROM board_contests
@@ -1842,12 +1883,11 @@ impl InfoDb {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_lowercase);
-        let cat_filter = query
-            .category
+        let group_filter = query
+            .group
             .as_deref()
             .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_lowercase);
+            .filter(|s| !s.is_empty());
 
         let mut all = Vec::new();
         for res in stmt.query_map([], row_to_board_contest)? {
@@ -1862,13 +1902,12 @@ impl InfoDb {
             {
                 continue;
             }
-            if let Some(ref cf) = cat_filter
-                && summary
-                    .category
-                    .as_deref()
-                    .map(str::to_lowercase)
-                    .as_deref()
-                    != Some(cf.as_str())
+            if let Some(gf) = group_filter
+                && !summary
+                    .meta
+                    .group
+                    .first()
+                    .is_some_and(|g| g.eq_ignore_ascii_case(gf))
             {
                 continue;
             }
@@ -1877,10 +1916,16 @@ impl InfoDb {
             }
             if let Some(ref q) = needle {
                 let hay = format!(
-                    "{} {} {}",
+                    "{} {} {} {}",
                     summary.title.to_lowercase(),
                     summary.id.to_lowercase(),
-                    summary.category.as_deref().unwrap_or("").to_lowercase()
+                    summary.meta.group.join(" ").to_lowercase(),
+                    summary
+                        .meta
+                        .short_title
+                        .as_deref()
+                        .unwrap_or("")
+                        .to_lowercase()
                 );
                 if !hay.contains(q) {
                     continue;
@@ -2694,14 +2739,13 @@ fn row_to_board_contest(
     let source_id: String = row.get(1)?;
     let title: String = row.get(2)?;
     let year: Option<i32> = row.get(3)?;
-    let category: Option<String> = row.get(4)?;
-    let start_time: Option<i64> = row.get(5)?;
-    let duration_seconds: i64 = row.get(6)?;
-    let frozen_seconds: i64 = row.get(7)?;
-    let problem_count: i64 = row.get(8)?;
-    let meta_json: String = row.get(9)?;
-    let data_cached_at: Option<i64> = row.get(10)?;
-    let data_blob_path: Option<String> = row.get(11)?;
+    let start_time: Option<i64> = row.get(4)?;
+    let duration_seconds: i64 = row.get(5)?;
+    let frozen_seconds: i64 = row.get(6)?;
+    let problem_count: i64 = row.get(7)?;
+    let meta_json: String = row.get(8)?;
+    let data_cached_at: Option<i64> = row.get(9)?;
+    let data_blob_path: Option<String> = row.get(10)?;
 
     let meta: BoardContestMeta = match serde_json::from_str(&meta_json) {
         Ok(m) => m,
@@ -2713,7 +2757,6 @@ fn row_to_board_contest(
         source_id,
         title,
         year,
-        category,
         start_time,
         duration_seconds: duration_seconds.max(0) as u64,
         frozen_seconds: frozen_seconds.max(0) as u64,

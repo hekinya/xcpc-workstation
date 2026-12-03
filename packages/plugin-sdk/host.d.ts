@@ -649,7 +649,14 @@ export interface BoardIndexEntry {
   id: string;
   title: string;
   year?: number;
-  category?: string;
+  /**
+   * Browse path, at most two levels: type, then season / province / school, e.g.
+   * `["ICPC", "ICPC 2026 (51st)"]` or `["省赛", "北京市赛"]`. Same-named types from several
+   * sources are shown together. Absent: the host files the contest under 「其他 › 开赛年份」.
+   */
+  group?: string[];
+  /** Short name inside its group (e.g. `"西安站"`); absent: the full title. */
+  short_title?: string;
   /** Unix timestamp in seconds. */
   start_time?: number;
   duration_seconds?: number;
@@ -686,7 +693,6 @@ export interface BoardContestMeta {
   id: string;
   title: string;
   year?: number;
-  category?: string;
   /** Unix timestamp in seconds. */
   start_time?: number;
   /** Contest duration in seconds (default 18000 = 5h). */

@@ -67,8 +67,16 @@ pub struct BoardContestMeta {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub year: Option<i32>,
+    /// Browse path chosen by the source (at most two levels, e.g. `["ICPC", "ICPC 2026 (51st)"]`).
+    /// Empty: the UI files the contest under 「其他 › 开赛年份」.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub group: Vec<String>,
+    /// Short name inside its group (e.g. 「西安站」); absent: the full title.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub category: Option<String>,
+    pub short_title: Option<String>,
+    /// Position in the source's own index (sections keep the source's order).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index_order: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_time: Option<i64>,
     #[serde(default = "default_duration_seconds")]
@@ -147,7 +155,6 @@ pub struct BoardContestSummary {
     pub source_id: String,
     pub title: String,
     pub year: Option<i32>,
-    pub category: Option<String>,
     pub start_time: Option<i64>,
     pub duration_seconds: u64,
     pub frozen_seconds: u64,
@@ -163,7 +170,8 @@ pub struct BoardContestQuery {
     pub source_id: Option<String>,
     pub query: Option<String>,
     pub year: Option<i32>,
-    pub category: Option<String>,
+    /// Top-level group (e.g. `ICPC`), case-insensitive.
+    pub group: Option<String>,
     pub cached_only: bool,
     pub limit: Option<usize>,
     pub offset: Option<usize>,

@@ -14,7 +14,7 @@
 1. **离线优先的高性能看榜**：基于通用榜单模型与 XCPCIO 开放数据协议，本地缓存赛站数据后毫秒级过滤学校/队伍、查看逐题过题率、一血（First Blood）、奖牌线（金/银/铜）与单队提交时间轴。
 2. **防剧透本地 VP 模拟赛**：提供独立的防剧透选赛入口，任选一场历史赛站开启 5 小时倒计时模拟赛，按当前经过时间动态重算真实赛场实时排名与各题过题数（可选还原最后 1 小时封榜），配备经典封榜窗口进度条，还原真实跟榜体感。
 3. **零依赖手动记分**：置顶的本队行就是记分面板，点某题格子（或按题号键）弹出浮层一键 `+AC` / `+WA`，浮层内可改时间、删误触（按「做减法」原则移除外部 OJ 自动同步，保持轻量离线闭环）。
-4. **开放源扩展、零 Core 硬编码**：Core 原生内置三套国际/社区开放榜单协议解析器——**RankLand（`.srk.json` v0.3.14，MIT）**、**XCPCIO 静态协议**（`contest_list.json` + `config.json`/`team.json`/`run.json`）与 **CLICS Contest API**（DOMjudge `/api/v4` 及本地 Contest Package）；非标准外榜（如 `rank.iccpc.cn`/CSGOJ、Codeforces Gym、QOJ、牛客）统一隔离在 QuickJS `info_source` 插件层。官方榜单目录索引（如 `official-rankland-xcpcio-index`）以插件形式按需在线拉取，**严禁将 AGPL-3.0 的 `srk-collection` 仓库数据打包进主程序本体**。
+4. **开放源扩展、零 Core 硬编码**：Core 原生内置三套国际/社区开放榜单协议解析器——**RankLand（`.srk.json` v0.3.14，MIT）**、**XCPCIO 静态协议**（`contest_list.json` + `config.json`/`team.json`/`run.json`）与 **CLICS Contest API**（DOMjudge `/api/v4` 及本地 Contest Package）；非标准外榜（如 `rank.iccpc.cn`/CSGOJ、Codeforces Gym、QOJ、牛客）统一隔离在 QuickJS `info_source` 插件层。官方榜单目录索引（如 `rankland-index`）以插件形式按需在线拉取，**严禁将 AGPL-3.0 的 `srk-collection` 仓库数据打包进主程序本体**。
 5. **与「训练」无感衔接**：VP 成绩、逐题时间轴与复盘笔记自动保存在用户全局历史中，支持一键同步写入当前工作区的 `training/logs.jsonl`，避免误污染非训练工作区。
 6. **VP 赛制与封榜灵活度**：「开始 VP」默认按原比赛规则并模拟封榜，旁边的「选项」菜单可切换赛制（「跟随原比赛」「ICPC / 传统 CCPC」「CCPC 2026」）与是否封榜（`usesFreeze`）；倍速与 ±5 分钟校正收在 VP 顶栏的 `⋯` 菜单里。终榜只按原比赛规则展示，不提供赛制切换与封榜态开关。
 
@@ -31,11 +31,12 @@
 在 [info-hub.md](./hub.md) 的「信息」空间中扩展第三个顶部分段：
 
 - 顶部分段控件：`导航 | 动态 | 榜单`
-- 「榜单」只有**一个赛站选择器**（2026-12-02 设计审查取消了「模拟赛 (VP) | 终榜浏览」模式开关）：
-  1. **选择器**：左侧单列表，顶部是搜索框与类别菜单（全部 / ICPC / CCPC / 省赛 / 邀请赛 / 其他 / 我的 VP），按年份倒序、年份为吸顶分组头；行内标题最多两行（去掉尾部「- 正式赛」），右侧弱化显示月-日。热身赛折叠进同名正式赛（同源且 id 去掉 `-warmup` 或标题去掉「热身赛」后相同），在详情里用「正式赛 / 热身赛」切换；找不到配对的热身赛单独成行。有进行中的 VP 时列表顶部出现「继续」行。
-  2. **详情（无剧透）**：完整标题、日期、时长、题数、奖牌名额；主按钮「开始 VP」（默认值直接开赛，队名沿用上一次）、旁边「选项」菜单、次按钮「查看终榜」；下方列出本场的历次 VP。选择器本身只列标题，终榜只在「查看终榜」后加载。
-  3. **VP 专注态**：一行头部（返回、标题、`已进行 / 总时长` 计时、暂停、`⋯`、「结束」）加贴边的细进度条（封榜窗口换色）；表格上方是队伍搜索与「仅正式队」；置顶本队行的队名下写距下一奖牌线的差距，点队名可原位改名；提前结束需二次确认，到时自动结束进入复盘。
-  4. **终榜 / 复盘共用同一张表**：只有一列 `#`（「仅正式队」开时为正式队排名，并隐藏打星队），打星队名旁弱化标注「打星」；奖牌档用行首竖条与每档最后一名下方的分隔线（「金奖线 7 题 罚时 1248」）表示，排名数字不上色；题目表头只有题号与过题数（不画气球色）。终榜点队伍行在右侧抽屉看提交时间轴；进入终榜时选择器自动收起。复盘页 = 揭榜后的同一张表 + 一行概要（排名、奖牌、题数、罚时），补题顺序以表头序号角标标出，笔记在右侧抽屉自动保存。
+- 「榜单」是三层全宽页面（Phase 9D-2b 改版，取代「左侧选择器 + 右侧详情」；见 [9d-convergence.md](../9d-convergence.md) §4.1）。比赛页、终榜、VP 都只在左上角有「←」，没有侧栏开关；进入这些深层页时信息顶栏右侧的「刷新 / 添加 / 管理源」隐藏，左侧四段标签保留（是否在深层页由 store 的 `boardOpenContestId` / `activeVpSessionId` 决定）。
+  1. **浏览页**：按榜单源给出的树分层（`group`：类型 → 赛季 / 省份 / 学校 → 比赛，主仓不猜分类）。类型是二级标签行（`SubTabs`），顺序 `ICPC → CCPC → 省赛 → 校赛`，其余按各源自己的顺序；右侧是搜索框。正文是当前类型的分节：赛季最新在前，省份按源里的顺序（多个源的同名类型与分节合并，按各源内的相对顺序交错排列；同一场比赛不去重）。节内比赛按开赛时间倒序，按窗口宽度排 1–3 列；行内是短名（`short_title`，没有时为完整标题单行截断，完整标题放在 tooltip）、日期（分节名含年份时为 `MM-DD`，否则为完整日期），有 VP 记录时加状态（「进行中」或「VP 第 N 名」）。没有 `group` 的比赛归入「其他 › 开赛年份」。热身赛折叠进同名正式赛（同源且 id 去掉 `-warmup` 或标题去掉「热身赛」后相同），在比赛页用「正式赛 / 热身赛」切换。搜索跨所有类型，结果按「类型 › 分节」分节，此时标签行不高亮。有进行中的 VP 时顶部出现「继续 VP」行。榜单无数据时只显示空态（不渲染标签行与搜索框）。
+  2. **比赛页（无剧透）**：左上角「←」与分节名，正文是完整标题、日期、时长、题数、场次切换；「开始 VP」（实色，默认值直接开赛，队名沿用上一次）、旁边「选项 ▾」（封榜、赛制）、「查看终榜」（描边）并列；下方「我的 VP」列出本场历次 VP。进入比赛页本身不加载任何结果，终榜只在点「查看终榜」后加载。
+  3. **VP 专注态**：一行头部（返回、标题、`已进行 / 总时长` 计时、暂停、`⋯`、「结束」）加贴边的细进度条（封榜窗口换色）；表格上方是队伍搜索与「仅正式队」；置顶本队行的队名下写距下一奖牌线的差距，点队名可原位改名；提前结束需二次确认，到时自动结束进入复盘。从 VP 返回时回到该场的比赛页。
+  4. **终榜 / 复盘共用同一张表**：只有一列 `#`：打星队显示 `*`，其余为正式排名；「仅正式队」默认打开（隐藏打星队）。单元格只用文字颜色表达状态（通过绿字、未通过红字、封榜后待定弱化色），只有一血保留实色底，「尝试次数 / 用时」写法不变。奖牌档用行首竖条与每档最后一名下方的分隔线（「金奖线 7 题 罚时 1248」）表示，不加图例，排名数字不上色；题目表头只有题号与过题数（不画气球色）。窄窗横向滚动时「排名 + 队伍」固定在左侧（左块跟随横向偏移做合成器 `translateX`，滚动后才淡入卡片底色与右侧分隔线）。终榜点队伍行在右侧抽屉看提交时间轴。复盘页 = 揭榜后的同一张表 + 一行概要（排名、奖牌、题数、罚时），补题顺序以表头序号角标标出，笔记在右侧抽屉自动保存。
+  5. **保活**：首次进入「榜单」后一直挂载（隐藏而非卸载）：切到其他段再切回，回到离开时的页面与滚动位置；下一层页面叠在上一层之上，返回时上一层的滚动位置也保留；VP 计时与自动保存在隐藏时不中断。
 
 ---
 
@@ -45,7 +46,7 @@
 
 所有来源（原生 XCPCIO、本地导入、`info_source` 插件）在进入缓存前统一归一化为同一套模型：
 
-- **`BoardContestMeta`**：`id`、`source_id`、`title`、`start_time`、`duration_seconds`（默认 18000 = 5h）、`frozen_seconds`（默认 3600 = 最后 1h）、`problem_count`、`problem_labels`（`["A", "B", ...]`）、`penalty_minutes`（默认 20）、`medals`（金/银/铜名额或比例规则）、`groups`（正式队/打星队/女队等分组）。
+- **`BoardContestMeta`**：`id`、`source_id`、`title`、`start_time`、`duration_seconds`（默认 18000 = 5h）、`frozen_seconds`（默认 3600 = 最后 1h）、`problem_count`、`problem_labels`（`["A", "B", ...]`）、`penalty_minutes`（默认 20）、`medals`（金/银/铜名额或比例规则）、`groups`（正式队/打星队/女队等分组）、`group`（浏览路径，至多两级，如 `["ICPC", "ICPC 2026 (51st)"]`，只来自插件索引，Core 不按标题推断）、`short_title`（分节内短名，如「西安站」）、`index_order`（在源索引里的位置，由 Core 填）。重新拉取索引时，源里已不存在且没有被 VP 引用的比赛会被清掉。
 - **`BoardTeam`**：`team_id`、`name`、`organization`（学校/单位）、`members`、`groups`（如 `official` / `unofficial` / `girl`）。
 - **`BoardRun`**：`run_id`、`team_id`、`problem_index`、`timestamp_seconds`（距开赛秒数）、`status`（`AC | WA | TLE | MLE | RE | CE | PENDING | REJECTED`）。
 
@@ -94,12 +95,11 @@ CREATE TABLE board_contests (
     source_id         TEXT NOT NULL REFERENCES info_sources(id) ON DELETE CASCADE,
     title             TEXT NOT NULL,
     year              INTEGER,
-    category          TEXT,                    -- icpc | ccpc | provincial | invitational | custom
     start_time        INTEGER,
     duration_seconds  INTEGER NOT NULL DEFAULT 18000,
     frozen_seconds    INTEGER NOT NULL DEFAULT 3600,
     problem_count     INTEGER NOT NULL DEFAULT 0,
-    meta_json         TEXT NOT NULL,           -- BoardContestMeta 完整 JSON
+    meta_json         TEXT NOT NULL,           -- BoardContestMeta 完整 JSON（含插件给的 group / short_title 与 index_order）
     data_cached_at    INTEGER,                 -- NULL 表示仅索引、尚未下载 teams/runs
     data_blob_path    TEXT                     -- 缓存于 <dataDir>/board_cache/<hash>.json.zst（避免大 JSON 撑大 SQLite）
 );
@@ -162,7 +162,7 @@ CREATE INDEX idx_vp_runs_session ON vp_runs(session_id, timestamp_seconds);
 ```bash
 # 榜单源与浏览
 xcpc info sources add-board <xcpcio-index-url> [--name <name>]
-xcpc info board list [--query <q>] [--year <y>] [--json]
+xcpc info board list [--query <q>] [--year <y>] [--group <类型>] [--json]
 xcpc info board show <contest-id> [--at <minutes>] [--team <q>] [--org <q>] [--json]
 xcpc info board import-local <dir-or-zip>
 

@@ -190,7 +190,12 @@ export interface BoardContestMeta {
   source_id: string;
   title: string;
   year?: number | null;
-  category?: string | null;
+  /** Browse path from the source (type, then season / province / school); empty: 「其他 › 开赛年份」. */
+  group?: string[];
+  /** Short name inside its group (「西安站」); absent: the full title. */
+  short_title?: string | null;
+  /** Position in the source's own index. */
+  index_order?: number | null;
   start_time?: number | null;
   duration_seconds: number;
   frozen_seconds: number;
@@ -207,7 +212,6 @@ export interface BoardContestSummary {
   source_id: string;
   title: string;
   year?: number | null;
-  category?: string | null;
   start_time?: number | null;
   duration_seconds: number;
   frozen_seconds: number;

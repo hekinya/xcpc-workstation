@@ -218,7 +218,7 @@ impl Server {
                 "source_id",
                 "query",
                 "year",
-                "category",
+                "group",
                 "cached_only",
                 "limit",
             ],
@@ -234,7 +234,7 @@ impl Server {
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty());
         let year = opt_i32(args, "year").map_err(|m| fail("invalid_arguments", m))?;
-        let category = opt_str(args, "category")
+        let group = opt_str(args, "group")
             .map_err(|m| fail("invalid_arguments", m))?
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty());
@@ -256,7 +256,7 @@ impl Server {
                 source_id,
                 query,
                 year,
-                category,
+                group,
                 cached_only,
                 limit: Some(limit),
                 offset: None,
@@ -364,7 +364,8 @@ impl Server {
             "contest_id": standings.contest_id,
             "title": standings.title,
             "year": summary.year,
-            "category": summary.category,
+            "group": summary.meta.group,
+            "short_title": summary.meta.short_title,
             "rule_set": standings.rule_set,
             "cutoff_seconds": standings.cutoff_seconds,
             "duration_seconds": standings.duration_seconds,
@@ -718,7 +719,7 @@ pub(crate) fn info_tools() -> Value {
         {
             "name": "info_list_boards",
             "title": "List indexed contest boards",
-            "description": "Read-only search over indexed contest scoreboards in `<dataDir>/info.db` (title, year, category, problem count, local cache status). Never performs network requests.",
+            "description": "Read-only search over indexed contest scoreboards in `<dataDir>/info.db` (title, year, browse group and short name, problem count, local cache status). Never performs network requests.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -734,9 +735,9 @@ pub(crate) fn info_tools() -> Value {
                         "type": "integer",
                         "description": "Optional contest year filter (e.g. 2025)."
                     },
-                    "category": {
+                    "group": {
                         "type": "string",
-                        "description": "Optional contest category filter (`icpc`, `ccpc`, `provincial`, `invitational`, `custom`)."
+                        "description": "Optional top-level group filter, case-insensitive (e.g. `ICPC`, `CCPC`, `省赛`), as provided by the board source."
                     },
                     "cached_only": {
                         "type": "boolean",

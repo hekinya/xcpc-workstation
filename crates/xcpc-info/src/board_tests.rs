@@ -141,7 +141,9 @@ fn parse_srk_v0314_preserves_unknown_fields_and_reconstructs_runs() {
     assert_eq!(data.meta.id, "local:boards::nanjing-2024");
     assert_eq!(data.meta.title, "2024 ICPC 南京区域赛");
     assert_eq!(data.meta.year, Some(2024));
-    assert_eq!(data.meta.category.as_deref(), Some("icpc"));
+    // Native parsers never guess a browse path from the title.
+    assert!(data.meta.group.is_empty());
+    assert_eq!(data.meta.short_title, None);
     assert_eq!(data.meta.duration_seconds, 18_000);
     assert_eq!(data.meta.frozen_seconds, 3_600);
     assert_eq!(data.meta.problem_labels, vec!["A", "B", "C"]);
@@ -211,7 +213,7 @@ fn xcpcio_contest_list_and_lenient_dialect_parsing() {
     assert_eq!(metas.len(), 1);
     assert_eq!(metas[0].id, "xcpcio:abc::icpc/2024/nanjing");
     assert_eq!(metas[0].year, Some(2024));
-    assert_eq!(metas[0].category.as_deref(), Some("icpc"));
+    assert!(metas[0].group.is_empty());
     assert_eq!(
         metas[0].data_url.as_deref(),
         Some("https://board.xcpcio.com/data/icpc/2024/nanjing")
@@ -231,7 +233,8 @@ fn xcpcio_contest_list_and_lenient_dialect_parsing() {
     }"#;
     let team_json = r#"[
       { "team_id": 101, "name": "Team One", "organization": { "name": "FDU" }, "members": "A, B, C", "official": 1 },
-      { "id": "102", "name": "Team Two", "organization": "SJTU", "members": ["X", "Y"], "official": true, "girl": true }
+      { "id": "102", "name": "Team Two", "organization": "SJTU", "members": ["X", "Y"], "official": true, "girl": true },
+      { "id": "103", "name": "Team Three", "organization_id": "7", "group": ["official"], "members": [{ "name": { "fallback_lang": "zh-CN", "texts": { "zh-CN": "张三" } } }, { "name": "Li" }] }
     ]"#;
     let run_json = r#"[
       { "submission_id": 1, "team_id": 101, "problem_id": "A", "timestamp": 600000, "status": "WRONG_ANSWER" },
@@ -254,9 +257,11 @@ fn xcpcio_contest_list_and_lenient_dialect_parsing() {
     assert_eq!(data.meta.duration_seconds, 18_000);
     assert_eq!(data.meta.frozen_seconds, 3_600);
     assert_eq!(data.meta.penalty_minutes, 20);
-    assert_eq!(data.teams.len(), 2);
+    assert_eq!(data.teams.len(), 3);
     assert_eq!(data.teams[0].organization.as_deref(), Some("FDU"));
     assert_eq!(data.teams[0].members, vec!["A", "B", "C"]);
+    // XCPCIO 2026+: members as objects with localized names
+    assert_eq!(data.teams[2].members, vec!["张三", "Li"]);
     assert_eq!(data.runs.len(), 5);
     // Relative ms (600_000 -> 600s), same-timestamp order preserved (WA before AC)
     assert_eq!(data.runs[0].timestamp_seconds, 600);
@@ -431,7 +436,9 @@ fn standings_engine_freeze_rulesets_filters_and_virtual_team() {
         source_id: "test".to_string(),
         title: "Ruleset Test".to_string(),
         year: Some(2026),
-        category: Some("ccpc".to_string()),
+        group: Vec::new(),
+        short_title: None,
+        index_order: None,
         start_time: Some(1_700_000_000),
         duration_seconds: 18_000,
         frozen_seconds: 3_600,
@@ -619,7 +626,9 @@ fn standings_engine_perf_500_teams_5000_runs_under_50ms_debug() {
         source_id: "perf".into(),
         title: "Perf Contest".into(),
         year: Some(2026),
-        category: Some("icpc".into()),
+        group: Vec::new(),
+        short_title: None,
+        index_order: None,
         start_time: Some(1_700_000_000),
         duration_seconds: 18_000,
         frozen_seconds: 3_600,
@@ -718,13 +727,13 @@ fn sqlite_migration_v5_to_v6_cache_clear_and_full_vp_lifecycle() {
 
     let mut svc = InfoService::open(&db_path).expect("migrate v5 -> latest");
     assert_eq!(svc.db().schema_version().unwrap(), SCHEMA_VERSION);
-    assert_eq!(SCHEMA_VERSION, 7);
+    assert_eq!(SCHEMA_VERSION, 8);
     assert!(svc.get_source("feed:legacy").unwrap().is_some());
 
     // Register plugin board source and ingest index + full data
     let psrc = svc
         .upsert_plugin_source(
-            "official-rankland-xcpcio-index",
+            "rankland-index",
             "rankland",
             SourceKind::PluginBoard,
             "RankLand Index",
@@ -933,4 +942,73 @@ fn xcpcio_html_spa_discovery_and_2026_localized_team_format() {
         .map(|p| p.label.as_str())
         .collect();
     assert_eq!(labels, vec!["A", "B"]);
+}
+
+#[test]
+fn plugin_board_index_keeps_group_order_and_prunes_dropped_contests() {
+    let tmp = TempDir::new().unwrap();
+    let mut svc = InfoService::open(tmp.path().join("info.db")).unwrap();
+    let src = svc
+        .upsert_plugin_source(
+            "rankland-index",
+            "rankland",
+            SourceKind::PluginBoard,
+            "RankLand",
+            Some(3600),
+            true,
+        )
+        .unwrap();
+    let mut parsed = parse_srk_bytes(SAMPLE_SRK_JSON.as_bytes(), &src.id, Some("nj2024")).unwrap();
+    let mut placed = parsed.meta.clone();
+    placed.group = vec!["ICPC".into(), "ICPC 2024 (49th)".into()];
+    placed.short_title = Some("南京站".into());
+    let mut stale = parsed.meta.clone();
+    stale.id = format!("{}::old-site-id", src.id);
+    let mut used = parsed.meta.clone();
+    used.id = format!("{}::vp-used", src.id);
+
+    svc.ingest_plugin_board_index(&src.id, &[placed.clone(), stale.clone(), used.clone()])
+        .unwrap();
+    svc.start_vp(&used.id, "Team", true, BoardRuleSet::Original)
+        .unwrap();
+
+    // The source's whole catalog shrinks to one contest: the dropped one goes, the one a VP uses stays.
+    let res = svc
+        .ingest_plugin_board_index(&src.id, std::slice::from_ref(&placed))
+        .unwrap();
+    assert_eq!(res.items_pruned, 1);
+    let ids: Vec<String> = svc
+        .list_board_contests(&BoardContestQuery::default())
+        .unwrap()
+        .into_iter()
+        .map(|c| c.id)
+        .collect();
+    assert!(ids.contains(&placed.id));
+    assert!(ids.contains(&used.id));
+    assert!(!ids.contains(&stale.id));
+
+    // Index position and browse placement survive loading the full data (which carries neither).
+    let summary = svc.get_board_contest_meta(&placed.id).unwrap().unwrap();
+    assert_eq!(summary.meta.index_order, Some(0));
+    parsed.meta.id = placed.id.clone();
+    let loaded = svc.ingest_plugin_board_data(&parsed).unwrap();
+    assert_eq!(loaded.meta.group, vec!["ICPC", "ICPC 2024 (49th)"]);
+    assert_eq!(loaded.meta.short_title.as_deref(), Some("南京站"));
+    assert_eq!(loaded.meta.index_order, Some(0));
+
+    // Top-level group filter and search over group / short name.
+    let by_group = svc
+        .list_board_contests(&BoardContestQuery {
+            group: Some("icpc".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(by_group.len(), 1);
+    let by_short = svc
+        .list_board_contests(&BoardContestQuery {
+            query: Some("南京站".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(by_short.len(), 1);
 }

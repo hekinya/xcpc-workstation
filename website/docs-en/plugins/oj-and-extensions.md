@@ -561,7 +561,8 @@ function fetchBoardIndex(ctx) {
       id: String(row.id),
       title: String(row.title),
       year: row.year,
-      category: row.category, // "icpc" | "ccpc" | "provincial" | "invitational" | "custom"
+      group: row.group,             // optional two-level browse path, e.g. ["ICPC", "ICPC 2026 (51st)"]; absent: "Other › start year"
+      short_title: row.short_title, // optional short name inside its group, e.g. "Xi'an"; absent: the full title
       start_time: row.start_time,
       duration_seconds: row.duration_seconds ?? 18000,
       frozen_seconds: row.frozen_seconds ?? 3600,

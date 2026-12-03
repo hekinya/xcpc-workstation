@@ -44,6 +44,8 @@ export function VpView(props: { sessionId: string; active: boolean; onBack: () =
   const standings = signal<BoardStandings | null>(null);
   const loadingStandings = signal(false);
   const standingsError = signal<string | null>(null);
+  /** The contest left its source (the source was removed): nothing to retry. */
+  const contestGone = signal(false);
 
   const elapsed = signal(0);
   const paused = signal(false);
@@ -54,7 +56,7 @@ export function VpView(props: { sessionId: string; active: boolean; onBack: () =
   const editMinuteDraft = signal("");
 
   const teamQuery = signal("");
-  const officialOnly = signal(false);
+  const officialOnly = signal(true);
 
   const finishConfirmOpen = signal(false);
   const finishing = signal(false);
@@ -107,7 +109,8 @@ export function VpView(props: { sessionId: string; active: boolean; onBack: () =
       const res = await preview.infoComputeVpStandingsAsync(props.sessionId, null, q, q);
       if (seq !== standingsRequestSeq) return;
       if (!res.ok) {
-        standingsError.set(res.error ?? t("info.board.standingsError"));
+        contestGone.set(res.code === "not_found");
+        standingsError.set(res.code === "not_found" ? t("info.vp.contestGone") : (res.error ?? t("info.board.standingsError")));
         return;
       }
       const next = parseInfoReport<BoardStandings | null>(res, null);
@@ -585,7 +588,9 @@ export function VpView(props: { sessionId: string; active: boolean; onBack: () =
                   <Text style={TYPE.body} class="text-destructive">
                     {standingsError()}
                   </Text>
-                  <Btn size="sm" variant="outline" label={t("info.board.retry")} onPress={() => void recomputeStandings()} />
+                  <If when={!contestGone()}>
+                    <Btn size="sm" variant="outline" label={t("info.board.retry")} onPress={() => void recomputeStandings()} />
+                  </If>
                 </If>
                 <If when={!standingsError()}>
                   <DelayedSpinner active={loadingStandings()} size={18} />

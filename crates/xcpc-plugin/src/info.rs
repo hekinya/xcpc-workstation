@@ -283,8 +283,13 @@ pub struct PluginBoardIndexEntry {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub year: Option<i32>,
+    /// Browse path, at most two levels (type, then season / province / school), e.g.
+    /// `["ICPC", "ICPC 2026 (51st)"]`. Absent: the host files it under 「其他 › 开赛年份」.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub group: Vec<String>,
+    /// Short name inside its group (e.g. 「西安站」); absent: the full title.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub category: Option<String>,
+    pub short_title: Option<String>,
     /// Unix timestamp in seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_time: Option<i64>,
@@ -341,8 +346,6 @@ pub struct PluginBoardContestMeta {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub year: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub category: Option<String>,
     /// Unix timestamp in seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_time: Option<i64>,
@@ -665,6 +668,27 @@ pub fn validate_info_nav_result(result: &InfoNavFetchResult) -> Result<()> {
     Ok(())
 }
 
+/// At most two non-empty levels in `group`; `short_title` (when present) non-empty.
+fn validate_board_group(group: &[String], short_title: Option<&str>, id: &str) -> Result<()> {
+    if group.len() > 2 {
+        return Err(PluginError::InvalidPackage(format!(
+            "fetchBoardIndex contest '{id}' group has {} levels (at most 2)",
+            group.len()
+        )));
+    }
+    if group.iter().any(|g| g.trim().is_empty()) {
+        return Err(PluginError::InvalidPackage(format!(
+            "fetchBoardIndex contest '{id}' group levels cannot be empty"
+        )));
+    }
+    if short_title.is_some_and(|t| t.trim().is_empty()) {
+        return Err(PluginError::InvalidPackage(format!(
+            "fetchBoardIndex contest '{id}' short_title cannot be empty"
+        )));
+    }
+    Ok(())
+}
+
 /// Validates a [`PluginBoardIndexResult`] returned by QuickJS `fetchBoardIndex(ctx)`.
 pub fn validate_board_index_result(result: &PluginBoardIndexResult) -> Result<()> {
     let mut seen_ids = HashSet::new();
@@ -701,6 +725,7 @@ pub fn validate_board_index_result(result: &PluginBoardIndexResult) -> Result<()
         if let Some(ref url) = entry.url {
             validate_http_or_https_url(url, &format!("fetchBoardIndex contest '{id}' url"))?;
         }
+        validate_board_group(&entry.group, entry.short_title.as_deref(), id)?;
     }
     Ok(())
 }

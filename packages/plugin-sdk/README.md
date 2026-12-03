@@ -22,7 +22,7 @@ If you scaffold a project with `xcpc plugin init <dir> --vite`, this dependency 
 ## What's New in `v0.5.0`
 
 - **Pure declarative `knowledge_pack` capability (`[[knowledge_packs]]`)**: Package offline algorithm knowledge bases as a pack directory with read-only `pack.toml` (including CC BY-SA 4.0 TASL attribution) or a `.kpack.tar.zst` archive (up to 64 MiB per pack). Pure declarative `knowledge_pack` plugins require zero JavaScript and are exempt from the `pending_trust` prompt. Scaffold with `xcpc plugin init <dir> --kind knowledge-pack`.
-- **Info Hub & Standings (`info_source`)**: Full support for declarative `[[nav_packs]]` and `[[declarative_feeds]]`, dynamic `[[info_feeds]]` (`fetchInfoFeed`), `nav_dynamic` (`fetchInfoNav`), and standings `[[board_sources]]` (`fetchBoardIndex` / `fetchBoardContest`).
+- **Info Hub & Standings (`info_source`)**: Full support for declarative `[[nav_packs]]` and `[[declarative_feeds]]`, dynamic `[[info_feeds]]` (`fetchInfoFeed`), `nav_dynamic` (`fetchInfoNav`), and standings `[[board_sources]]` (`fetchBoardIndex` / `fetchBoardContest`); `fetchBoardIndex` entries may carry a two-level browse path `group` (e.g. `["ICPC", "ICPC 2026 (51st)"]`) and a `short_title`, which the host uses as-is (no title keyword inference).
 
 ## Breaking Changes in `v0.4.0`
 

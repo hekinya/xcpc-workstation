@@ -561,7 +561,8 @@ function fetchBoardIndex(ctx) {
       id: String(row.id),
       title: String(row.title),
       year: row.year,
-      category: row.category, // "icpc" | "ccpc" | "provincial" | "invitational" | "custom"
+      group: row.group,             // 可选：两级浏览路径，如 ["ICPC", "ICPC 2026 (51st)"]、["省赛", "北京市赛"]；缺省归入「其他 › 开赛年份」
+      short_title: row.short_title, // 可选：分节内的短名，如 "西安站"；缺省显示完整标题
       start_time: row.start_time,
       duration_seconds: row.duration_seconds ?? 18000,
       frozen_seconds: row.frozen_seconds ?? 3600,

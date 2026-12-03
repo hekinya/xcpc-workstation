@@ -1940,14 +1940,14 @@ impl AppController {
         self.state.info_clear_board_cache()
     }
 
-    /// Lists indexed board contests with optional source, keyword, year, category, and cache filters.
+    /// Lists indexed board contests with optional source, keyword, year, top-level group, and cache filters.
     #[allow(clippy::too_many_arguments)]
     pub fn info_list_boards(
         &self,
         source_id: Option<String>,
         query: Option<String>,
         year: Option<i32>,
-        category: Option<String>,
+        group: Option<String>,
         cached_only: bool,
         limit: Option<u32>,
         offset: Option<u32>,
@@ -1956,7 +1956,7 @@ impl AppController {
             source_id.as_deref(),
             query.as_deref(),
             year,
-            category.as_deref(),
+            group.as_deref(),
             cached_only,
             limit,
             offset,

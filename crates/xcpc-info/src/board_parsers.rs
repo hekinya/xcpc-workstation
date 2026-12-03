@@ -308,21 +308,6 @@ fn infer_year(start_time: Option<i64>, title: &str, key_hint: &str) -> Option<i3
     None
 }
 
-fn infer_category(title: &str, path_hint: &str) -> Option<String> {
-    let lower = format!("{path_hint} {title}").to_ascii_lowercase();
-    if lower.contains("provincial") || title.contains("省赛") {
-        Some("provincial".to_string())
-    } else if lower.contains("invitational") || title.contains("邀请赛") {
-        Some("invitational".to_string())
-    } else if lower.contains("ccpc") {
-        Some("ccpc".to_string())
-    } else if lower.contains("icpc") {
-        Some("icpc".to_string())
-    } else {
-        Some("custom".to_string())
-    }
-}
-
 // ============================================================================
 // 1. RankLand (.srk.json v0.3.14) Parser
 // ============================================================================
@@ -549,7 +534,9 @@ pub fn parse_srk_bytes(
         source_id: source_id.to_string(),
         title: title.clone(),
         year: infer_year(start_time, &title, &key),
-        category: infer_category(&title, &key),
+        group: Vec::new(),
+        short_title: None,
+        index_order: None,
         start_time,
         duration_seconds,
         frozen_seconds,
@@ -868,6 +855,14 @@ enum XcpcioTeamCollection {
 enum XcpcioMembersField {
     List(Vec<String>),
     Single(String),
+    /// XCPCIO 2026+: `[{ "name": <localized text> }]`.
+    Objects(Vec<XcpcioPerson>),
+}
+
+#[derive(Debug, Deserialize)]
+struct XcpcioPerson {
+    #[serde(default)]
+    name: Option<FlexString>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1005,7 +1000,9 @@ fn collect_xcpcio_index_nodes(
                     source_id: source_id.to_string(),
                     title: title.clone(),
                     year: infer_year(start_time, &title, &path_hint),
-                    category: infer_category(&title, &path_hint),
+                    group: Vec::new(),
+                    short_title: None,
+                    index_order: None,
                     start_time,
                     duration_seconds,
                     frozen_seconds,
@@ -1295,7 +1292,9 @@ pub fn parse_xcpcio_contest(
         source_id: source_id.to_string(),
         title: title.clone(),
         year: infer_year(start_time, &title, contest_key),
-        category: infer_category(&title, contest_key),
+        group: Vec::new(),
+        short_title: None,
+        index_order: None,
         start_time,
         duration_seconds,
         frozen_seconds,
@@ -1498,6 +1497,11 @@ fn normalize_xcpcio_team(fallback_id: Option<String>, entry: XcpcioTeamEntry) ->
             .split([',', '、', ';'])
             .map(|x| x.trim().to_string())
             .filter(|x| !x.is_empty())
+            .collect(),
+        Some(XcpcioMembersField::Objects(v)) => v
+            .into_iter()
+            .filter_map(|p| p.name.map(FlexString::into_string))
+            .filter(|s| !s.is_empty())
             .collect(),
         None => Vec::new(),
     };
@@ -1723,7 +1727,9 @@ fn clics_contest_to_meta(c: &ClicsContest, source_id: &str) -> BoardContestMeta 
         source_id: source_id.to_string(),
         title: title.clone(),
         year: infer_year(start_time, &title, &c.id),
-        category: infer_category(&title, &c.id),
+        group: Vec::new(),
+        short_title: None,
+        index_order: None,
         start_time,
         duration_seconds,
         frozen_seconds,

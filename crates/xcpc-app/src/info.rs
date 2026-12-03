@@ -307,7 +307,20 @@ fn plugin_board_index_entry_to_meta(
         source_id: source_id.to_owned(),
         title: entry.title.clone(),
         year: entry.year,
-        category: entry.category.clone(),
+        group: entry
+            .group
+            .iter()
+            .map(|g| g.trim().to_owned())
+            .filter(|g| !g.is_empty())
+            .take(2)
+            .collect(),
+        short_title: entry
+            .short_title
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(ToOwned::to_owned),
+        index_order: None,
         start_time: entry.start_time,
         duration_seconds: entry
             .duration_seconds
@@ -363,11 +376,9 @@ fn plugin_board_contest_to_data(
         source_id: source_id.to_owned(),
         title: raw.meta.title.clone(),
         year: raw.meta.year.or_else(|| existing_meta.and_then(|m| m.year)),
-        category: raw
-            .meta
-            .category
-            .clone()
-            .or_else(|| existing_meta.and_then(|m| m.category.clone())),
+        group: existing_meta.map(|m| m.group.clone()).unwrap_or_default(),
+        short_title: existing_meta.and_then(|m| m.short_title.clone()),
+        index_order: existing_meta.and_then(|m| m.index_order),
         start_time: raw
             .meta
             .start_time
@@ -1661,7 +1672,7 @@ impl State {
         source_id: Option<&str>,
         query: Option<&str>,
         year: Option<i32>,
-        category: Option<&str>,
+        group: Option<&str>,
         cached_only: bool,
         limit: Option<u32>,
         offset: Option<u32>,
@@ -1682,7 +1693,7 @@ impl State {
                 .filter(|s| !s.is_empty())
                 .map(ToOwned::to_owned),
             year,
-            category: category
+            group: group
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(ToOwned::to_owned),
@@ -3049,9 +3060,6 @@ pub fn ensure_board_contest_data_loaded_with_host(
         data.meta.data_url = Some(data_url.to_owned());
         if data.meta.year.is_none() {
             data.meta.year = summary.meta.year;
-        }
-        if data.meta.category.is_none() {
-            data.meta.category = summary.meta.category.clone();
         }
         for (k, v) in &summary.meta.extra {
             data.meta

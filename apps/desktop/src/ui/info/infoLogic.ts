@@ -638,23 +638,20 @@ export function rankNavMatches(entries: readonly NavEntry[], rawQuery: string): 
 export interface BoardFilterCriteria {
   query?: string;
   year?: number | null;
-  category?: string | null;
   cachedOnly?: boolean;
 }
 
-/** Filters indexed board contests client-side by keyword, year, category, and cache state. */
+/** Filters indexed board contests client-side by keyword (title, id, group, short name), year, and cache state. */
 export function filterBoardContests(
   contests: readonly BoardContestSummary[],
   criteria: BoardFilterCriteria,
 ): BoardContestSummary[] {
   const q = (criteria.query ?? "").trim().toLowerCase();
-  const cat = (criteria.category ?? "").trim().toLowerCase();
   return contests.filter((c) => {
     if (criteria.cachedOnly && !c.is_cached) return false;
     if (criteria.year != null && c.year !== criteria.year) return false;
-    if (cat && (c.category ?? "").toLowerCase() !== cat) return false;
     if (q) {
-      const hay = `${c.title} ${c.id} ${c.category ?? ""} ${c.year ?? ""}`.toLowerCase();
+      const hay = `${c.title} ${c.id} ${(c.meta.group ?? []).join(" ")} ${c.meta.short_title ?? ""} ${c.year ?? ""}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -668,16 +665,6 @@ export function extractBoardYears(contests: readonly BoardContestSummary[]): num
     if (typeof c.year === "number" && Number.isFinite(c.year)) set.add(c.year);
   }
   return [...set].sort((a, b) => b - a);
-}
-
-/** Extracts sorted distinct non-empty category keys from indexed board contests. */
-export function extractBoardCategories(contests: readonly BoardContestSummary[]): string[] {
-  const set = new Set<string>();
-  for (const c of contests) {
-    const cat = c.category?.trim().toLowerCase();
-    if (cat) set.add(cat);
-  }
-  return [...set].sort();
 }
 
 /** Formats seconds as `HH:MM:SS` (`tabular-nums` friendly). */
@@ -770,49 +757,6 @@ export function filterStandingsRows(rows: readonly BoardRow[], officialOnly: boo
   return rows.filter((r) => !r.is_unofficial || r.is_virtual);
 }
 
-export const BOARD_CATEGORY_ORDER = ["icpc", "ccpc", "provincial", "invitational", "school", "custom"] as const;
-
-/** Normalizes a contest's category string into a canonical key (`icpc | ccpc | provincial | invitational | school | custom`). */
-export function normalizeBoardCategory(raw: string | null | undefined): string {
-  const norm = (raw ?? "").trim().toLowerCase();
-  if (!norm) return "custom";
-  if (norm === "icpc" || norm === "ccpc" || norm === "provincial" || norm === "invitational" || norm === "school" || norm === "custom") {
-    return norm;
-  }
-  if (norm.includes("icpc")) return "icpc";
-  if (norm.includes("ccpc")) return "ccpc";
-  if (norm.includes("prov") || norm.includes("省")) return "provincial";
-  if (norm.includes("invit") || norm.includes("邀请")) return "invitational";
-  if (norm.includes("school") || norm.includes("campus") || norm.includes("校")) return "school";
-  return "custom";
-}
-
-export interface BoardCategoryBucket {
-  key: string;
-  count: number;
-}
-
-/** Builds ordered category buckets (only categories with >= 1 contest) for the picker's category menu. */
-export function buildBoardCategoryBuckets(contests: readonly BoardContestSummary[]): BoardCategoryBucket[] {
-  const counts = new Map<string, number>();
-  for (const c of contests) {
-    const key = normalizeBoardCategory(c.category);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  const ordered: BoardCategoryBucket[] = [];
-  for (const key of BOARD_CATEGORY_ORDER) {
-    const n = counts.get(key);
-    if (n && n > 0) {
-      ordered.push({ key, count: n });
-      counts.delete(key);
-    }
-  }
-  for (const [key, count] of [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    ordered.push({ key, count });
-  }
-  return ordered;
-}
-
 const FORMAL_SUFFIX = /\s*[-–—]?\s*正式赛\s*$/;
 const WARMUP_SUFFIX = /\s*[-–—]?\s*(热身赛|warm-?up)\s*$/i;
 const WARMUP_KEY = /[-_]warm-?up$/i;
@@ -870,25 +814,163 @@ export function pairBoardWarmups(contests: readonly BoardContestSummary[]): Boar
   return out;
 }
 
-/** A year section of the picker list (`year == null` for undated contests, last). */
-export interface BoardYearSection {
-  year: number | null;
+/** Types first in this order; the rest keep the order they first appear in (the fallback type last). */
+export const BOARD_TYPE_ORDER: readonly string[] = ["ICPC", "CCPC", "省赛", "校赛"];
+
+/** The name a contest goes by in its section: the source's short name, else the title without 「- 正式赛」. */
+export function boardShortName(c: Pick<BoardContestSummary, "title" | "meta">): string {
+  const short = c.meta.short_title?.trim();
+  return short || boardDisplayTitle(c.title);
+}
+
+/** A section of a type: a season, province or school (`label == null`: the type's own contests). */
+export interface BoardSection {
+  key: string;
+  /** The type it belongs to (shown as 「类型 › 分节」 in search results). */
+  type: string;
+  label: string | null;
   entries: BoardListEntry[];
 }
 
-/** Groups picker rows by year, newest first; rows within a year newest first. */
-export function groupBoardEntriesByYear(entries: readonly BoardListEntry[]): BoardYearSection[] {
-  const byYear = new Map<number | null, BoardListEntry[]>();
-  for (const e of entries) {
-    const y = typeof e.contest.year === "number" && Number.isFinite(e.contest.year) ? e.contest.year : null;
-    const list = byYear.get(y);
-    if (list) list.push(e);
-    else byYear.set(y, [e]);
+/** A browse tab: one type and its sections. */
+export interface BoardTypeTab {
+  key: string;
+  sections: BoardSection[];
+  count: number;
+}
+
+/**
+ * Where a contest sits: its source's `group`, or `[otherLabel, year]` when the source gave none
+ * (`undatedLabel` without a year).
+ */
+export function boardGroupPath(
+  c: Pick<BoardContestSummary, "year" | "meta">,
+  otherLabel: string,
+  undatedLabel: string,
+): { type: string; section: string | null; fallback: boolean } {
+  const group = (c.meta.group ?? []).map((g) => g.trim()).filter(Boolean);
+  if (group.length > 0) return { type: group[0], section: group[1] ?? null, fallback: false };
+  const year = typeof c.year === "number" && Number.isFinite(c.year) ? String(c.year) : undatedLabel;
+  return { type: otherLabel, section: year, fallback: true };
+}
+
+/**
+ * Orders keys as the sources list them, merging the sources' lists: the longest list is the
+ * base, and each key another source adds lands right after its predecessor in that source (or
+ * before its successor), so two sources interleave instead of one sorting wholly first.
+ */
+function mergeSourceOrders(seen: Map<string, Map<string, number>>, firstSeen: Map<string, number>): string[] {
+  const perSource = new Map<string, [string, number][]>();
+  for (const [key, bySource] of seen) {
+    for (const [source, order] of bySource) {
+      const list = perSource.get(source);
+      if (list) list.push([key, order]);
+      else perSource.set(source, [[key, order]]);
+    }
   }
-  const startOf = (e: BoardListEntry) => e.contest.start_time ?? -Infinity;
-  return [...byYear.entries()]
-    .sort((a, b) => (a[0] === null ? 1 : b[0] === null ? -1 : b[0] - a[0]))
-    .map(([year, list]) => ({ year, entries: [...list].sort((a, b) => startOf(b) - startOf(a)) }));
+  const lists = [...perSource.values()].map((list) =>
+    list.sort((x, y) => x[1] - y[1] || (firstSeen.get(x[0]) ?? 0) - (firstSeen.get(y[0]) ?? 0)).map(([key]) => key),
+  );
+  lists.sort((x, y) => y.length - x.length || (firstSeen.get(x[0]) ?? 0) - (firstSeen.get(y[0]) ?? 0));
+  const out: string[] = [];
+  for (const list of lists) {
+    list.forEach((key, i) => {
+      if (out.includes(key)) return;
+      const prev = list.slice(0, i).reverse().find((k) => out.includes(k));
+      if (prev !== undefined) {
+        out.splice(out.indexOf(prev) + 1, 0, key);
+        return;
+      }
+      const next = list.slice(i + 1).find((k) => out.includes(k));
+      if (next !== undefined) out.splice(out.indexOf(next), 0, key);
+      else out.push(key);
+    });
+  }
+  return out;
+}
+
+/**
+ * Builds the browse tree: types (`BOARD_TYPE_ORDER` first, then in the sources' own order, the
+ * fallback type last) → sections (the sources' order, or year descending under the fallback
+ * type) → contests (newest first). Same-named types and sections from several sources merge; the
+ * same contest from two sources stays twice.
+ */
+export function buildBoardTree(entries: readonly BoardListEntry[], otherLabel: string, undatedLabel: string): BoardTypeTab[] {
+  interface SectionAcc {
+    label: string | null;
+    entries: BoardListEntry[];
+  }
+  interface TypeAcc {
+    fallback: boolean;
+    count: number;
+    sections: Map<string, SectionAcc>;
+    sectionOrder: Map<string, Map<string, number>>;
+    sectionSeen: Map<string, number>;
+  }
+  const types = new Map<string, TypeAcc>();
+  const typeOrder = new Map<string, Map<string, number>>();
+  const typeSeen = new Map<string, number>();
+  const note = (orders: Map<string, Map<string, number>>, key: string, source: string, order: number) => {
+    let bySource = orders.get(key);
+    if (!bySource) orders.set(key, (bySource = new Map()));
+    bySource.set(source, Math.min(bySource.get(source) ?? Number.POSITIVE_INFINITY, order));
+  };
+  entries.forEach((e, i) => {
+    const path = boardGroupPath(e.contest, otherLabel, undatedLabel);
+    // Without `index_order` (a native source), the list position stands in.
+    const order = e.contest.meta.index_order ?? i;
+    const source = e.contest.source_id;
+    let t = types.get(path.type);
+    if (!t) {
+      t = { fallback: path.fallback, count: 0, sections: new Map(), sectionOrder: new Map(), sectionSeen: new Map() };
+      types.set(path.type, t);
+      typeSeen.set(path.type, i);
+    }
+    note(typeOrder, path.type, source, order);
+    t.count += 1;
+    const skey = path.section ?? "";
+    let sec = t.sections.get(skey);
+    if (!sec) {
+      sec = { label: path.section, entries: [] };
+      t.sections.set(skey, sec);
+      t.sectionSeen.set(skey, i);
+    }
+    note(t.sectionOrder, skey, source, order);
+    sec.entries.push(e);
+  });
+  const startOf = (e: BoardListEntry) => e.contest.start_time ?? Number.NEGATIVE_INFINITY;
+  const typeRank = new Map(mergeSourceOrders(typeOrder, typeSeen).map((k, i) => [k, i]));
+  const typeTier = (key: string, t: TypeAcc): number => (t.fallback ? 2 : BOARD_TYPE_ORDER.includes(key) ? 0 : 1);
+  return [...types.entries()]
+    .sort(
+      (a, b) =>
+        typeTier(a[0], a[1]) - typeTier(b[0], b[1]) ||
+        BOARD_TYPE_ORDER.indexOf(a[0]) - BOARD_TYPE_ORDER.indexOf(b[0]) ||
+        (typeRank.get(a[0]) ?? 0) - (typeRank.get(b[0]) ?? 0),
+    )
+    .map(([key, t]) => {
+      let keys = [...t.sections.keys()];
+      if (t.fallback) {
+        // Year sections: newest first, the undated one last.
+        const year = (k: string) => {
+          const y = Number(t.sections.get(k)?.label);
+          return Number.isFinite(y) ? y : Number.NEGATIVE_INFINITY;
+        };
+        keys.sort((a, b) => year(b) - year(a));
+      } else {
+        keys = mergeSourceOrders(t.sectionOrder, t.sectionSeen);
+      }
+      return {
+        key,
+        count: t.count,
+        sections: keys.map((skey) => ({
+          key: `${key}::${skey}`,
+          type: key,
+          label: t.sections.get(skey)!.label,
+          entries: [...t.sections.get(skey)!.entries].sort((a, b) => startOf(b) - startOf(a)),
+        })),
+      };
+    });
 }
 
 /** `MM-DD` of a Unix timestamp (the year is the section header). */
@@ -896,6 +978,16 @@ export function formatContestMonthDay(unixSecs: number | null | undefined): stri
   if (!unixSecs || unixSecs <= 0) return "";
   const d = new Date(unixSecs * 1000);
   return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/**
+ * The date on a browse row: `MM-DD` under a section named by its year (a season, or the year
+ * fallback), the full date elsewhere (a province or school spans years); the bare year when the
+ * day is unknown.
+ */
+export function boardRowDate(c: Pick<BoardContestSummary, "start_time" | "year">, sectionLabel: string | null): string {
+  if (!c.start_time || c.start_time <= 0) return c.year ? String(c.year) : "";
+  return sectionLabel && /\b(19|20)\d{2}\b/.test(sectionLabel) ? formatContestMonthDay(c.start_time) : formatContestDate(c.start_time);
 }
 
 export interface VpProgressGeometry {

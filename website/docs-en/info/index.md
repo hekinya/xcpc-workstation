@@ -56,22 +56,24 @@ When no text input is focused, you can navigate the feed entirely from the keybo
 
 ## Standings & Local VP
 
-The **Standings** view has a single contest picker: select a contest, then either **Start VP** or **View standings**. Final standings load only when you ask for them, and the picker lists contest titles only, so nothing is spoiled in advance. Every standings source is normalized into a unified model before caching, and rankings are recomputed in memory by the Rust engine for any cutoff time, freeze window, or scoring ruleset.
+The **Standings** view has three levels: browse → contest page → final standings or a VP. The contest page shows nothing that gives results away, and final standings load only when you ask for them. Every standings source is normalized into a unified model before caching, and rankings are recomputed in memory by the Rust engine for any cutoff time, freeze window, or scoring ruleset.
 
-### Picking a Contest
+### Browsing contests
 
-- **One list with category filter**: The list on the left is grouped by year (newest first, with sticky year headers) and offers keyword search plus a category menu (All, ICPC, CCPC, Provincial, Invitational, Other, and **My VPs** for contests you have attempted). Titles wrap to two lines with the contest date on the right.
-- **Warmups folded in**: A contest's warmup is folded under it; switch between **Contest** and **Warmup** in the detail pane.
-- **Spoiler-free detail**: The detail pane shows only the title, date, duration, problem count, and medal quotas, followed by your past VPs of that contest. A running VP adds a **Continue** row at the top of the list.
+- **By type and season**: A row of types (ICPC, CCPC, Provincial, Campus, and any other types your sources provide) sits at the top; below, contests are grouped by season (newest first), province, or school, laid out in one to three columns by window width, each showing its short name (such as "Xi'an") and date, plus your VP status where you have one. The grouping comes entirely from the standings sources; contests without one are filed under **Other** by year. Same-named types from several sources are shown together.
+- **Search**: The search field on the right searches every type and groups results as "type › season".
+- **Folded warmups**: A contest's warmup round is folded under it; switch between **Contest** and **Warmup** on the contest page.
+- **Spoiler-free contest page**: The contest page shows only the full title, date, duration, and problem count, followed by your past VPs of that contest, with **Start VP** and **View standings** side by side. A running VP adds a **Continue VP** row at the top of the browse page.
+- **Back where you were**: The contest page, final standings, and a VP each return one level with the **←** at the top left. Switching to another section and back to **Standings** returns to the same page and scroll position, and a running VP keeps its clock.
 
 ### Final Standings & Open Protocols
 
-- **One high-density scoreboard**: Final standings, a running VP, and its review share the same table. A single `#` column shows the overall rank, or the official rank with unofficial teams hidden when **Official only** is on; unofficial teams carry an **Unofficial** tag. Gold, silver, and bronze appear as a bar at the row start and a cutoff line under the last medalist of each tier. Problem headers show the label and solve count, and first solves are highlighted. Filter instantly by team or organization, and press a team row to see its submission timeline in a side panel. Final standings use the original contest rules.
+- **One high-density scoreboard**: Final standings, a running VP, and its review share the same table. A single `#` column shows the official rank, with `*` for unofficial teams; **Official only** is on by default and hides them. Cells use text color alone: green for accepted, red for rejected, and gray for pending after the freeze. Gold, silver, and bronze appear as a bar at the row start and a cutoff line under the last medalist of each tier. Problem headers show the label and solve count, and first solves are highlighted. In a narrow window the problem columns scroll sideways while rank and team stay pinned on the left. Filter instantly by team or organization, and press a team row to see its submission timeline in a side panel. Final standings use the original contest rules.
 - **Three Native Open Protocols**:
   - **RankLand (`.srk.json`)**: Import local `.srk.json` files directly, subscribe to remote HTTPS `.srk.json` endpoints, or fetch on demand via official directory index plugins.
   - **XCPCIO Static Protocol**: Subscribe to XCPCIO-compatible HTTPS mirrors (`contest_list.json` + `config.json`/`team.json`/`run.json`) or import local XCPCIO directories and `.zip` archives.
   - **CLICS Contest API**: Connect to read-only HTTPS REST endpoints (such as DOMjudge `/api/v4`) or import local CLICS Contest Package directories and `.zip` archives.
-- **Local Import & Guardrails**: Choose **Import from file** on the standings page of the **Add** / **Manage Sources** dialog, or run `xcpc info board import-local <path>`, to auto-detect `.srk.json`, XCPCIO directories/ZIPs, and CLICS directories/ZIPs; the imported contest is selected automatically. Remote fetches enforce `https://` (loopback exempt), and both remote payloads and local ZIP extraction enforce strict size caps and Zip Slip protection.
+- **Local Import & Guardrails**: Choose **Import from file** on the standings page of the **Add** / **Manage Sources** dialog, or run `xcpc info board import-local <path>`, to auto-detect `.srk.json`, XCPCIO directories/ZIPs, and CLICS directories/ZIPs; the imported contest opens on its contest page. Remote fetches enforce `https://` (loopback exempt), and both remote payloads and local ZIP extraction enforce strict size caps and Zip Slip protection.
 - **Compressed Cache & Cleanup**: Full team and run payloads are stored as compressed files under `<dataDir>/board_cache/` to keep `info.db` compact. Clear cached board payloads at any time from **Manage Sources** or via `xcpc info board clear-cache` without affecting saved VP history or review notes.
 
 ### Local VP: Anti-Spoiler 5-Hour Simulation

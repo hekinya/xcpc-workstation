@@ -1,61 +1,60 @@
-// The board space (`docs/specs/info/board-vp.md` §2): one contest picker for both a VP and the
-// final standings.
-// - Left: a searchable list with a category menu (incl. 「我的 VP」), grouped by year under sticky
-//   headers, newest first; a warmup is folded under its contest. A running VP adds a 「继续」 row.
-// - Right: the selected contest's spoiler-free facts with 「开始 VP」 (options in a menu next to it)
-//   and 「查看终榜」, then this contest's past VPs. Standings only load after 「查看终榜」.
+// The board space (`docs/specs/info/board-vp.md` §2, Phase 9D §4.1): three full-width levels.
+// - Browse: the sources' own tree. Types on a `SubTabs` row (search on its right), the current
+//   type's seasons / provinces as sections, contests in 1–3 columns by window width (short name,
+//   `MM-DD`, my VP status). A warmup is folded under its contest. Search spans every type and
+//   labels sections 「类型 › 分节」. A running VP adds a 「继续 VP」 row on top.
+// - Contest (`boardOpenContestId`): spoiler-free facts only, 「开始 VP」 (options beside it) and
+//   「查看终榜」 side by side, then my VPs of it. Standings load only after 「查看终榜」.
 // - Standings: the shared table; pressing a team opens its submission timeline in a right drawer.
-// - A VP (`activeVpSessionId`) takes the whole space (`VpView`).
+// - A VP (`activeVpSessionId`) covers the space; leaving it returns to its contest page.
+// Each deeper level stacks over the one below, which stays mounted (hidden) so going back keeps
+// its scroll position; every level has only a 「←」 at its top left.
 
 import { colorScheme, computed, effect, Scroll, signal, Text, View, type JSX } from "nsh";
 import { Input } from "nsh/base";
 import { locale, t } from "../i18n";
 import { Icon } from "../Icon";
 import { Btn, DelayedSpinner, FOCUS_RING, IconBtn, Segmented, tip, TruncText } from "../kit";
-import { DetailHeader, EmptyState, FilterEmpty, SidebarToggle, WithSidebar } from "../layout";
+import { DetailHeader, EmptyState, FilterEmpty, SubTabs } from "../layout";
 import { AppMenu, type MenuEntry } from "../Menu";
-import { activeVpSessionId, boardFocusContestId, infoRevision, preview } from "../store";
+import { activeVpSessionId, boardFocusContestId, boardOpenContestId, infoRevision, preview } from "../store";
 import { showToast } from "../Toast";
-import { colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE, TOOLBAR, TYPE } from "../tokens";
+import { colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, GUTTER, LINE_HEIGHT, RADIUS, SPACE, TOOLBAR, TYPE } from "../tokens";
 import {
-  boardDisplayTitle,
-  buildBoardCategoryBuckets,
+  boardGroupPath,
+  boardShortName,
+  buildBoardTree,
+  filterBoardContests,
   formatClockHms,
   formatContestDate,
   formatContestDuration,
-  formatContestMonthDay,
+  boardRowDate,
   formatRunTimestamp,
-  groupBoardEntriesByYear,
   isVpFinished,
-  normalizeBoardCategory,
   pairBoardWarmups,
   parseInfoReport,
-  filterBoardContests,
   type BoardListEntry,
+  type BoardSection,
 } from "./infoLogic";
 import { isPodiumMedal, medalAccentStyle, medalLabel, StandingsTable, standingsCellPalette } from "./StandingsTable";
 import type { BoardContestSummary, BoardRow, BoardRuleSet, BoardStandings, TeamTimelineEntry, VpSession } from "./types";
 import { VpView } from "./VpView";
 
-const MINE = "__mine__";
 const TIMELINE_DRAWER_W = 280;
-const DETAIL_MAX_W = 560;
+const DETAIL_MAX_W = 640;
+const SEARCH_W = 240;
+/** A browse column is never narrower than this; at most three of them. */
+const COLUMN_MIN_W = 280;
+const MAX_COLUMNS = 3;
+const COLUMN_GAP = SPACE[16];
 
-export function boardCategoryLabel(cat: string | null | undefined): string {
-  switch (normalizeBoardCategory(cat)) {
-    case "icpc":
-      return t("info.board.cat.icpc");
-    case "ccpc":
-      return t("info.board.cat.ccpc");
-    case "provincial":
-      return t("info.board.cat.provincial");
-    case "invitational":
-      return t("info.board.cat.invitational");
-    case "school":
-      return t("info.board.cat.school");
-    default:
-      return t("info.board.cat.custom");
-  }
+/** Fills its parent (each level of the board stacks over the one below). */
+const LAYER = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, flexDirection: "column" } as const;
+
+/** Columns that fit `width` (the browse body's inner width). */
+export function boardColumnCount(width: number): number {
+  const inner = width - GUTTER * 2;
+  return Math.max(1, Math.min(MAX_COLUMNS, Math.floor((inner + COLUMN_GAP) / (COLUMN_MIN_W + COLUMN_GAP))));
 }
 
 function Fact(props: { label: string; children: JSX.Element }) {
@@ -80,10 +79,9 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
   const sessions = signal<VpSession[]>([]);
 
   const query = signal("");
-  const category = signal<string | null>(null);
-  const selectedId = signal<string | null>(null);
+  const typeTab = signal<string | null>(null);
+  const columns = signal(1);
   const showWarmup = signal(false);
-  const listOpen = signal(true);
 
   const applyFreeze = signal(true);
   const ruleSet = signal<BoardRuleSet>("original");
@@ -95,7 +93,7 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
   const loadingStandings = signal(false);
   const standingsError = signal<string | null>(null);
   const teamQuery = signal("");
-  const officialOnly = signal(false);
+  const officialOnly = signal(true);
   const timelineTeam = signal<BoardRow | null>(null);
   const timelineEntries = signal<TeamTimelineEntry[]>([]);
   let standingsSeq = 0;
@@ -112,89 +110,109 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
     loadDirectory();
   });
 
-  // ── Derived list ───────────────────────────────────────────────────────────
-  const sessionContestIds = computed(() => new Set(sessions().map((s) => s.contest_id)));
+  // ── Browse ─────────────────────────────────────────────────────────────────
+  const otherLabel = () => t("info.board.other");
+  const undatedLabel = () => t("info.board.undated");
   const entries = computed(() => pairBoardWarmups(contests()));
-  const searchMatches = computed(() => {
+  const tree = computed(() => buildBoardTree(entries(), otherLabel(), undatedLabel()));
+  const currentType = computed(() => {
+    const want = typeTab();
+    return tree().find((tab) => tab.key === want)?.key ?? tree()[0]?.key ?? null;
+  });
+  const searching = computed(() => query().trim().length > 0);
+  const sections = computed<BoardSection[]>(() => {
     const q = query().trim();
-    if (!q) return entries();
+    if (!q) return tree().find((tab) => tab.key === currentType())?.sections ?? [];
     const hits = new Set(filterBoardContests(contests(), { query: q }).map((c) => c.id));
-    return entries().filter((e) => hits.has(e.contest.id) || (e.warmup && hits.has(e.warmup.id)));
+    const matched = entries().filter((e) => hits.has(e.contest.id) || (e.warmup && hits.has(e.warmup.id)));
+    return buildBoardTree(matched, otherLabel(), undatedLabel()).flatMap((tab) => tab.sections);
   });
-  const isMine = (e: BoardListEntry) => sessionContestIds().has(e.contest.id) || Boolean(e.warmup && sessionContestIds().has(e.warmup.id));
-  const visibleEntries = computed(() => {
-    const cat = category();
-    if (cat === MINE) return searchMatches().filter(isMine);
-    if (cat) return searchMatches().filter((e) => normalizeBoardCategory(e.contest.category) === cat);
-    return searchMatches();
-  });
-  const sections = computed(() => groupBoardEntriesByYear(visibleEntries()));
+  const sectionLabel = (sec: BoardSection): string | null => {
+    if (!searching()) return sec.label;
+    return sec.label ? `${sec.type} › ${sec.label}` : sec.type;
+  };
 
-  const categoryEntries = computed<MenuEntry[]>(() => {
-    const buckets = buildBoardCategoryBuckets(searchMatches().map((e) => e.contest));
-    const mineCount = searchMatches().filter(isMine).length;
-    return [
-      { id: "__all__", label: t("info.board.allCategories"), checked: category() === null, note: String(searchMatches().length) },
-      ...buckets.map((b): MenuEntry => ({ id: b.key, label: boardCategoryLabel(b.key), checked: category() === b.key, note: String(b.count) })),
-      ...(mineCount > 0 || category() === MINE
-        ? ([{ separator: true, id: "sep" }, { id: MINE, label: t("info.board.mine"), checked: category() === MINE, note: String(mineCount) }] as MenuEntry[])
-        : []),
-    ];
+  /** Sessions by contest id, newest first (the list comes newest first). */
+  const sessionsByContest = computed(() => {
+    const map = new Map<string, VpSession[]>();
+    for (const s of sessions()) {
+      const list = map.get(s.contest_id);
+      if (list) list.push(s);
+      else map.set(s.contest_id, [s]);
+    }
+    return map;
   });
-  const categoryLabel = () => (category() === MINE ? t("info.board.mine") : category() ? boardCategoryLabel(category()) : t("info.board.allCategories"));
+  const entrySessions = (e: BoardListEntry): VpSession[] => [
+    ...(sessionsByContest().get(e.contest.id) ?? []),
+    ...(e.warmup ? (sessionsByContest().get(e.warmup.id) ?? []) : []),
+  ];
+  const runningSession = computed(() => sessions().find((s) => !isVpFinished(s)) ?? null);
 
-  const selectedEntry = computed(() => entries().find((e) => e.contest.id === selectedId()) ?? null);
-  const selectedContest = computed(() => {
-    const e = selectedEntry();
+  // ── Contest page ───────────────────────────────────────────────────────────
+  const openEntry = computed(() => {
+    const id = boardOpenContestId();
+    return id ? (entries().find((e) => e.contest.id === id) ?? null) : null;
+  });
+  const openContest = computed(() => {
+    const e = openEntry();
     if (!e) return null;
     return showWarmup() && e.warmup ? e.warmup : e.contest;
   });
-
-  // Keep a valid selection: the first visible contest when the current one is filtered away.
-  effect(() => {
-    const list = visibleEntries();
-    const cur = selectedId();
-    if (list.length === 0) return;
-    if (!cur || !list.some((e) => e.contest.id === cur)) selectedId.set(list[0].contest.id);
+  const contestSessions = computed(() => {
+    const c = openContest();
+    return c ? (sessionsByContest().get(c.id) ?? []) : [];
   });
+  const runningForOpen = computed(() => contestSessions().find((s) => !isVpFinished(s)) ?? null);
 
-  // A fresh local import selects itself.
+  /** Opens the page of the contest (or warmup) `id`; returns whether it is listed. */
+  function openContestPage(id: string): boolean {
+    const hit = entries().find((e) => e.contest.id === id || e.warmup?.id === id);
+    if (!hit) return false;
+    if (boardOpenContestId() !== hit.contest.id || showWarmup() !== (hit.warmup?.id === id)) closeStandings();
+    boardOpenContestId.set(hit.contest.id);
+    showWarmup.set(hit.warmup?.id === id);
+    return true;
+  }
+
+  function closeContestPage() {
+    closeStandings();
+    boardOpenContestId.set(null);
+    showWarmup.set(false);
+  }
+
+  /** Opens a VP; leaving it lands on its contest's page. */
+  function openVp(s: VpSession) {
+    openContestPage(s.contest_id);
+    closeStandings();
+    activeVpSessionId.set(s.id);
+  }
+
+  // A fresh local import opens its page.
   effect(() => {
     const focus = boardFocusContestId();
     if (!focus) return;
-    const hit = entries().find((e) => e.contest.id === focus || e.warmup?.id === focus);
-    if (!hit) return;
+    if (!openContestPage(focus)) return;
+    const c = openEntry()?.contest;
+    if (c) typeTab.set(boardGroupPath(c, otherLabel(), undatedLabel()).type);
     query.set("");
-    category.set(null);
-    selectedId.set(hit.contest.id);
-    showWarmup.set(hit.warmup?.id === focus);
     boardFocusContestId.set(null);
   });
 
-  function selectEntry(id: string) {
-    if (selectedId() === id) return;
-    selectedId.set(id);
-    showWarmup.set(false);
-    closeStandings();
-  }
-
-  const runningSession = computed(() => sessions().find((s) => !isVpFinished(s)) ?? null);
-  const contestSessions = computed(() => {
-    const c = selectedContest();
-    return c ? sessions().filter((s) => s.contest_id === c.id) : [];
+  // The open contest left the index (its source was removed): back to browsing.
+  effect(() => {
+    if (boardOpenContestId() && contests().length > 0 && !openEntry()) closeContestPage();
   });
-  const runningForSelected = computed(() => contestSessions().find((s) => !isVpFinished(s)) ?? null);
 
   function defaultTeamName(): string {
     return sessions()[0]?.team_name?.trim() || t("info.vp.defaultTeam");
   }
 
   function handleStartVp() {
-    const contest = selectedContest();
+    const contest = openContest();
     if (!contest || starting()) return;
-    const running = runningForSelected();
+    const running = runningForOpen();
     if (running) {
-      activeVpSessionId.set(running.id);
+      openVp(running);
       return;
     }
     starting.set(true);
@@ -250,19 +268,20 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
   }
 
   function closeStandings() {
+    standingsSeq++;
     standingsOpen.set(false);
     standings.set(null);
+    loadingStandings.set(false);
     standingsError.set(null);
     teamQuery.set("");
     timelineTeam.set(null);
     timelineEntries.set([]);
-    listOpen.set(true);
   }
 
   let filterTimer: ReturnType<typeof setTimeout> | undefined;
   effect(() => {
     if (!props.active || !standingsOpen()) return;
-    const cid = selectedContest()?.id;
+    const cid = openContest()?.id;
     void teamQuery();
     if (!cid) return;
     if (filterTimer) clearTimeout(filterTimer);
@@ -270,7 +289,7 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
   });
 
   async function toggleTimeline(row: BoardRow) {
-    const cid = selectedContest()?.id;
+    const cid = openContest()?.id;
     if (!cid) return;
     if (timelineTeam()?.team_id === row.team_id) {
       timelineTeam.set(null);
@@ -288,36 +307,96 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
   const firstBlood = () =>
     standingsCellPalette({ problem_index: 0, status: "first_blood", attempts: 1, pending_attempts: 0, is_first_blood: true }, colorScheme() === "dark");
 
-  // ── Views ──────────────────────────────────────────────────────────────────
-  function ContestRow(p: { entry: BoardListEntry }) {
-    const active = () => selectedId() === p.entry.contest.id;
+  // ── Browse views ───────────────────────────────────────────────────────────
+  /** My VP status of a row: running (with its clock), else my best finished rank. */
+  function VpStatus(p: { list: VpSession[] }) {
+    const running = () => p.list.find((s) => !isVpFinished(s)) ?? null;
+    const best = () =>
+      p.list
+        .filter((s) => isVpFinished(s) && s.final_rank != null)
+        .reduce<VpSession | null>((acc, s) => (acc == null || (s.final_rank ?? Infinity) < (acc.final_rank ?? Infinity) ? s : acc), null);
+    const label = () => (running() ? t("info.vp.status.running") : best() ? t("info.board.vpRank", { rank: best()!.final_rank ?? 0 }) : t("info.board.vpDone"));
+    return (
+      <Text
+        style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.body, fontVariant: ["tabular-nums"], flexShrink: 0, numberOfLines: 1 }}
+        class={running() ? "text-primary" : "text-secondary-foreground"}
+      >
+        {label()}
+      </Text>
+    );
+  }
+
+  function ContestRow(p: { entry: BoardListEntry; sectionLabel: string | null }) {
+    const c = p.entry.contest;
+    const hasShort = Boolean(c.meta.short_title?.trim());
+    const mine = () => entrySessions(p.entry);
+    const textStyle = { flex: 1, minWidth: 0, fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, numberOfLines: 1, textOverflow: "ellipsis" } as const;
     return (
       <View
-        testID={`board-contest-${p.entry.contest.id}`}
-        class={active() ? `bg-accent ${FOCUS_RING}` : `hover:bg-muted ${FOCUS_RING}`}
-        onPress={() => selectEntry(p.entry.contest.id)}
-        style={{ flexDirection: "row", alignItems: "flex-start", gap: SPACE[8], paddingHorizontal: SPACE[8], paddingVertical: SPACE[8], borderRadius: RADIUS.sm, ...colorTransition() }}
+        testID={`board-contest-${c.id}`}
+        class={`hover:bg-muted ${FOCUS_RING}`}
+        onPress={() => openContestPage(c.id)}
+        tooltip={hasShort ? tip(c.title) : undefined}
+        style={{ flex: 1, flexBasis: 0, minWidth: 0, flexDirection: "row", alignItems: "center", gap: SPACE[8], height: CONTROL.lg, paddingHorizontal: SPACE[8], borderRadius: RADIUS.sm, ...colorTransition() }}
       >
-        <TruncText
-          label={p.entry.contest.title}
-          style={{ flex: 1, minWidth: 0, fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, numberOfLines: 2, textOverflow: "ellipsis" }}
-          class={active() ? "text-foreground" : "text-secondary-foreground"}
-        >
-          {boardDisplayTitle(p.entry.contest.title)}
-        </TruncText>
-        <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.body, fontVariant: ["tabular-nums"], flexShrink: 0 }} class="text-muted-foreground">
-          {formatContestMonthDay(p.entry.contest.start_time)}
+        {hasShort ? (
+          <Text style={textStyle} class="text-foreground">
+            {boardShortName(c)}
+          </Text>
+        ) : (
+          <TruncText label={c.title} style={textStyle} class="text-foreground">
+            {boardShortName(c)}
+          </TruncText>
+        )}
+        <If when={mine().length > 0}>
+          <VpStatus list={mine()} />
+        </If>
+        <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.body, fontVariant: ["tabular-nums"], flexShrink: 0, numberOfLines: 1 }} class="text-muted-foreground">
+          {boardRowDate(c, p.sectionLabel)}
         </Text>
       </View>
     );
   }
 
-  const picker = (
-      <View style={{ flex: 1, minHeight: 0 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], padding: SPACE[8], flexShrink: 0 }}>
+  function SectionGrid(p: { section: BoardSection }) {
+    const rows = () => {
+      const n = columns();
+      const out: BoardListEntry[][] = [];
+      for (let i = 0; i < p.section.entries.length; i += n) out.push(p.section.entries.slice(i, i + n));
+      return out;
+    };
+    return (
+      <View testID={`board-section-${p.section.key}`} style={{ gap: SPACE[2] }}>
+        <If when={Boolean(sectionLabel(p.section))}>
+          <View style={{ height: CONTROL.md, justifyContent: "flex-end", paddingHorizontal: SPACE[8], paddingBottom: SPACE[4] }}>
+            <Text style={{ ...TYPE.caption, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-muted-foreground">
+              {sectionLabel(p.section) ?? ""}
+            </Text>
+          </View>
+        </If>
+        {rows().map((row) => (
+          <View style={{ flexDirection: "row", gap: COLUMN_GAP }}>
+            {Array.from({ length: columns() }, (_, i) => (row[i] ? <ContestRow entry={row[i]} sectionLabel={p.section.label} /> : <View style={{ flex: 1, flexBasis: 0, minWidth: 0 }} />))}
+          </View>
+        ))}
+      </View>
+    );
+  }
+
+  const browse = (
+    <View style={{ flex: 1, minHeight: 0 }} testID="board-browse">
+      <SubTabs
+        testID="board-type-tabs"
+        items={tree().map((tab) => ({ value: tab.key, label: tab.key, testID: `board-type-${tab.key}` }))}
+        value={searching() ? "" : (currentType() ?? "")}
+        onChange={(v) => {
+          query.set("");
+          typeTab.set(v);
+        }}
+        trailing={
           <View
             class={`bg-card border border-border focus-within:border-primary ${FOCUS_RING}`}
-            style={{ flex: 1, minWidth: 0, height: CONTROL.md, borderRadius: RADIUS.sm, paddingHorizontal: SPACE[8], flexDirection: "row", alignItems: "center", gap: SPACE[6] }}
+            style={{ width: SEARCH_W, flexShrink: 1, minWidth: 120, height: CONTROL.md, borderRadius: RADIUS.sm, paddingHorizontal: SPACE[8], flexDirection: "row", alignItems: "center", gap: SPACE[6] }}
           >
             <Icon name="search" size="sm" tone="muted-foreground" />
             <Input
@@ -329,139 +408,98 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
               style={{ flex: 1, height: CONTROL.md - 4, fontSize: FONT_SIZE.body }}
             />
           </View>
-          <AppMenu
-            entries={categoryEntries()}
-            align="end"
-            minWidth={180}
-            onSelect={(id) => category.set(id === "__all__" ? null : id)}
-            trigger={
-              <Btn
-                testID="board-category-menu"
-                variant="ghost"
-                label={categoryLabel()}
-                style={{ maxWidth: 112, paddingRight: SPACE[6] }}
-                textStyle={{ flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }}
-              >
-                <Icon name="chevronDown" size="sm" tone="muted-foreground" />
-              </Btn>
-            }
-          />
-        </View>
+        }
+      />
 
-        <If when={Boolean(runningSession())}>
-          <View style={{ paddingHorizontal: SPACE[8], paddingBottom: SPACE[8], flexShrink: 0 }}>
-            <View
-              testID="board-continue-vp"
-              class={`hover:bg-muted ${FOCUS_RING}`}
-              onPress={() => activeVpSessionId.set(runningSession()!.id)}
-              tooltip={tip(runningSession()?.contest_title ?? "")}
-              style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], height: CONTROL.lg, paddingHorizontal: SPACE[8], borderRadius: RADIUS.sm, ...colorTransition() }}
-            >
-              <Icon name="play" size="sm" tone="primary" />
-              <Text style={{ flex: 1, minWidth: 0, fontSize: FONT_SIZE.body, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-foreground">
-                {t("info.board.resumeVp")}
-              </Text>
-              <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], flexShrink: 0 }} class="text-muted-foreground">
-                {formatClockHms(runningSession()?.elapsed_seconds ?? 0)}
-              </Text>
-            </View>
+      <If when={Boolean(runningSession())}>
+        <View style={{ paddingHorizontal: GUTTER - SPACE[8], paddingBottom: SPACE[4], flexShrink: 0 }}>
+          <View
+            testID="board-continue-vp"
+            class={`hover:bg-muted ${FOCUS_RING}`}
+            onPress={() => openVp(runningSession()!)}
+            style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8], height: CONTROL.lg, paddingHorizontal: SPACE[8], borderRadius: RADIUS.sm, ...colorTransition() }}
+          >
+            <Icon name="play" size="sm" tone="primary" />
+            <Text style={{ fontSize: FONT_SIZE.body, numberOfLines: 1, flexShrink: 0 }} class="text-foreground">
+              {t("info.board.resumeVp")}
+            </Text>
+            <TruncText style={{ flex: 1, minWidth: 0, fontSize: FONT_SIZE.body, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-secondary-foreground">
+              {runningSession()?.contest_title ?? ""}
+            </TruncText>
+            <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], flexShrink: 0, numberOfLines: 1 }} class="text-muted-foreground">
+              {formatClockHms(runningSession()?.elapsed_seconds ?? 0)}
+            </Text>
           </View>
-        </If>
-
-        <View class="border-t border-border" style={{ flex: 1, minHeight: 0 }}>
-            <If
-              when={sections().length > 0}
-              else={
-                <View style={{ flex: 1, padding: SPACE[16], justifyContent: "center" }}>
-                  <FilterEmpty
-                    message={t("info.board.emptyFilter")}
-                    onClear={() => {
-                      query.set("");
-                      category.set(null);
-                    }}
-                  />
-                </View>
-              }
-            >
-              <Scroll style={{ flex: 1 }} testID="board-contest-list">
-                <View style={{ paddingHorizontal: SPACE[8], paddingBottom: SPACE[8] }}>
-                  {sections().map((section) => (
-                    <View>
-                      <View
-                        class="bg-card"
-                        style={{ position: "sticky", top: 0, zIndex: 1, height: CONTROL.md, justifyContent: "flex-end", paddingHorizontal: SPACE[8], paddingBottom: SPACE[4] }}
-                      >
-                        <Text style={{ ...TYPE.caption, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
-                          {section.year != null ? String(section.year) : t("info.board.undated")}
-                        </Text>
-                      </View>
-                      <View style={{ gap: SPACE[4] }}>
-                        {section.entries.map((e) => (
-                          <ContestRow entry={e} />
-                        ))}
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              </Scroll>
-            </If>
         </View>
-      </View>
+      </If>
+
+      <If
+        when={sections().length > 0}
+        else={
+          <View style={{ flex: 1, padding: SPACE[24] }}>
+            <FilterEmpty message={t("info.board.emptyFilter")} onClear={() => query.set("")} />
+          </View>
+        }
+      >
+        <Scroll
+          style={{ flex: 1, minHeight: 0 }}
+          testID="board-contest-list"
+          onLayout={(e) => {
+            const w = e.bounds.size.width;
+            if (w > 0) columns.set(boardColumnCount(w));
+          }}
+        >
+          <View style={{ paddingLeft: GUTTER - SPACE[8], paddingRight: GUTTER - SPACE[8], paddingBottom: SPACE[24], gap: SPACE[12] }}>
+            {sections().map((section) => (
+              <SectionGrid section={section} />
+            ))}
+          </View>
+        </Scroll>
+      </If>
+    </View>
   );
 
-  const detail = (
-    <If
-      when={Boolean(selectedContest())}
-      else={
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: SPACE[24] }}>
-          <Text style={TYPE.body} class="text-muted-foreground">
-            {contests().length > 0 ? t("info.board.selectPrompt") : ""}
-          </Text>
-        </View>
-      }
-    >
+  // ── Contest page ───────────────────────────────────────────────────────────
+  const contestPageTitle = () => {
+    const c = openEntry()?.contest;
+    if (!c) return "";
+    const path = boardGroupPath(c, otherLabel(), undatedLabel());
+    return path.section ?? path.type;
+  };
+
+  const contestPage = (
+    <View style={{ flex: 1, minHeight: 0 }} testID="board-contest-page">
+      <DetailHeader
+        leading={<IconBtn testID="board-contest-back" icon="arrowLeft" tooltip={tip(t("info.vp.backToBoards"))} onPress={closeContestPage} />}
+        title={contestPageTitle()}
+      />
       <Scroll style={{ flex: 1 }} testID="board-detail">
-        <View style={{ padding: SPACE[24], gap: SPACE[20], maxWidth: DETAIL_MAX_W }}>
+        <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE[8], paddingBottom: SPACE[24], gap: SPACE[20], maxWidth: DETAIL_MAX_W + GUTTER * 2 }}>
           <Text testID="board-detail-title" style={{ ...TYPE.title }} class="text-foreground">
-            {selectedContest()?.title ?? ""}
+            {openContest()?.title ?? ""}
           </Text>
 
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[24] }}>
-            <If when={Boolean(selectedContest()?.start_time)}>
+            <If when={Boolean(openContest()?.start_time)}>
               <Fact label={t("info.board.overview.date")}>
                 <Text style={{ ...TYPE.body, fontVariant: ["tabular-nums"] }} class="text-foreground">
-                  {formatContestDate(selectedContest()?.start_time)}
+                  {formatContestDate(openContest()?.start_time)}
                 </Text>
               </Fact>
             </If>
             <Fact label={t("info.board.overview.duration")}>
               <Text style={{ ...TYPE.body, fontVariant: ["tabular-nums"] }} class="text-foreground">
-                {formatContestDuration(selectedContest()?.duration_seconds ?? 18000, locale())}
+                {formatContestDuration(openContest()?.duration_seconds ?? 18000, locale())}
               </Text>
             </Fact>
-            <If when={(selectedContest()?.problem_count ?? 0) > 0}>
+            <If when={(openContest()?.problem_count ?? 0) > 0}>
               <Fact label={t("info.board.overview.problems")}>
                 <Text style={{ ...TYPE.body, fontVariant: ["tabular-nums"] }} class="text-foreground">
-                  {t("info.board.problemsCount", { count: selectedContest()?.problem_count ?? 0 })}
+                  {t("info.board.problemsCount", { count: openContest()?.problem_count ?? 0 })}
                 </Text>
               </Fact>
             </If>
-            <If when={Boolean(selectedContest()?.meta.medals)}>
-              <Fact label={t("info.board.overview.medals")}>
-                <View style={{ flexDirection: "row", gap: SPACE[12] }}>
-                  {(["gold", "silver", "bronze"] as const).map((tier) => {
-                    const m = selectedContest()!.meta.medals!;
-                    const val = m.mode === "count" ? String(m[tier]) : `${Math.round(m[tier] * 100)}%`;
-                    return (
-                      <Text style={{ ...TYPE.body, fontVariant: ["tabular-nums"], color: medalAccentStyle(tier)?.fg }}>
-                        {`${medalLabel(tier)} ${val}`}
-                      </Text>
-                    );
-                  })}
-                </View>
-              </Fact>
-            </If>
-            <If when={Boolean(selectedEntry()?.warmup)}>
+            <If when={Boolean(openEntry()?.warmup)}>
               <Fact label={t("info.board.overview.round")}>
                 <Segmented
                   autoWidth
@@ -485,11 +523,11 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
               testID="board-start-vp"
               variant="primary"
               icon="play"
-              label={runningForSelected() ? t("info.board.resumeVp") : t("info.board.startVp")}
+              label={runningForOpen() ? t("info.board.resumeVp") : t("info.board.startVp")}
               disabled={starting()}
               onPress={handleStartVp}
             />
-            <If when={!runningForSelected()}>
+            <If when={!runningForOpen()}>
               <AppMenu
                 entries={vpOptionEntries()}
                 stayOpen
@@ -505,15 +543,7 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
                 }
               />
             </If>
-            <Btn
-              testID="board-view-standings"
-              variant="outline"
-              label={t("info.board.viewStandings")}
-              onPress={() => {
-                standingsOpen.set(true);
-                listOpen.set(false);
-              }}
-            />
+            <Btn testID="board-view-standings" variant="outline" label={t("info.board.viewStandings")} onPress={() => standingsOpen.set(true)} />
           </View>
 
           <If when={contestSessions().length > 0}>
@@ -525,8 +555,8 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
                 <View
                   testID={`board-session-${s.id}`}
                   class={`hover:bg-muted ${FOCUS_RING}`}
-                  onPress={() => activeVpSessionId.set(s.id)}
-                  style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12], height: CONTROL.lg, paddingLeft: SPACE[8], paddingRight: SPACE[4], borderRadius: RADIUS.sm, ...colorTransition() }}
+                  onPress={() => openVp(s)}
+                  style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12], height: CONTROL.lg, paddingLeft: SPACE[8], paddingRight: SPACE[4], marginLeft: -SPACE[8], borderRadius: RADIUS.sm, ...colorTransition() }}
                 >
                   <Text style={{ ...TYPE.body, fontVariant: ["tabular-nums"], width: 92, numberOfLines: 1 }} class="text-secondary-foreground">
                     {formatContestDate(s.started_at)}
@@ -537,10 +567,7 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
                   {isVpFinished(s) && isPodiumMedal(s.final_medal) ? (
                     <Text style={{ ...TYPE.body, color: medalAccentStyle(s.final_medal)?.fg, numberOfLines: 1 }}>{medalLabel(s.final_medal)}</Text>
                   ) : null}
-                  <Text
-                    style={{ ...TYPE.body, fontVariant: ["tabular-nums"], numberOfLines: 1 }}
-                    class={isVpFinished(s) ? "text-secondary-foreground" : "text-primary"}
-                  >
+                  <Text style={{ ...TYPE.body, fontVariant: ["tabular-nums"], numberOfLines: 1 }} class={isVpFinished(s) ? "text-secondary-foreground" : "text-primary"}>
                     {sessionSummary(s)}
                   </Text>
                   <IconBtn size="sm" icon="trash" tone="muted-foreground" tooltip={tip(t("info.vp.deleteSession"))} onPress={() => handleDeleteSession(s.id)} />
@@ -550,20 +577,16 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
           </If>
         </View>
       </Scroll>
-    </If>
+    </View>
   );
 
-  const standingsPane = (
+  // ── Standings page ─────────────────────────────────────────────────────────
+  const standingsPage = (
     <View style={{ flex: 1, minWidth: 0, minHeight: 0 }} testID="board-standings">
       <DetailHeader
         bordered
-        leading={
-          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
-            <SidebarToggle testID="board-list-toggle" open={listOpen()} onToggle={() => listOpen.set(!listOpen())} />
-            <IconBtn testID="board-standings-back" icon="arrowLeft" tooltip={tip(t("info.vp.backToBoards"))} onPress={closeStandings} />
-          </View>
-        }
-        title={selectedContest()?.title ?? ""}
+        leading={<IconBtn testID="board-standings-back" icon="arrowLeft" tooltip={tip(t("info.vp.backToBoards"))} onPress={closeStandings} />}
+        title={openContest()?.title ?? ""}
       />
       <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
         <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
@@ -580,7 +603,7 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
                     variant="outline"
                     label={t("info.board.retry")}
                     onPress={() => {
-                      const cid = selectedContest()?.id;
+                      const cid = openContest()?.id;
                       if (cid) void loadStandings(cid);
                     }}
                   />
@@ -659,44 +682,52 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
     </View>
   );
 
+  const contestOpen = () => Boolean(openEntry());
+  const vpOpen = () => Boolean(activeVpSessionId());
+
   return (
-    <If
-      when={Boolean(activeVpSessionId())}
-      else={
-        <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }} testID="info-board-view">
-          <If
-            when={contests().length > 0}
-            else={
-              <EmptyState
-                testID="board-empty"
-                inset={TOOLBAR}
-                icon="trophy"
-                title={t("info.board.emptyTitle")}
-                hint={t("info.board.emptyDesc")}
-                action={<Btn testID="board-empty-browse" variant="primary" icon="download" label={t("info.board.emptyBrowse")} onPress={props.onBrowsePacks} />}
-                secondary={<Btn testID="board-empty-add" variant="outline" icon="plus" label={t("info.action.addBoardSource")} onPress={props.onOpenSourceManager} />}
-              />
-            }
-          >
-            <WithSidebar open={listOpen()} width="wide" testID="board-picker" sidebar={picker}>
-              <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-                <If when={standingsOpen()} else={detail}>
-                  {standingsPane}
-                </If>
-              </View>
-            </WithSidebar>
-          </If>
+    <View style={{ flex: 1, minHeight: 0, position: "relative" }} testID="info-board-view">
+      <If
+        when={contests().length > 0 || vpOpen()}
+        else={
+          <EmptyState
+            testID="board-empty"
+            inset={TOOLBAR}
+            icon="trophy"
+            title={t("info.board.emptyTitle")}
+            hint={t("info.board.emptyDesc")}
+            action={<Btn testID="board-empty-browse" variant="primary" icon="download" label={t("info.board.emptyBrowse")} onPress={props.onBrowsePacks} />}
+            secondary={<Btn testID="board-empty-add" variant="outline" icon="plus" label={t("info.action.addBoardSource")} onPress={props.onOpenSourceManager} />}
+          />
+        }
+      >
+        {/* Each level stays mounted under the next (hidden, so its scroll position survives). */}
+        <View style={{ ...LAYER, visibility: contestOpen() || vpOpen() ? "hidden" : "visible", pointerEvents: contestOpen() || vpOpen() ? "none" : "auto" }}>
+          {browse}
         </View>
-      }
-    >
-      <VpView
-        sessionId={activeVpSessionId() ?? ""}
-        active={props.active}
-        onBack={() => {
-          activeVpSessionId.set(null);
-          loadDirectory();
-        }}
-      />
-    </If>
+        <If when={contestOpen()}>
+          <View class="bg-card" style={{ ...LAYER, visibility: standingsOpen() || vpOpen() ? "hidden" : "visible", pointerEvents: standingsOpen() || vpOpen() ? "none" : "auto" }}>
+            {contestPage}
+          </View>
+        </If>
+        <If when={contestOpen() && standingsOpen() && !vpOpen()}>
+          <View class="bg-card" style={LAYER}>
+            {standingsPage}
+          </View>
+        </If>
+        <If when={vpOpen()}>
+          <View class="bg-card" style={LAYER}>
+            <VpView
+              sessionId={activeVpSessionId() ?? ""}
+              active={props.active}
+              onBack={() => {
+                activeVpSessionId.set(null);
+                loadDirectory();
+              }}
+            />
+          </View>
+        </If>
+      </If>
+    </View>
   );
 }
