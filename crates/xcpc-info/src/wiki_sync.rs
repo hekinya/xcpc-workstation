@@ -40,12 +40,12 @@ pub const BUILTIN_SKILL_WIKI_PATHS: &[(&str, &str)] = &[
     ("search/dlx.md", "dlx"),
     // DP
     ("dp/basic.md", "dp-linear"),
-    ("dp/knapsack.md", "dp-knapsack"),
+    ("dp/knapsack/basic.md", "dp-knapsack"),
     ("dp/interval.md", "dp-interval"),
     ("dp/tree.md", "dp-tree"),
     ("dp/state.md", "dp-bitmask"),
     ("dp/number.md", "dp-digit"),
-    ("dp/opt/monotonous-queue-stack.md", "dp-mono"),
+    ("dp/opt/monotonic-queue-stack.md", "dp-mono"),
     ("dp/opt/slope.md", "dp-cht"),
     ("dp/opt/quadrangle.md", "dp-dnc"),
     ("dp/plug.md", "dp-broken-profile"),
@@ -81,7 +81,7 @@ pub const BUILTIN_SKILL_WIKI_PATHS: &[(&str, &str)] = &[
     ("algebra/module-inverse.md", "mod-inv"),
     ("math/number-theory/crt.md", "crt"),
     ("algebra/chinese-remainder-theorem.md", "crt"),
-    ("math/number-theory/bsgs.md", "bsgs"),
+    ("math/number-theory/discrete-logarithm.md", "bsgs"),
     ("algebra/discrete-log.md", "bsgs"),
     ("math/game-theory/impartial-game.md", "game"),
     ("game_theory/sprague-grundy-nim.md", "game"),
@@ -92,14 +92,14 @@ pub const BUILTIN_SKILL_WIKI_PATHS: &[(&str, &str)] = &[
     ("math/combinatorics/inclusion-exclusion-principle.md", "ie"),
     ("combinatorics/inclusion-exclusion.md", "ie"),
     ("math/linear-algebra/matrix.md", "mat"),
-    ("math/linear-algebra/gauss.md", "gauss"),
+    ("math/numerical/gauss.md", "gauss"),
     ("linear_algebra/linear-system-gauss.md", "gauss"),
     ("math/linear-algebra/basis.md", "linear-basis"),
     ("math/poly/ntt.md", "ntt"),
     ("math/poly/fft.md", "ntt"),
     ("algebra/fft.md", "ntt"),
     ("math/number-theory/mobius.md", "mobius"),
-    ("math/number-theory/du.md", "sieve-adv"),
+    ("math/number-theory/hyperbola.md", "sieve-adv"),
     ("math/simplex.md", "linear-prog"),
     ("basic/binary.md#三分", "ternary-search"),
     ("num_methods/ternary_search.md", "ternary-search"),
@@ -115,6 +115,7 @@ pub const BUILTIN_SKILL_WIKI_PATHS: &[(&str, &str)] = &[
     ("ds/binary-heap.md", "heap"),
     ("ds/sparse-table.md", "st"),
     ("data_structures/sparse-table.md", "st"),
+    ("ds/fenwick.md", "bit"),
     ("ds/bit.md", "bit"),
     ("data_structures/fenwick.md", "bit"),
     ("ds/seg.md", "segtree"),
@@ -127,14 +128,13 @@ pub const BUILTIN_SKILL_WIKI_PATHS: &[(&str, &str)] = &[
     ("ds/splay.md", "bbst"),
     ("data_structures/treap.md", "bbst"),
     ("graph/hld.md", "hld"),
-    ("graph/hld.md", "hld"),
     ("ds/seg-in-seg.md", "seg-in-seg"),
     ("ds/lct.md", "lct"),
     ("ds/persistent-trie.md", "persistent-ds"),
     ("ds/kdt.md", "kdtree"),
-    ("ds/odt.md", "odt"),
+    ("misc/odt.md", "odt"),
     // Graph
-    ("graph/basic.md", "graph-basic"),
+    ("graph/concept.md", "graph-basic"),
     ("graph/tree-basic.md", "binary-tree"),
     ("graph/shortest-path.md", "sp"),
     ("graph/dijkstra.md", "sp"),
@@ -164,7 +164,6 @@ pub const BUILTIN_SKILL_WIKI_PATHS: &[(&str, &str)] = &[
     ("graph/virtual-tree.md", "vtree"),
     ("graph/matrix-tree.md", "matrix-tree"),
     // Geometry
-    ("geometry/convex-hull.md", "convex"),
     ("geometry/convex-hull.md", "convex"),
     ("geometry/rotating-calipers.md", "calipers"),
     ("geometry/half-plane.md", "halfplane"),
@@ -224,6 +223,8 @@ pub fn sync_wiki_pack(
 
     // Detect config, docs_dir, nav, and static redirects
     let mut cfg = detect_pack_config(pack_root, manifest.as_ref())?;
+    let mut nav_titles: HashMap<String, String> = HashMap::new();
+    collect_nav_titles(&cfg.nav, &mut nav_titles);
     let docs_root = if cfg.docs_dir == "." || cfg.docs_dir.is_empty() {
         pack_root.to_path_buf()
     } else {
@@ -366,6 +367,7 @@ pub fn sync_wiki_pack(
             pack_root,
             docs_dir: &cfg.docs_dir,
             rel_path: &file.rel_path,
+            nav_title: nav_titles.get(&file.rel_path).map(String::as_str),
             snippets_base_paths: &cfg.snippets_base_paths,
             redirects: &redirect_map,
         };
@@ -680,6 +682,20 @@ fn compute_content_fingerprint(body_md: &str) -> String {
         .flat_map(char::to_lowercase)
         .collect();
     short_hash(&normalized)
+}
+
+fn collect_nav_titles(nodes: &[WikiNavNode], out: &mut HashMap<String, String>) {
+    for node in nodes {
+        if let Some(ref rel) = node.rel_path {
+            let title = node.title.trim();
+            if !title.is_empty() && title != rel {
+                out.entry(rel.clone()).or_insert_with(|| title.to_string());
+            }
+        }
+        if !node.children.is_empty() {
+            collect_nav_titles(&node.children, out);
+        }
+    }
 }
 
 fn hydrate_nav_uids(nodes: &mut [WikiNavNode], path_to_uid: &HashMap<String, String>) {

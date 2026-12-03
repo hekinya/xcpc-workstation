@@ -598,7 +598,10 @@ function PaletteBody(props: { anchored: boolean; width: number }) {
           docUid: h.doc_uid,
           anchor: h.section_id !== "intro" ? h.section_id : undefined,
           label: h.title,
-          meta: h.heading_path || h.pack_name,
+          meta:
+            h.heading_path && h.heading_path.trim() !== h.title.trim()
+              ? h.heading_path
+              : h.pack_name,
           group: t("palette.group.wiki"),
         }));
       }

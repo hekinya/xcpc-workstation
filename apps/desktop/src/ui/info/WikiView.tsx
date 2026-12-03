@@ -215,30 +215,107 @@ function WikiMathFormula(props: { latex: string; display: boolean }) {
 
 // ── Local Offline Asset Image (`xcpc-asset://`) & Blocked Remote Image Card ──
 
-const assetUriCache = new Map<string, string | null>();
+interface CachedLocalAsset {
+  uri: string;
+  width: number;
+  height: number;
+}
+
+const assetUriCache = new Map<string, CachedLocalAsset | null>();
+
+function decodeBase64Prefix(b64: string, maxChars: number): string {
+  try {
+    return atob(b64.slice(0, maxChars));
+  } catch {
+    return "";
+  }
+}
+
+function measureLocalAssetDataUri(uri: string): { width: number; height: number } {
+  const comma = uri.indexOf(",");
+  const header = comma > 0 ? uri.slice(0, comma) : "";
+  const mime = header.match(/^data:([^;,]+)/i)?.[1]?.toLowerCase() ?? "";
+  const isBase64 = /;base64$/i.test(header);
+  const dataBase64 = isBase64 && comma > 0 ? uri.slice(comma + 1) : "";
+  const MAX_W = 640;
+  const MAX_H = 380;
+  let natW = 520;
+  let natH = 220;
+
+  if (mime === "image/svg+xml" && dataBase64) {
+    const head = decodeBase64Prefix(dataBase64, 2048);
+    const wMatch = head.match(/\bwidth\s*=\s*["'](\d+(?:\.\d+)?)(?:px)?["']/i);
+    const hMatch = head.match(/\bheight\s*=\s*["'](\d+(?:\.\d+)?)(?:px)?["']/i);
+    const vbMatch = head.match(/\bviewBox\s*=\s*["'][^"']*?\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s*["']/i);
+    if (wMatch && hMatch) {
+      natW = Number(wMatch[1]);
+      natH = Number(hMatch[1]);
+    } else if (vbMatch) {
+      natW = Number(vbMatch[1]);
+      natH = Number(vbMatch[2]);
+    }
+  } else if (mime === "image/png" && dataBase64) {
+    const bin = decodeBase64Prefix(dataBase64, 40);
+    if (bin.length >= 24) {
+      const w =
+        ((bin.charCodeAt(16) << 24) |
+          (bin.charCodeAt(17) << 16) |
+          (bin.charCodeAt(18) << 8) |
+          bin.charCodeAt(19)) >>>
+        0;
+      const h =
+        ((bin.charCodeAt(20) << 24) |
+          (bin.charCodeAt(21) << 16) |
+          (bin.charCodeAt(22) << 8) |
+          bin.charCodeAt(23)) >>>
+        0;
+      if (w > 0 && h > 0 && w < 20000 && h < 20000) {
+        natW = w;
+        natH = h;
+      }
+    }
+  }
+
+  if (!Number.isFinite(natW) || !Number.isFinite(natH) || natW <= 0 || natH <= 0) {
+    return { width: 520, height: 220 };
+  }
+  const scale = Math.min(1, MAX_W / natW, MAX_H / natH);
+  return {
+    width: Math.max(48, Math.round(natW * scale)),
+    height: Math.max(40, Math.round(natH * scale)),
+  };
+}
 
 function WikiLocalImage(props: { alt: string; packId: string; relPath: string }) {
-  const dataUri = signal<string | null>(null);
+  const asset = signal<CachedLocalAsset | null>(null);
   const failed = signal(false);
 
   effect(() => {
     const key = `${props.packId}/${props.relPath}`;
     if (assetUriCache.has(key)) {
       const cached = assetUriCache.get(key) ?? null;
-      dataUri.set(cached);
+      asset.set(cached);
       failed.set(!cached);
       return;
     }
     const payload = wikiReadAsset(props.packId, props.relPath);
     const uri = assetPayloadToDataUri(payload);
-    assetUriCache.set(key, uri);
-    dataUri.set(uri);
-    failed.set(!uri);
+    if (!uri) {
+      assetUriCache.set(key, null);
+      asset.set(null);
+      failed.set(true);
+      return;
+    }
+    const dims = measureLocalAssetDataUri(uri);
+    const entry: CachedLocalAsset = { uri, width: dims.width, height: dims.height };
+    assetUriCache.set(key, entry);
+    asset.set(entry);
+    failed.set(false);
   });
 
   return (
     <If
-      when={Boolean(dataUri())}
+      when={Boolean(asset())}
       else={
         <View
           class="bg-muted/60 border border-border"
@@ -261,13 +338,14 @@ function WikiLocalImage(props: { alt: string; packId: string; relPath: string })
         </View>
       }
     >
-      <View style={{ gap: SPACE[4], alignItems: "flex-start" }}>
+      <View style={{ gap: SPACE[6], alignItems: "flex-start", width: "100%" }}>
         <Image
-          src={dataUri()!}
+          src={asset()!.uri}
           style={{
+            width: asset()!.width,
+            height: asset()!.height,
             maxWidth: "100%",
-            minHeight: 40,
-            maxHeight: 420,
+            objectFit: "contain",
             borderRadius: RADIUS.sm,
           }}
         />
@@ -732,45 +810,49 @@ function WikiMarkdownBlocksView(props: {
               );
             case "table":
               return (
-                <Scroll horizontal>
-                  <View class="border border-border" style={{ borderRadius: RADIUS.sm, overflow: "hidden" }}>
-                    <View class="bg-muted/50 border-border" style={{ flexDirection: "row", borderBottomWidth: 1 }}>
-                      <Each of={block.headers} key={(_h, idx) => `wth-${idx}`}>
-                        {(h) => (
-                          <View style={{ minWidth: 100, paddingHorizontal: SPACE[12], paddingVertical: SPACE[8] }}>
-                            <Text
-                              style={{
-                                fontSize: FONT_SIZE.caption,
-                                lineHeight: LINE_HEIGHT.caption,
-                                fontWeight: FONT_WEIGHT.semibold,
-                              }}
-                              class="text-foreground"
-                            >
-                              {h()}
-                            </Text>
-                          </View>
-                        )}
-                      </Each>
-                    </View>
-                    <Each of={block.rows} key={(_r, rIdx) => `wtr-${rIdx}`}>
-                      {(r) => (
-                        <View class="border-border" style={{ flexDirection: "row", borderBottomWidth: 1 }}>
-                          <Each of={r()} key={(_c, cIdx) => `wtd-${cIdx}`}>
-                            {(c) => (
-                              <View style={{ minWidth: 100, paddingHorizontal: SPACE[12], paddingVertical: SPACE[8] }}>
-                                <WikiInlineRichText
-                                  text={c()}
-                                  baseClass="text-secondary-foreground"
-                                  onOpenWikiLink={props.onOpenWikiLink}
-                                />
-                              </View>
-                            )}
-                          </Each>
+                <View class="border border-border" style={{ width: "100%", borderRadius: RADIUS.sm, overflow: "hidden" }}>
+                  <View class="bg-muted/50 border-border" style={{ flexDirection: "row", borderBottomWidth: 1 }}>
+                    <Each of={block.headers} key={(_h, idx) => `wth-${idx}`}>
+                      {(h) => (
+                        <View style={{ flex: 1, minWidth: 100, paddingHorizontal: SPACE[12], paddingVertical: SPACE[8] }}>
+                          <Text
+                            style={{
+                              fontSize: FONT_SIZE.caption,
+                              lineHeight: LINE_HEIGHT.caption,
+                              fontWeight: FONT_WEIGHT.semibold,
+                            }}
+                            class="text-foreground"
+                          >
+                            {h()}
+                          </Text>
                         </View>
                       )}
                     </Each>
                   </View>
-                </Scroll>
+                  <Each of={block.rows} key={(_r, rIdx) => `wtr-${rIdx}`}>
+                    {(r, rIdx) => (
+                      <View
+                        class="border-border"
+                        style={{
+                          flexDirection: "row",
+                          borderBottomWidth: rIdx() < block.rows.length - 1 ? 1 : 0,
+                        }}
+                      >
+                        <Each of={r()} key={(_c, cIdx) => `wtd-${cIdx}`}>
+                          {(c) => (
+                            <View style={{ flex: 1, minWidth: 100, paddingHorizontal: SPACE[12], paddingVertical: SPACE[8] }}>
+                              <WikiInlineRichText
+                                text={c()}
+                                baseClass="text-secondary-foreground"
+                                onOpenWikiLink={props.onOpenWikiLink}
+                              />
+                            </View>
+                          )}
+                        </Each>
+                      </View>
+                    )}
+                  </Each>
+                </View>
               );
             case "local_image":
               return <WikiLocalImage alt={block.alt} packId={block.packId} relPath={block.relPath} />;
@@ -1003,7 +1085,17 @@ export function WikiView(props: { active: boolean; onBrowsePacks?: () => void })
 
   const parsedBlocks = computed<WikiMdBlock[]>(() => {
     const doc = currentDoc();
-    return doc ? parseWikiMarkdownBlocks(doc.body_md) : [];
+    if (!doc) return [];
+    const blocks = parseWikiMarkdownBlocks(doc.body_md);
+    if (
+      blocks.length > 0 &&
+      blocks[0].type === "heading" &&
+      blocks[0].level === 1 &&
+      blocks[0].text.trim().toLowerCase() === doc.title.trim().toLowerCase()
+    ) {
+      return blocks.slice(1);
+    }
+    return blocks;
   });
 
   const breadcrumbs = computed(() => {

@@ -26,6 +26,7 @@ pub struct WikiParseContext<'a> {
     pub pack_root: &'a Path,
     pub docs_dir: &'a str,
     pub rel_path: &'a str,
+    pub nav_title: Option<&'a str>,
     pub snippets_base_paths: &'a [String],
     pub redirects: &'a HashMap<String, String>,
 }
@@ -66,7 +67,8 @@ pub struct ParsedWikiDocument {
 // Stage 1: Strict YAML Frontmatter Strip (byte offset 0 only)
 // ============================================================================
 
-/// Strip YAML frontmatter strictly at byte offset 0 (after optional UTF-8 BOM).
+/// Strip YAML frontmatter (`---`) or Python-Markdown `meta` headers strictly at byte offset 0
+/// (after optional UTF-8 BOM).
 pub fn strip_frontmatter(raw: &str) -> (WikiFrontmatter, &str) {
     let input = raw.strip_prefix('\u{feff}').unwrap_or(raw);
     let rest = if let Some(r) = input.strip_prefix("---\r\n") {
@@ -74,7 +76,7 @@ pub fn strip_frontmatter(raw: &str) -> (WikiFrontmatter, &str) {
     } else if let Some(r) = input.strip_prefix("---\n") {
         r
     } else {
-        return (WikiFrontmatter::default(), input);
+        return strip_multimarkdown_meta(input);
     };
 
     // Find closing `---` on its own line
@@ -98,6 +100,88 @@ pub fn strip_frontmatter(raw: &str) -> (WikiFrontmatter, &str) {
 
     let fm_text = &rest[..c_start];
     let body = &rest[b_start..];
+    let fm = parse_frontmatter_yaml(fm_text);
+    (fm, body)
+}
+
+/// Strip Python-Markdown `meta` extension headers at byte offset 0 (used by OI-wiki, e.g.
+/// `author: ...`, `disqus: ...`, `pagetime: ...`, `title: ...` followed by a blank line).
+fn strip_multimarkdown_meta(input: &str) -> (WikiFrontmatter, &str) {
+    const KNOWN_META_KEYS: &[&str] = &[
+        "author",
+        "authors",
+        "title",
+        "tags",
+        "tag",
+        "disqus",
+        "pagetime",
+        "date",
+        "redirects",
+        "redirect_from",
+        "redirect_to",
+        "prerequisites",
+        "prerequisite",
+        "summary",
+        "description",
+        "comments",
+        "status",
+    ];
+
+    let mut offset = 0usize;
+    let mut header_end = 0usize;
+    let mut body_start = None;
+    let mut saw_first_key = false;
+
+    for line in input.split_inclusive('\n') {
+        let raw_line = line.trim_end_matches(['\r', '\n']);
+        if raw_line.trim().is_empty() {
+            if saw_first_key {
+                header_end = offset;
+                body_start = Some(offset + line.len());
+            }
+            break;
+        }
+
+        if raw_line.starts_with(' ') || raw_line.starts_with('\t') {
+            if !saw_first_key {
+                return (WikiFrontmatter::default(), input);
+            }
+            offset += line.len();
+            continue;
+        }
+
+        let Some((k, _)) = raw_line.split_once(':') else {
+            return (WikiFrontmatter::default(), input);
+        };
+        let key_valid = !k.is_empty()
+            && k.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+        if !key_valid {
+            return (WikiFrontmatter::default(), input);
+        }
+
+        if !saw_first_key {
+            let key_lower = k.to_ascii_lowercase();
+            if !KNOWN_META_KEYS.contains(&key_lower.as_str()) {
+                return (WikiFrontmatter::default(), input);
+            }
+            saw_first_key = true;
+        }
+
+        offset += line.len();
+    }
+
+    if !saw_first_key {
+        return (WikiFrontmatter::default(), input);
+    }
+
+    let Some(b_start) = body_start else {
+        // Metadata block not separated by a blank line; only strip if EOF reached cleanly
+        return (WikiFrontmatter::default(), input);
+    };
+
+    let fm_text = &input[..header_end];
+    let body = &input[b_start..];
     let fm = parse_frontmatter_yaml(fm_text);
     (fm, body)
 }
@@ -1095,10 +1179,25 @@ pub fn apply_mitex_compat_preamble(latex: &str) -> String {
         s = rest.trim_start().to_string();
     }
 
+    // Strip MathJax strut macro definitions like `\newcommand\T{\Rule{0pt}{1em}{.3em}}`
+    if s.contains("\\newcommand") && s.contains("\\Rule{") {
+        s = strip_mathjax_rule_newcommand(&s);
+    }
+
+    // Normalize legacy LaTeX `eqnarray` / `eqnarray*` environments to `aligned` for mitex
+    if s.contains("eqnarray") {
+        s = s
+            .replace("\\begin{eqnarray*}", "\\begin{aligned}")
+            .replace("\\end{eqnarray*}", "\\end{aligned}")
+            .replace("\\begin{eqnarray}", "\\begin{aligned}")
+            .replace("\\end{eqnarray}", "\\end{aligned}");
+    }
+
     // Replace high-frequency competitive programming LaTeX macros not always built into mitex
     const REPLACEMENTS: &[(&str, &str)] = &[
         ("\\lt", "<"),
         ("\\gt", ">"),
+        ("\\gtreqqless", "\\gtreqless"),
         ("\\lcm", "\\operatorname{lcm}"),
         ("\\argmax", "\\operatorname*{arg\\,max}"),
         ("\\argmin", "\\operatorname*{arg\\,min}"),
@@ -1111,6 +1210,19 @@ pub fn apply_mitex_compat_preamble(latex: &str) -> String {
         s = replace_latex_command(&s, macro_name, replacement);
     }
     s
+}
+
+/// Strip MathJax-only `\newcommand\X{\Rule{...}{...}{...}}` lines from a math block.
+fn strip_mathjax_rule_newcommand(input: &str) -> String {
+    let mut kept = Vec::new();
+    for line in input.lines() {
+        let t = line.trim();
+        if t.starts_with("\\newcommand") && t.contains("\\Rule{") {
+            continue;
+        }
+        kept.push(line);
+    }
+    kept.join("\n").trim().to_string()
 }
 
 /// Replace a LaTeX command token `\cmd` only when not followed by another ASCII letter.
@@ -1523,11 +1635,17 @@ pub fn parse_wiki_document(raw: &str, ctx: &WikiParseContext<'_>) -> ParsedWikiD
         rewritten.push_str(&normalized_md[cursor..]);
     }
 
-    // Finalize title
+    // Finalize title: frontmatter `title` -> first H1 -> MkDocs/literate nav title -> filename stem
     let title = frontmatter
         .title
         .clone()
         .or_else(|| (!first_h1.is_empty()).then(|| first_h1.clone()))
+        .or_else(|| {
+            ctx.nav_title
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+        })
         .unwrap_or_else(|| {
             ctx.rel_path
                 .rsplit('/')

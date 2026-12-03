@@ -238,6 +238,7 @@ fn stage4_math_normalization_preamble_and_isolated_fallback() {
         pack_root: dir.path(),
         docs_dir: ".",
         rel_path: "math.md",
+        nav_title: None,
         snippets_base_paths: &[],
         redirects: &HashMap::new(),
     };
@@ -265,6 +266,7 @@ fn stage5_links_images_html_sandbox_and_uslugify() {
         pack_root: dir.path(),
         docs_dir: "docs",
         rel_path: "ds/seg.md",
+        nav_title: None,
         snippets_base_paths: &[],
         redirects: &redirects,
     };
@@ -643,4 +645,50 @@ license_url = "https://creativecommons.org/licenses/by-sa/4.0/"
     }
     let import_err = import_kpack(&evil_archive, &dir.path().join("extract_evil"));
     assert!(import_err.is_err());
+}
+
+#[test]
+fn oiwiki_multimarkdown_meta_nav_title_and_math_compat() {
+    use crate::wiki_parser::convert_wiki_math_isolated;
+
+    // 1. Python-Markdown `meta` header stripping at byte offset 0 (OI-wiki style)
+    let raw = "author: Ir1d, hsfzLZH1\ndisqus:\n\n## 引入\n\n线段树内容。\n";
+    let (fm, body) = strip_frontmatter(raw);
+    assert!(fm.title.is_none());
+    assert!(body.starts_with("## 引入"));
+    assert!(!body.contains("author:"));
+
+    // Non-metadata paragraph starting with `Note:` must NOT be stripped
+    let prose = "Note: this is normal prose.\n\nSecond paragraph.\n";
+    let (_, prose_body) = strip_frontmatter(prose);
+    assert_eq!(prose_body, prose);
+
+    // 2. Nav title fallback when frontmatter title and H1 are absent
+    let dir = TempDir::new().unwrap();
+    let ctx = WikiParseContext {
+        pack_id: "oi",
+        pack_root: dir.path(),
+        docs_dir: "docs",
+        rel_path: "ds/seg.md",
+        nav_title: Some("线段树基础"),
+        snippets_base_paths: &[],
+        redirects: &HashMap::new(),
+    };
+    let doc = parse_wiki_document(raw, &ctx);
+    assert_eq!(doc.title, "线段树基础");
+    assert_eq!(doc.chunks[0].heading, "线段树基础");
+    assert!(!doc.body_md.contains("author: Ir1d"));
+
+    // 3. Real-world math compat: eqnarray, \gtreqqless, MathJax \newcommand\T{\Rule...}
+    assert!(
+        convert_wiki_math_isolated("\\begin{eqnarray}\n1 &=& 1 \\\\\n2 &=& 2\n\\end{eqnarray}")
+            .is_ok()
+    );
+    assert!(convert_wiki_math_isolated("-a_j^Tx \\gtreqqless -b_j").is_ok());
+    assert!(
+        convert_wiki_math_isolated(
+            "\\newcommand\\T{\\Rule{0pt}{1em}{.3em}}\n\\begin{array}{|l|l|}\n\\hline\na & b \\\\\n\\hline\n\\end{array}"
+        )
+        .is_ok()
+    );
 }
