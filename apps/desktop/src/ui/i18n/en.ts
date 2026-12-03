@@ -570,6 +570,8 @@ export const en: Record<MessageKey, string> = {
   "export.stale": "Outdated",
   "packages.importPolygon": "Import Package",
   "packages.importPolygonTooltip": "Import an XCPC or Polygon problem/contest ZIP archive",
+  "packages.importContestPackage": "Import Contest Package",
+  "packages.importContestPackageTooltip": "Import an XCPC or Polygon contest ZIP archive",
   "packages.readOnlyCannotImport": "Cannot import in a read-only workspace",
   "packages.importWarningsOne": "Imported \"{title}\" with 1 notice",
   "packages.importWarningsMany": "Imported \"{title}\" with {count} notices",

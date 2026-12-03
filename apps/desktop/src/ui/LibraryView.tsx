@@ -16,7 +16,7 @@ import type { PreviewRequest } from "xcpc-workstation/native";
 import { Btn, Chevron, Chip, FOCUS_RING, IconBtn, RatingBadge, Segmented, tip, TruncText } from "./kit";
 import { locale, t } from "./i18n";
 import { Icon } from "./Icon";
-import { AppMenu, MoreTrigger, type MenuEntry } from "./Menu";
+import { AppMenu, MoreTrigger, PrimarySplitBtn, type MenuEntry } from "./Menu";
 import { DetailHeader, EmptyState, FilterEmpty, SidebarToggle, Toolbar } from "./layout";
 import {
   applyRowSelection,
@@ -794,6 +794,32 @@ export function LibraryView(props: { active: boolean }) {
 
   const workspaceEmpty = () => allWorkspaceProblems().length === 0;
 
+  const emptyImportMenuEntries = computed<MenuEntry[]>(() => {
+    const ro = readOnly();
+    const list: MenuEntry[] = [
+      {
+        id: "importPolygon",
+        label: `${t("packages.importPolygon")}…`,
+        icon: "folderOpen",
+        disabled: ro || importingPolygon(),
+      },
+    ];
+    const importers = pluginImporters();
+    if (importers.length > 0) {
+      list.push({ separator: true, id: "sep-importers" });
+      for (const imp of importers) {
+        list.push({
+          id: `imp:${imp.plugin_id}:${imp.importer.id}`,
+          label: imp.importer.name,
+          note: imp.plugin_name,
+          icon: "sparkles",
+          disabled: ro,
+        });
+      }
+    }
+    return list;
+  });
+
   const emptyElement = () =>
     filtered() ? (
       <FilterEmpty message={t("library.emptyFilteredTitle")} onClear={clearFilters} />
@@ -804,12 +830,16 @@ export function LibraryView(props: { active: boolean }) {
         hint={readOnly() ? t("common.readOnlyWorkspaceHint") : t("library.emptyHint")}
         action={
           readOnly() ? undefined : (
-            <Btn
+            <PrimarySplitBtn
+              testID="library-empty-new-problem"
+              menuTestID="library-empty-new-more"
               label={t("library.newProblem")}
               icon="plus"
-              variant="primary"
               onPress={() => dialog.set({ kind: "newProblem" })}
               tooltip={tip(t("library.newProblem"), "mod+n")}
+              menuEntries={emptyImportMenuEntries()}
+              onMenuSelect={handleAddMenuSelect}
+              menuTooltip={tip(t("packages.importPolygonTooltip"))}
             />
           )
         }

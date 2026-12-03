@@ -5,7 +5,7 @@
 import { signal, Text, View, type JSX, type ViewStyle, type StyleProp } from "nsh";
 import { Menu, MenuItem, MenuSeparator } from "nsh/base";
 import { Icon, type IconName } from "./Icon";
-import { Kbd, TruncText } from "./kit";
+import { FOCUS_RING, Kbd, TruncText } from "./kit";
 import {
   anchorOrigin,
   colorTransition,
@@ -142,6 +142,92 @@ export function MoreTrigger(props: { testID?: string }) {
       }}
     >
       <Icon name="ellipsis" size="md" tone="foreground" />
+    </View>
+  );
+}
+
+/** A primary split button: main CTA on the left, chevron dropdown menu on the right. */
+export function PrimarySplitBtn(props: {
+  label: string;
+  icon?: IconName;
+  onPress: () => void;
+  tooltip?: JSX.Element;
+  testID?: string;
+  menuEntries: MenuEntry[];
+  onMenuSelect: (id: string) => void;
+  menuTooltip?: JSX.Element;
+  menuTestID?: string;
+  disabled?: boolean;
+}) {
+  const disabled = () => Boolean(props.disabled);
+  const segClass = () =>
+    disabled()
+      ? "bg-primary"
+      : `bg-primary hover:bg-sidebar-primary active:opacity-90 ${FOCUS_RING}`;
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        height: CONTROL.md,
+        borderRadius: RADIUS.sm,
+        overflow: "hidden",
+        opacity: disabled() ? 0.6 : 1,
+      }}
+      class="bg-primary"
+    >
+      <View
+        testID={props.testID}
+        disabled={disabled()}
+        tooltip={props.tooltip}
+        onPress={() => {
+          if (!disabled()) props.onPress();
+        }}
+        class={segClass()}
+        style={{
+          paddingLeft: SPACE[12],
+          paddingRight: SPACE[12],
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: SPACE[6],
+          ...colorTransition(),
+        }}
+      >
+        {props.icon && <Icon name={props.icon} size="md" tone="primary-foreground" />}
+        <Text
+          style={{
+            fontSize: FONT_SIZE.body,
+            numberOfLines: 1,
+            textOverflow: "ellipsis",
+          }}
+          class="text-primary-foreground"
+        >
+          {props.label}
+        </Text>
+      </View>
+      <View style={{ width: 1, alignSelf: "stretch" }} class="bg-primary-foreground/20" />
+      <AppMenu
+        entries={props.menuEntries}
+        onSelect={props.onMenuSelect}
+        align="end"
+        trigger={
+          <View
+            testID={props.menuTestID}
+            disabled={disabled()}
+            tooltip={props.menuTooltip}
+            class={segClass()}
+            style={{
+              width: 26,
+              height: CONTROL.md,
+              alignItems: "center",
+              justifyContent: "center",
+              ...colorTransition(),
+            }}
+          >
+            <Icon name="chevronDown" size="sm" tone="primary-foreground" />
+          </View>
+        }
+      />
     </View>
   );
 }

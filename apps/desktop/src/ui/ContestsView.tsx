@@ -10,7 +10,7 @@ import type { PreviewRequest, WorkspaceContest } from "xcpc-workstation/native";
 import { Btn, DelayedSpinner, FOCUS_RING, RatingBadge, tip, TruncText } from "./kit";
 import { t } from "./i18n";
 import { Icon } from "./Icon";
-import { AppMenu, MoreTrigger } from "./Menu";
+import { AppMenu, MoreTrigger, PrimarySplitBtn } from "./Menu";
 import { ErrorDisplay } from "./ErrorDisplay";
 import { ContestStats, createFreeze, freezeBlockedCopy } from "./Contest";
 import { Collapsible, createListMotion, DetailHeader, EmptyState, GUTTER, Sidebar, SidebarAction, SidebarToggle } from "./layout";
@@ -274,7 +274,26 @@ export function ContestsView(props: { active: boolean }) {
             hint={readOnly() ? t("common.readOnlyWorkspaceHint") : t("contests.emptyHint")}
             action={
               readOnly() ? undefined : (
-                <Btn label={t("contests.newContest")} icon="plus" variant="primary" onPress={() => dialog.set({ kind: "newContest" })} tooltip={tip(t("contests.newContest"), "mod+shift+n")} />
+                <PrimarySplitBtn
+                  testID="contests-empty-new-contest"
+                  menuTestID="contests-empty-new-more"
+                  label={t("contests.newContest")}
+                  icon="plus"
+                  onPress={() => dialog.set({ kind: "newContest" })}
+                  tooltip={tip(t("contests.newContest"), "mod+shift+n")}
+                  menuEntries={[
+                    {
+                      id: "importPolygon",
+                      label: `${t("packages.importContestPackage")}…`,
+                      icon: "folderOpen",
+                      disabled: readOnly() || importingPolygon(),
+                    },
+                  ]}
+                  onMenuSelect={(id) => {
+                    if (id === "importPolygon") void importPolygon();
+                  }}
+                  menuTooltip={tip(t("packages.importContestPackageTooltip"))}
+                />
               )
             }
           />
@@ -297,7 +316,7 @@ export function ContestsView(props: { active: boolean }) {
               entries={[
                 {
                   id: "importPolygon",
-                  label: `${t("packages.importPolygon")}…`,
+                  label: `${t("packages.importContestPackage")}…`,
                   icon: "folderOpen",
                   disabled: readOnly() || importingPolygon(),
                 },
@@ -305,7 +324,7 @@ export function ContestsView(props: { active: boolean }) {
               onSelect={(id) => {
                 if (id === "importPolygon") void importPolygon();
               }}
-              trigger={<SidebarAction testID="contests-new-more" icon="chevronDown" tooltip={tip(t("packages.importPolygonTooltip"))} />}
+              trigger={<SidebarAction testID="contests-new-more" icon="chevronDown" tooltip={tip(t("packages.importContestPackageTooltip"))} />}
             />
           </>
         }
