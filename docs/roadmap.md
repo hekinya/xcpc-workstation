@@ -546,7 +546,7 @@
 4. **验收与发布**：
    - 完成 9C 的 linux-cua 实机走查与 UI 精修、首批 3 个官方知识包独立仓库发布（`oi-wiki`、`cp-algorithms`、`xcpc-beginner-guide`），同步收口 `@xcpc-workstation/plugin-sdk` **`v0.5.0`**、`docs/` 与中英双语 `website/` 文档站，通过全量本地门禁后切出 **`v0.9.0-beta.2`**。
 
-### Phase 9D：全局 UI/UX 收敛（实施中，9D-1 已发布 `v0.9.0-beta.3`，9D-2 已发布 `v0.9.0-beta.4`）
+### Phase 9D：全局 UI/UX 收敛（收口中，9D-1 已发布 `v0.9.0-beta.3`，9D-2 已发布 `v0.9.0-beta.4`，9D-3 已发布 `v0.9.0-rc.0`）
 
 2026-12-03 linux-cua 双 profile 实机走查 + 独立审阅 + `/grill-me` 28 项对齐，详细规格见 [specs/9d-convergence.md](./specs/9d-convergence.md)。范围从「信息」空间扩大为全部一级空间，`v0.9.0` 正式版前不新增与收敛无关的业务功能。分三个子阶段、七个本地验收点，只在子阶段末发版：
 
