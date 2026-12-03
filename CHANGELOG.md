@@ -2,6 +2,21 @@
 
 所有值得注意的变更都会记录在本文件中。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.0-beta.2] - 2026-12-03
+
+预览版在「信息（Info）」空间新增**离线算法百科**阅读与检索能力，支持通过扩展市场安装声明式知识包插件或直挂本地知识库目录，提供原生数学公式与代码排版、中英文全文检索、个人词条笔记以及算法技能树双向联动。
+
+### 新增
+
+- **离线算法百科（桌面端「信息 → 百科」）**：
+  - **两栏原生阅读器**：基于 NSH `TextView` 原生渲染 Markdown、数学公式（KaTeX）、语法高亮代码块、折叠提示块（Admonitions）、联动选项卡与脚注；内置本地配图沙箱与外链图片保护；支持多标签页、窄窗自动折叠目录栏、页内文本查找与自定义字号。
+  - **扩展市场与本地知识库接入**：优先支持在「扩展」中一键安装纯声明式 `knowledge_pack` 知识包插件（零 JavaScript、免信任授权，启用即索引、禁用/卸载自动移出且保留个人笔记）；同时支持在「管理知识库」中直挂本地 MkDocs / Zensical / Literate-Nav 知识库目录，或导入离线 `.kpack.tar.zst` 知识包及伴生媒体包（`*-media.kpack.tar.zst`）。
+  - **中英文全文检索与命令面板**：内置本地全文搜索与算法别名直达，按文档聚合并优先匹配标题；`Cmd+K` 命令面板支持 `oi:`、`cp:`、`note:`、`skill:` 前缀直达。
+  - **个人笔记、算法模板草稿与技能树双向联动**：正文末尾支持自动保存个人词条笔记（基于文档逻辑 ID，上游重命名或重排后笔记不丢失）；代码块支持一键「存为算法模板草稿」并附带来源回链与署名；阅读器与算法技能树支持双向跳转、声明式 `skill_map_file` 映射以及手工关联/取消关联词条。
+- **插件协议、CLI 与只读 MCP 扩展**：
+  - 新增纯声明式 `knowledge_pack` 插件能力（`[[knowledge_packs]]`）、`xcpc plugin init --kind knowledge-pack` 脚手架与 `@xcpc-workstation/plugin-sdk` `v0.5.0` 类型定义，校验单包 `64 MiB` 体积上限、`pack.toml` 只读元数据及 CC BY-SA / 非商用知识包的 TASL 四要素署名。
+  - 新增 `xcpc info wiki` CLI 子命令族（`mount`、`import-pack`、`list-packs`、`remove`、`sync`、`search`、`toc`、`section`、`pack-build`、`link`、`unlink`，均支持 `--json`），以及 5 个只读 MCP 工具：`wiki_search`、`wiki_get_toc`、`wiki_get_section`、`wiki_get_notes`、`wiki_resolve_skill`。
+
 ## [0.9.0-beta.1] - 2026-12-03
 
 预览版在「信息（Info）」空间新增**离线看榜与本地模拟赛（VP）**能力，支持多种开放榜单协议、防剧透实时封榜与赛后复盘联动，并修复了大规模算法模板库下的列表与团队参考手册（TRD）加载卡顿问题。
