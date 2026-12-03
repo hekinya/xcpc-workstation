@@ -208,6 +208,9 @@ pub struct WikiPack {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_synced_at: Option<i64>,
     pub created_at: i64,
+    /// The pack's folder is gone (computed when listed, never stored).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub root_missing: bool,
 }
 
 /// Tree node for left-pane wiki navigation.
@@ -348,6 +351,9 @@ pub struct WikiDoc {
     pub skill_links: Vec<SkillWikiLink>,
     #[serde(default)]
     pub notes: Vec<WikiNote>,
+    /// The reader's block tree (`TextViewDocument` sections), built from `body_md`.
+    #[serde(default)]
+    pub render: crate::wiki_render::WikiRenderDoc,
 }
 
 /// Query parameters for 3-layer hybrid wiki search.
@@ -378,6 +384,12 @@ pub struct WikiSearchHit {
     pub est_tokens: usize,
     pub has_personal_note: bool,
     pub score: f64,
+    /// Where the query matched in the best section: `title`, `heading` or `body`.
+    #[serde(default)]
+    pub match_kind: String,
+    /// How many other sections of the same document matched.
+    #[serde(default)]
+    pub more_matches: usize,
 }
 
 /// Lifecycle status of a logical wiki document in `wiki_doc_registry`.

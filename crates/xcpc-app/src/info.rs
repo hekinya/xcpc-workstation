@@ -78,7 +78,29 @@ fn info_err_code(err: &InfoError) -> &'static str {
         InfoError::Io(_) => "io",
         InfoError::Json(_) => "json",
         InfoError::Toml(_) => "toml",
+        InfoError::WikiNoMarkdown(_) => "wiki_no_markdown",
+        InfoError::WikiRootMissing(_) => "wiki_root_missing",
     }
+}
+
+/// `(done, total)` of the wiki sync running now, if any.
+static WIKI_PROGRESS: std::sync::Mutex<Option<(usize, usize)>> = std::sync::Mutex::new(None);
+
+/// Clears the progress slot when the sync it tracks ends (even on error).
+struct WikiProgressGuard;
+
+impl Drop for WikiProgressGuard {
+    fn drop(&mut self) {
+        *WIKI_PROGRESS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+fn attach_wiki_progress(svc: &mut InfoService) -> WikiProgressGuard {
+    *WIKI_PROGRESS.lock().unwrap_or_else(|e| e.into_inner()) = Some((0, 0));
+    svc.set_wiki_progress(Box::new(|done, total| {
+        *WIKI_PROGRESS.lock().unwrap_or_else(|e| e.into_inner()) = Some((done, total));
+    }));
+    WikiProgressGuard
 }
 
 fn now_unix_secs() -> i64 {
@@ -2234,6 +2256,30 @@ impl State {
 
     // ── Phase 9C: Offline Algorithm Wiki & Knowledge Packs ───────────────────
 
+    /// Progress of the wiki sync running now (mount, import, relocate, sync): `{ active, done,
+    /// total }`, polled by the desktop's progress toast.
+    pub fn info_wiki_progress(&self) -> JsonReportResultJs {
+        let slot = *WIKI_PROGRESS.lock().unwrap_or_else(|e| e.into_inner());
+        match slot {
+            Some((done, total)) => {
+                ok_json(&json!({ "active": true, "done": done, "total": total }))
+            }
+            None => ok_json(&json!({ "active": false, "done": 0, "total": 0 })),
+        }
+    }
+
+    pub fn info_wiki_relocate_pack(&self, pack_id: &str, path: &str) -> JsonReportResultJs {
+        let (_, mut svc) = match self.open_info_service() {
+            Ok(pair) => pair,
+            Err((code, msg)) => return err_json(code, msg),
+        };
+        let _guard = attach_wiki_progress(&mut svc);
+        match svc.wiki_relocate_pack(pack_id, Path::new(path)) {
+            Ok((pack, report)) => ok_json(&json!({ "pack": pack, "report": report })),
+            Err(e) => err_json(info_err_code(&e), e.to_string()),
+        }
+    }
+
     pub fn info_wiki_list_packs(&self) -> JsonReportResultJs {
         let (dir, mut svc) = match self.open_info_service() {
             Ok(pair) => pair,
@@ -2252,6 +2298,7 @@ impl State {
             Ok(pair) => pair,
             Err((code, msg)) => return err_json(code, msg),
         };
+        let _guard = attach_wiki_progress(&mut svc);
         match svc.wiki_mount_local(Path::new(path), name) {
             Ok((pack, report)) => ok_json(&json!({ "pack": pack, "report": report })),
             Err(e) => err_json(info_err_code(&e), e.to_string()),
@@ -2263,6 +2310,7 @@ impl State {
             Ok(pair) => pair,
             Err((code, msg)) => return err_json(code, msg),
         };
+        let _guard = attach_wiki_progress(&mut svc);
         match svc.wiki_import_kpack(Path::new(path)) {
             Ok((pack, report)) => ok_json(&json!({ "pack": pack, "report": report })),
             Err(e) => err_json(info_err_code(&e), e.to_string()),
@@ -2289,6 +2337,7 @@ impl State {
         let pm = PluginManager::new(&dir);
         let _ = sync_knowledge_packs_into_info_service(&pm, &mut svc);
         let target = pack_id.map(str::trim).filter(|s| !s.is_empty());
+        let _guard = attach_wiki_progress(&mut svc);
         match svc.wiki_sync(target, false) {
             Ok(reports) => ok_json(&reports),
             Err(e) => err_json(info_err_code(&e), e.to_string()),

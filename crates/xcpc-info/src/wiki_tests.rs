@@ -292,9 +292,16 @@ void pushdown() {}
     let doc = parse_wiki_document(md, &ctx);
     assert!(doc.body_md.contains("xcpc-wiki://oi/ds/bit.md#简介"));
     assert!(doc.body_md.contains("xcpc-asset://oi/ds/images/tree.png"));
-    assert!(doc.body_md.contains("[离线占位图: 远程图]"));
-    assert!(!doc.body_md.contains("https://cdn.example.com/remote.png"));
-    assert!(doc.body_md.contains("[离线占位图: 穿越图]"));
+    // External images are never loaded: kept only as a placeholder target the reader can open.
+    assert!(
+        doc.body_md
+            .contains("![远程图](<xcpc-blocked:https://cdn.example.com/remote.png>)")
+    );
+    assert!(
+        !doc.body_md
+            .contains("](https://cdn.example.com/remote.png)")
+    );
+    assert!(doc.body_md.contains("![穿越图](<xcpc-blocked:>)"));
     assert!(!doc.body_md.contains("<script>"));
     assert!(doc.body_md.contains("<details>"));
     assert_eq!(doc.sections.len(), 2);
@@ -691,4 +698,297 @@ fn oiwiki_multimarkdown_meta_nav_title_and_math_compat() {
         )
         .is_ok()
     );
+}
+
+#[test]
+#[ignore = "manual: dumps the reader document of a local OI-wiki page (WIKI_DUMP=<docs-relative path>)"]
+fn dump_render_doc_for_local_page() {
+    let Ok(rel) = std::env::var("WIKI_DUMP") else {
+        return;
+    };
+    let root = std::path::Path::new(
+        &std::env::var("WIKI_ROOT").unwrap_or_else(|_| "/tmp/wiki-regress/oi-wiki".into()),
+    )
+    .to_path_buf();
+    let docs_dir = std::env::var("WIKI_DOCS").unwrap_or_else(|_| "docs".into());
+    let raw = fs::read_to_string(root.join(&docs_dir).join(&rel)).unwrap();
+    let redirects = HashMap::new();
+    let bases = vec![docs_dir.clone()];
+    let ctx = WikiParseContext {
+        pack_id: "oi",
+        pack_root: &root,
+        docs_dir: &docs_dir,
+        rel_path: &rel,
+        nav_title: None,
+        snippets_base_paths: &bases,
+        redirects: &redirects,
+    };
+    let parsed = parse_wiki_document(&raw, &ctx);
+    let doc = crate::wiki_render::render_wiki_markdown(&parsed.body_md, &parsed.title);
+    println!("{}", serde_json::to_string_pretty(&doc).unwrap());
+}
+
+fn render_md(md: &str) -> crate::wiki_render::WikiRenderDoc {
+    let dir = TempDir::new().unwrap();
+    let ctx = WikiParseContext {
+        pack_id: "oi",
+        pack_root: dir.path(),
+        docs_dir: ".",
+        rel_path: "page.md",
+        nav_title: None,
+        snippets_base_paths: &[],
+        redirects: &HashMap::new(),
+    };
+    let parsed = parse_wiki_document(md, &ctx);
+    crate::wiki_render::render_wiki_markdown(&parsed.body_md, &parsed.title)
+}
+
+fn to_json(doc: &crate::wiki_render::WikiRenderDoc) -> serde_json::Value {
+    serde_json::to_value(doc).unwrap()
+}
+
+#[test]
+fn render_maps_admonitions_to_alerts_and_disclosures() {
+    let doc = render_md(
+        "# 页\n\n!!! warning \"注意边界\"\n    内容 $x$\n\n???+ note \"例子\"\n    展开的\n\n??? tip\n    收起的\n\n!!! note\n    无标题\n",
+    );
+    let v = to_json(&doc);
+    let blocks = &v["sections"][0]["blocks"];
+    assert_eq!(blocks[0]["type"], "blockquote");
+    assert_eq!(blocks[0]["alert"], "warning");
+    assert_eq!(blocks[0]["children"][0]["content"][0]["type"], "strong");
+    assert_eq!(
+        blocks[0]["children"][0]["content"][0]["content"][0]["text"],
+        "注意边界"
+    );
+    assert_eq!(blocks[0]["children"][1]["content"][1]["type"], "math");
+    assert_eq!(blocks[1]["type"], "details");
+    assert_eq!(blocks[1]["open"], true);
+    assert_eq!(blocks[1]["summary"][0]["text"], "例子");
+    assert_eq!(blocks[2]["type"], "details");
+    assert_eq!(blocks[2]["open"], false);
+    // Untitled static admonition: no English default title line.
+    assert_eq!(blocks[3]["alert"], "note");
+    assert_eq!(blocks[3]["children"].as_array().unwrap().len(), 1);
+    assert_eq!(blocks[3]["children"][0]["content"][0]["text"], "无标题");
+}
+
+#[test]
+fn render_groups_tabs_inside_disclosures() {
+    let doc = render_md(
+        "# 页\n\n???+ note \"实现\"\n    === \"C++\"\n        ```cpp\n        int x;\n        ```\n\n    === \"Python\"\n        ```py\n        x = 1\n        ```\n\n之后\n",
+    );
+    let v = to_json(&doc);
+    let blocks = &v["sections"][0]["blocks"];
+    assert_eq!(blocks[0]["type"], "details");
+    let tabs = &blocks[0]["children"][0];
+    assert_eq!(tabs["type"], "custom");
+    assert_eq!(tabs["name"], "tabs");
+    assert_eq!(tabs["children"][0]["attributes"]["label"], "C++");
+    assert_eq!(tabs["children"][0]["children"][0]["language"], "cpp");
+    assert_eq!(tabs["children"][1]["attributes"]["label"], "Python");
+    assert_eq!(tabs["children"][1]["children"][0]["language"], "python");
+    assert_eq!(tabs["children"][1]["children"][0]["code"], "x = 1");
+    assert_eq!(blocks[1]["content"][0]["text"], "之后");
+}
+
+#[test]
+fn render_handles_footnotes_breaks_images_and_cjk_soft_breaks() {
+    let doc = render_md(
+        "# 页\n\n第一行\n第二行 and\nnext[^b] 与[^a]<br>换行\n\n![远程](https://x.org/a.png)\n\n[^a]: 甲\n[^b]: 乙\n",
+    );
+    let v = to_json(&doc);
+    let p = &v["sections"][0]["blocks"][0]["content"];
+    assert_eq!(p[0]["text"], "第一行第二行 and next");
+    assert_eq!(p[1]["type"], "footnoteReference");
+    assert_eq!(p[1]["label"], "b");
+    assert_eq!(p[1]["index"], 1);
+    assert_eq!(p[3]["index"], 2);
+    assert_eq!(p[4]["type"], "break");
+    let img = &v["sections"][0]["blocks"][1]["content"][0];
+    assert_eq!(img["type"], "custom");
+    assert_eq!(img["name"], "blockedImage");
+    assert_eq!(img["attributes"]["url"], "https://x.org/a.png");
+    assert_eq!(img["attributes"]["label"], "远程");
+    let notes = v["footnotes"].as_array().unwrap();
+    assert_eq!(notes[0]["label"], "b");
+    assert_eq!(notes[1]["label"], "a");
+}
+
+#[test]
+fn render_splits_sections_with_parser_anchors_and_drops_title() {
+    let doc = render_md(
+        "# 线段树\n\n简介 $$a$$ 结尾\n\n$$\nm = 1\n$$\n\n## 实现\n\n### 实现\n\n#### 细节\n\n正文\n",
+    );
+    assert_eq!(doc.sections.len(), 3);
+    assert_eq!(doc.sections[0].anchor, "intro");
+    assert_eq!(doc.sections[1].anchor, "实现");
+    assert_eq!(doc.sections[2].anchor, "实现-1");
+    assert_eq!(doc.sections[2].level, 3);
+    let v = to_json(&doc);
+    let intro = v["sections"][0]["blocks"].as_array().unwrap();
+    assert!(intro.iter().all(|b| b["type"] != "heading"));
+    assert!(
+        intro
+            .iter()
+            .any(|b| b["type"] == "math" && b["tex"] == "m = 1")
+    );
+    // H4 stays inside its H3 section.
+    let last = v["sections"][2]["blocks"].as_array().unwrap();
+    assert!(
+        last.iter()
+            .any(|b| b["type"] == "heading" && b["level"] == 4)
+    );
+}
+
+#[test]
+fn multi_line_display_math_never_becomes_a_heading_or_list() {
+    let doc = render_md(
+        "# 欧几里得\n\n有\n\n$$\n\\begin{bmatrix}\nb\\\\a\n\\end{bmatrix}\n=\n- x % comment\n$$\n\n之后\n",
+    );
+    assert_eq!(doc.sections.len(), 1);
+    let v = to_json(&doc);
+    let blocks = v["sections"][0]["blocks"].as_array().unwrap();
+    assert!(
+        blocks
+            .iter()
+            .all(|b| b["type"] != "heading" && b["type"] != "list")
+    );
+    let math = blocks.iter().find(|b| b["type"] == "math").unwrap();
+    let tex = math["tex"].as_str().unwrap();
+    assert!(tex.contains("\\end{bmatrix} = - x"));
+    assert!(!tex.contains("comment"));
+    assert_eq!(blocks.last().unwrap()["content"][0]["text"], "之后");
+}
+
+#[test]
+fn search_returns_one_hit_per_document_ranked_by_title_tier() {
+    let dir = TempDir::new().unwrap();
+    let wiki_dir = dir.path().join("wiki");
+    fs::create_dir_all(wiki_dir.join("docs/ds")).unwrap();
+    fs::write(
+        wiki_dir.join("docs/ds/seg-merge.md"),
+        "# 线段树合并与分裂\n\n## 线段树合并\n\n合并两棵线段树。\n\n## 线段树分裂\n\n分裂一棵线段树。\n",
+    )
+    .unwrap();
+    fs::write(
+        wiki_dir.join("docs/ds/seg.md"),
+        "# 线段树\n\n## 区间修改\n\n线段树的懒标记。\n",
+    )
+    .unwrap();
+    fs::write(
+        wiki_dir.join("docs/ds/li-chao.md"),
+        "# 李超线段树\n\n维护直线。\n",
+    )
+    .unwrap();
+    fs::write(
+        wiki_dir.join("docs/ds/rmq.md"),
+        "# RMQ\n\n## 做法\n\n可以使用线段树求解。\n",
+    )
+    .unwrap();
+    fs::write(
+        wiki_dir.join("docs/ds/arbiter.md"),
+        "# Arbiter\n\nNothing about bits.\n",
+    )
+    .unwrap();
+
+    let mut svc = InfoService::open(dir.path().join("info.db")).unwrap();
+    svc.wiki_mount_local(&wiki_dir, Some("T")).unwrap();
+    let hits = svc
+        .wiki_search(&WikiSearchQuery {
+            query: "线段树".to_string(),
+            ..Default::default()
+        })
+        .unwrap();
+    let titles: Vec<&str> = hits.iter().map(|h| h.title.as_str()).collect();
+    // One row per document; exact title first, then prefix, then contains, then body.
+    assert_eq!(
+        titles,
+        vec!["线段树", "线段树合并与分裂", "李超线段树", "RMQ"]
+    );
+    assert_eq!(hits[0].match_kind, "title");
+    assert!(hits[1].more_matches >= 1);
+    assert_eq!(hits[3].match_kind, "body");
+
+    let ascii = svc
+        .wiki_search(&WikiSearchQuery {
+            query: "bit".to_string(),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(
+        ascii
+            .iter()
+            .all(|h| h.title != "Arbiter" || h.match_kind == "body")
+    );
+}
+
+#[test]
+fn mount_rejects_folders_without_markdown_and_relocate_keeps_identity() {
+    let dir = TempDir::new().unwrap();
+    let empty = dir.path().join("empty");
+    fs::create_dir_all(empty.join("sub")).unwrap();
+    fs::write(empty.join("sub/readme.txt"), "x").unwrap();
+    let mut svc = InfoService::open(dir.path().join("info.db")).unwrap();
+    let err = svc.wiki_mount_local(&empty, None).unwrap_err();
+    assert!(matches!(err, crate::error::InfoError::WikiNoMarkdown(_)));
+    assert!(svc.wiki_list_packs().unwrap().is_empty());
+
+    let wiki_dir = dir.path().join("notes");
+    fs::create_dir_all(&wiki_dir).unwrap();
+    fs::write(wiki_dir.join("dp.md"), "# 背包\n\n内容。\n").unwrap();
+    let (pack, _) = svc.wiki_mount_local(&wiki_dir, Some("笔记")).unwrap();
+    let doc_uid = svc
+        .wiki_search(&WikiSearchQuery {
+            query: "背包".to_string(),
+            ..Default::default()
+        })
+        .unwrap()[0]
+        .doc_uid
+        .clone();
+    svc.wiki_upsert_note(&WikiNoteInput {
+        note_id: None,
+        doc_uid: doc_uid.clone(),
+        anchor_id: None,
+        body_md: "记住容量倒序".to_string(),
+        tags: vec![],
+    })
+    .unwrap();
+
+    // The folder moves: listed as missing, skipped by sync-all, still readable.
+    let moved = dir.path().join("notes-moved");
+    fs::rename(&wiki_dir, &moved).unwrap();
+    let listed = svc.wiki_list_packs().unwrap();
+    assert!(listed[0].root_missing);
+    assert!(svc.wiki_sync(None, false).unwrap().is_empty());
+    assert!(matches!(
+        svc.wiki_sync(Some(&pack.pack_id), false).unwrap_err(),
+        crate::error::InfoError::WikiRootMissing(_)
+    ));
+    assert!(svc.wiki_get_doc(&doc_uid).is_ok());
+
+    let (relocated, _) = svc.wiki_relocate_pack(&pack.pack_id, &moved).unwrap();
+    assert_eq!(relocated.pack_id, pack.pack_id);
+    assert!(!svc.wiki_list_packs().unwrap()[0].root_missing);
+    let notes = svc.wiki_get_notes(Some(&doc_uid), None, None).unwrap();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(svc.wiki_get_doc(&doc_uid).unwrap().title, "背包");
+}
+
+#[test]
+fn sync_reports_progress_per_page() {
+    let dir = TempDir::new().unwrap();
+    let wiki_dir = dir.path().join("wiki");
+    fs::create_dir_all(&wiki_dir).unwrap();
+    for i in 0..3 {
+        fs::write(wiki_dir.join(format!("p{i}.md")), format!("# 页 {i}\n")).unwrap();
+    }
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = seen.clone();
+    let mut svc = InfoService::open(dir.path().join("info.db")).unwrap();
+    svc.set_wiki_progress(Box::new(move |done, total| {
+        sink.lock().unwrap().push((done, total));
+    }));
+    svc.wiki_mount_local(&wiki_dir, None).unwrap();
+    assert_eq!(*seen.lock().unwrap(), vec![(0, 3), (1, 3), (2, 3)]);
 }

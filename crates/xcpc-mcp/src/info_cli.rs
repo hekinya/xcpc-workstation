@@ -471,6 +471,8 @@ fn info_fatal(err: InfoError) -> Fatal {
         InfoError::Io(_) => "io",
         InfoError::Json(_) => "json",
         InfoError::Toml(_) => "toml",
+        InfoError::WikiNoMarkdown(_) => "wiki_no_markdown",
+        InfoError::WikiRootMissing(_) => "wiki_root_missing",
     };
     Fatal {
         code,

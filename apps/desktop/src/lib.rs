@@ -4687,6 +4687,71 @@ impl Preview {
             })
     }
 
+    /// Progress of the wiki sync running now: `{ active, done, total }` (polled by the toast).
+    pub fn info_wiki_progress(&self) -> JsonReportResultJs {
+        self.app.info_wiki_progress().into()
+    }
+
+    /// Prompts for the new location of a wiki pack whose folder moved, then re-points and syncs it
+    /// on a background thread (the pack keeps its id, documents and notes).
+    pub async fn info_wiki_relocate_pack_dialog(
+        this: Instance<Self>,
+        pack_id: String,
+        labels: Option<DialogLabelsJs>,
+    ) -> JsonReportResultJs {
+        if this.is_disposed() {
+            return JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some("disposed".to_owned()),
+                code: Some("disposed".to_owned()),
+            };
+        }
+        let title = label_or(
+            labels.as_ref().and_then(|l| l.title.as_deref()),
+            "重新定位知识库",
+        );
+        let button = label_or(
+            labels.as_ref().and_then(|l| l.button_label.as_deref()),
+            "选择",
+        );
+        let dialog = OpenDialog::folders().title(title).button_label(button);
+        let picked = match pick_paths(dialog).await {
+            Ok(Some(paths)) => paths.into_iter().next(),
+            Ok(None) => None,
+            Err(err) => {
+                return JsonReportResultJs {
+                    ok: false,
+                    report_json: None,
+                    markdown: None,
+                    error: Some(err),
+                    code: Some("dialog".to_owned()),
+                };
+            }
+        };
+        let Some(path) = picked else {
+            return JsonReportResultJs {
+                ok: true,
+                report_json: Some("{\"cancelled\":true}".to_owned()),
+                markdown: None,
+                error: None,
+                code: None,
+            };
+        };
+        let state = this.with(|p| p.app.state.clone());
+        let path_str = path.to_string_lossy().into_owned();
+        blocking(move || state.info_wiki_relocate_pack(&pack_id, &path_str).into())
+            .await
+            .unwrap_or_else(|e| JsonReportResultJs {
+                ok: false,
+                report_json: None,
+                markdown: None,
+                error: Some(e.to_string()),
+                code: Some("internal".to_owned()),
+            })
+    }
+
     /// Imports a `.kpack.tar.zst` archive directly from a filesystem path.
     pub fn info_wiki_import_kpack(&self, path: String) -> JsonReportResultJs {
         self.app.info_wiki_import_kpack(path).into()

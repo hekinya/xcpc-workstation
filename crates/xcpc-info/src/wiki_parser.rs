@@ -10,6 +10,9 @@ use crate::wiki_model::{
 };
 use crate::wiki_nav::resolve_relative_md;
 
+/// URL scheme marking an image the parser refused to load (external or unsafe).
+pub const BLOCKED_IMAGE_SCHEME: &str = "xcpc-blocked:";
+
 /// Parsed YAML frontmatter fields extracted at byte offset 0.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WikiFrontmatter {
@@ -757,15 +760,15 @@ fn transform_lines_recursive(lines: &[&str], out: &mut String) {
                     break;
                 }
             }
-            out.push_str("<!-- xcpc-tabs -->\n");
+            out.push_str("\n<!-- xcpc-tabs -->\n\n");
             for (label, body) in tabs {
-                let safe_label = label.replace('"', "'");
-                out.push_str(&format!("<!-- xcpc-tab label=\"{safe_label}\" -->\n"));
+                let safe_label = label.replace('"', "'").replace("--", "—");
+                out.push_str(&format!("<!-- xcpc-tab label=\"{safe_label}\" -->\n\n"));
                 out.push_str(&body);
                 if !body.ends_with('\n') {
                     out.push('\n');
                 }
-                out.push_str("<!-- /xcpc-tab -->\n");
+                out.push_str("\n<!-- /xcpc-tab -->\n\n");
             }
             out.push_str("<!-- /xcpc-tabs -->\n\n");
             continue;
@@ -780,7 +783,10 @@ fn transform_lines_recursive(lines: &[&str], out: &mut String) {
             let body_refs: Vec<&str> = body_lines.iter().map(String::as_str).collect();
             transform_lines_recursive(&body_refs, &mut inner_out);
 
-            let safe_title = title.replace('"', "'");
+            // Emit structural markers only (body unindented in between): the render stage
+            // (`wiki_render`) rebuilds alerts / disclosures from them over the event stream, and
+            // MCP section slices stay readable plain Markdown.
+            let safe_title = title.replace('"', "'").replace("--", "—");
             let state = if !collapsible {
                 "static"
             } else if open_default {
@@ -789,37 +795,13 @@ fn transform_lines_recursive(lines: &[&str], out: &mut String) {
                 "closed"
             };
             out.push_str(&format!(
-                "<!-- xcpc-admonition kind=\"{kind}\" state=\"{state}\" title=\"{safe_title}\" -->\n"
+                "\n<!-- xcpc-admonition kind=\"{kind}\" state=\"{state}\" title=\"{safe_title}\" -->\n\n"
             ));
-            // Emit as GFM-compatible alert blockquote or details for graceful markdown reading
-            if collapsible {
-                if open_default {
-                    out.push_str("<details open>\n");
-                } else {
-                    out.push_str("<details>\n");
-                }
-                out.push_str(&format!(
-                    "<summary>{}</summary>\n\n",
-                    escape_html_text(&title)
-                ));
-                out.push_str(&inner_out);
-                if !inner_out.ends_with('\n') {
-                    out.push('\n');
-                }
-                out.push_str("</details>\n");
-            } else {
-                out.push_str(&format!("> **{}**\n>\n", title));
-                for bl in inner_out.lines() {
-                    if bl.is_empty() {
-                        out.push_str(">\n");
-                    } else {
-                        out.push_str("> ");
-                        out.push_str(bl);
-                        out.push('\n');
-                    }
-                }
+            out.push_str(&inner_out);
+            if !inner_out.ends_with('\n') {
+                out.push('\n');
             }
-            out.push_str("<!-- /xcpc-admonition -->\n\n");
+            out.push_str("\n<!-- /xcpc-admonition -->\n\n");
             continue;
         }
 
@@ -881,10 +863,8 @@ fn parse_admonition_header(line: &str) -> Option<(String, bool, bool, String)> {
         (true, true, r)
     } else if let Some(r) = trimmed.strip_prefix("???") {
         (true, false, r)
-    } else if let Some(r) = trimmed.strip_prefix("!!!") {
-        (false, true, r)
     } else {
-        return None;
+        (false, true, trimmed.strip_prefix("!!!")?)
     };
 
     let rest = rest.trim_start();
@@ -906,34 +886,21 @@ fn parse_admonition_header(line: &str) -> Option<(String, bool, bool, String)> {
     }
 
     let after_kind = rest[kind_end..].trim();
+    // No explicit title: empty (the render stage decides what an untitled block shows).
     let title = if after_kind.is_empty() {
-        capitalize_kind(&kind)
+        String::new()
     } else if let Some(q) = extract_quoted_string(after_kind) {
-        if q.is_empty() {
-            capitalize_kind(&kind)
-        } else {
-            q
-        }
+        q
     } else {
         // Might have additional classes before quoted title, e.g. `!!! note inline "Title"`
         if let Some(q_start) = after_kind.find(['"', '\'']) {
-            extract_quoted_string(&after_kind[q_start..])
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| capitalize_kind(&kind))
+            extract_quoted_string(&after_kind[q_start..]).unwrap_or_default()
         } else {
-            capitalize_kind(&kind)
+            String::new()
         }
     };
 
     Some((kind, collapsible, open_default, title))
-}
-
-fn capitalize_kind(kind: &str) -> String {
-    let mut chars = kind.chars();
-    match chars.next() {
-        None => String::new(),
-        Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
-    }
 }
 
 fn extract_quoted_string(s: &str) -> Option<String> {
@@ -984,15 +951,98 @@ fn collect_indented_block(lines: &[&str], mut i: usize) -> (Vec<String>, usize) 
     (collected, i)
 }
 
-fn escape_html_text(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-}
-
 // ============================================================================
 // Stage 4: Math Delimiter Normalization + `mitex` Preamble + Isolated Fallback
 // ============================================================================
+
+/// Join each multi-line `$$ … $$` formula (outside fenced code) into one line. CommonMark reads a
+/// display formula as inline content, so a formula line of only `=` or `-` would otherwise become a
+/// setext heading underline (and a line starting with `- ` a list item). TeX treats line breaks as
+/// spaces; `%` comments are dropped before joining.
+pub fn collapse_display_math_lines(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut in_fence: Option<(char, usize)> = None;
+    let mut math: Option<String> = None;
+
+    for line in input.lines() {
+        if let Some(buf) = math.as_mut() {
+            let body = strip_tex_comment(line);
+            if !buf.ends_with(' ') {
+                buf.push(' ');
+            }
+            buf.push_str(body.trim());
+            if count_unescaped_double_dollars(line) % 2 == 1 {
+                out.push_str(buf.trim_end());
+                out.push('\n');
+                math = None;
+            }
+            continue;
+        }
+        let trimmed = line.trim_start();
+        if let Some((fc, flen)) = in_fence {
+            if is_closing_fence(trimmed, fc, flen) {
+                in_fence = None;
+            }
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        if let Some(fence) = detect_opening_fence(trimmed) {
+            in_fence = Some(fence);
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        if count_unescaped_double_dollars(line) % 2 == 1 {
+            let mut buf = strip_tex_comment(line).trim_end().to_string();
+            if buf.is_empty() {
+                buf = line.trim_end().to_string();
+            }
+            math = Some(buf);
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    // Unclosed formula: keep what was gathered rather than dropping text.
+    if let Some(buf) = math {
+        out.push_str(&buf);
+        out.push('\n');
+    }
+    out
+}
+
+fn count_unescaped_double_dollars(line: &str) -> usize {
+    let bytes = line.as_bytes();
+    let mut count = 0;
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        if bytes[i] == b'\\' {
+            i += 2;
+            continue;
+        }
+        if bytes[i] == b'$' && bytes[i + 1] == b'$' {
+            count += 1;
+            i += 2;
+            continue;
+        }
+        i += 1;
+    }
+    count
+}
+
+fn strip_tex_comment(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => i += 2,
+            b'%' => return &line[..i],
+            _ => i += 1,
+        }
+    }
+    line
+}
 
 /// Normalize `\(...\)` -> `$...$` and `\[...\]` -> `$$...$$` outside code blocks/spans,
 /// ignoring `\$` and preventing unclosed `$` across blank lines.
@@ -1361,7 +1411,7 @@ pub fn parse_wiki_document(raw: &str, ctx: &WikiParseContext<'_>) -> ParsedWikiD
     let after_blocks = transform_admonitions_and_tabs(&snippet_res.text);
 
     // Stage 4: Math delimiter normalization
-    let normalized_md = normalize_math_delimiters(&after_blocks);
+    let normalized_md = collapse_display_math_lines(&normalize_math_delimiters(&after_blocks));
 
     // Stage 5: Event-stream scan + rewrite + chunking + isolated mitex conversion
     let mut opts = Options::empty();
@@ -1845,6 +1895,14 @@ fn replace_link_dest_in_slice(slice: &str, old_url: &str, new_url: &str) -> Opti
 }
 
 /// Block remote `http://`/`https://` images and validate local images against path traversal.
+/// Placeholder for an image that is not loaded offline: `![label](<xcpc-blocked:URL>)`. The render
+/// stage turns it into a placeholder card; only `http(s)` URLs are kept so the reader can open them.
+fn blocked_image_markdown(label: &str, url: Option<&str>) -> String {
+    let safe_label = label.replace(['[', ']'], "").replace('\n', " ");
+    let safe_url = url.unwrap_or("").replace(['<', '>', '\n'], "");
+    format!("![{safe_label}](<{BLOCKED_IMAGE_SCHEME}{safe_url}>)")
+}
+
 fn rewrite_image_markdown(
     dest_url: &str,
     alt: &str,
@@ -1860,12 +1918,12 @@ fn rewrite_image_markdown(
     };
 
     if lower.starts_with("http://") || lower.starts_with("https://") {
-        return format!("[离线占位图: {label}]");
+        return blocked_image_markdown(label, Some(trimmed));
     }
     if lower.starts_with("javascript:") || lower.starts_with("data:") || lower.starts_with("file:")
     {
         warnings.push(format!("blocked unsafe image URL: {trimmed}"));
-        return format!("[离线占位图: {label}]");
+        return blocked_image_markdown(label, None);
     }
 
     // Reject path traversal escaping docs_dir / pack_root
@@ -1887,7 +1945,7 @@ fn rewrite_image_markdown(
                 depth -= 1;
                 if depth < 0 {
                     warnings.push(format!("blocked image path traversal: {trimmed}"));
-                    return format!("[离线占位图: {label}]");
+                    return blocked_image_markdown(label, None);
                 }
             }
             _ => depth += 1,
@@ -1896,7 +1954,7 @@ fn rewrite_image_markdown(
 
     let rel = normalize_rel_path(&combined);
     if rel.is_empty() {
-        return format!("[离线占位图: {label}]");
+        return blocked_image_markdown(label, None);
     }
 
     // If pack_root exists on disk and image exists, verify canonicalize stays inside pack_root
@@ -1910,7 +1968,7 @@ fn rewrite_image_markdown(
             && !canon_img.starts_with(&canon_root)
         {
             warnings.push(format!("blocked symlink image escape: {trimmed}"));
-            return format!("[离线占位图: {label}]");
+            return blocked_image_markdown(label, None);
         }
     }
 

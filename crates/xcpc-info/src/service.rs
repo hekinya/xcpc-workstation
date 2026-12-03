@@ -54,9 +54,19 @@ pub struct InfoService {
     mem_board_cache: Mutex<HashMap<String, BoardContestData>>,
     pub(crate) wiki_index: WikiIndexDb,
     pub(crate) wiki_packs_dir: Option<PathBuf>,
+    /// Called with `(done, total)` pages while a wiki pack syncs.
+    pub(crate) wiki_progress: Option<Box<WikiProgressFn>>,
 }
 
+/// Progress of a wiki sync: pages processed so far, pages in the pack.
+pub type WikiProgressFn = dyn FnMut(usize, usize) + Send;
+
 impl InfoService {
+    /// Reports `(done, total)` pages while wiki packs sync (mount, import, relocate, sync).
+    pub fn set_wiki_progress(&mut self, progress: Box<WikiProgressFn>) {
+        self.wiki_progress = Some(progress);
+    }
+
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
         let db = InfoDb::open(path)?;
@@ -72,6 +82,7 @@ impl InfoService {
             mem_board_cache: Mutex::new(HashMap::new()),
             wiki_index,
             wiki_packs_dir,
+            wiki_progress: None,
         })
     }
 
@@ -86,6 +97,7 @@ impl InfoService {
             mem_board_cache: Mutex::new(HashMap::new()),
             wiki_index,
             wiki_packs_dir: None,
+            wiki_progress: None,
         })
     }
 
@@ -100,6 +112,7 @@ impl InfoService {
             mem_board_cache: Mutex::new(HashMap::new()),
             wiki_index,
             wiki_packs_dir: None,
+            wiki_progress: None,
         }
     }
 

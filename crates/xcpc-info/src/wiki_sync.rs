@@ -194,14 +194,12 @@ pub fn sync_wiki_pack(
     index_db: &mut WikiIndexDb,
     pack: &WikiPack,
     force: bool,
+    mut progress: Option<&mut crate::service::WikiProgressFn>,
 ) -> Result<WikiSyncReport> {
     let started = Instant::now();
     let pack_root = Path::new(&pack.root_path);
     if !pack_root.is_dir() {
-        return Err(InfoError::NotFound(format!(
-            "wiki pack root directory not found: {}",
-            pack.root_path
-        )));
+        return Err(InfoError::WikiRootMissing(pack.root_path.clone()));
     }
 
     let mut report = WikiSyncReport {
@@ -308,7 +306,11 @@ pub fn sync_wiki_pack(
     }
 
     // Step 1 + 3: Process each file on disk
-    for file in &disk_files {
+    let total_files = disk_files.len();
+    for (done, file) in disk_files.iter().enumerate() {
+        if let Some(report_progress) = progress.as_deref_mut() {
+            report_progress(done, total_files);
+        }
         let is_invalidated = invalidated_consumers.contains(&file.rel_path);
         let prev = existing_meta.get(&file.rel_path);
 

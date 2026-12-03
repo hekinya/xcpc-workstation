@@ -11,7 +11,10 @@ use crate::wiki_model::{
 use crate::wiki_parser::ParsedWikiChunk;
 
 pub const WIKI_INDEX_DB_FILENAME: &str = "wiki_index.db";
-pub const WIKI_INDEX_SCHEMA_VERSION: i32 = 1;
+/// Bumped whenever the parser's stored output (`rendered_md`, chunks) changes shape: an upgrade
+/// clears stored stat/hash fingerprints so the next sync parses every page again. The index is
+/// rebuildable; mounted packs are kept.
+pub const WIKI_INDEX_SCHEMA_VERSION: i32 = 2;
 
 const WIKI_INDEX_V1_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS wiki_packs (
@@ -233,6 +236,13 @@ impl WikiIndexDb {
                 .conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute_batch(WIKI_INDEX_V1_SQL)?;
+            if version >= 1 {
+                // v2: admonitions/tabs as structural markers, blocked images as placeholders.
+                tx.execute(
+                    "UPDATE pack_files SET mtime_ns = 0, content_sha256 = ''",
+                    [],
+                )?;
+            }
             for &(alias, canonical) in BUILTIN_ALGO_ALIASES {
                 tx.execute(
                     "INSERT OR IGNORE INTO algo_aliases (alias, canonical, builtin) VALUES (?1, ?2, 1)",
@@ -964,18 +974,52 @@ impl WikiIndexDb {
             }
         }
 
-        // Sort candidate chunk IDs by fused RRF score descending
+        // Layer 0: document titles (`pack_files.title`), so a page whose title matches is a
+        // candidate even when none of its chunk headings carries the title text.
+        for (v_idx, variant) in query_variants.iter().enumerate() {
+            let weight = if v_idx == 0 { 3.0 } else { 2.6 };
+            let like_pat = format!(
+                "%{}%",
+                variant
+                    .replace('\\', "\\\\")
+                    .replace('%', "\\%")
+                    .replace('_', "\\_")
+            );
+            let mut sql = String::from(
+                r#"
+                SELECT (SELECT c.id FROM wiki_chunks c
+                        WHERE c.pack_id = f.pack_id AND c.rel_path = f.rel_path
+                        ORDER BY c.id LIMIT 1)
+                FROM pack_files f
+                WHERE f.title LIKE ?1 ESCAPE '\'
+                "#,
+            );
+            let mut p: Vec<rusqlite::types::Value> = vec![rusqlite::types::Value::Text(like_pat)];
+            if let Some(pid) = pack_id {
+                sql.push_str(" AND f.pack_id = ?2");
+                p.push(rusqlite::types::Value::Text(pid.to_string()));
+            }
+            sql.push_str(" ORDER BY length(f.title) ASC LIMIT 40");
+            let mut stmt = self.conn.prepare(&sql)?;
+            let rows = stmt.query_map(rusqlite::params_from_iter(p), |r| {
+                r.get::<_, Option<i64>>(0)
+            })?;
+            for (rank, r) in rows.enumerate() {
+                if let Some(cid) = r? {
+                    *scores.entry(cid).or_insert(0.0) += weight / (RRF_K + (rank + 1) as f64);
+                }
+            }
+        }
+
+        // Hydrate every candidate chunk, then fold them into one hit per document.
         let mut ranked: Vec<(i64, f64)> = scores.into_iter().collect();
         ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-
-        // Hydrate top hits with pack name, title, and <= 180 char excerpt
-        let mut hits = Vec::with_capacity(limit);
-        let mut seen_sections: HashSet<(String, String)> = HashSet::new();
+        ranked.truncate(400);
 
         let mut hydrate_stmt = self.conn.prepare(
             r#"
             SELECT c.doc_uid, c.pack_id, p.name, c.rel_path, f.title,
-                   c.heading_path, c.section_id, c.body, c.est_tokens
+                   c.heading_path, c.section_id, c.body, c.est_tokens, c.heading
             FROM wiki_chunks c
             INNER JOIN wiki_packs p ON p.pack_id = c.pack_id
             INNER JOIN pack_files f ON f.pack_id = c.pack_id AND f.rel_path = c.rel_path
@@ -983,10 +1027,17 @@ impl WikiIndexDb {
             "#,
         )?;
 
+        struct DocAgg {
+            order: usize,
+            best_score: f64,
+            tier: u8,
+            hit: WikiSearchHit,
+            sections: usize,
+        }
+        let lower_variants: Vec<String> = query_variants.iter().map(|v| v.to_lowercase()).collect();
+        let mut docs: HashMap<String, DocAgg> = HashMap::new();
+
         for (cid, score) in ranked {
-            if hits.len() >= limit {
-                break;
-            }
             let row = hydrate_stmt
                 .query_row(params![cid], |r| {
                     Ok((
@@ -999,6 +1050,7 @@ impl WikiIndexDb {
                         r.get::<_, String>(6)?,
                         r.get::<_, String>(7)?,
                         r.get::<_, i64>(8)? as usize,
+                        r.get::<_, String>(9)?,
                     ))
                 })
                 .optional()?;
@@ -1013,6 +1065,7 @@ impl WikiIndexDb {
                 section_id,
                 body,
                 est_tokens,
+                heading,
             )) = row
             else {
                 continue;
@@ -1024,29 +1077,145 @@ impl WikiIndexDb {
                 continue;
             }
 
-            if !seen_sections.insert((doc_uid.clone(), section_id.clone())) {
-                continue;
-            }
+            let title_tier = title_match_tier(&title, &lower_variants);
+            let heading_lower = heading.to_lowercase();
+            let heading_hit = lower_variants
+                .iter()
+                .any(|v| contains_term(&heading_lower, v));
+            // The chunk's own tier: title tiers apply to the document's introduction.
+            let chunk_tier = match title_tier {
+                Some(t) if section_id == "intro" || !heading_hit => t,
+                _ if heading_hit => 4,
+                Some(t) => t,
+                None => 5,
+            };
+            let match_kind = match chunk_tier {
+                0..=3 => "title",
+                4 => "heading",
+                _ => "body",
+            };
 
-            let excerpt = build_search_excerpt(&body, &query_variants, WIKI_EXCERPT_MAX_CHARS);
-            let has_personal_note = noted_doc_uids.contains(&doc_uid);
-
-            hits.push(WikiSearchHit {
-                doc_uid,
-                pack_id: pid,
-                pack_name,
-                rel_path,
-                title,
-                heading_path,
-                section_id,
-                excerpt,
+            let next_order = docs.len();
+            let entry = docs.entry(doc_uid.clone());
+            let make_hit = |body: &str| WikiSearchHit {
+                doc_uid: doc_uid.clone(),
+                pack_id: pid.clone(),
+                pack_name: pack_name.clone(),
+                rel_path: rel_path.clone(),
+                title: title.clone(),
+                heading_path: heading_path.clone(),
+                section_id: section_id.clone(),
+                excerpt: build_search_excerpt(body, &query_variants, WIKI_EXCERPT_MAX_CHARS),
                 est_tokens,
-                has_personal_note,
+                has_personal_note: noted_doc_uids.contains(&doc_uid),
                 score,
-            });
+                match_kind: match_kind.to_string(),
+                more_matches: 0,
+            };
+            match entry {
+                std::collections::hash_map::Entry::Vacant(v) => {
+                    v.insert(DocAgg {
+                        order: next_order,
+                        best_score: score,
+                        tier: title_tier.unwrap_or(chunk_tier).min(chunk_tier),
+                        hit: make_hit(&body),
+                        sections: 1,
+                    });
+                }
+                std::collections::hash_map::Entry::Occupied(mut o) => {
+                    let agg = o.get_mut();
+                    agg.sections += 1;
+                    agg.best_score += score * 0.25;
+                    let current_kind_rank = kind_rank(&agg.hit.match_kind);
+                    // Prefer the section whose match kind is strongest (title > heading > body).
+                    if kind_rank(match_kind) < current_kind_rank {
+                        agg.hit = make_hit(&body);
+                    }
+                    agg.tier = agg.tier.min(chunk_tier);
+                }
+            }
         }
 
+        let mut aggregated: Vec<DocAgg> = docs.into_values().collect();
+        // Title tiers: the shorter (closer) title first; heading / body tiers by fused score.
+        aggregated.sort_by(|a, b| {
+            let by_len = || {
+                a.hit
+                    .title
+                    .chars()
+                    .count()
+                    .cmp(&b.hit.title.chars().count())
+            };
+            let by_score = || b.best_score.total_cmp(&a.best_score);
+            let within = if a.tier <= 3 && b.tier <= 3 {
+                by_len().then_with(by_score)
+            } else {
+                by_score().then_with(by_len)
+            };
+            a.tier
+                .cmp(&b.tier)
+                .then(within)
+                .then_with(|| a.order.cmp(&b.order))
+        });
+
+        let hits = aggregated
+            .into_iter()
+            .take(limit)
+            .map(|agg| {
+                let mut hit = agg.hit;
+                hit.more_matches = agg.sections.saturating_sub(1);
+                hit.score = agg.best_score;
+                hit
+            })
+            .collect::<Vec<_>>();
+
         Ok(hits)
+    }
+}
+
+/// How a document title matches the query variants (the original query first, then alias
+/// expansions): 0 equal, 1 equal to an alias expansion, 2 prefix, 3 contains.
+fn title_match_tier(title: &str, lower_variants: &[String]) -> Option<u8> {
+    let t = title.trim().to_lowercase();
+    let mut best: Option<u8> = None;
+    for (i, v) in lower_variants.iter().enumerate() {
+        let v = v.trim();
+        if v.is_empty() {
+            continue;
+        }
+        let tier = if t == v {
+            if i == 0 { 0 } else { 1 }
+        } else if t.starts_with(v) {
+            2
+        } else if contains_term(&t, v) {
+            3
+        } else {
+            continue;
+        };
+        best = Some(best.map_or(tier, |b| b.min(tier)));
+    }
+    best
+}
+
+/// `haystack` contains `needle`; an ASCII needle must start a word (`bit` matches "Bit
+/// manipulation" but not "Arbiter").
+fn contains_term(haystack: &str, needle: &str) -> bool {
+    if !needle.is_ascii() {
+        return haystack.contains(needle);
+    }
+    haystack.match_indices(needle).any(|(i, _)| {
+        haystack[..i]
+            .chars()
+            .last()
+            .is_none_or(|c| !c.is_ascii_alphanumeric())
+    })
+}
+
+fn kind_rank(kind: &str) -> u8 {
+    match kind {
+        "title" => 0,
+        "heading" => 1,
+        _ => 2,
     }
 }
 
@@ -1306,6 +1475,7 @@ fn row_to_pack(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<WikiPack>> {
             doc_count: doc_count.max(0) as usize,
             last_synced_at,
             created_at,
+            root_missing: false,
         })
     })())
 }

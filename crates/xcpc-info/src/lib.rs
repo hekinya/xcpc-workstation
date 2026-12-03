@@ -35,6 +35,7 @@ pub mod wiki_kpack;
 pub mod wiki_model;
 pub mod wiki_nav;
 pub mod wiki_parser;
+pub mod wiki_render;
 pub mod wiki_service;
 pub mod wiki_sync;
 
@@ -111,6 +112,10 @@ pub use wiki_parser::{
     apply_mitex_compat_preamble, convert_wiki_math_isolated, expand_snippets,
     normalize_math_delimiters, parse_wiki_document, sanitize_wiki_html, strip_frontmatter,
     transform_admonitions_and_tabs, uslugify,
+};
+pub use wiki_render::{
+    RenderBlock, RenderFootnote, RenderInline, WikiRenderDoc, WikiRenderSection,
+    render_wiki_markdown,
 };
 pub use wiki_sync::{BUILTIN_SKILL_WIKI_PATHS, sync_wiki_pack};
 

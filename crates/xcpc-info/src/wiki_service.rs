@@ -16,6 +16,45 @@ use crate::wiki_model::{
 use crate::wiki_nav::detect_pack_config;
 use crate::wiki_sync::sync_wiki_pack;
 
+/// Whether a folder holds wiki pages: a MkDocs / literate-nav / GitBook navigation file at its
+/// root, or any `.md` file within a few levels (skipping hidden folders and `node_modules`).
+fn dir_has_markdown(dir: &Path) -> bool {
+    const NAV_FILES: &[&str] = &[
+        "mkdocs.yml",
+        "mkdocs.yaml",
+        "navigation.md",
+        "SUMMARY.md",
+        "zensical.toml",
+    ];
+    if NAV_FILES.iter().any(|f| dir.join(f).is_file()) {
+        return true;
+    }
+    fn walk(dir: &Path, depth: usize) -> bool {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return false;
+        };
+        let mut subdirs = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with('.') || name == "node_modules" {
+                continue;
+            }
+            if path.is_dir() {
+                subdirs.push(path);
+            } else if path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+            {
+                return true;
+            }
+        }
+        depth > 0 && subdirs.iter().any(|d| walk(d, depth - 1))
+    }
+    walk(dir, 6)
+}
+
 /// Maximum local asset file size served via `wiki_read_asset` (16 MiB).
 const MAX_WIKI_ASSET_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -34,6 +73,9 @@ impl InfoService {
         }
         let canon_dir = fs::canonicalize(dir_path)?;
         let root_str = canon_dir.to_string_lossy().to_string();
+        if !dir_has_markdown(&canon_dir) {
+            return Err(InfoError::WikiNoMarkdown(root_str));
+        }
 
         // Check for optional pack.toml inside the local directory
         let manifest: Option<KpackManifest> = {
@@ -86,10 +128,17 @@ impl InfoService {
             doc_count: 0,
             last_synced_at: None,
             created_at: now_unix_secs(),
+            root_missing: false,
         };
 
         self.wiki_index.upsert_pack(&pack, &cfg.nav)?;
-        let report = sync_wiki_pack(&mut self.db, &mut self.wiki_index, &pack, false)?;
+        let report = sync_wiki_pack(
+            &mut self.db,
+            &mut self.wiki_index,
+            &pack,
+            false,
+            self.wiki_progress.as_deref_mut(),
+        )?;
         let updated = self.wiki_index.get_pack(&pack_id)?.unwrap_or(pack);
         Ok((updated, report))
     }
@@ -121,10 +170,17 @@ impl InfoService {
             doc_count: 0,
             last_synced_at: None,
             created_at: now_unix_secs(),
+            root_missing: false,
         };
 
         self.wiki_index.upsert_pack(&pack, &cfg.nav)?;
-        let report = sync_wiki_pack(&mut self.db, &mut self.wiki_index, &pack, false)?;
+        let report = sync_wiki_pack(
+            &mut self.db,
+            &mut self.wiki_index,
+            &pack,
+            false,
+            self.wiki_progress.as_deref_mut(),
+        )?;
         let updated = self.wiki_index.get_pack(&manifest.pack_id)?.unwrap_or(pack);
         Ok((updated, report))
     }
@@ -201,10 +257,17 @@ impl InfoService {
             doc_count: 0,
             last_synced_at: None,
             created_at: now_unix_secs(),
+            root_missing: false,
         };
 
         self.wiki_index.upsert_pack(&pack, &cfg.nav)?;
-        let report = sync_wiki_pack(&mut self.db, &mut self.wiki_index, &pack, false)?;
+        let report = sync_wiki_pack(
+            &mut self.db,
+            &mut self.wiki_index,
+            &pack,
+            false,
+            self.wiki_progress.as_deref_mut(),
+        )?;
         let updated = self
             .wiki_index
             .get_pack(&effective_pack_id)?
@@ -214,7 +277,58 @@ impl InfoService {
 
     /// List all mounted / installed wiki packs.
     pub fn wiki_list_packs(&self) -> Result<Vec<WikiPack>> {
-        self.wiki_index.list_packs()
+        let mut packs = self.wiki_index.list_packs()?;
+        for pack in &mut packs {
+            pack.root_missing = !Path::new(&pack.root_path).is_dir();
+        }
+        Ok(packs)
+    }
+
+    /// Point a mounted pack at its folder's new location (moved or re-cloned), keeping its
+    /// `pack_id`, documents' identities and notes, then sync it.
+    pub fn wiki_relocate_pack(
+        &mut self,
+        pack_id: &str,
+        new_dir: &Path,
+    ) -> Result<(WikiPack, WikiSyncReport)> {
+        let mut pack = self
+            .wiki_index
+            .get_pack(pack_id)?
+            .ok_or_else(|| InfoError::NotFound(format!("wiki pack not found: {pack_id}")))?;
+        if !new_dir.is_dir() {
+            return Err(InfoError::NotFound(format!(
+                "local wiki directory not found: {}",
+                new_dir.display()
+            )));
+        }
+        let canon_dir = fs::canonicalize(new_dir)?;
+        let root_str = canon_dir.to_string_lossy().to_string();
+        if !dir_has_markdown(&canon_dir) {
+            return Err(InfoError::WikiNoMarkdown(root_str));
+        }
+        let manifest: Option<KpackManifest> = {
+            let p = canon_dir.join("pack.toml");
+            p.is_file()
+                .then(|| fs::read_to_string(&p).ok())
+                .flatten()
+                .and_then(|s| toml::from_str::<KpackManifest>(&s).ok())
+        };
+        let cfg = detect_pack_config(&canon_dir, manifest.as_ref())?;
+        pack.root_path = root_str;
+        pack.layout_flavor = cfg.layout_flavor;
+        pack.docs_dir = cfg.docs_dir;
+        pack.snippets_base_paths = cfg.snippets_base_paths;
+        pack.root_missing = false;
+        self.wiki_index.upsert_pack(&pack, &cfg.nav)?;
+        let report = sync_wiki_pack(
+            &mut self.db,
+            &mut self.wiki_index,
+            &pack,
+            false,
+            self.wiki_progress.as_deref_mut(),
+        )?;
+        let updated = self.wiki_index.get_pack(pack_id)?.unwrap_or(pack);
+        Ok((updated, report))
     }
 
     /// Return the navigation tree for a mounted / installed wiki pack.
@@ -261,9 +375,21 @@ impl InfoService {
             self.wiki_index.list_packs()?
         };
 
+        // Syncing every pack skips the ones whose folder is gone (they stay readable and are
+        // shown as missing); syncing one pack by id reports it.
+        let all = pack_id.is_none();
         let mut reports = Vec::with_capacity(packs.len());
         for pack in packs {
-            let rep = sync_wiki_pack(&mut self.db, &mut self.wiki_index, &pack, force)?;
+            if all && !Path::new(&pack.root_path).is_dir() {
+                continue;
+            }
+            let rep = sync_wiki_pack(
+                &mut self.db,
+                &mut self.wiki_index,
+                &pack,
+                force,
+                self.wiki_progress.as_deref_mut(),
+            )?;
             reports.push(rep);
         }
         Ok(reports)
@@ -329,6 +455,8 @@ impl InfoService {
                         est_tokens: estimate_tokens(&note.body_md),
                         has_personal_note: true,
                         score: 0.01,
+                        match_kind: "note".to_string(),
+                        more_matches: 0,
                     });
                 }
             }
@@ -493,6 +621,7 @@ impl InfoService {
             .as_ref()
             .and_then(|p| build_upstream_doc_url(p, &file.rel_path));
 
+        let render = crate::wiki_render::render_wiki_markdown(&file.rendered_md, &file.title);
         Ok(WikiDoc {
             doc_uid: file.doc_uid,
             pack_id: file.pack_id,
@@ -510,6 +639,7 @@ impl InfoService {
             upstream_url,
             skill_links,
             notes,
+            render,
         })
     }
 

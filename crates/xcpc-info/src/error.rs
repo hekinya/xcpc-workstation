@@ -39,4 +39,13 @@ pub enum InfoError {
 
     #[error("parse error: {0}")]
     Parse(String),
+
+    /// A folder offered as a wiki has no Markdown pages (`mkdocs.yml`, `navigation.md`,
+    /// `SUMMARY.md` or any `.md`).
+    #[error("no Markdown pages in folder: {0}")]
+    WikiNoMarkdown(String),
+
+    /// A mounted wiki's folder is gone (moved or deleted); its index stays readable.
+    #[error("wiki folder not found: {0}")]
+    WikiRootMissing(String),
 }

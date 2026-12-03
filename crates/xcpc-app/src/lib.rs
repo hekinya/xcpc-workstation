@@ -2110,6 +2110,16 @@ impl AppController {
         self.state.info_wiki_mount_local(&path, name.as_deref())
     }
 
+    /// Points a mounted wiki pack at its folder's new location and syncs it (keeps notes).
+    pub fn info_wiki_relocate_pack(&self, pack_id: String, path: String) -> JsonReportResultJs {
+        self.state.info_wiki_relocate_pack(&pack_id, &path)
+    }
+
+    /// Progress of the wiki sync running now: `{ active, done, total }`.
+    pub fn info_wiki_progress(&self) -> JsonReportResultJs {
+        self.state.info_wiki_progress()
+    }
+
     /// Imports a `.kpack.tar.zst` archive into `<dataDir>/wiki_packs/<pack_id>` and syncs it.
     pub fn info_wiki_import_kpack(&self, path: String) -> JsonReportResultJs {
         self.state.info_wiki_import_kpack(&path)

@@ -601,6 +601,7 @@ fn wiki_tool_err(err: InfoError) -> ToolErr {
     match err {
         InfoError::NotFound(m) => fail("not_found", m),
         InfoError::Validation(m) => fail("invalid_arguments", m),
+        InfoError::WikiRootMissing(m) => fail("wiki_root_missing", m),
         other => fail("db", other.to_string()),
     }
 }
