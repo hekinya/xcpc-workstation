@@ -29,6 +29,25 @@ const copyOnlyRow: NavEntry = {
   },
 };
 
+const longNoteRow: NavEntry = {
+  id: "long-note",
+  category: "groups",
+  category_label: { zh: "交流群", en: "Groups" },
+  title: "省赛交流群",
+  url: "https://example.com/group",
+  description: "",
+  tags: [],
+  sort_order: 1,
+  is_pinned: false,
+  is_custom: false,
+  copy_value: "987654321",
+  meta: { zh: "省赛组委会", en: "Committee" },
+  note: {
+    zh: "入群请备注学校、姓名与队伍名称，管理员会在比赛前一周统一审核，审核通过后再发放热身赛账号与正式赛座位表，请耐心等待。",
+    en: "Include school, name and team; admins review requests a week before the contest, then send warm-up accounts and seat maps.",
+  },
+};
+
 const tableGroup: NavCategoryGroup = {
   id: "groups",
   label: { zh: "交流群", en: "Groups" },
@@ -39,7 +58,7 @@ const tableGroup: NavCategoryGroup = {
     meta: { zh: "主办方", en: "Organizer" },
     note: { zh: "入群备注", en: "Join Note" },
   },
-  entries: [copyOnlyRow],
+  entries: [copyOnlyRow, longNoteRow],
 };
 
 const gridEntry: NavEntry = {

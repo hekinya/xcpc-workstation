@@ -1,16 +1,18 @@
-// Source manager for Info Hub (`docs/specs/info/hub.md` §8.4, `9a-polish.md` P-3 / P-4 / P-7).
-// One flat dialog: a single add row (subscription or directory, preselected by where it was
-// opened), then every source — the user's and the plugins' — in one fixed-height list whose rows
-// stay live (sync state, plain-language failure reason). OPML and the plugin catalog sit in a
-// footer menu. The dialog never changes height as sources come and go.
+// Source manager for Info Hub (`docs/specs/info/hub.md` §8.4, `9a-polish.md` P-3 / P-4 / P-7,
+// Phase 9D §4.5). One flat dialog: the kind switch at the top (preselected by the segment it was
+// opened from) picks both what the add row adds and which sources the list below shows — the
+// user's and the plugins' — in one fixed-height list whose rows stay live (sync state,
+// plain-language failure reason). OPML sits in the footer menu next to 「获取更多」. The dialog
+// never changes height as sources come and go or as the kind switches.
 
-import { computed, effect, Scroll, signal, Text, View } from "nsh";
+import { colorScheme, computed, effect, Scroll, signal, Text, View } from "nsh";
 import { Input, Switch } from "nsh/base";
 import { locale, resolveLocalized, t } from "../i18n";
 import { Btn, FOCUS_RING, IconBtn, Segmented, tip, TruncText } from "../kit";
 import { AppMenu, type MenuEntry } from "../Menu";
 import { DialogHeader, Modal } from "../Modal";
 import { boardFocusContestId, preview } from "../store";
+import { token } from "../theme";
 import { showToast } from "../Toast";
 import { colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE, TYPE } from "../tokens";
 import {
@@ -29,6 +31,21 @@ export type AddMode = "feed" | "nav" | "board";
 
 /** Height of the source list: the dialog keeps one size however many sources there are. */
 const LIST_HEIGHT = 300;
+/** The board kind row (format switch, local import) under the add row; the list gives it room. */
+const BOARD_ROW = CONTROL.sm + SPACE[6];
+/** The list's bottom edge fades out instead of cutting a row in half. */
+const LIST_FADE = SPACE[24];
+
+/** `#RRGGBB` at zero alpha, so the fade blends into the dialog surface rather than through grey. */
+function clearOf(hex: string): string {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex);
+  if (!m) return "rgba(0,0,0,0)";
+  return `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},0)`;
+}
+
+function sourceKindOf(src: InfoSource): AddMode {
+  return isFeedSourceKind(src.kind) ? "feed" : isBoardSourceKind(src.kind) ? "board" : "nav";
+}
 
 export function syncFailureText(message: string | null | undefined, kind?: InfoSource["kind"]): string {
   switch (classifySyncError(message)) {
@@ -74,13 +91,6 @@ function SourceRow(props: {
   const name = () => resolveLocalized(src().name, locale());
   const native = () => isNativeSource(src());
   const isFeed = () => isFeedSourceKind(src().kind);
-  const isBoard = () => isBoardSourceKind(src().kind);
-  const kind = () =>
-    isFeed()
-      ? t("info.sources.kindFeed")
-      : isBoard()
-        ? t("info.sources.kindBoard")
-        : t("info.sources.kindNav");
   const hasFilter = () => {
     const f = src().filter;
     return Boolean((f?.exclude_keywords?.length ?? 0) > 0 || (f?.include_keywords?.length ?? 0) > 0);
@@ -130,17 +140,12 @@ function SourceRow(props: {
           <If
             when={renaming()}
             else={
-              <View style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE[8] }}>
-                <TruncText
-                  style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }}
-                  class={src().enabled ? "text-foreground" : "text-muted-foreground"}
-                >
-                  {name()}
-                </TruncText>
-                <Text style={{ ...TYPE.caption, flexShrink: 0 }} class="text-muted-foreground">
-                  {native() ? kind() : t("info.sources.fromPlugin")}
-                </Text>
-              </View>
+              <TruncText
+                style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1, textOverflow: "ellipsis" }}
+                class={src().enabled ? "text-foreground" : "text-muted-foreground"}
+              >
+                {name()}
+              </TruncText>
             }
           >
             <View
@@ -293,6 +298,7 @@ export function SourceManagerModal(props: {
   onClose: () => void;
   sources: InfoSource[];
   onChanged: () => void;
+  /** 「获取更多」: the catalog of info-source plugins. */
   onGoToTools: () => void;
 }) {
   const addMode = signal<AddMode>(props.initialMode);
@@ -312,11 +318,16 @@ export function SourceManagerModal(props: {
     }
   });
 
-  // The user's own sources first, then the plugins'.
-  const ordered = computed(() => [
-    ...props.sources.filter(isNativeSource),
-    ...props.sources.filter((s) => !isNativeSource(s)),
-  ]);
+  // Only the selected kind; the user's own sources first, then the plugins'.
+  const ordered = computed(() => {
+    const ofKind = props.sources.filter((s) => sourceKindOf(s) === addMode());
+    return [...ofKind.filter(isNativeSource), ...ofKind.filter((s) => !isNativeSource(s))];
+  });
+  const fadeImage = computed(() => {
+    void colorScheme();
+    const card = token("card");
+    return `linear-gradient(to bottom, ${clearOf(card)}, ${card})`;
+  });
 
   async function syncOne(id: string) {
     if (busyIds().has(id)) return;
@@ -477,8 +488,6 @@ export function SourceManagerModal(props: {
     { id: "import", label: t("info.sources.importOpml"), icon: "upload" },
     { id: "export", label: t("info.sources.exportOpml"), icon: "download" },
     { id: "clearBoardCache", label: t("info.sources.clearBoardCache"), icon: "trash" },
-    { separator: true, id: "sep" },
-    { id: "plugins", label: t("info.action.browsePlugins"), icon: "wrench" },
   ]);
 
   return (
@@ -491,7 +500,7 @@ export function SourceManagerModal(props: {
           <IconBtn icon="x" tone="muted-foreground" tooltip={tip(t("common.close"))} onPress={props.onClose} />
         </View>
 
-        <View style={{ gap: SPACE[6] }}>
+        <View style={{ gap: SPACE[6], position: "relative" }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
             <Segmented
               autoWidth
@@ -532,7 +541,7 @@ export function SourceManagerModal(props: {
             <Btn testID="info-source-add-submit" variant="primary" label={t("info.sources.add")} onPress={handleAdd} />
           </View>
           <If when={addMode() === "board"}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], height: CONTROL.sm }}>
               <Segmented
                 autoWidth
                 size="sm"
@@ -555,15 +564,25 @@ export function SourceManagerModal(props: {
               />
             </View>
           </If>
-          {/* Fixed slot: an error never pushes the list down. */}
-          <View style={{ height: LINE_HEIGHT.caption }}>
+          {/* The error floats in the gap above the list: it never takes room or pushes the list. */}
+          <View style={{ position: "absolute", left: 0, right: 0, bottom: -LINE_HEIGHT.caption, height: LINE_HEIGHT.caption, pointerEvents: "none" }}>
             <TruncText testID="info-source-form-error" style={{ ...TYPE.caption, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-destructive">
               {formError() ?? ""}
             </TruncText>
           </View>
         </View>
 
-        <View class="border-border" style={{ height: LIST_HEIGHT, borderTopWidth: 1, borderBottomWidth: 1 }}>
+        <View
+          testID="info-source-list"
+          class="border-border"
+          style={{
+            height: LIST_HEIGHT - (addMode() === "board" ? BOARD_ROW : 0),
+            marginTop: SPACE[4],
+            borderTopWidth: 1,
+            borderBottomWidth: 1,
+            position: "relative",
+          }}
+        >
           <If
             when={ordered().length > 0}
             else={
@@ -588,7 +607,19 @@ export function SourceManagerModal(props: {
                   />
                 )}
               </Each>
+              <View style={{ height: LIST_FADE }} />
             </Scroll>
+            <View
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: LIST_FADE,
+                pointerEvents: "none",
+                backgroundImage: fadeImage(),
+              }}
+            />
           </If>
         </View>
 
@@ -600,14 +631,22 @@ export function SourceManagerModal(props: {
               if (id === "import") void handleImportOpml();
               else if (id === "export") void handleExportOpml();
               else if (id === "clearBoardCache") handleClearBoardCache();
-              else if (id === "plugins") {
-                props.onClose();
-                props.onGoToTools();
-              }
             }}
             trigger={<Btn testID="info-sources-more" variant="ghost" icon="ellipsis" label={t("info.sources.more")} />}
           />
-          <Btn variant="outline" label={t("common.close")} onPress={props.onClose} />
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
+            <Btn
+              testID="info-sources-get-more"
+              variant="outline"
+              icon="download"
+              label={t("info.sources.getMore")}
+              onPress={() => {
+                props.onClose();
+                props.onGoToTools();
+              }}
+            />
+            <Btn variant="outline" label={t("common.close")} onPress={props.onClose} />
+          </View>
         </View>
       </View>
     </Modal>

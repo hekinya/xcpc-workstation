@@ -231,7 +231,8 @@ export function SidebarRow(props: {
   indent?: number;
   icon?: IconName;
   label: string;
-  count: number;
+  /** Omitted when there is nothing to count (no 「置顶 0」). */
+  count?: number;
   active: boolean;
   onPress: () => void;
   onContextMenu?: (e: ContextMenuEvent) => void;
@@ -279,12 +280,14 @@ export function SidebarRow(props: {
       >
         {props.label}
       </TruncText>
-      <Text
-        style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], flexShrink: 0 }}
-        class={props.active ? "text-foreground" : "text-muted-foreground"}
-      >
-        {String(props.count)}
-      </Text>
+      {props.count !== undefined ? (
+        <Text
+          style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], flexShrink: 0 }}
+          class={props.active ? "text-foreground" : "text-muted-foreground"}
+        >
+          {String(props.count)}
+        </Text>
+      ) : null}
     </View>
   );
 }

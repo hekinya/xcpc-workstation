@@ -33,7 +33,7 @@ The **Directory** view aggregates remote or local navigation manifests, director
 
 The **Feed** view is an opt-in reader for competitor blogs, technical columns, and community RSS / Atom / JSON Feed subscriptions, built with a list-detail split layout:
 
-- **Opt-In & Distraction-Free**: No feeds are pre-installed. When no feed sources are enabled, the view offers **Add Subscription** and **Import OPML**.
+- **Opt-In & Distraction-Free**: No feeds are pre-installed. When no feed sources are enabled, the view offers **Add Subscription** and **Get Feed Sources**; OPML import and export live in the **More** menu at the bottom of the **Manage Sources** dialog. The list shows a time only for items with a publish date, each row carries its feed source's own icon, and unread items are marked with a small dot beside the title.
 - **Filtering & Full-Text Search**: Filter by keyword (FTS5 full-text search), source, or status (`All` / `Unread` / `Starred`), and mark all matching items as read in one action.
 - **Non-Blocking Refresh**: Opening the view silently refreshes enabled sources whose TTL has elapsed (concurrently) while rendering local cache immediately. Native HTTP sources send `If-None-Match` / `If-Modified-Since` conditional requests without a `Referer` header, skip reparsing when the SHA-256 response hash is unchanged, and apply exponential backoff per failing source.
 - **Retention**: Items are merged by a stable deduplication key without overwriting existing read or starred flags. Each source keeps up to 200 unstarred items by default; **starred items are never automatically pruned**.

@@ -89,6 +89,8 @@ export function CopyPill(props: {
   value: string;
   label?: string;
   compact?: boolean;
+  /** When given, the copy icon shows only while this is true (its slot stays). */
+  revealIcon?: boolean;
   testID?: string;
 }) {
   const copied = createTransientFlag(1600);
@@ -140,7 +142,9 @@ export function CopyPill(props: {
         >
           {props.value}
         </Text>
-        <Icon name="copy" size="sm" tone="muted-foreground" />
+        <View style={{ opacity: props.revealIcon === false ? 0 : 1, ...opacityTransition("base") }}>
+          <Icon name="copy" size="sm" tone="muted-foreground" />
+        </View>
       </View>
 
       <View
@@ -668,7 +672,7 @@ export function NavTile(props: {
       </View>
 
       {copyValue() && hasUrl() ? (
-        <CopyPill testID={`info-nav-copy-${props.entry.id}`} value={copyValue()} label={copyLabel() || undefined} compact />
+        <CopyPill testID={`info-nav-copy-${props.entry.id}`} value={copyValue()} label={copyLabel() || undefined} compact revealIcon={hovered()} />
       ) : null}
 
       {/* Actions keep their slot (no reflow); only their opacity follows hover. */}
@@ -738,8 +742,15 @@ function NavTableRow(props: {
   const desc = () => resolveLocalized(props.entry.description, loc()).trim();
   const note = () => resolveLocalized(props.entry.note, loc()).trim();
   const hasUrl = () => isSafeExternalUrl(props.entry.url);
+  // Description and note cells are one line; a cut-off cell also goes into the row detail.
+  const descCut = signal(false);
+  const noteCut = signal(false);
+  const folded = () => ({
+    description: Boolean(props.columns.folded?.description) || descCut(),
+    note: Boolean(props.columns.folded?.note) || noteCut(),
+  });
   // Only rows with something the row cannot show expand (`9a-polish.md` P-6).
-  const canExpand = () => hasNavTableDetail(props.entry, loc(), props.columns.folded);
+  const canExpand = () => hasNavTableDetail(props.entry, loc(), folded());
 
   return (
     <View testID={`info-nav-row-wrap-${props.entry.id}`} class="border-border/70" style={{ borderTopWidth: 1 }}>
@@ -769,22 +780,22 @@ function NavTableRow(props: {
         </View>
 
         <View style={{ flex: 2, minWidth: NAV_TABLE_MIN.name }}>
-          <Text style={TYPE.body} class="text-foreground">
+          <TruncText style={{ ...TYPE.body, numberOfLines: 2, textOverflow: "ellipsis" }} class="text-foreground">
             {props.entry.title}
-          </Text>
+          </TruncText>
         </View>
 
         {props.columns.showCopy && (
           <View style={{ flex: 1.4, minWidth: NAV_TABLE_MIN.copy, justifyContent: "center" }}>
             {copyValue() ? (
-              <CopyPill testID={`info-nav-copy-${props.entry.id}`} value={copyValue()} label={copyLabel()} compact />
+              <CopyPill testID={`info-nav-copy-${props.entry.id}`} value={copyValue()} label={copyLabel()} compact revealIcon={hovered()} />
             ) : null}
           </View>
         )}
 
         {props.columns.showMeta && (
           <View style={{ flex: 1.1, minWidth: NAV_TABLE_MIN.meta }}>
-            <TruncText style={{ ...TYPE.caption, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-secondary-foreground">
+            <TruncText style={{ ...TYPE.caption, fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis" }} class="text-secondary-foreground">
               {meta()}
             </TruncText>
           </View>
@@ -792,17 +803,25 @@ function NavTableRow(props: {
 
         {props.columns.showDescription && (
           <View style={{ flex: 2.2, minWidth: NAV_TABLE_MIN.description }}>
-            <Text style={TYPE.caption} class="text-secondary-foreground">
+            <TruncText
+              style={{ ...TYPE.caption, numberOfLines: 1, textOverflow: "ellipsis" }}
+              class="text-secondary-foreground"
+              onTruncatedChange={(cut) => descCut.set(cut)}
+            >
               {desc()}
-            </Text>
+            </TruncText>
           </View>
         )}
 
         {props.columns.showNote && (
           <View style={{ flex: 1.6, minWidth: NAV_TABLE_MIN.note }}>
-            <Text style={TYPE.caption} class="text-muted-foreground">
+            <TruncText
+              style={{ ...TYPE.caption, numberOfLines: 1, textOverflow: "ellipsis" }}
+              class="text-muted-foreground"
+              onTruncatedChange={(cut) => noteCut.set(cut)}
+            >
               {note()}
-            </Text>
+            </TruncText>
           </View>
         )}
 
@@ -836,20 +855,23 @@ function NavTableRow(props: {
               />
             )}
           </View>
-          {hasUrl() && (
-            <IconBtn
-              testID={`info-nav-open-${props.entry.id}`}
-              size="sm"
-              icon="externalLink"
-              tone="muted-foreground"
-              tooltip={tip(t("info.action.openInBrowser"))}
-              onPress={() => openExternalSafe(props.entry.url)}
-            />
-          )}
+          {/* The link keeps its slot on rows without one, so the actions never shift. */}
+          <View style={{ width: CONTROL.sm, flexShrink: 0 }}>
+            {hasUrl() && (
+              <IconBtn
+                testID={`info-nav-open-${props.entry.id}`}
+                size="sm"
+                icon="externalLink"
+                tone="muted-foreground"
+                tooltip={tip(t("info.action.openInBrowser"))}
+                onPress={() => openExternalSafe(props.entry.url)}
+              />
+            )}
+          </View>
         </View>
       </View>
 
-      {expanded() && <NavDetailPanel entry={props.entry} indent={TABLE_NAME_INDENT} folded={props.columns.folded} />}
+      {expanded() && <NavDetailPanel entry={props.entry} indent={TABLE_NAME_INDENT} folded={folded()} />}
     </View>
   );
 }
@@ -972,8 +994,8 @@ function NavSourceRow(props: { label: string; count: number; open: boolean; onTo
         <Icon name="chevronRight" size="sm" tone="muted-foreground" />
       </View>
       <TruncText
-        style={{ flex: 1, minWidth: 0, ...TYPE.caption, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1, textOverflow: "ellipsis" }}
-        class="text-muted-foreground"
+        style={{ flex: 1, minWidth: 0, ...TYPE.body, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1, textOverflow: "ellipsis" }}
+        class="text-foreground"
       >
         {props.label}
       </TruncText>
@@ -1208,7 +1230,7 @@ export function NavView(props: {
                     testID="info-nav-cat-pinned"
                     icon="pin"
                     label={t("info.nav.pinnedSection")}
-                    count={allNav().pinned.length}
+                    count={allNav().pinned.length > 0 ? allNav().pinned.length : undefined}
                     active={!searching() && selection() === NAV_PINNED}
                     onPress={() => select(NAV_PINNED)}
                   />

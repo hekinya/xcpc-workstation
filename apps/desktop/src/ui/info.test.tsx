@@ -426,6 +426,42 @@ describe("Phase 9A Info Hub refinement: default tab, table layout, search & cust
     expect(app.accessibility("id:info-nav-expand-mirror-tile")).toBeNull();
   });
 
+  test("table cells stay one line: a cut-off note opens in the row detail, and the link keeps its slot (Phase 9D §4.3)", async () => {
+    const app = await open("./infoNavTestHarness.tsx", { width: 900, height: 640, platform: "linux" });
+    await app.waitFor("id:info-nav-row-long-note");
+    await app.wait(50);
+    // Nothing but the long note to show, so the row only expands because the note is cut off.
+    expect(app.accessibility("id:info-nav-detail-long-note")).toBeNull();
+    await app.press("id:info-nav-row-long-note");
+    await app.waitFor("id:info-nav-detail-long-note");
+    // The link column lines up whether or not a row has a link.
+    const linked = app.layout("id:info-nav-open-long-note");
+    expect(linked).not.toBeNull();
+    expect(app.accessibility("id:info-nav-open-qq-group")).toBeNull();
+  });
+
+  test("the source manager's kind switch also filters the list and keeps the dialog's height (Phase 9D §4.5)", async () => {
+    const app = await open("./infoSourcesTestHarness.tsx", { width: 960, height: 760, platform: "linux" });
+    await app.waitFor("id:info-source-row-feed-1");
+    expect(app.accessibility("id:info-source-row-nav-1")).toBeNull();
+    expect(app.accessibility("id:info-source-row-board-1")).toBeNull();
+    expect(app.texts()).not.toContain("来自插件");
+    expect(app.accessibility("id:info-sources-get-more")).not.toBeNull();
+    const footerBefore = app.layout("id:info-sources-get-more");
+
+    await app.press("id:info-add-mode-nav");
+    await app.waitFor("id:info-source-row-nav-1");
+    expect(app.accessibility("id:info-source-row-feed-1")).toBeNull();
+
+    // 榜单 adds a format row above the list; the list gives up that room.
+    await app.press("id:info-add-mode-board");
+    await app.waitFor("id:info-source-row-board-1");
+    await app.wait(50);
+    const footerAfter = app.layout("id:info-sources-get-more");
+    expect(footerBefore).not.toBeNull();
+    expect(Math.abs(footerAfter!.y - footerBefore!.y)).toBeLessThan(1);
+  });
+
   test("site icon keys, monograms, grid geometry, ranking and sync error reasons", () => {
     expect(navIconKey({ url: "https://codeforces.com/problemset?x=1", icon: null })).toBe("https://codeforces.com/");
     expect(navIconKey({ url: "https://a.example/", icon: "https://cdn.example/a.svg" })).toBe("img:https://cdn.example/a.svg");

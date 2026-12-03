@@ -673,8 +673,8 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
                 icon="trophy"
                 title={t("info.board.emptyTitle")}
                 hint={t("info.board.emptyDesc")}
-                action={<Btn variant="primary" icon="plus" label={t("info.action.addBoardSource")} onPress={props.onOpenSourceManager} />}
-                secondary={<Btn variant="outline" icon="download" label={t("info.action.browsePlugins")} onPress={props.onBrowsePacks} />}
+                action={<Btn testID="board-empty-browse" variant="primary" icon="download" label={t("info.board.emptyBrowse")} onPress={props.onBrowsePacks} />}
+                secondary={<Btn testID="board-empty-add" variant="outline" icon="plus" label={t("info.action.addBoardSource")} onPress={props.onOpenSourceManager} />}
               />
             }
           >

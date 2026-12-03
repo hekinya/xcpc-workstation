@@ -26,14 +26,15 @@ import { FeedView } from "./FeedView";
 import { hasEnabledFeedSources, hasRefreshableBoardSources, hasRefreshableNavSources, parseInfoReport } from "./infoLogic";
 import { NavView } from "./NavView";
 import { SourceManagerModal, type AddMode } from "./SourceManagerModal";
-import type { InfoSource, OpmlImportReport, SyncResult } from "./types";
+import type { InfoSource, SyncResult } from "./types";
 import { WikiView } from "./WikiView";
 
 export function InfoView(props: { active: boolean }) {
   const sources = signal<InfoSource[]>([]);
   const syncing = signal(false);
   const addLinkOpen = signal(false);
-  const managerMode = signal<AddMode>("nav");
+  /** The source manager opens on the current segment (百科 has no sources: 导航). */
+  const managerMode = computed<AddMode>(() => (infoSubTab() === "wiki" ? "nav" : infoSubTab()) as AddMode);
   const refreshedFlag = createTransientFlag(1600);
   let silentSyncedOnce = false;
   let lastHandledSyncTrigger = infoSyncTrigger();
@@ -63,7 +64,7 @@ export function InfoView(props: { active: boolean }) {
               text: t("info.sync.failedCount", { count: failed }),
               action: {
                 label: t("info.sync.view"),
-                run: () => openManager(infoSubTab() === "wiki" ? "nav" : (infoSubTab() as AddMode)),
+                run: openManager,
               },
             });
           } else {
@@ -78,37 +79,8 @@ export function InfoView(props: { active: boolean }) {
     }
   }
 
-  function openManager(mode: AddMode) {
-    managerMode.set(mode);
+  function openManager() {
     infoSourceManagerOpen.set(true);
-  }
-
-  async function handleImportOpml() {
-    const res = await preview.infoImportOpmlDialog({
-      title: t("info.sources.dialog.importOpmlTitle"),
-      buttonLabel: t("info.sources.dialog.importOpmlButton"),
-      filterLabel: t("info.sources.dialog.importOpmlFilter"),
-    });
-    if (!res.ok) {
-      if (res.code !== "cancelled") {
-        showToast({ tone: "issues", text: res.error ?? t("info.sources.importOpml") });
-      }
-      return;
-    }
-    const report = parseInfoReport<OpmlImportReport | null>(res, null);
-    const addedCount = report?.added?.length ?? 0;
-    const skipped = report?.skipped_duplicates ?? 0;
-    showToast({
-      tone: "success",
-      text:
-        skipped > 0
-          ? t("info.sources.opmlImportedWithSkipped", { added: addedCount, skipped })
-          : t("info.sources.opmlImported", { added: addedCount }),
-    });
-    bumpInfoRevision();
-    if (addedCount > 0) {
-      void runSync(false, true);
-    }
   }
 
   // Reload source list whenever active or revision bumps.
@@ -192,20 +164,14 @@ export function InfoView(props: { active: boolean }) {
                       ? t("info.action.addBoardSource")
                       : t("info.action.addLink"),
                 )}
-                onPress={() =>
-                  infoSubTab() === "feed"
-                    ? openManager("feed")
-                    : infoSubTab() === "board"
-                      ? openManager("board")
-                      : addLinkOpen.set(true)
-                }
+                onPress={() => (infoSubTab() === "nav" ? addLinkOpen.set(true) : openManager())}
               />
               <Btn
                 testID="info-toolbar-manage-sources"
                 variant="outline"
                 icon="slidersHorizontal"
                 label={t("info.action.manageSources")}
-                onPress={() => openManager(infoSubTab() === "wiki" ? "nav" : (infoSubTab() as AddMode))}
+                onPress={openManager}
               />
             </If>
             <If when={infoSubTab() === "wiki"}>
@@ -226,8 +192,8 @@ export function InfoView(props: { active: boolean }) {
           <FeedView
             active={props.active && infoSubTab() === "feed"}
             sources={sources()}
-            onOpenSourceManager={() => openManager("feed")}
-            onImportOpml={() => void handleImportOpml()}
+            onOpenSourceManager={openManager}
+            onBrowsePacks={() => openToolsCatalog("info_source")}
             onRefresh={() => void runSync(true, false)}
           />
         </If>
@@ -244,7 +210,7 @@ export function InfoView(props: { active: boolean }) {
         <If when={infoSubTab() === "board"}>
           <BoardView
             active={props.active && infoSubTab() === "board"}
-            onOpenSourceManager={() => openManager("board")}
+            onOpenSourceManager={openManager}
             onBrowsePacks={() => openToolsCatalog("info_source")}
           />
         </If>

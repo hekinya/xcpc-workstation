@@ -195,6 +195,8 @@ export function TruncText(props: {
   onPress?: () => void;
   /** Tooltip text when the children are not a plain string. */
   label?: string;
+  /** Told whenever the text starts or stops being cut off. */
+  onTruncatedChange?: (truncated: boolean) => void;
   children?: JSX.Element;
 }) {
   const box = signal({ width: 0, height: 0 });
@@ -215,6 +217,10 @@ export function TruncText(props: {
     return multiLine() ? p.height > b.height + 0.5 : p.width > b.width + 0.5;
   };
   const textClass = () => resolveTruncTextClass(props.class, props.style);
+  effect(() => {
+    const cut = truncated();
+    props.onTruncatedChange?.(cut);
+  });
   return (
     <>
       <Text

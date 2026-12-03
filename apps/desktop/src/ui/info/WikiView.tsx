@@ -306,7 +306,7 @@ function NoPacksState(props: { onBrowseExtensions: () => void; onMount: () => vo
           testID="wiki-empty-browse-extensions"
           variant="primary"
           icon="download"
-          label={t("info.wiki.browseExtensions")}
+          label={t("info.wiki.empty.browse")}
           onPress={props.onBrowseExtensions}
         />
       }
@@ -330,11 +330,12 @@ function RecentReads(props: { onOpen: (docUid: string) => void }) {
       .filter((d): d is WikiDoc => Boolean(d)),
   );
   const packName = (packId: string) => wikiListPacks().find((p) => p.pack_id === packId)?.name ?? "";
+  // Top-aligned like every page with content (Phase 9D G-3): the prompt sits where the list starts.
   return (
     <If
       when={docs().length > 0}
       else={
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+        <View testID="wiki-home-prompt" style={{ width: "100%", maxWidth: 520, alignSelf: "center", paddingTop: SPACE[48], paddingHorizontal: SPACE[8] }}>
           <Text style={TYPE.body} class="text-muted-foreground">
             {t("info.wiki.selectPrompt")}
           </Text>
@@ -1095,20 +1096,26 @@ export function WikiView(props: { active: boolean }) {
                 </If>
                 <IconBtn testID="wiki-new-tab-btn" icon="plus" size="sm" tooltip={tip(t("info.wiki.newTab"), "mod+t")} onPress={handleNewTab} />
               </View>
-              <IconBtn
-                testID="wiki-inpage-find-toggle"
-                icon="search"
-                disabled={!currentDoc()}
-                tooltip={tip(t("info.wiki.inPageSearchPlaceholder"), "mod+f")}
-                onPress={() => findRequest.set(findRequest() + 1)}
-              />
-              <IconBtn
-                testID="wiki-note-jump"
-                icon="filePenLine"
-                disabled={!currentDoc()}
-                tooltip={tip(t("info.wiki.note.jump"))}
-                onPress={() => noteRequest.set(noteRequest() + 1)}
-              />
+              {/* Page-only actions: gone without a page, but their slots stay (no shift). */}
+              <View
+                testID="wiki-page-actions"
+                style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], opacity: currentDoc() ? 1 : 0, pointerEvents: currentDoc() ? "auto" : "none" }}
+              >
+                <IconBtn
+                  testID="wiki-inpage-find-toggle"
+                  icon="search"
+                  disabled={!currentDoc()}
+                  tooltip={tip(t("info.wiki.inPageSearchPlaceholder"), "mod+f")}
+                  onPress={() => findRequest.set(findRequest() + 1)}
+                />
+                <IconBtn
+                  testID="wiki-note-jump"
+                  icon="filePenLine"
+                  disabled={!currentDoc()}
+                  tooltip={tip(t("info.wiki.note.jump"))}
+                  onPress={() => noteRequest.set(noteRequest() + 1)}
+                />
+              </View>
             </View>
 
             {/* The reader stays mounted; a tab without a page shows the recently read. */}

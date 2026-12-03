@@ -363,7 +363,7 @@ export function FeedView(props: {
   active: boolean;
   sources: InfoSource[];
   onOpenSourceManager: () => void;
-  onImportOpml: () => void;
+  onBrowsePacks: () => void;
   onRefresh: () => void;
 }) {
   const query = signal("");
@@ -375,6 +375,12 @@ export function FeedView(props: {
   const markAllFeedback = createTransientFlag(1600);
 
   const feedSources = computed(() => props.sources.filter((s) => s.enabled && isFeedSourceKind(s.kind)));
+  /** A row's icon is its source's own (a news aggregator's, not each linked site's; 9A N-6). */
+  const sourceById = computed(() => new Map(props.sources.map((s) => [s.id, s])));
+  const sourceIconKey = (sourceId: string) => siteOriginKey(sourceById().get(sourceId)?.url);
+  const sourceSeed = (sourceId: string, label: string) => extractUrlHost(sourceById().get(sourceId)?.url ?? "") || label;
+  /** Filtered to one source: rows stop repeating its name. */
+  const singleSource = computed(() => sourceFilter() !== "__all__");
   const hasEnabled = computed(() => hasEnabledFeedSources(props.sources));
 
   function loadItems() {
@@ -391,7 +397,7 @@ export function FeedView(props: {
     const res = preview.infoListItems(srcId, unreadOnly, starredOnly, q, 200, 0);
     const list = parseInfoReport<InfoItemSummary[]>(res, []);
     items.set(list);
-    requestSiteIcons(list.map((it) => siteOriginKey(it.url)));
+    requestSiteIcons([...new Set(list.map((it) => it.source_id))].map(sourceIconKey));
     const curId = selectedId();
     if (curId && list.some((it) => it.id === curId)) {
       const detail = parseInfoReport<InfoItem | null>(preview.infoGetItem(curId), null);
@@ -572,11 +578,11 @@ export function FeedView(props: {
             }
             secondary={
               <Btn
-                testID="info-feed-empty-opml"
+                testID="info-feed-empty-browse"
                 variant="outline"
-                icon="upload"
-                label={t("info.feed.emptyNoSources.importOpml")}
-                onPress={props.onImportOpml}
+                icon="download"
+                label={t("info.feed.emptyNoSources.browse")}
+                onPress={props.onBrowsePacks}
               />
             }
           />
@@ -720,7 +726,8 @@ export function FeedView(props: {
                   {(it) => {
                     const row = () => it();
                     const isSelected = () => selectedId() === row().id;
-                    const ts = () => formatRelativeTime(row().published_at ?? row().fetched_at, locale());
+                    // No publish date, no time: the fetch time would read 「3 分钟前」 on every row.
+                    const ts = () => (row().published_at ? formatRelativeTime(row().published_at, locale()) : "");
                     const sourceLabel = () => resolveLocalized(row().source_name, locale()) || row().source_id;
                     const hovered = signal(false);
                     return (
@@ -746,11 +753,10 @@ export function FeedView(props: {
                               flex: 1,
                               fontSize: FONT_SIZE.body,
                               lineHeight: LINE_HEIGHT.body,
-                              fontWeight: row().is_read ? FONT_WEIGHT.regular : FONT_WEIGHT.semibold,
                               numberOfLines: 2,
                               textOverflow: "ellipsis",
                             }}
-                            class={row().is_read ? "text-secondary-foreground" : "text-foreground"}
+                            class="text-foreground"
                           >
                             {row().title}
                           </Text>
@@ -761,10 +767,14 @@ export function FeedView(props: {
                           />
                         </View>
                         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], height: CONTROL.sm }}>
-                          <SiteIcon size={14} title={sourceLabel()} seed={extractUrlHost(row().url)} iconKey={siteOriginKey(row().url)} />
-                          <TruncText style={{ ...TYPE.caption, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-muted-foreground">
-                            {sourceLabel()}
-                          </TruncText>
+                          <If when={!singleSource()}>
+                            <>
+                              <SiteIcon size={14} title={sourceLabel()} seed={sourceSeed(row().source_id, sourceLabel())} iconKey={sourceIconKey(row().source_id)} />
+                              <TruncText style={{ ...TYPE.caption, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-muted-foreground">
+                                {sourceLabel()}
+                              </TruncText>
+                            </>
+                          </If>
                           {ts() ? (
                             <Text style={{ ...TYPE.caption, fontVariant: ["tabular-nums"], flexShrink: 0 }} class="text-muted-foreground">
                               {ts()}
@@ -795,16 +805,12 @@ export function FeedView(props: {
             <If
               when={selectedDetail()}
               else={
-                <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: GUTTER }}>
-                  <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-muted-foreground">
-                    {t("info.feed.selectHint")}
-                  </Text>
-                </View>
+                <View style={{ flex: 1 }} />
               }
             >
               {(detail) => {
                 const item = () => detail();
-                const absTime = () => formatAbsoluteDateTime(item().published_at ?? item().fetched_at);
+                const absTime = () => (item().published_at ? formatAbsoluteDateTime(item().published_at) : "");
                 const bodyMd = () => item().content_md || item().summary_md || "";
                 return (
                   <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
@@ -860,8 +866,8 @@ export function FeedView(props: {
                           <SiteIcon
                             size={16}
                             title={resolveLocalized(item().source_name, locale()) || item().source_id}
-                            seed={extractUrlHost(item().url)}
-                            iconKey={siteOriginKey(item().url)}
+                            seed={sourceSeed(item().source_id, resolveLocalized(item().source_name, locale()) || item().source_id)}
+                            iconKey={sourceIconKey(item().source_id)}
                           />
                           <Text style={TYPE.caption} class="text-secondary-foreground">
                             {resolveLocalized(item().source_name, locale()) || item().source_id}
