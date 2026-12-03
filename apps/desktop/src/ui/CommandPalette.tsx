@@ -132,9 +132,10 @@ function actions(): Action[] {
   const list: Action[] = [
     { id: "a:export-statements", category: "context", icon: "fileDown", label: t("palette.action.exportStatements"), keywords: ["pdf", "export", "statement", "statements", "导出", "题面册", "daochu", "timian"], run: () => s!.exportBook("statements"), when: () => inStudio },
     { id: "a:export-editorial", category: "context", icon: "fileDown", label: t("palette.action.exportEditorial"), keywords: ["pdf", "export", "editorial", "solution", "导出", "题解册", "daochu", "tijie"], run: () => s!.exportBook("editorial"), when: () => inStudio },
+    { id: "a:export-xcpc", category: "context", icon: "database", label: t("palette.action.exportXcpc"), keywords: ["export", "xcpc", "native", "package", "zip", "导出", "题包", "daochu"], run: () => s!.exportOjPackage("xcpc"), when: () => inStudio },
     { id: "a:export-domjudge", category: "context", icon: "database", label: t("palette.action.exportDomjudge"), keywords: ["export", "domjudge", "dj", "oj", "package", "zip", "导出", "daochu"], run: () => s!.exportOjPackage("domjudge"), when: () => inStudio },
     { id: "a:export-hydro", category: "context", icon: "database", label: t("palette.action.exportHydro"), keywords: ["export", "hydro", "hydrooj", "oj", "package", "zip", "导出", "daochu"], run: () => s!.exportOjPackage("hydro"), when: () => inStudio },
-    { id: "a:import-polygon", category: "context", icon: "folderOpen", label: t("palette.action.importPolygon"), keywords: ["import", "polygon", "zip", "package", "导入", "压缩包", "daoru"], run: () => void importPolygon(), when: () => hasWorkspace() && !info().readOnly, contextWhen: () => !inStudio && curSpace === "problems" },
+    { id: "a:import-polygon", category: "context", icon: "folderOpen", label: t("palette.action.importPolygon"), keywords: ["import", "xcpc", "polygon", "zip", "package", "导入", "题包", "压缩包", "daoru"], run: () => void importPolygon(), when: () => hasWorkspace() && !info().readOnly, contextWhen: () => !inStudio && curSpace === "problems" },
     {
       id: "a:copy-markdown-samples",
       category: "context",

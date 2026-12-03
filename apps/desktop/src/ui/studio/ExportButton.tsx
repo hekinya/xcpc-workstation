@@ -98,6 +98,11 @@ export function ExportButton(props: {
       list.push(
         { separator: true, id: "sep-oj" },
         {
+          id: "xcpc",
+          label: t("export.xcpc"),
+          icon: "database",
+        },
+        {
           id: "domjudge",
           label: t("export.domjudge"),
           icon: "database",
@@ -128,6 +133,7 @@ export function ExportButton(props: {
     if (id === "statements") props.onExport("statements");
     else if (id === "editorial") props.onExport("editorial");
     else if (id === "reveal") props.onReveal(props.book);
+    else if (id === "xcpc") props.onExportOj?.("xcpc");
     else if (id === "domjudge") props.onExportOj?.("domjudge");
     else if (id === "hydro") props.onExportOj?.("hydro");
     else if (id.startsWith("plugin-exp:")) {

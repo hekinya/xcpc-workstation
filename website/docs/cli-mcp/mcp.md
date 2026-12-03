@@ -134,6 +134,8 @@ title: MCP 服务接入
 | `run_external_solution` | 是 | 在临时目录零污染试跑外部 `.cpp` 或验题人目录（`target: "problem" \| "contest"`, `id`, `path`/`paths`, 可选 `auto_build`, `jobs`）；`auto_build: true` 在 `--read-only` 下被拒绝 |
 | `import_polygon` | 否 | 导入 Polygon 题目或比赛 `.zip` 归档（`zip_path`, 可选 `id`, `group`, `no_auto_group`） |
 | `export_oj_package` | 否 | 导出 DOMjudge / Hydro 最小集合 `.zip`（`format: "domjudge" \| "hydro"`, `target: "problem" \| "contest" \| "problems"`, `id`/`ids`, 可选 `output`, `force`） |
+| `export_xcpc_package` | 否 | 导出纯源码无损 XCPC 原生标准题包 `.xcpc.zip`（`target: "problem" \| "contest" \| "problems"`, `id`/`ids`, 可选工作区内 `output`） |
+| `import_xcpc_package` | 否 | 导入 XCPC 原生标准题包 `.xcpc.zip`（`zip_path`, 可选 `id`、`group`、`no_auto_group`） |
 
 ### 5. 训练看板与个人记录（16 个）
 

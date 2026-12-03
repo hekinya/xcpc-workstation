@@ -4,7 +4,31 @@ title: Package Import & Export
 
 # Package Import & Export
 
-XCPC Workstation natively imports standard **Codeforces Polygon** packages (single-problem or full-contest ZIP archives) into the local open-directory workspace, and exports verified problems or full contests as ready-to-upload minimal ZIP packages for **DOMjudge** and **Hydro OJ**.
+XCPC Workstation natively exports and imports lossless **XCPC Standard Packages** (`.xcpc.zip`), imports standard **Codeforces Polygon** packages (single-problem or full-contest ZIP archives) into the local open-directory workspace, and exports verified problems or full contests as ready-to-upload minimal ZIP packages for **DOMjudge** and **Hydro OJ**.
+
+## XCPC Standard Packages (`.xcpc.zip`)
+
+An XCPC Standard Package is a **lossless, source-only ZIP archive** with a root `xcpc-package.toml` manifest designed for cross-workspace sharing, handoff, and archiving:
+
+- **Single-problem package**: Bundles all workspace source files under `problems/<slug>/` (`problem.toml`, statements, editorial, samples, assets, generators, solutions, validator, checker, interactor, grader, and test files). Does not require prior `--strict` verification and excludes `build/` artifacts.
+- **Full-contest package**: Bundles `contest.toml`, contest-specific `template.typ` / `assets/`, frozen `snapshot/` (when present), and all referenced problem directories into a single self-contained `.xcpc.zip`.
+- **Safety and conflict protection**: Rejects symlinks and filters OS junk files; import enforces Zip Slip and decompression size limits and rejects any existing problem slug or contest ID without partial writes. The desktop **Import Package** action automatically detects XCPC and Polygon archives.
+
+```bash
+# Export a single problem (default output: build/<slug>.xcpc.zip)
+xcpc export xcpc problem a-plus-b -o ./dist/a-plus-b.xcpc.zip
+
+# Export a full contest into a single self-contained .xcpc.zip
+xcpc export xcpc contest icpc-2026 -o ./dist/icpc-2026.xcpc.zip
+
+# Batch export multiple problems (defaults to build/batch-xcpc-<YYYYMMDD-HHMMSS>/)
+xcpc export xcpc problems a-plus-b tree-dp guess-number
+
+# Import an XCPC package (single problem or full contest auto-detected)
+xcpc import xcpc ./dist/a-plus-b.xcpc.zip
+xcpc import xcpc ./dist/a-plus-b.xcpc.zip --id my-a-plus-b --group "2026 Training"
+xcpc import xcpc ./dist/icpc-2026.xcpc.zip --no-auto-group
+```
 
 ## Importing Polygon Packages
 

@@ -162,7 +162,9 @@ impl Server {
             "audit_contest" => self.tool_audit_contest(obj),
             "run_external_solution" => self.tool_run_external_solution(obj),
             "import_polygon" => self.tool_import_polygon(obj),
+            "import_xcpc_package" => self.tool_import_xcpc_package(obj),
             "export_oj_package" => self.tool_export_oj_package(obj),
+            "export_xcpc_package" => self.tool_export_xcpc_package(obj),
             "get_training_dashboard" => self.tool_get_training_dashboard(obj),
             "get_training_progression" => self.tool_get_training_progression(obj),
             "set_skill_status" => self.tool_set_skill_status(obj),
@@ -1432,6 +1434,155 @@ impl Server {
         Ok(structured(value))
     }
 
+    fn tool_import_xcpc_package(&mut self, args: &Map<String, Value>) -> Result<Value, ToolErr> {
+        if self.ws.is_read_only() {
+            return Err(fail("read_only", "the workspace is open read-only"));
+        }
+        reject_unknown_keys(
+            args,
+            &["zip_path", "id", "group", "no_auto_group"],
+            "import_xcpc_package",
+        )
+        .map_err(|m| fail("invalid_arguments", m))?;
+
+        let zip_path = req_str(args, "zip_path").map_err(|m| fail("invalid_arguments", m))?;
+        let target_id = opt_str(args, "id").map_err(|m| fail("invalid_arguments", m))?;
+        let group = opt_str(args, "group").map_err(|m| fail("invalid_arguments", m))?;
+        let no_auto_group = opt_bool(args, "no_auto_group")
+            .map_err(|m| fail("invalid_arguments", m))?
+            .unwrap_or(false);
+
+        let raw_path = Path::new(&zip_path);
+        let is_zip = !zip_path.ends_with('/')
+            && !zip_path.ends_with('\\')
+            && raw_path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+        if !is_zip {
+            return Err(fail(
+                "invalid_arguments",
+                format!("`zip_path` must point to a .zip file (got {zip_path:?})"),
+            ));
+        }
+
+        let resolved_zip: PathBuf = if raw_path.is_absolute() {
+            raw_path.to_path_buf()
+        } else {
+            self.ws
+                .resolve(&zip_path)
+                .map_err(|e| fail(e.code(), e.to_string()))?
+        };
+
+        let opts = xcpc_packages::ImportXcpcOptions {
+            target_id,
+            group,
+            no_auto_group,
+            ..Default::default()
+        };
+        let res = xcpc_packages::import_xcpc_package(&self.ws, &resolved_zip, &opts)
+            .map_err(|e| fail(e.code(), e.to_string()))?;
+        let mut value = serde_json::to_value(&res).expect("serializable");
+        value["ok"] = json!(true);
+        Ok(structured(value))
+    }
+
+    fn tool_export_xcpc_package(&mut self, args: &Map<String, Value>) -> Result<Value, ToolErr> {
+        if self.ws.is_read_only() {
+            return Err(fail("read_only", "the workspace is open read-only"));
+        }
+        reject_unknown_keys(
+            args,
+            &["target", "id", "ids", "output"],
+            "export_xcpc_package",
+        )
+        .map_err(|m| fail("invalid_arguments", m))?;
+
+        let target_raw = req_str(args, "target").map_err(|m| fail("invalid_arguments", m))?;
+
+        if target_raw == "problems" {
+            if args.get("id").is_some_and(|v| !v.is_null()) {
+                return Err(fail(
+                    "invalid_arguments",
+                    "use `ids` (not `id`) when `target` is \"problems\"",
+                ));
+            }
+            let ids = req_str_vec(args, "ids").map_err(|m| fail("invalid_arguments", m))?;
+            if ids.is_empty() {
+                return Err(fail("invalid_arguments", "`ids` must not be empty"));
+            }
+            let output_rel =
+                match opt_str(args, "output").map_err(|m| fail("invalid_arguments", m))? {
+                    Some(rel) => rel,
+                    None => xcpc_packages::default_batch_xcpc_export_dir()
+                        .to_string_lossy()
+                        .into_owned(),
+                };
+            self.ws
+                .check_writable(&output_rel)
+                .map_err(|e| fail(e.code(), e.to_string()))?;
+            let output_path = self
+                .ws
+                .resolve(&output_rel)
+                .map_err(|e| fail(e.code(), e.to_string()))?;
+            let build_root = self.ws.root().join("build");
+            if !output_path.starts_with(&build_root) {
+                return Err(fail(
+                    "path_escape",
+                    format!(
+                        "`output` for batch export must stay inside `build/` (got {output_rel:?})"
+                    ),
+                ));
+            }
+            let res =
+                xcpc_packages::export_xcpc_packages_batch(&self.ws, &ids, &output_path, None, None)
+                    .map_err(|e| fail(e.code(), e.to_string()))?;
+            return Ok(structured(
+                serde_json::to_value(&res).expect("serializable"),
+            ));
+        }
+
+        if args.get("ids").is_some_and(|v| !v.is_null()) {
+            return Err(fail(
+                "invalid_arguments",
+                "`ids` is only valid when `target` is \"problems\"",
+            ));
+        }
+        let id = req_str(args, "id").map_err(|m| fail("invalid_arguments", m))?;
+        let target = match target_raw.as_str() {
+            "problem" => xcpc_packages::ExportTarget::Problem(id.clone()),
+            "contest" => xcpc_packages::ExportTarget::Contest(id.clone()),
+            other => {
+                return Err(fail(
+                    "invalid_arguments",
+                    format!(
+                        "unknown target {other:?}: expected \"problem\", \"contest\", or \"problems\""
+                    ),
+                ));
+            }
+        };
+        let output_rel = match opt_str(args, "output").map_err(|m| fail("invalid_arguments", m))? {
+            Some(rel) => rel,
+            None => xcpc_packages::default_xcpc_export_path(&target)
+                .to_string_lossy()
+                .into_owned(),
+        };
+        self.ws
+            .check_writable(&output_rel)
+            .map_err(|e| fail(e.code(), e.to_string()))?;
+        let output_path = self
+            .ws
+            .resolve(&output_rel)
+            .map_err(|e| fail(e.code(), e.to_string()))?;
+
+        let opts = xcpc_packages::ExportXcpcOptions { output_path };
+        let res = xcpc_packages::export_xcpc_package(&self.ws, &target, &opts)
+            .map_err(|e| fail(e.code(), e.to_string()))?;
+        let mut value = serde_json::to_value(&res).expect("serializable");
+        value["ok"] = json!(true);
+        Ok(structured(value))
+    }
+
     fn tool_get_training_dashboard(&mut self, args: &Map<String, Value>) -> Result<Value, ToolErr> {
         reject_unknown_keys(
             args,
@@ -2232,7 +2383,9 @@ fn is_known_tool(name: &str) -> bool {
             | "audit_contest"
             | "run_external_solution"
             | "import_polygon"
+            | "import_xcpc_package"
             | "export_oj_package"
+            | "export_xcpc_package"
             | "get_training_dashboard"
             | "get_training_progression"
             | "set_skill_status"
@@ -3390,6 +3543,42 @@ fn package_tools() -> Value {
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true },
         },
+        {
+            "name": "import_xcpc_package",
+            "title": "Import XCPC native package ZIP",
+            "description": "Import a lossless XCPC Workstation native standard package (`.xcpc.zip` / `.zip` with `xcpc-package.toml`) for a single problem or an entire contest into the workspace. \
+                Refuses on any ID conflict without partial writes; blocked in read-only workspaces.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "zip_path": { "type": "string", "description": "Local absolute or workspace-relative path to an XCPC `.zip` archive." },
+                    "id": { "type": "string", "description": "Optional target problem slug or contest ID override." },
+                    "group": { "type": "string", "description": "Optional persistent group name to assign to imported problem(s) (overrides auto-grouping)." },
+                    "no_auto_group": { "type": "boolean", "description": "When true, disables automatic grouping by contest name for contest imports." },
+                },
+                "required": ["zip_path"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false },
+        },
+        {
+            "name": "export_xcpc_package",
+            "title": "Export XCPC native package ZIP",
+            "description": "Export a problem, an entire contest (including contest templates, assets, referenced problems, and frozen snapshot), or a batch of problems to lossless source-only XCPC native `.xcpc.zip` package(s) inside the workspace. \
+                Does not require prior strict verification and excludes `build/` artifacts. Batch export (`target=\"problems\"`) confines output to `build/`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "target": { "type": "string", "enum": ["problem", "contest", "problems"], "description": "Whether to export a single problem, an entire contest, or a batch of problems." },
+                    "id": { "type": "string", "description": "Problem ID or contest ID (required when target is \"problem\" or \"contest\")." },
+                    "ids": { "type": "array", "items": { "type": "string" }, "description": "Problem IDs (required when target is \"problems\")." },
+                    "output": { "type": "string", "description": "Optional workspace-relative output path (`.zip` for problem/contest, directory inside `build/` for problems)." },
+                },
+                "required": ["target"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true },
+        },
     ])
 }
 
@@ -3465,6 +3654,8 @@ mod tests {
                 "run_external_solution",
                 "import_polygon",
                 "export_oj_package",
+                "import_xcpc_package",
+                "export_xcpc_package",
                 "get_training_dashboard",
                 "get_training_progression",
                 "set_skill_status",
@@ -3568,5 +3759,81 @@ mod tests {
             }))
             .unwrap();
         assert_eq!(ro_export["result"]["isError"], true);
+    }
+
+    #[test]
+    fn export_and_import_xcpc_package_round_trip() {
+        let (dir, mut server) = sample_workspace(false);
+
+        let exported = server
+            .handle(&json!({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {
+                    "name": "export_xcpc_package",
+                    "arguments": { "target": "problem", "id": "a-plus-b" }
+                }
+            }))
+            .unwrap();
+        assert_ne!(exported["result"]["isError"], true);
+        let zip_file = dir.path().join("build/a-plus-b.xcpc.zip");
+        assert!(zip_file.is_file());
+
+        // Path escape must be refused.
+        let escape = server
+            .handle(&json!({
+                "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": {
+                    "name": "export_xcpc_package",
+                    "arguments": { "target": "problem", "id": "a-plus-b", "output": "../escape.zip" }
+                }
+            }))
+            .unwrap();
+        assert_eq!(escape["result"]["isError"], true);
+
+        // Import into the same workspace under a new ID.
+        let imported = server
+            .handle(&json!({
+                "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                "params": {
+                    "name": "import_xcpc_package",
+                    "arguments": {
+                        "zip_path": "build/a-plus-b.xcpc.zip",
+                        "id": "a-plus-b-copy",
+                        "group": "RoundTrip"
+                    }
+                }
+            }))
+            .unwrap();
+        assert_ne!(imported["result"]["isError"], true);
+        assert!(
+            dir.path()
+                .join("problems/a-plus-b-copy/problem.toml")
+                .is_file()
+        );
+
+        // Importing with conflicting ID must fail.
+        let conflict = server
+            .handle(&json!({
+                "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                "params": {
+                    "name": "import_xcpc_package",
+                    "arguments": { "zip_path": "build/a-plus-b.xcpc.zip" }
+                }
+            }))
+            .unwrap();
+        assert_eq!(conflict["result"]["isError"], true);
+
+        // Read-only workspace must refuse both export and import.
+        let (_ro_dir, mut ro_server) = sample_workspace(true);
+        let ro_import = ro_server
+            .handle(&json!({
+                "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+                "params": {
+                    "name": "import_xcpc_package",
+                    "arguments": { "zip_path": zip_file.to_string_lossy() }
+                }
+            }))
+            .unwrap();
+        assert_eq!(ro_import["result"]["isError"], true);
     }
 }

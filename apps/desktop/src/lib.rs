@@ -1836,7 +1836,7 @@ impl Preview {
         }
         let title = label_or(
             labels.as_ref().and_then(|l| l.title.as_deref()),
-            "导入 Polygon 压缩包",
+            "导入题包（XCPC / Polygon）",
         );
         let button = label_or(
             labels.as_ref().and_then(|l| l.button_label.as_deref()),
@@ -1844,7 +1844,7 @@ impl Preview {
         );
         let filter = label_or(
             labels.as_ref().and_then(|l| l.filter_label.as_deref()),
-            "Polygon 压缩包",
+            "题目或比赛压缩包",
         );
         let dialog = OpenDialog::files()
             .title(title)

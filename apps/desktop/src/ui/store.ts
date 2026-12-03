@@ -1077,7 +1077,7 @@ export async function importPolygon() {
 
 // ── Studio actions for the command palette ───────────────────────────────────
 
-export type OjPackageFormat = "domjudge" | "hydro";
+export type OjPackageFormat = "xcpc" | "domjudge" | "hydro";
 
 export type StudioActions = {
   exportBook(book: Book): void;

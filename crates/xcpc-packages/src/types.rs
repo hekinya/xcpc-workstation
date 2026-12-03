@@ -251,3 +251,111 @@ pub struct BatchExportOjResult {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<PackageWarning>,
 }
+
+/// Detected archive format when inspecting a `.zip` file's central directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DetectedArchiveKind {
+    Xcpc,
+    Polygon,
+    Unknown,
+}
+
+/// Whether an XCPC native package archive contains a single problem or an entire contest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum XcpcPackageKind {
+    Problem,
+    Contest,
+}
+
+/// Top-level `xcpc-package.toml` manifest embedded in every XCPC native package archive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XcpcPackageManifest {
+    pub format_version: u32,
+    pub kind: XcpcPackageKind,
+    pub id: String,
+    pub title: String,
+    pub exported_at: String,
+    pub exporter_version: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<String>,
+}
+
+/// Options controlling [`crate::export_xcpc_package`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportXcpcOptions {
+    /// Target `.zip` file path (or an existing directory where `<id>.xcpc.zip` is created).
+    pub output_path: PathBuf,
+}
+
+/// One exported XCPC native ZIP artifact.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportXcpcArtifact {
+    pub kind: XcpcPackageKind,
+    pub id: String,
+    pub title: String,
+    pub zip_path: String,
+    pub files_count: usize,
+    pub problems_count: usize,
+    pub size_bytes: u64,
+}
+
+/// Result returned by [`crate::export_xcpc_package`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportXcpcResult {
+    pub artifacts: Vec<ExportXcpcArtifact>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<PackageWarning>,
+}
+
+/// Aggregated result returned by [`crate::export_xcpc_packages_batch`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BatchExportXcpcResult {
+    pub ok: bool,
+    pub output_dir: String,
+    pub cancelled: bool,
+    pub total: usize,
+    pub exported: usize,
+    pub skipped: usize,
+    pub failed: usize,
+    pub cancelled_count: usize,
+    pub items: Vec<BatchExportItemResult>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<PackageWarning>,
+}
+
+/// Options controlling [`crate::import_xcpc_package`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportXcpcOptions {
+    /// Explicit target slug (for single problem) or contest ID (for contest).
+    /// When `None`, uses `id` from `xcpc-package.toml`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_id: Option<String>,
+    /// Optional persistent group name to assign to imported problem(s).
+    /// Takes precedence over automatic contest-name grouping when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// When `true`, disables automatic grouping by contest name for contest imports.
+    #[serde(default)]
+    pub no_auto_group: bool,
+    /// Maximum total uncompressed bytes allowed from the ZIP (default: 512 MiB).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_uncompressed_bytes: Option<u64>,
+    /// Maximum number of entries allowed in the ZIP (default: 8192).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_entry_count: Option<usize>,
+}
+
+/// Result returned by [`crate::import_xcpc_package`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportXcpcResult {
+    pub kind: XcpcPackageKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contest_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    pub problems: Vec<ImportedProblemSummary>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<PackageWarning>,
+}

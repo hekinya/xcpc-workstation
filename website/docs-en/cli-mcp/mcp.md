@@ -134,6 +134,8 @@ The tables below list all 64 tools exposed by `xcpc mcp`, grouped by functional 
 | `run_external_solution` | Yes | Trial-run external `.cpp` files or a tester directory in a temporary folder without polluting the workspace (`target: "problem" \| "contest"`, `id`, `path`/`paths`, optional `auto_build`, `jobs`); `auto_build: true` is rejected under `--read-only` |
 | `import_polygon` | No | Import a Polygon problem or contest `.zip` archive (`zip_path`, optional `id`, `group`, `no_auto_group`) |
 | `export_oj_package` | No | Export a minimal DOMjudge / Hydro `.zip` package (`format: "domjudge" \| "hydro"`, `target: "problem" \| "contest" \| "problems"`, `id`/`ids`, optional `output`, `force`) |
+| `export_xcpc_package` | No | Export a lossless source-only XCPC native package `.xcpc.zip` (`target: "problem" \| "contest" \| "problems"`, `id`/`ids`, optional workspace `output`) |
+| `import_xcpc_package` | No | Import an XCPC native package `.xcpc.zip` (`zip_path`, optional `id`, `group`, `no_auto_group`) |
 
 ### 5. Training Dashboard & Personal Records (16 Tools)
 

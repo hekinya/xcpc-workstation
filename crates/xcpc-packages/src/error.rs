@@ -76,7 +76,7 @@ impl PackageError {
             PackageError::Storage(e) => e.human_message(),
             PackageError::Judge(e) => e.human_message(),
             PackageError::InvalidArchive(msg) => {
-                format!("压缩包格式无效或已损坏：{msg}。请确认选择了正确的 Polygon ZIP 文件。")
+                format!("压缩包格式无效或已损坏：{msg}。请确认选择了正确的题目或比赛 ZIP 文件。")
             }
             PackageError::ZipSlip(path) => {
                 format!("压缩包包含不安全的越界路径「{path}」，已拒绝导入。")

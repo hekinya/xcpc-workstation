@@ -4,7 +4,31 @@ title: 数据包导入与导出
 
 # 数据包导入与导出
 
-XCPC Workstation 原生支持从 **Codeforces Polygon** 标准数据包（单题或整场 ZIP）无损导入至本地开放目录工作区，并可将通过验收的题目或整场比赛导出为 **DOMjudge** 或 **Hydro OJ** 可直接上传的最小集合 ZIP 数据包。
+XCPC Workstation 原生支持无损打包与导入自有 **XCPC 标准题包**（`.xcpc.zip`），同时支持从 **Codeforces Polygon** 标准数据包（单题或整场 ZIP）导入至本地开放目录工作区，以及将通过验收的题目或整场比赛导出为 **DOMjudge** 或 **Hydro OJ** 可直接上传的最小集合 ZIP 数据包。
+
+## XCPC 原生标准题包（`.xcpc.zip`）
+
+XCPC 原生标准题包是面向跨工作区分享、交接与归档的**纯源码无损 ZIP 包**，根目录包含清单 `xcpc-package.toml`：
+
+- **单题包**：完整打包 `problems/<slug>/` 下的所有工作区源文件（`problem.toml`、多语言题面与题解、样例、配图、生成器、标程、校验器、检查器、交互器、Grader 与测试文件），不依赖预生成测试数据，也不要求先通过 `--strict` 验收。
+- **整场包**：将 `contest.toml`、比赛专属 `template.typ` / `assets/`、已冻结比赛的 `snapshot/` 以及引用的全部题目目录打包为单个自包含 `.xcpc.zip`。
+- **安全与冲突保护**：自动排除 `.DS_Store` 等垃圾文件并拒绝符号链接；导入时内置 Zip Slip 与解压体积上限保护，若目标题目 slug 或比赛 ID 已存在则直接拒绝且不留半成品。桌面端「导入题包」入口会自动识别 XCPC 原生包与 Polygon 压缩包。
+
+```bash
+# 打包单题（默认输出至 build/<slug>.xcpc.zip）
+xcpc export xcpc problem a-plus-b -o ./dist/a-plus-b.xcpc.zip
+
+# 打包整场比赛（单个自包含 .xcpc.zip）
+xcpc export xcpc contest icpc-2026 -o ./dist/icpc-2026.xcpc.zip
+
+# 批量打包多道题目（默认输出至 build/batch-xcpc-<YYYYMMDD-HHMMSS>/）
+xcpc export xcpc problems a-plus-b tree-dp guess-number
+
+# 导入 XCPC 原生题包（单题或整场自动识别）
+xcpc import xcpc ./dist/a-plus-b.xcpc.zip
+xcpc import xcpc ./dist/a-plus-b.xcpc.zip --id my-a-plus-b --group "2026 训练赛"
+xcpc import xcpc ./dist/icpc-2026.xcpc.zip --no-auto-group
+```
 
 ## 导入 Polygon 数据包
 

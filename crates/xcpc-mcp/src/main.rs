@@ -172,33 +172,33 @@ enum Command {
         #[command(subcommand)]
         action: PackageCommand,
     },
-    /// Import problems or contests from external archives (`polygon` or `<plugin>:<importer>`).
+    /// Import problems or contests from external or native archives (`xcpc`, `polygon`, or `<plugin>:<importer>`).
     Import {
-        /// Importer target: `polygon` or `<plugin>:<importer>`.
+        /// Importer target: `xcpc`, `polygon`, or `<plugin>:<importer>`.
         target: String,
         /// Input archive or file path(s).
         #[arg(value_name = "FILE", required = true)]
         files: Vec<PathBuf>,
-        /// Override target problem slug or contest ID (for `polygon`).
+        /// Override target problem slug or contest ID (for `xcpc` / `polygon`).
         #[arg(long)]
         id: Option<String>,
-        /// Assign imported problem(s) to this persistent group (for `polygon`).
+        /// Assign imported problem(s) to this persistent group (for `xcpc` / `polygon`).
         #[arg(long)]
         group: Option<String>,
-        /// Disable automatic grouping by contest name for Polygon contest imports.
+        /// Disable automatic grouping by contest name for contest imports (`xcpc` / `polygon`).
         #[arg(long)]
         no_auto_group: bool,
     },
-    /// Export problem(s) or contest(s) to OJ packages (`domjudge`, `hydro`) or a plugin exporter (`<plugin>:<exporter>`).
+    /// Export problem(s) or contest(s) to XCPC native packages (`xcpc`), OJ packages (`domjudge`, `hydro`), or a plugin exporter (`<plugin>:<exporter>`).
     Export {
-        /// Target format: `domjudge`, `hydro`, or `<plugin>:<exporter>`.
+        /// Target format: `xcpc`, `domjudge`, `hydro`, or `<plugin>:<exporter>`.
         format: String,
         /// Export a single `problem`, an entire `contest`, or a batch of `problems`.
         kind: ExportKind,
         /// Problem ID, contest ID, or one or more problem IDs (when kind is `problems`).
         #[arg(value_name = "ID", required = true)]
         ids: Vec<String>,
-        /// Output `.zip` path (for OJ problem) or directory (for contest / problems / plugin exporter). Defaults under `build/`.
+        /// Output `.zip` path (for single problem or XCPC contest) or directory (for OJ contest / problems / plugin exporter). Defaults under `build/`.
         #[arg(long = "output", alias = "out", short = 'o')]
         out: Option<PathBuf>,
         /// Bypass strict verification check (built testdata is still required; for `domjudge`/`hydro`).
@@ -1911,6 +1911,34 @@ fn run_import(
     if ws.is_read_only() {
         return Err(xcpc_storage::Error::ReadOnly.into());
     }
+    if target.eq_ignore_ascii_case("xcpc") {
+        if files.len() != 1 {
+            return Err(Fatal {
+                code: "invalid_arguments",
+                message: "expected exactly one XCPC `.zip` archive path".to_owned(),
+                human: Some("`import xcpc` 需要且仅需要一个 `.zip` 归档路径。".to_owned()),
+                exit_code: 2,
+            });
+        }
+        let opts = xcpc_packages::ImportXcpcOptions {
+            target_id: id.map(str::to_owned),
+            group: group.map(str::to_owned),
+            no_auto_group,
+            ..Default::default()
+        };
+        let res = xcpc_packages::import_xcpc_package(&ws, &files[0], &opts)?;
+        if cli.json {
+            let mut value = serde_json::to_value(&res).expect("serializable");
+            value["ok"] = json!(true);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&value).expect("serializable")
+            );
+        } else {
+            print_xcpc_import_result(&res);
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     if target.eq_ignore_ascii_case("polygon") {
         if files.len() != 1 {
             return Err(Fatal {
@@ -2071,6 +2099,77 @@ fn run_export(
     force: bool,
     with_pdf: bool,
 ) -> Result<ExitCode, Fatal> {
+    if format.eq_ignore_ascii_case("xcpc") {
+        let ws = open_workspace(cli)?;
+        if out.is_none() && ws.is_read_only() {
+            return Err(xcpc_storage::Error::ReadOnly.into());
+        }
+        return match kind {
+            ExportKind::Problem | ExportKind::Contest => {
+                if ids.len() != 1 {
+                    return Err(Fatal {
+                        code: "invalid_arguments",
+                        message: "expected exactly one ID for `export problem` / `export contest`"
+                            .to_owned(),
+                        human: Some(
+                            "`export problem` 或 `export contest` 只能指定一个 ID；批量导出请使用 `export xcpc problems <ID>...`。"
+                                .to_owned(),
+                        ),
+                        exit_code: 2,
+                    });
+                }
+                let id = &ids[0];
+                let target = match kind {
+                    ExportKind::Problem => xcpc_packages::ExportTarget::Problem(id.clone()),
+                    ExportKind::Contest => xcpc_packages::ExportTarget::Contest(id.clone()),
+                    ExportKind::Problems => unreachable!(),
+                };
+                let output_path = match out {
+                    Some(path) => path.clone(),
+                    None => ws
+                        .root()
+                        .join(xcpc_packages::default_xcpc_export_path(&target)),
+                };
+                let opts = xcpc_packages::ExportXcpcOptions { output_path };
+                let res = xcpc_packages::export_xcpc_package(&ws, &target, &opts)?;
+                if cli.json {
+                    let mut value = serde_json::to_value(&res).expect("serializable");
+                    value["ok"] = json!(true);
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&value).expect("serializable")
+                    );
+                } else {
+                    print_export_xcpc_result(&res);
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            ExportKind::Problems => {
+                let output_dir = match out {
+                    Some(path) => path.clone(),
+                    None => ws
+                        .root()
+                        .join(xcpc_packages::default_batch_xcpc_export_dir()),
+                };
+                let res =
+                    xcpc_packages::export_xcpc_packages_batch(&ws, ids, &output_dir, None, None)?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&res).expect("serializable")
+                    );
+                } else {
+                    print_batch_export_xcpc_result(&res);
+                }
+                if res.ok {
+                    Ok(ExitCode::SUCCESS)
+                } else {
+                    Ok(ExitCode::from(1))
+                }
+            }
+        };
+    }
+
     if let Some(oj_fmt) = ExportFormat::parse(format) {
         let ws = open_workspace(cli)?;
         if ws.is_read_only() {
@@ -2597,6 +2696,110 @@ fn print_polygon_import_result(res: &xcpc_packages::PolygonImportResult) {
     }
     if let Some(ref g) = res.group {
         println!("  分组：{g}");
+    }
+    print_package_warnings(&res.warnings);
+}
+
+fn print_xcpc_import_result(res: &xcpc_packages::ImportXcpcResult) {
+    match res.kind {
+        xcpc_packages::XcpcPackageKind::Problem => {
+            if let Some(p) = res.problems.first() {
+                println!(
+                    "已导入 XCPC 题目「{}」（{}）：样例 {}，测试 {}，生成器 {}，解法 {}，Checker {}",
+                    p.title,
+                    p.id,
+                    p.samples_count,
+                    p.tests_count,
+                    p.generators_count,
+                    p.solutions_count,
+                    p.checker
+                );
+            }
+        }
+        xcpc_packages::XcpcPackageKind::Contest => {
+            println!(
+                "已导入 XCPC 比赛「{}」（共 {} 题）：",
+                res.contest_id.as_deref().unwrap_or(""),
+                res.problems.len()
+            );
+            for p in &res.problems {
+                let label = p.label.as_deref().unwrap_or("-");
+                println!("  {label}\t{}\t{}", p.id, p.title);
+            }
+        }
+    }
+    if let Some(ref g) = res.group {
+        println!("  分组：{g}");
+    }
+    print_package_warnings(&res.warnings);
+}
+
+fn print_export_xcpc_result(res: &xcpc_packages::ExportXcpcResult) {
+    for a in &res.artifacts {
+        match a.kind {
+            xcpc_packages::XcpcPackageKind::Problem => {
+                println!(
+                    "已导出 XCPC 题目包：{} -> {}（{} 个文件，{}）",
+                    a.id,
+                    a.zip_path,
+                    a.files_count,
+                    format_bytes(a.size_bytes),
+                );
+            }
+            xcpc_packages::XcpcPackageKind::Contest => {
+                println!(
+                    "已导出 XCPC 比赛包：{} -> {}（{} 道题，{} 个文件，{}）",
+                    a.id,
+                    a.zip_path,
+                    a.problems_count,
+                    a.files_count,
+                    format_bytes(a.size_bytes),
+                );
+            }
+        }
+    }
+    print_package_warnings(&res.warnings);
+}
+
+fn print_batch_export_xcpc_result(res: &xcpc_packages::BatchExportXcpcResult) {
+    println!(
+        "批量导出 XCPC 题目包（输出目录：{}）：已导出 {}，失败 {}",
+        res.output_dir, res.exported, res.failed
+    );
+    for item in &res.items {
+        match item.status {
+            xcpc_packages::BatchExportItemStatus::Exported => {
+                println!(
+                    "  [导出] {} -> {}（{}）",
+                    item.problem_id,
+                    item.zip_path.as_deref().unwrap_or("-"),
+                    format_bytes(item.size_bytes.unwrap_or(0)),
+                );
+            }
+            xcpc_packages::BatchExportItemStatus::Skipped => {
+                println!(
+                    "  [跳过] {}：{}",
+                    item.problem_id,
+                    item.message
+                        .as_deref()
+                        .or(item.code.as_deref())
+                        .unwrap_or("已跳过")
+                );
+            }
+            xcpc_packages::BatchExportItemStatus::Failed => {
+                println!(
+                    "  [失败] {}：{}",
+                    item.problem_id,
+                    item.message
+                        .as_deref()
+                        .or(item.code.as_deref())
+                        .unwrap_or("导出失败")
+                );
+            }
+            xcpc_packages::BatchExportItemStatus::Cancelled => {
+                println!("  [取消] {}", item.problem_id);
+            }
+        }
     }
     print_package_warnings(&res.warnings);
 }

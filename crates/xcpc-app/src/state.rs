@@ -4942,6 +4942,97 @@ impl State {
             };
         }
 
+        let archive_kind = match xcpc_packages::detect_archive_kind(zip_path) {
+            Ok(kind) => kind,
+            Err(err) => {
+                return PolygonImportResultJs {
+                    ok: false,
+                    cancelled: false,
+                    error: Some(err.human_message()),
+                    code: Some(err.code().to_owned()),
+                    detail: Some(err.to_string()),
+                    ..Default::default()
+                };
+            }
+        };
+
+        if archive_kind == xcpc_packages::DetectedArchiveKind::Xcpc {
+            let opts = xcpc_packages::ImportXcpcOptions {
+                target_id: target_id.filter(|s| !s.trim().is_empty()),
+                ..Default::default()
+            };
+            return match xcpc_packages::import_xcpc_package(&ws, zip_path, &opts) {
+                Ok(res) => {
+                    if let Ok(new_index) = WorkspaceIndex::scan(&ws) {
+                        let mut core = self.core.lock().unwrap();
+                        if core
+                            .workspace
+                            .as_ref()
+                            .is_some_and(|w| w.root() == ws.root())
+                        {
+                            core.index = new_index;
+                        }
+                    }
+                    self.invalidate_cache();
+
+                    let (kind, id, title) = match res.kind {
+                        xcpc_packages::XcpcPackageKind::Contest => {
+                            let cid = res.contest_id.unwrap_or_default();
+                            let name = ws
+                                .load_contest(&cid)
+                                .map(|c| c.meta.name)
+                                .unwrap_or_else(|_| cid.clone());
+                            ("contest".to_owned(), cid, name)
+                        }
+                        xcpc_packages::XcpcPackageKind::Problem => {
+                            let first = res.problems.first();
+                            let pid = first.map(|p| p.id.clone()).unwrap_or_default();
+                            let ptitle = first
+                                .map(|p| p.title.clone())
+                                .unwrap_or_else(|| pid.clone());
+                            ("problem".to_owned(), pid, ptitle)
+                        }
+                    };
+                    let problem_ids = res.problems.into_iter().map(|p| p.id).collect();
+                    let warnings = res.warnings.into_iter().map(Into::into).collect();
+                    PolygonImportResultJs {
+                        ok: true,
+                        cancelled: false,
+                        kind,
+                        id,
+                        title,
+                        problem_ids,
+                        warnings,
+                        error: None,
+                        code: None,
+                        detail: None,
+                    }
+                }
+                Err(err) => PolygonImportResultJs {
+                    ok: false,
+                    cancelled: false,
+                    error: Some(err.human_message()),
+                    code: Some(err.code().to_owned()),
+                    detail: Some(err.to_string()),
+                    ..Default::default()
+                },
+            };
+        }
+
+        if archive_kind == xcpc_packages::DetectedArchiveKind::Unknown {
+            return PolygonImportResultJs {
+                ok: false,
+                cancelled: false,
+                code: Some("invalid_format".into()),
+                error: Some(
+                    "无法识别压缩包格式：未找到 XCPC 题包清单（xcpc-package.toml）或 Polygon 描述文件（problem.xml / contest.xml）。"
+                        .into(),
+                ),
+                detail: Some("unrecognized ZIP package format".into()),
+                ..Default::default()
+            };
+        }
+
         let opts = xcpc_packages::PolygonImportOptions {
             target_id: target_id.filter(|s| !s.trim().is_empty()),
             ..Default::default()
@@ -5004,9 +5095,75 @@ impl State {
         }
     }
 
-    /// Exports a DOMjudge or Hydro minimal-set OJ package (strict verification gate enabled,
-    /// `force: false`) into `build/packages/` inside the open workspace.
+    /// Exports an XCPC native package (`"xcpc"`), DOMjudge (`"domjudge"`), or Hydro (`"hydro"`)
+    /// package into `build/packages/` inside the open workspace.
     pub fn export_oj_package(&self, format: &str, target: &str, id: &str) -> ExportOjResultJs {
+        let export_target = match target {
+            "problem" => xcpc_packages::ExportTarget::Problem(id.to_owned()),
+            "contest" => xcpc_packages::ExportTarget::Contest(id.to_owned()),
+            other => {
+                return ExportOjResultJs {
+                    ok: false,
+                    format: format.to_owned(),
+                    code: Some("invalid_format".into()),
+                    error: Some(format!("不支持的导出目标：{other}")),
+                    detail: Some(format!("unsupported export target: {other:?}")),
+                    ..Default::default()
+                };
+            }
+        };
+
+        if format.trim().eq_ignore_ascii_case("xcpc") {
+            let ws = self.core.lock().unwrap().workspace.clone();
+            let Some(ws) = ws else {
+                return ExportOjResultJs {
+                    ok: false,
+                    format: "xcpc".to_owned(),
+                    code: Some("no_workspace".into()),
+                    error: Some("没有打开的工作区".into()),
+                    detail: Some("no workspace open".into()),
+                    ..Default::default()
+                };
+            };
+            let output_path = ws
+                .root()
+                .join("build")
+                .join("packages")
+                .join(format!("{id}.xcpc.zip"));
+            let opts = xcpc_packages::ExportXcpcOptions {
+                output_path: output_path.clone(),
+            };
+            return match xcpc_packages::export_xcpc_package(&ws, &export_target, &opts) {
+                Ok(res) => {
+                    let paths: Vec<String> =
+                        res.artifacts.into_iter().map(|a| a.zip_path).collect();
+                    let reveal_path = paths
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| output_path.display().to_string());
+                    let warnings = res.warnings.into_iter().map(Into::into).collect();
+                    ExportOjResultJs {
+                        ok: true,
+                        format: "xcpc".to_owned(),
+                        paths,
+                        reveal_path,
+                        warnings,
+                        error: None,
+                        code: None,
+                        detail: None,
+                    }
+                }
+                Err(err) => ExportOjResultJs {
+                    ok: false,
+                    format: "xcpc".to_owned(),
+                    error: Some(err.human_message()),
+                    code: Some(err.code().to_owned()),
+                    detail: Some(err.to_string()),
+                    ..Default::default()
+                },
+            };
+        }
+
         let Some(fmt) = xcpc_packages::OjFormat::parse(format) else {
             return ExportOjResultJs {
                 ok: false,
@@ -5016,20 +5173,6 @@ impl State {
                 detail: Some(format!("unsupported OJ format: {format:?}")),
                 ..Default::default()
             };
-        };
-        let export_target = match target {
-            "problem" => xcpc_packages::ExportTarget::Problem(id.to_owned()),
-            "contest" => xcpc_packages::ExportTarget::Contest(id.to_owned()),
-            other => {
-                return ExportOjResultJs {
-                    ok: false,
-                    format: fmt.as_str().to_owned(),
-                    code: Some("invalid_format".into()),
-                    error: Some(format!("不支持的导出目标：{other}")),
-                    detail: Some(format!("unsupported export target: {other:?}")),
-                    ..Default::default()
-                };
-            }
         };
         let ws = self.core.lock().unwrap().workspace.clone();
         let Some(ws) = ws else {

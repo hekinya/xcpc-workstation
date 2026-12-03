@@ -6102,6 +6102,7 @@ dependencies = [
 name = "xcpc-packages"
 version = "0.9.0-beta.2"
 dependencies = [
+ "chrono",
  "quick-xml 0.38.4",
  "serde",
  "serde_json",
@@ -6109,6 +6110,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "toml 1.2.1+spec-1.1.0",
+ "toml_edit",
  "tylax",
  "xcpc-convert",
  "xcpc-domain",

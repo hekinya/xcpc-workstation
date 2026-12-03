@@ -771,7 +771,12 @@ export function StudioView(props: { active: boolean }) {
     const cur = untracked(target);
     if (!cur || exporting()) return;
     exporting.set(format);
-    const ctx = format === "domjudge" ? t("ctx.exportDomjudge") : t("ctx.exportHydro");
+    const ctx =
+      format === "xcpc"
+        ? t("ctx.exportXcpc")
+        : format === "domjudge"
+          ? t("ctx.exportDomjudge")
+          : t("ctx.exportHydro");
     const res = await preview.exportOjPackage(format, cur.target, cur.id);
     exporting.set(undefined);
     if (!res.ok) {
