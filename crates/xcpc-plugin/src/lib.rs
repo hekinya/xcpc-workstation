@@ -50,7 +50,7 @@ pub use knowledge::{
     KnowledgePackLayoutFlavor, KnowledgePackLoadError, KnowledgePackMeta, KnowledgePackTargetKind,
     KnowledgePackTaslAttribution, LoadedKnowledgePack, LoadedKnowledgePacks,
     MAX_KNOWLEDGE_PACK_BYTES, MAX_KNOWLEDGE_PACK_TOML_BYTES, is_cc_by_sa_license,
-    is_forbidden_nc_license, load_knowledge_pack_from_dir, validate_knowledge_pack_license,
+    is_noncommercial_license, load_knowledge_pack_from_dir, validate_knowledge_pack_license,
     validate_pack_toml_str,
 };
 pub use kv::KvStore;

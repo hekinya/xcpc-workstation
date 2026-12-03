@@ -511,19 +511,28 @@ fn incremental_sync_snippet_invalidation_redirect_uid_and_orphaned_notes() {
 
 #[test]
 fn kpack_validation_build_split_import_and_tar_slip_guard() {
-    // 1. Reject CC BY-NC-SA 4.0 / USACO Guide mixing
+    // 1. Standalone NonCommercial / CC BY-NC-SA pack with complete TASL attribution is accepted,
+    //    while one missing attribution is rejected.
     let nc_toml = r#"
-pack_id = "usaco-mix"
-name = "USACO Mix"
+pack_id = "nc-guide"
+name = "NC Guide"
 version = "1.0.0"
 license = "CC-BY-NC-SA-4.0"
 [attribution]
-title = "USACO Guide"
-author = "CPI"
-source = "https://usaco.guide"
+title = "NC Guide"
+author = "Author"
+source = "https://example.org/guide"
 license_url = "https://creativecommons.org/licenses/by-nc-sa/4.0/"
 "#;
-    assert!(parse_and_validate_kpack_manifest(nc_toml).is_err());
+    assert!(parse_and_validate_kpack_manifest(nc_toml).is_ok());
+
+    let nc_no_attr = r#"
+pack_id = "nc-bad"
+name = "NC Bad"
+version = "1.0.0"
+license = "NonCommercial-Repost"
+"#;
+    assert!(parse_and_validate_kpack_manifest(nc_no_attr).is_err());
 
     // 2. Reject incomplete CC BY-SA 4.0 TASL attribution
     let incomplete_tasl = r#"

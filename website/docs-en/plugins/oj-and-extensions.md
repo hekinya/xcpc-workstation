@@ -668,7 +668,7 @@ license_url = "https://creativecommons.org/licenses/by-sa/4.0/"
 - **64 MiB Size Cap & Media Split**: Each pack directory or `.kpack.tar.zst` archive is capped at **64 MiB** (`pack.toml` is capped at 2 MiB). Running `xcpc info wiki pack-build <source-dir> --out <dir>` automatically splits large bitmaps into a companion `*-media.kpack.tar.zst` pack when over limit and generates SHA-256 checksums.
 - **Read-Only Metadata & Path Isolation**: Forbidden script, template override, network permission, or remote fetch keys in `pack.toml` are rejected; all paths enforce traversal and symlink isolation.
 - **CC BY-SA 4.0 TASL Attribution**: CC BY-SA 4.0 packs must include all four `[attribution]` fields (`title`, `author`, `source`, `license_url`) and a `LICENSE` file.
-- **NonCommercial License Prohibition**: Packaging or mixing CC BY-NC-SA 4.0 or any NonCommercial (NC) license (such as USACO Guide) is strictly forbidden and rejected by both `xcpc plugin check` and the loader.
+- **Attribution & License Checks**: CC BY-SA 4.0 and NonCommercial (`CC-BY-NC-SA-4.0`, etc.) packs must provide complete TASL attribution in `pack.toml` and include a `LICENSE` file.
 
 ---
 

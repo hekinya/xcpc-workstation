@@ -74,40 +74,22 @@ pub fn validate_kpack_manifest(manifest: &KpackManifest) -> Result<()> {
         ));
     }
 
-    // License compliance: strictly reject CC BY-NC-SA / USACO Guide mixing
+    // CC BY-SA / NonCommercial TASL 4-element attribution check (permissive packs like MIT may omit attribution)
     let lic_lower = manifest.license.to_ascii_lowercase();
-    let repo_lower = manifest
-        .upstream_repo
-        .as_deref()
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    let src_lower = manifest
-        .attribution
-        .as_ref()
-        .map(|a| a.source.to_ascii_lowercase())
-        .unwrap_or_default();
-    if lic_lower.contains("by-nc-sa")
+    let needs_attribution = lic_lower.contains("cc-by-sa")
+        || lic_lower.contains("cc by-sa")
+        || lic_lower.contains("by-sa")
         || lic_lower.contains("by-nc")
         || lic_lower.contains("noncommercial")
-        || repo_lower.contains("usaco-guide")
-        || src_lower.contains("usaco.guide")
-    {
-        return Err(InfoError::Validation(
-            "CC BY-NC-SA 4.0 / USACO Guide content is strictly prohibited from kpack packaging or mixing with CC BY-SA 4.0".to_string(),
-        ));
-    }
-
-    // CC BY-SA 4.0 TASL 4-element attribution check (non-CC-BY-SA packs may omit attribution)
-    if (lic_lower.contains("cc-by-sa")
-        || lic_lower.contains("cc by-sa")
-        || lic_lower.contains("by-sa"))
+        || lic_lower.contains("non-commercial");
+    if needs_attribution
         && !manifest
             .attribution
             .as_ref()
             .is_some_and(TaslAttribution::is_complete)
     {
         return Err(InfoError::Validation(
-            "CC BY-SA 4.0 knowledge pack requires complete TASL attribution (title, author, source, license_url)".to_string(),
+            "CC BY-SA / NonCommercial knowledge pack requires complete TASL attribution (title, author, source, license_url)".to_string(),
         ));
     }
 

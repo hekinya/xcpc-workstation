@@ -70,7 +70,7 @@
 - Core 在加载与 `xcpc plugin check` 阶段强制执行安全与许可护栏：
   - **路径隔离与体积门禁**：拒绝 `..` 路径穿越与任何符号链接逃逸；单个知识包目录或 `.kpack.tar.zst` 归档上限 **`64 MiB`**（超限时通过 `xcpc info wiki pack-build` 自动拆分带 `media.toml` 与 SHA-256 校验的伴生媒体包 `*-media.kpack.tar.zst`，导入主包时同目录自动叠加，也可事后单独导入并持久化在独立 media overlay 目录，插件升级不丢图），`pack.toml` 上限 `2 MiB`；
   - **严格只读元数据**：`pack.toml` 仅允许声明只读知识包元数据，禁止任何脚本、模板覆写或远端拉取键（如 `script`/`entry`/`fetch`/`remote_url`/`permissions`/`domains` 等）；
-  - **CC BY-SA 4.0 TASL 署名与许可红线**：CC BY-SA 4.0 知识包必须在 `pack.toml` 提供完整 TASL 四要素（`[attribution]`：`title`、`author`、`source`、`license_url`）并附带 `LICENSE` 文件（MIT 等非 CC BY-SA 协议可省略 `[attribution]`）；**严禁打包或混编 CC BY-NC-SA 4.0 或任何 NonCommercial（NC）许可内容**（如 USACO Guide），校验阶段直接拒绝。
+  - **署名与许可校验**：CC BY-SA 4.0 与非商用（NonCommercial / CC BY-NC-SA 等）知识包必须在 `pack.toml` 提供完整 TASL 四要素（`[attribution]`：`title`、`author`、`source`、`license_url`）并附带 `LICENSE` 文件（MIT 等宽松协议可省略 `[attribution]`）。
 - 完整 TypeScript 契约（`KnowledgePackSpec`、`KnowledgePackMeta`、`KnowledgePackTaslAttribution`、`KnowledgePackLayoutFlavor`）见 [`packages/plugin-sdk/host.d.ts`](../packages/plugin-sdk/host.d.ts)。
 
 > 除上述七种主形态外，`manifest.toml` 还支持 `commands`、`importer`、`exporter`、`credentials` 扩展点。宿主侧同时为 QuickJS 与 WebView 统一提供完整的工作区只读投影（题目、比赛、算法模板、TRD）、受控工作区写接口（`workspace_write`）、纯内存无磁盘 `renderTypst` / `renderMath` 渲染，以及 QuickJS 内存 ZIP（`host.archive.*`）、`host.crypto.sha256` 与 WebView `files.{saveBinary, pickFiles}`，详见 [`manifest.schema.json`](../packages/plugin-sdk/manifest.schema.json)、[`host.d.ts`](../packages/plugin-sdk/host.d.ts) 与 [`ui.d.ts`](../packages/plugin-sdk/ui.d.ts)。
@@ -794,7 +794,7 @@ source = "https://github.com/example/my-algorithm-notes"
 license_url = "https://creativecommons.org/licenses/by-sa/4.0/"
 ```
 
-> 使用 `xcpc info wiki pack-build <source-dir> --out <dir>` 可自动校验 CC BY-SA 4.0 TASL 署名、检测并拒绝 CC BY-NC-SA 4.0 许可、生成 SHA-256 校验表，并在体积超过 `64 MiB` 时自动拆分媒体伴生包 `*-media.kpack.tar.zst`。
+> 使用 `xcpc info wiki pack-build <source-dir> --out <dir>` 可自动校验 CC BY-SA / 非商用包的 TASL 署名、生成 SHA-256 校验表，并在体积超过 `64 MiB` 时自动拆分媒体伴生包 `*-media.kpack.tar.zst`。
 >
 > 若知识包在 `pack.toml` 中声明了 `skill_map_file = "skills.toml"`（或在本地挂载目录根下放置 `xcpc-skills.toml`），同步时会自动解析其中的 `[[links]]`（`skill`、`path`、可选 `anchor` 与 `kind = "primary" | "reference"`）并以 `origin = "pack"` 写入技能树关联；优先级为 `user > pack > builtin`，不会覆盖用户手工绑定的关联。
 

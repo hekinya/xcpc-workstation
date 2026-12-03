@@ -5472,15 +5472,12 @@ path = '{bad_path}'
     }
 
     // CC BY-NC-SA 4.0 / NonCommercial mixing is strictly rejected.
-    for bad_license in [
-        "CC-BY-NC-SA-4.0",
-        "CC BY-NC-SA 4.0",
-        "CC BY-SA 4.0 + CC BY-NC-SA 4.0",
-        "NonCommercial-4.0",
-    ] {
-        let err = PluginManifest::from_toml_str(&format!(
-            r#"id = "kp-bad-lic"
-name = "Bad License"
+    // Standalone NonCommercial licenses are permitted in manifest.toml, while empty license fails.
+    for valid_nc_license in ["CC-BY-NC-SA-4.0", "NonCommercial-Repost"] {
+        assert!(
+            PluginManifest::from_toml_str(&format!(
+                r#"id = "kp-nc-lic"
+name = "NC License"
 version = "1.0.0"
 capabilities = ["knowledge_pack"]
 
@@ -5488,16 +5485,28 @@ capabilities = ["knowledge_pack"]
 id = "notes"
 name = "Notes"
 path = "pack"
-license = "{bad_license}"
+license = "{valid_nc_license}"
 "#
-        ))
-        .unwrap_err();
-        assert_eq!(
-            err.code(),
-            "INVALID_MANIFEST",
-            "expected INVALID_MANIFEST for license '{bad_license}', got {err}"
+            ))
+            .is_ok()
         );
     }
+
+    let empty_lic_err = PluginManifest::from_toml_str(
+        r#"id = "kp-empty-lic"
+name = "Empty License"
+version = "1.0.0"
+capabilities = ["knowledge_pack"]
+
+[[knowledge_packs]]
+id = "notes"
+name = "Notes"
+path = "pack"
+license = "   "
+"#,
+    )
+    .unwrap_err();
+    assert_eq!(empty_lic_err.code(), "INVALID_MANIFEST");
 
     // Non-HTTP(S) upstream_repo is rejected.
     let bad_repo = PluginManifest::from_toml_str(
@@ -5562,23 +5571,24 @@ license = "CC-BY-SA-4.0"
         "INVALID_MANIFEST"
     );
 
-    // CC BY-NC-SA 4.0 in license or license_url fails.
-    let nc_license = r#"pack_id = "usaco-mix"
-name = "Mixed"
+    // Standalone NonCommercial / CC BY-NC-SA pack without attribution fails,
+    // while one with complete TASL attribution succeeds.
+    let nc_without_attr = r#"pack_id = "nc-missing-attr"
+name = "NC Missing Attr"
 version = "0.1.0"
 license = "CC BY-NC-SA 4.0"
 "#;
     assert_eq!(
-        crate::validate_pack_toml_str(nc_license)
+        crate::validate_pack_toml_str(nc_without_attr)
             .unwrap_err()
             .code(),
         "INVALID_MANIFEST"
     );
 
-    let nc_license_url = r#"pack_id = "nc-url"
-name = "NC URL"
+    let nc_with_attr = r#"pack_id = "nc-valid"
+name = "NC Valid"
 version = "0.1.0"
-license = "CC-BY-SA-4.0"
+license = "CC-BY-NC-SA-4.0"
 
 [attribution]
 title = "Pack"
@@ -5586,12 +5596,7 @@ author = "Author"
 source = "https://example.com"
 license_url = "https://creativecommons.org/licenses/by-nc-sa/4.0/"
 "#;
-    assert_eq!(
-        crate::validate_pack_toml_str(nc_license_url)
-            .unwrap_err()
-            .code(),
-        "INVALID_MANIFEST"
-    );
+    assert!(crate::validate_pack_toml_str(nc_with_attr).is_ok());
 
     // Forbidden script/fetch/template keys are rejected.
     for forbidden_line in [

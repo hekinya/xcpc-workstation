@@ -96,4 +96,4 @@ default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-s
 - **SHA-256 完整性校验**：从仓库下载 `.zip` 安装包时，Core 会严格比对索引声明的 SHA-256 校验和，不匹配即中止安装。
 - **防 Zip Slip 与压缩包软链拒绝**：解压插件 `.zip` 时校验每个条目的规范化相对路径，拒绝任何 `..` 路径穿越或绝对路径，同时拒绝压缩包内的符号链接条目（Unix mode `0o120000`）。
 - **开发软链防逃逸（`SYMLINK_ESCAPE`）**：执行 `xcpc plugin link <dir>` 时，Core 仅放行登记在 `plugin_links.json` 中的顶层插件目录；插件目录内部任何试图指向插件根目录之外的符号链接均会被拒绝并报错 `SYMLINK_ESCAPE`。
-- **纯声明式知识包门禁（`knowledge_pack`）**：仅声明 `knowledge_pack` 且无敏感权限的插件无需 `index.js` 且免信任弹窗；加载与校验阶段强制执行单包 `64 MiB` 体积门禁、`pack.toml` 只读元数据校验（拒绝可执行脚本、模板覆写与远端拉取键）、CC BY-SA 4.0 TASL 四要素署名与 `LICENSE` 文件检查，并严格拒绝 CC BY-NC-SA 4.0 等 NonCommercial 许可。
+- **纯声明式知识包门禁（`knowledge_pack`）**：仅声明 `knowledge_pack` 且无敏感权限的插件无需 `index.js` 且免信任弹窗；加载与校验阶段强制执行单包 `64 MiB` 体积门禁、`pack.toml` 只读元数据校验（拒绝可执行脚本、模板覆写与远端拉取键）以及 CC BY-SA / 非商用包的 TASL 四要素署名与 `LICENSE` 文件检查。

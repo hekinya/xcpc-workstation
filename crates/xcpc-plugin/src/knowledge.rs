@@ -163,9 +163,8 @@ fn normalize_license_tokens(license: &str) -> String {
         .join(" ")
 }
 
-/// Returns `true` when `license` references CC BY-NC-SA 4.0 or any NonCommercial CC clause,
-/// which is strictly forbidden from being packaged or mixed with CC BY-SA 4.0 knowledge packs.
-pub fn is_forbidden_nc_license(license: &str) -> bool {
+/// Returns `true` when `license` declares a NonCommercial / CC BY-NC license.
+pub fn is_noncommercial_license(license: &str) -> bool {
     let norm = normalize_license_tokens(license);
     norm.contains("by nc sa")
         || norm.contains("by nc")
@@ -176,23 +175,15 @@ pub fn is_forbidden_nc_license(license: &str) -> bool {
 
 /// Returns `true` when `license` declares a CC BY-SA license (e.g. `CC-BY-SA-4.0` or `CC BY-SA 4.0`).
 pub fn is_cc_by_sa_license(license: &str) -> bool {
-    if is_forbidden_nc_license(license) {
-        return false;
-    }
     let norm = normalize_license_tokens(license);
-    norm.contains("by sa")
+    norm.contains("by sa") || norm.contains("by nc sa")
 }
 
-/// Validates a knowledge pack license identifier, rejecting empty strings and CC BY-NC-SA mixing.
+/// Validates a knowledge pack license identifier (must be non-empty).
 pub fn validate_knowledge_pack_license(license: &str, field: &str) -> Result<()> {
     if license.trim().is_empty() {
         return Err(PluginError::ManifestInvalid(format!(
             "{field} cannot be empty"
-        )));
-    }
-    if is_forbidden_nc_license(license) {
-        return Err(PluginError::ManifestInvalid(format!(
-            "{field} '{license}' is forbidden: CC BY-NC-SA / NonCommercial content cannot be packaged or mixed in knowledge_pack plugins"
         )));
     }
     Ok(())
@@ -286,9 +277,11 @@ pub fn validate_pack_toml_str(src: &str) -> Result<KnowledgePackMeta> {
         validate_http_url(repo, "pack.toml upstream_repo")?;
     }
 
-    if is_cc_by_sa_license(&meta.license) && meta.attribution.is_none() {
+    if (is_cc_by_sa_license(&meta.license) || is_noncommercial_license(&meta.license))
+        && meta.attribution.is_none()
+    {
         return Err(PluginError::ManifestInvalid(
-            "CC BY-SA knowledge pack requires [attribution] with TASL fields (title, author, source, license_url)".into(),
+            "CC BY-SA / NonCommercial knowledge pack requires [attribution] with TASL fields (title, author, source, license_url)".into(),
         ));
     }
 
@@ -305,12 +298,6 @@ pub fn validate_pack_toml_str(src: &str) -> Result<KnowledgePackMeta> {
         }
         validate_http_url(&attr.source, "pack.toml attribution.source")?;
         validate_http_url(&attr.license_url, "pack.toml attribution.license_url")?;
-        if is_forbidden_nc_license(&attr.license_url) {
-            return Err(PluginError::ManifestInvalid(format!(
-                "pack.toml attribution.license_url '{}' references a forbidden CC BY-NC license",
-                attr.license_url
-            )));
-        }
     }
 
     validate_pack_relative_path(&meta.docs_dir, "pack.toml docs_dir")?;
