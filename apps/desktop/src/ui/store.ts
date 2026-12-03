@@ -20,6 +20,7 @@ import type { Book, LibraryGroupBy, Space } from "./logic";
 import { clampRatio, isLibraryGroupBy } from "./logic";
 import { parseOjPlatformsMetadata, type OjPlatformMetadata } from "./training/difficulty";
 import { ojPlatformsMetadata, ojPlatformsMetadataMap, setOjPlatformsMetadata } from "./training/difficultyState";
+import type { ExtFilter } from "./extensionCategories";
 export { ojPlatformsMetadata, ojPlatformsMetadataMap };
 import {
   languagePref,
@@ -382,11 +383,19 @@ function initialSpace(): Space {
 }
 
 export const space = signal<Space>(initialSpace());
-export type SettingsSection = "workspace" | "layout" | "toolchain" | "accounts" | "appearance" | "editor" | "shortcuts" | "about";
+export type SettingsSection =
+  | "workspace"
+  | "layout"
+  | "toolchain"
+  | "accounts"
+  | "extensions"
+  | "appearance"
+  | "editor"
+  | "shortcuts"
+  | "about";
 export const settingsSection = signal<SettingsSection>("workspace");
-export const toolsShowCatalog = signal(false);
-/** Narrows the Extensions catalog to one capability (e.g. `info_source` from the Info space); `null` shows all. */
-export const toolsCatalogCapability = signal<string | null>(null);
+/** Category filter of Settings → Extensions (Phase 9D §5.1). */
+export const extensionsFilter = signal<ExtFilter>("all");
 export const brandReplayOpen = signal(false);
 export const newWorkspaceModalOpen = signal(false);
 
@@ -429,9 +438,9 @@ export function bumpPluginRevisions(changedIds?: readonly string[] | null) {
   });
 }
 
-/** Preloaded/cached plugins overview so Settings -> Plugins renders immediately with zero blank frame. */
+/** Preloaded/cached plugins overview so Settings → Extensions renders immediately with zero blank frame. */
 export const cachedPluginsOverview = signal<PluginsOverviewJs | undefined>(undefined);
-/** Shared reactive last-synced timestamp (ISO string) kept in sync between TrainingView and Settings -> Plugins. */
+/** Shared reactive last-synced timestamp (ISO string) kept in sync between TrainingView and Settings → Accounts. */
 export const globalLastSyncedAt = signal<string | null>(null);
 
 export function setGlobalLastSyncedAt(ts: string | null | undefined) {
@@ -513,7 +522,6 @@ export function openToolPlugin(
     studio.set(undefined);
     activeSnippetStudio.set(undefined);
     activeTrdStudio.set(undefined);
-    toolsShowCatalog.set(false);
     activeToolPluginId.set(pluginId);
     activeToolId.set(opts?.toolId);
     if (opts && "payload" in opts) {
@@ -525,17 +533,13 @@ export function openToolPlugin(
   savePrefs({ lastSpace: "tools", lastTarget: null, lastId: null, lastLabel: null });
 }
 
-/** Navigates to the Tools space with the Extensions catalog open in the main area (D-3), optionally narrowed to one capability. */
-export function openToolsCatalog(capability: string | null = null) {
+/** Opens Settings → Extensions, optionally narrowed to one category (Phase 9D §5.1). */
+export function openExtensions(filter: ExtFilter = "all") {
   batch(() => {
-    studio.set(undefined);
-    activeSnippetStudio.set(undefined);
-    activeTrdStudio.set(undefined);
-    toolsCatalogCapability.set(capability);
-    toolsShowCatalog.set(true);
-    space.set("tools");
+    extensionsFilter.set(filter);
+    settingsSection.set("extensions");
   });
-  savePrefs({ lastSpace: "tools", lastTarget: null, lastId: null, lastLabel: null });
+  goSpace("settings");
 }
 
 /** Opens the "New Workspace" modal so the user can choose between template and empty workspace. */
@@ -765,12 +769,8 @@ export function jumpToSnippet(slug: string) {
 /** Controls the collapsible "Advanced" block in Settings -> Toolchain (e.g. expanded when jumping from offline Library Checker toast). */
 export const toolchainAdvancedOpen = signal(false);
 
-/** Navigates directly to a specific settings section (`"plugins"` redirects to Tools → Extensions catalog per D-3). */
-export function goSettings(section: SettingsSection | "plugins", opts?: { expandAdvanced?: boolean }) {
-  if (section === "plugins") {
-    openToolsCatalog();
-    return;
-  }
+/** Navigates directly to a specific settings section. */
+export function goSettings(section: SettingsSection, opts?: { expandAdvanced?: boolean }) {
   if (opts?.expandAdvanced) toolchainAdvancedOpen.set(true);
   settingsSection.set(section);
   goSpace("settings");

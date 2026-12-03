@@ -135,7 +135,7 @@ By design, **finalized (`frozen = true`) contests and Team Reference Document (T
 ### `PLUGIN_UNTRUSTED`
 
 - **Cause**: An external plugin declares sensitive permissions (`[permissions].domains`, `[[credentials]]`, or `workspace_read = true`) and is waiting for approval (`pending_trust = true`), or an upgrade expanded its permissions / switched repository origin, automatically resetting trust.
-- **Fix**: Review its permissions and approve it under **Tools → Browse Extensions**, or run:
+- **Fix**: Review its permissions and approve it under **Settings → Extensions**, or run:
   ```bash
   xcpc plugin trust <plugin-id>
   ```

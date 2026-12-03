@@ -1,4 +1,4 @@
-// Shared OJ accounts management card used by both Settings -> Plugins ("OJ 账号")
+// Shared OJ accounts management card used by both Settings → Accounts ("OJ 账号")
 // and Training Overview empty state ("绑定 OJ 账号").
 // Supports handle verification with resolved identity display, automatic per-platform
 // sync with single-slot Toast feedback (including needsLogin action), web_login status
@@ -129,17 +129,6 @@ export function PluginBadges(props: { plugin: ExtendedPluginSummary; hideBuiltin
         >
           <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold }} class="text-secondary-foreground">
             {zhEn("联网", "Network")}
-          </Text>
-        </View>
-      </If>
-      <If when={Boolean(p().capabilities?.includes("template"))}>
-        <View
-          testID={`plugin-badge-template-${p().id}`}
-          class="bg-muted border border-border"
-          style={{ paddingLeft: SPACE[4], paddingRight: SPACE[4], paddingTop: SPACE[2], paddingBottom: SPACE[2], borderRadius: RADIUS.xs }}
-        >
-          <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold }} class="text-secondary-foreground">
-            {zhEn("排版模板", "Template")}
           </Text>
         </View>
       </If>

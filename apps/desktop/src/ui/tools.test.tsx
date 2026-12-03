@@ -1,16 +1,22 @@
 import { describe, expect, open, test } from "nsh/test";
 import { Preview } from "xcpc-workstation/native";
+import { extCategoriesOf } from "./extensionCategories";
+import { buildExtensionRows } from "./ExtensionsPane";
 import { languagePref } from "./i18n";
+import type { ExtendedPluginSummary } from "./OjAccountsCard";
 import { spaceName, windowTitle } from "./logic";
 import {
   activeToolPayload,
   activeToolPluginId,
+  extensionsFilter,
   goSpace,
   info,
   notifyPluginsChanged,
+  openExtensions,
   openToolPlugin,
   pluginRevisionFor,
   preview,
+  settingsSection,
   space,
 } from "./store";
 import { computeTableColumnSpecs, isMonoTableCell } from "./tools/OutputRenderer";
@@ -322,3 +328,65 @@ describe("Phase 4C/4D Pure Tools space & WebView Plugin Bridge", () => {
     expect(app.value("id:tool-field-n") ?? "").toContain("7");
   });
 });
+
+describe("Phase 9D-3a Settings → Extensions and the Tools space", () => {
+  test("capabilities map onto the six categories, in order and without duplicates", () => {
+    expect(extCategoriesOf(["tool", "commands"])).toEqual(["tool"]);
+    expect(extCategoriesOf(["oj_source", "credentials"])).toEqual(["oj"]);
+    expect(extCategoriesOf(["knowledge_pack", "info_source", "tool"])).toEqual(["tool", "info", "knowledge"]);
+    expect(extCategoriesOf(["template"])).toEqual(["template"]);
+    expect(extCategoriesOf(["training_pack", "importer", "exporter"])).toEqual(["other"]);
+    expect(extCategoriesOf(["something_new"])).toEqual(["other"]);
+    expect(extCategoriesOf([])).toEqual(["other"]);
+    expect(extCategoriesOf(undefined)).toEqual(["other"]);
+  });
+
+  test("rows merge repository entries with installed plugins, OJ plugins included", () => {
+    const installed = [
+      { id: "graph", name: "Graph", description: "draw", capabilities: ["tool"], credentials: [] },
+      { id: "cf", name: "CF", description: "oj", capabilities: ["oj_source", "credentials"], credentials: [] },
+    ] as unknown as ExtendedPluginSummary[];
+    const catalog = [
+      { repoUrl: "r", repoName: "R", entry: { id: "graph", name: "Graph", version: "1", capabilities: ["tool"] } },
+      { repoUrl: "r", repoName: "R", entry: { id: "feeds", name: "Feeds", version: "1", capabilities: ["info_source", "knowledge_pack"] } },
+    ] as unknown as Parameters<typeof buildExtensionRows>[0];
+    const rows = buildExtensionRows(catalog, installed);
+    expect(rows.map((r) => r.id)).toEqual(["graph", "feeds", "cf"]);
+    expect(rows[0]!.installed?.id).toBe("graph");
+    expect(rows[1]!.installed).toBeUndefined();
+    expect(rows[1]!.categories).toEqual(["info", "knowledge"]);
+    expect(rows[2]!.categories).toEqual(["oj"]);
+  });
+
+  test("openExtensions lands on Settings → Extensions with the requested category", () => {
+    const prevSpace = space();
+    const prevSection = settingsSection();
+    try {
+      openExtensions("knowledge");
+      expect(space()).toBe("settings");
+      expect(settingsSection()).toBe("extensions");
+      expect(extensionsFilter()).toBe("knowledge");
+      openExtensions();
+      expect(extensionsFilter()).toBe("all");
+    } finally {
+      space.set(prevSpace);
+      settingsSection.set(prevSection);
+      extensionsFilter.set("all");
+    }
+  });
+
+  test("「获取工具」 opens the tool extensions, from the empty state or the sidebar footer", async () => {
+    const app = await open("./toolsEmptyHarness.tsx", { width: 960, height: 640, platform: "linux" });
+    // The headless runner shares the user's plugin directory, so either branch may show.
+    await app.waitUntil(() => app.layout("id:tools-empty") !== null || app.layout("id:tools-sidebar") !== null);
+    expect(app.texts()).toContain("获取工具");
+    if (app.layout("id:tools-empty") !== null) {
+      expect(app.layout("id:tools-sidebar")).toBeNull();
+      await app.press("id:tools-empty-get");
+    } else {
+      await app.press("id:tools-get-more");
+    }
+    await app.waitUntil(() => app.texts().includes("settings/extensions/tool"));
+  });
+});
+

@@ -19,7 +19,7 @@ Any plugin installed from an external source (local directory, `.zip` archive, s
 
 Until explicitly approved by the user, Core rejects every invocation of the plugin with error code `PLUGIN_UNTRUSTED`. Trust can be granted in two ways:
 
-1. Review and confirm the permission prompt shown automatically after installation (or in **Tools → Browse Extensions**, or when the plugin is first invoked);
+1. Review and confirm the permission prompt shown automatically after installation (or in **Settings → Extensions**, or when the plugin is first invoked);
 2. Run in the terminal:
    ```bash
    xcpc plugin trust <plugin-id>

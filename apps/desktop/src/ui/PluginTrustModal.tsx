@@ -1,5 +1,5 @@
 // Shared trust-confirmation modal for third-party plugins requesting network domains,
-// workspace read access, or credential storage. Used by Settings -> Plugins, ToolsView,
+// workspace read access, or credential storage. Used by Settings → Extensions, Settings → Accounts,
 // and PluginRepoBrowserModal so installing a permissioned plugin never looks silently stuck.
 
 import { Text, View } from "nsh";

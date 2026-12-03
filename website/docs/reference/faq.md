@@ -139,7 +139,7 @@ Core 按以下优先级自动定位 C++ 编译器：
 ### `PLUGIN_UNTRUSTED`
 
 - **原因**：该外部插件声明了敏感权限（外网域名 `[permissions].domains`、凭据 `[[credentials]]` 或工作区只读 `workspace_read = true`），处于强制待信任状态（`pending_trust = true`）；或升级时扩大了权限范围/发生跨仓库覆写导致信任状态被自动重置。
-- **解决**：在桌面端 **「工具 → 浏览扩展」** 中核对权限并点击信任，或在终端执行：
+- **解决**：在桌面端 **「设置 → 扩展」** 中核对权限并点击信任，或在终端执行：
   ```bash
   xcpc plugin trust <plugin-id>
   ```

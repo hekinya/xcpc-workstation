@@ -20,8 +20,8 @@ import {
   activeTrdStudio,
   bumpSnippetsRevision,
   closeTrdStudio,
-  goSettings,
   info,
+  openExtensions,
   preview,
   revision,
   snippetsRevision,
@@ -872,7 +872,7 @@ export function TrdStudio(props: { active: boolean }) {
                         icon="squareCode"
                         onPress={() => {
                           closeTrdStudio();
-                          goSettings("plugins");
+                          openExtensions("template");
                         }}
                       />
                     </View>

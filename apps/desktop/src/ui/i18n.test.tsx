@@ -264,6 +264,7 @@ const EMPTY_STATE_HINT_KEYS: readonly MessageKey[] = [
   "info.feed.emptyNoSources.desc",
   "info.board.emptyDesc",
   "info.wiki.empty.desc",
+  "tools.emptyDesc",
 ];
 
 /** A conservative width estimate at the 12pt caption size: CJK and full-width forms 12pt, the rest 6.5pt. */

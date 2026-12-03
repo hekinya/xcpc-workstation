@@ -1,4 +1,4 @@
-// Grouped settings view: left category rail (workspace, appearance, shortcuts, about)
+// Grouped settings view: left category rail (workspace, layout, toolchain, accounts, extensions, …)
 // paired with rounded cards on the right.
 
 import {
@@ -16,6 +16,7 @@ import { promptForUpdate, shellInfo } from "nsh/updater";
 import { Preview, type AboutInfoJs, type PluginsOverviewJs, type ToolchainStatusJs } from "xcpc-workstation/native";
 import { BrandIcon } from "./BrandIcon";
 import { ErrorDisplay } from "./ErrorDisplay";
+import { ExtensionsPane } from "./ExtensionsPane";
 import { languagePref, locale, resolveLocalized, t, type LanguagePref, type MessageKey } from "./i18n";
 import { Icon, type IconName } from "./Icon";
 import { Btn, createTransientFlag, FOCUS_RING, IconBtn, Segmented, tip, TruncText } from "./kit";
@@ -42,8 +43,8 @@ import {
   info,
   notifyPluginsChanged,
   openError,
+  openExtensions,
   openRecent,
-  openToolsCatalog,
   pickWorkspace,
   pluginsRevision,
   preview,
@@ -112,6 +113,7 @@ const NAV_ITEMS: readonly { id: SettingsSection; labelKey: MessageKey; icon: Ico
   { id: "layout", labelKey: "settings.nav.layout", icon: "fileText" },
   { id: "toolchain", labelKey: "settings.nav.toolchain", icon: "terminal" },
   { id: "accounts", labelKey: "settings.nav.accounts", icon: "circleUser" },
+  { id: "extensions", labelKey: "settings.nav.extensions", icon: "package" },
   { id: "appearance", labelKey: "settings.nav.appearance", icon: "palette" },
   { id: "editor", labelKey: "settings.nav.editor", icon: "squareCode" },
   { id: "shortcuts", labelKey: "settings.nav.shortcuts", icon: "keyboard" },
@@ -650,7 +652,7 @@ function LayoutPane(props: { active: boolean }) {
                       variant="outline"
                       label={t("template.openPluginsSettings")}
                       icon="wrench"
-                      onPress={() => openToolsCatalog()}
+                      onPress={() => openExtensions("template")}
                     />
                   </If>
                 </View>
@@ -742,7 +744,7 @@ function LayoutPane(props: { active: boolean }) {
                     variant="outline"
                     label={t("template.openPluginsSettings")}
                     icon="wrench"
-                    onPress={() => openToolsCatalog()}
+                    onPress={() => openExtensions("template")}
                   />
                 </View>
               </If>
@@ -1985,6 +1987,9 @@ export function SettingsView(props: { active?: boolean } = {}) {
             </If>
             <If when={active() === "accounts"}>
               <AccountsPane />
+            </If>
+            <If when={active() === "extensions"}>
+              <ExtensionsPane />
             </If>
             <If when={active() === "appearance"}>
               <AppearancePane />

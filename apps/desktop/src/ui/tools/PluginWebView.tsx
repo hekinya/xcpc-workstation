@@ -21,7 +21,7 @@ import { Icon } from "../Icon";
 import { Btn } from "../kit";
 import {
   bumpSnippetsRevision,
-  goSettings,
+  openExtensions,
   openToolPlugin,
   pluginRevisionFor,
   preview,
@@ -945,7 +945,7 @@ export function PluginWebView(props: {
                   size="sm"
                   icon="settings"
                   label={t("tools.webview.openSettings")}
-                  onPress={() => goSettings("plugins")}
+                  onPress={() => openExtensions("tool")}
                 />
               </If>
               <Btn
