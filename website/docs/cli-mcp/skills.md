@@ -53,8 +53,8 @@ xcpc init ./my-contest --example --with-skills
 
 - **适用场景**：端到端创作或重构算法竞赛题目，覆盖**传统题**、**stdio 交互题（`interactor.cpp`）**、**多轮通信题（`runs = N`）**与 **OI 子任务 / 部分分（`[[subtask]]`）**。
 - **核心协作流程（7 步闭环）**：
-  1. **审题与初始化**：确认题型、核心做法、数据范围、时限/内存与判定方式，调用 `inspect_package` / `init_package` 建立骨架。
-  2. **编写题面与样例**：通过 `write_problem` 编写 `problem.toml`、`statement.md`（按二级标题划分章节，交互题补充 `## 交互方式`，OI 题补充 `## 子任务`）与 `samples/01..NN.{in,ans}`。
+  1. **审题、建题与编写题面样例**：确认题型、核心做法、数据范围、时限/内存与判定方式，先通过 `write_problem` 创建 `problem.toml`、`statement.md`（不写 `#` 一级标题、按 `##` 划分章节，交互题补充 `## 交互方式`，OI 题补充 `## 子任务`）与 `samples/01..NN.{in,ans}`（样例只放文件，不写进正文代码块）。
+  2. **初始化题目包骨架**：在 `problem.toml` 就绪后，调用 `inspect_package` / `init_package` 生成 `validator.cpp`、生成器、标程骨架并向 `problem.toml` 追加初始测试与解法声明。
   3. **Validator / Checker / Interactor 与自测**：编写带 `testlib.h` 校验的 `validator.cpp`（支持 `--group` 子任务校验）、按需编写 `interactor.cpp` / 自定义 `checker.cpp`，并配齐正反例自测目录。
   4. **标程、暴力与对拍**：编写 `std.cpp` 与独立思路的 `brute.cpp`（或部分分解），使用 `stress_package` 进行多形态随机对拍，反例自动落盘 `tests/stress-<n>.in`。
   5. **对抗造数与错解矩阵**：依据 `mistake-taxonomy.md` 编写结构化生成器与定向错解（WA / TLE / ILE / 部分分解），用 `build_package(mode: "debug")` 确认每个错解被数据稳定卡掉。

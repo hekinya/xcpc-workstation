@@ -83,6 +83,19 @@ title: MCP 服务接入
 
 ---
 
+## 内置指南资源（MCP Resources）
+
+`xcpc mcp` 在握手阶段的 `instructions` 中内建了题面格式与工具调用顺序核心约定，并通过标准 MCP `resources/list` 与 `resources/read` 按需提供 4 份指南文档（无需额外安装 Skill 即可读取）：
+
+| 资源 URI | 内容 |
+| :--- | :--- |
+| `xcpc://guides/statement-format` | 题面与题解 Markdown 规范（禁止一级标题、二级标题识别清单、样例文件存放与排版、数学公式、本地配图与交互/子任务章节） |
+| `xcpc://guides/problem-toml` | `problem.toml` 完整字段参考（元数据、限制、外部来源、模板选项、`[package]`、`[[subtask]]`、`[[test]]`、`[solutions.*]`） |
+| `xcpc://guides/package-workflow` | 出题与本地评测工作流（先 `write_problem` 后 `init_package`、调试对拍、严格验收门禁与反偷懒红线） |
+| `xcpc://guides/contest-and-templates` | 组卷活引用、元数据覆写、模板参数、赛前体检、定稿归档与 OJ 数据包导出 |
+
+---
+
 ## 完整 MCP 工具清单（共 64 个）
 
 下表列出 `xcpc mcp` 当前暴露的全部 64 个工具，按功能模块分组；「只读」列对应工具的 `readOnlyHint` 声明与 `--read-only` 放行策略。
@@ -104,7 +117,7 @@ title: MCP 服务接入
 | :--- | :---: | :--- |
 | `search_problems` | 是 | 按关键词、标签、Rating 区间、平台或分组检索题库元数据摘要（`query`/`text`, `tags`, `rating_min`, `rating_max`, `platform`, `group`, `ungrouped`） |
 | `get_problem` | 是 | 读取单题元数据、`statement*.md` / `editorial.md` 全文与 SHA-256 哈希、样例及 `solutions/` 文件清单（`id`） |
-| `write_problem` | 否 | 原子创建或更新题目白名单文件（`id`, `files`, 可选 `expected_hash` 并发校验） |
+| `write_problem` | 否 | 原子创建或更新题目白名单文件（`id`, `files`, 可选 `expected_hash` 并发校验）；新题须先调此工具创建 `problem.toml`；写入题面/元数据/样例时自动附带轻量静态 lint `warnings` |
 | `duplicate_problem` | 否 | 复制题目目录至新 slug（`source_id`, `new_id`, 可选 `title`），保留 `problem.toml` 注释与未知字段 |
 | `manage_groups` | 视操作 | 管理持久化分组（`action: "list" \| "create" \| "rename" \| "delete" \| "reorder"`, 按需传 `name`/`new_name`/`order`）；仅 `list` 允许在 `--read-only` 下执行 |
 | `batch_update_problems` | 否 | 批量更新多题的分组、标签与 Rating（`ids`, 可选 `group`, `tags_add`, `tags_remove`, `rating`） |
@@ -127,7 +140,7 @@ title: MCP 服务接入
 | :--- | :---: | :--- |
 | `inspect_package` | 是 | 只读查看题目构建包全景：文件清单（含 `grader`、`sample_grader`、`grader_headers`）、交互/多轮通信/OI 子任务配置、展开测试点、验收新鲜度、门禁状态与下一步建议（`id`） |
 | `inspect_test_case` | 是 | 安全查看指定测试点的生成命令、文件大小、行数与有界首尾预览（`id`, `test`, 可选 `head_lines`, `tail_lines`），避免撑爆上下文 |
-| `init_package` | 否 | 生成题目构建脚手架，不覆盖已有文件（`id`, 可选 `grader`, `sample_grader`, `interactive`, `runs`, `subtasks`） |
+| `init_package` | 否 | 在已有题目目录（须先存在 `problem.toml`）内生成题目构建脚手架，不覆盖已有文件（`id`, 可选 `grader`, `sample_grader`, `interactive`, `runs`, `subtasks`） |
 | `build_package` | 否 | 编译组件并执行测试矩阵（自动联编 `grader/grader.cpp`，`verify` 含 `sample_grader_compile` 门禁；`id`, `mode: "debug" \| "verify" \| "sanitize"`, 可选 `tests`, `solutions`, `jobs`, `contest`） |
 | `stress_package` | 否 | 有界随机对拍（支持传统题、交互题、函数式 `grader/` 联编与多轮通信），首个反例落盘 `tests/stress-<n>.in`（`id`, `gen`, 可选 `args`, `solutions`, `max_iter`, `timeout`） |
 | `audit_contest` | 是 | 只读执行整场比赛验题体检，聚合验收新鲜度、时限余量、数据体量、解法覆盖与 `xcpc-lint` 风险标记（`id`） |

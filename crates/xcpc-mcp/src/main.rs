@@ -32,6 +32,7 @@ use xcpc_domain::{
 use xcpc_engine::{Engine, FontOptions};
 use xcpc_storage::{CreateProblemOptions, Workspace, WorkspaceIndex};
 
+mod guides;
 mod info_cli;
 mod info_mcp;
 mod mcp;

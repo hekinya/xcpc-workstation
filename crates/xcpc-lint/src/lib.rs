@@ -41,6 +41,8 @@ pub mod code {
     pub const PACKAGE_STALE: &str = "package_stale";
     pub const PACKAGE_FAILED: &str = "package_failed";
     pub const MISSING_GRADER_HEADER: &str = "missing_grader_header";
+    pub const STATEMENT_H1_HEADING: &str = "statement_h1_heading";
+    pub const STATEMENT_INLINE_SAMPLES: &str = "statement_inline_samples";
 }
 
 /// Diagnostic severity for a lint [`Finding`].
@@ -525,6 +527,31 @@ fn is_implementation_or_interaction_heading(title: &str) -> bool {
     )
 }
 
+fn is_inline_sample_io_heading(title: &str) -> bool {
+    let trimmed = title
+        .trim()
+        .trim_end_matches([':', '：'])
+        .trim()
+        .to_ascii_lowercase();
+    // Strip trailing sample numbering like "样例输入 1", "Sample Input #1", "样例输出2".
+    let base = trimmed
+        .trim_end_matches(|c: char| c.is_ascii_digit() || c == '#' || c.is_whitespace())
+        .trim();
+    matches!(
+        base,
+        "样例输入"
+            | "样例输出"
+            | "输入样例"
+            | "输出样例"
+            | "标准输入"
+            | "标准输出"
+            | "sample input"
+            | "sample output"
+            | "example input"
+            | "example output"
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn lint_markdown_file(
     ws: &Workspace,
@@ -537,40 +564,83 @@ fn lint_markdown_file(
     has_subtasks: bool,
     findings: &mut Vec<Finding>,
 ) -> Result<(), Error> {
-    let mut active_heading: Option<String> = None;
+    let mut active_heading: Option<(HeadingLevel, usize, String)> = None;
     let mut has_input = false;
     let mut has_output = false;
     let mut has_interaction = false;
     let mut has_subtasks_section = false;
+    let mut in_samples_section = false;
+    let mut warned_h1 = false;
+    let mut warned_inline_samples = false;
 
     for (event, range) in Parser::new_ext(text, markdown_options()).into_offset_iter() {
         match event {
-            Event::Start(Tag::Heading { level, .. })
-                if check_io_sections && level <= HeadingLevel::H2 =>
-            {
-                active_heading = Some(String::new());
+            Event::Start(Tag::Heading { level, .. }) if check_io_sections => {
+                if level == HeadingLevel::H1 && !warned_h1 {
+                    warned_h1 = true;
+                    let (line, column) = line_column(text, range.start);
+                    findings.push(Finding {
+                        severity: Severity::Warning,
+                        code: code::STATEMENT_H1_HEADING.to_owned(),
+                        message: "statement contains an H1 heading (# ...); the problem title is rendered automatically from problem.toml — remove the H1 heading and use H2 (##) for sections".to_owned(),
+                        file: Some(file_rel.to_owned()),
+                        line: Some(line),
+                        column: Some(column),
+                    });
+                }
+                active_heading = Some((level, range.start, String::new()));
             }
             Event::End(TagEnd::Heading(_)) => {
-                if let Some(title) = active_heading.take() {
-                    if is_implementation_or_interaction_heading(&title) {
-                        has_interaction = true;
+                if let Some((level, offset, title)) = active_heading.take() {
+                    if level <= HeadingLevel::H2 {
+                        if is_implementation_or_interaction_heading(&title) {
+                            has_interaction = true;
+                        }
+                        let kind = recognize_section(&title);
+                        in_samples_section = matches!(kind, Some(SectionKind::Samples));
+                        match kind {
+                            Some(SectionKind::Known("input")) => has_input = true,
+                            Some(SectionKind::Known("output")) => has_output = true,
+                            Some(SectionKind::Known("interaction")) => has_interaction = true,
+                            Some(SectionKind::Known("subtasks")) => has_subtasks_section = true,
+                            _ => {}
+                        }
                     }
-                    match recognize_section(&title) {
-                        Some(SectionKind::Known("input")) => has_input = true,
-                        Some(SectionKind::Known("output")) => has_output = true,
-                        Some(SectionKind::Known("interaction")) => has_interaction = true,
-                        Some(SectionKind::Known("subtasks")) => has_subtasks_section = true,
-                        _ => {}
+                    if is_inline_sample_io_heading(&title) && !warned_inline_samples {
+                        warned_inline_samples = true;
+                        let (line, column) = line_column(text, offset);
+                        findings.push(Finding {
+                            severity: Severity::Warning,
+                            code: code::STATEMENT_INLINE_SAMPLES.to_owned(),
+                            message: "statement appears to contain inline sample I/O; put sample data in samples/01.in and samples/01.ans instead of writing it in statement.md (samples are rendered automatically as a formatted table)".to_owned(),
+                            file: Some(file_rel.to_owned()),
+                            line: Some(line),
+                            column: Some(column),
+                        });
                     }
                 }
             }
+            Event::Start(Tag::CodeBlock(_))
+                if check_io_sections && in_samples_section && !warned_inline_samples =>
+            {
+                warned_inline_samples = true;
+                let (line, column) = line_column(text, range.start);
+                findings.push(Finding {
+                    severity: Severity::Warning,
+                    code: code::STATEMENT_INLINE_SAMPLES.to_owned(),
+                    message: "statement has a code block under the Samples section (## 样例 / ## Examples); put sample data in samples/01.in and samples/01.ans instead of writing it in statement.md (samples are rendered automatically as a formatted table)".to_owned(),
+                    file: Some(file_rel.to_owned()),
+                    line: Some(line),
+                    column: Some(column),
+                });
+            }
             Event::Text(chunk) => {
-                if let Some(heading) = active_heading.as_mut() {
+                if let Some((_, _, heading)) = active_heading.as_mut() {
                     heading.push_str(&chunk);
                 }
             }
             Event::SoftBreak => {
-                if let Some(heading) = active_heading.as_mut() {
+                if let Some((_, _, heading)) = active_heading.as_mut() {
                     heading.push(' ');
                 }
             }
@@ -979,12 +1049,20 @@ mod tests {
         assert_eq!(findings.len(), 1, "{findings:?}");
         assert!(findings[0].message.contains("output"));
 
-        // H1 heading recognized too.
+        // H1 heading still recognized for I/O sections, while emitting `statement_h1_heading`.
         write_problem(dir.path(), "h1", "# Input\nx\n# Output\ny\n", None);
+        let h1_findings = lint_problem(&ws, "h1", &LintOptions::default()).unwrap();
         assert!(
-            lint_problem(&ws, "h1", &LintOptions::default())
-                .unwrap()
-                .is_empty()
+            !h1_findings
+                .iter()
+                .any(|f| f.code == code::MISSING_IO_SECTION),
+            "{h1_findings:?}"
+        );
+        assert!(
+            h1_findings
+                .iter()
+                .any(|f| f.code == code::STATEMENT_H1_HEADING),
+            "{h1_findings:?}"
         );
 
         // Interactive problem is exempt from missing input/output warnings.
@@ -1466,6 +1544,56 @@ mod tests {
                 .iter()
                 .any(|f| f.code == code::MISSING_INTERACTION_SECTION),
             "{f_en:#?}"
+        );
+    }
+
+    #[test]
+    fn statement_h1_and_inline_samples_warnings() {
+        let dir = tempfile::tempdir().unwrap();
+        write_problem(
+            dir.path(),
+            "bad-stmt",
+            "# 量子素数判定\n\n描述。\n\n## 输入格式\n\n一个数。\n\n## 输出格式\n\n答案。\n\n## 样例\n\n### 样例输入\n\n```text\n1\n```\n\n### 样例输出\n\n```text\n2\n```\n",
+            Some("# 题解标题\n\n正文中写一级标题在题解里不应触发题面 H1 告警。\n"),
+        );
+        let ws = Workspace::open(dir.path(), false).unwrap();
+        let findings = lint_problem(
+            &ws,
+            "bad-stmt",
+            &LintOptions {
+                check_editorial: true,
+                ..LintOptions::default()
+            },
+        )
+        .unwrap();
+
+        let h1: Vec<_> = findings
+            .iter()
+            .filter(|f| f.code == code::STATEMENT_H1_HEADING)
+            .collect();
+        assert_eq!(h1.len(), 1, "{findings:#?}");
+        assert_eq!(h1[0].severity, Severity::Warning);
+        assert_eq!(h1[0].line, Some(1));
+
+        let inline: Vec<_> = findings
+            .iter()
+            .filter(|f| f.code == code::STATEMENT_INLINE_SAMPLES)
+            .collect();
+        assert_eq!(inline.len(), 1, "{findings:#?}");
+        assert_eq!(inline[0].severity, Severity::Warning);
+
+        // A clean statement with `## 样例` containing only prose explanation (no code block / sample I/O headings) should not warn.
+        write_problem(
+            dir.path(),
+            "good-stmt",
+            "描述。\n\n## 输入格式\n\n一个数。\n\n## 输出格式\n\n答案。\n\n## 样例\n\n样例 1 中答案为 2。\n\n## 提示\n\n```cpp\n// code in note is fine\n```\n",
+            None,
+        );
+        let clean = lint_problem(&ws, "good-stmt", &LintOptions::default()).unwrap();
+        assert!(
+            !clean.iter().any(|f| f.code == code::STATEMENT_H1_HEADING
+                || f.code == code::STATEMENT_INLINE_SAMPLES),
+            "{clean:#?}"
         );
     }
 }

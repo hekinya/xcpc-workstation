@@ -2046,3 +2046,109 @@ fn mcp_functional_grader_init_inspect_build_and_write_problem() {
     );
     assert_eq!(err_code(&ro_write), "read_only");
 }
+
+#[test]
+fn mcp_guides_resources_init_order_and_write_problem_warnings() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("workspace.toml"), "name = \"Guide Test\"\n").unwrap();
+
+    let mut client = McpClient::spawn(dir.path(), false);
+
+    // 1. `initialize` advertises `resources` capability and includes statement/order instructions.
+    let init = client.request(
+        "initialize",
+        json!({
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": { "name": "test", "version": "0.1" },
+        }),
+    );
+    let init_res = &init["result"];
+    assert!(init_res["capabilities"]["resources"].is_object(), "{init}");
+    let instr = init_res["instructions"].as_str().unwrap_or("");
+    assert!(instr.contains("write_problem"), "{instr}");
+    assert!(instr.contains("init_package"), "{instr}");
+    assert!(instr.contains("xcpc://guides/statement-format"), "{instr}");
+
+    // 2. `resources/list` returns the 4 built-in guides and `resources/read` serves them.
+    let list = client.request("resources/list", json!({}));
+    let resources = list["result"]["resources"].as_array().unwrap();
+    let uris: Vec<&str> = resources.iter().filter_map(|r| r["uri"].as_str()).collect();
+    assert_eq!(
+        uris,
+        vec![
+            "xcpc://guides/statement-format",
+            "xcpc://guides/problem-toml",
+            "xcpc://guides/package-workflow",
+            "xcpc://guides/contest-and-templates",
+        ]
+    );
+
+    let read_stmt = client.request(
+        "resources/read",
+        json!({ "uri": "xcpc://guides/statement-format" }),
+    );
+    let stmt_text = read_stmt["result"]["contents"][0]["text"].as_str().unwrap();
+    assert!(stmt_text.contains("samples/01.in"), "{stmt_text}");
+
+    let read_missing = client.request(
+        "resources/read",
+        json!({ "uri": "xcpc://guides/does-not-exist" }),
+    );
+    assert_eq!(read_missing["error"]["code"], -32002, "{read_missing}");
+
+    // 3. Calling `init_package` before `write_problem` returns an actionable `not_found` error.
+    let early_init = client.call_tool("init_package", json!({ "id": "quantum-prime" }));
+    assert_eq!(early_init["isError"], true, "{early_init}");
+    assert_eq!(err_code(&early_init), "not_found");
+    let err_payload: Value =
+        serde_json::from_str(early_init["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert!(
+        err_payload["message"]
+            .as_str()
+            .unwrap()
+            .contains("write_problem"),
+        "{err_payload}"
+    );
+
+    // 4. `write_problem` with H1 heading and inline sample block returns inline `warnings`.
+    let bad_write = client.call_tool(
+        "write_problem",
+        json!({
+            "id": "quantum-prime",
+            "files": {
+                "problem.toml": "title = \"量子素数判定\"\n\n[limits]\ntime = \"1s\"\nmemory = \"256MB\"\n",
+                "statement.md": "# 量子素数判定\n\n给定 $T$ 个正整数。\n\n## 输入格式\n\n一行。\n\n## 输出格式\n\n一行。\n\n## 样例\n\n### 样例输入\n\n```text\n1\n```\n",
+            },
+        }),
+    );
+    assert_ne!(bad_write["isError"], true, "{bad_write}");
+    let warnings = bad_write["structuredContent"]["warnings"]
+        .as_array()
+        .expect("expected inline warnings");
+    let codes: Vec<&str> = warnings.iter().filter_map(|w| w["code"].as_str()).collect();
+    assert!(codes.contains(&"statement_h1_heading"), "{warnings:?}");
+    assert!(codes.contains(&"statement_inline_samples"), "{warnings:?}");
+
+    // 5. Fixing statement.md and adding samples/01.{in,ans} clears `warnings`.
+    let clean_write = client.call_tool(
+        "write_problem",
+        json!({
+            "id": "quantum-prime",
+            "files": {
+                "statement.md": "给定 $T$ 个正整数。\n\n## 输入格式\n\n一行。\n\n## 输出格式\n\n一行。\n",
+                "samples/01.in": "1\n",
+                "samples/01.ans": "YES\n",
+            },
+        }),
+    );
+    assert_ne!(clean_write["isError"], true, "{clean_write}");
+    assert!(
+        clean_write["structuredContent"].get("warnings").is_none(),
+        "{clean_write}"
+    );
+
+    // 6. Now `init_package` succeeds cleanly.
+    let ok_init = client.call_tool("init_package", json!({ "id": "quantum-prime" }));
+    assert_ne!(ok_init["isError"], true, "{ok_init}");
+}

@@ -83,6 +83,19 @@ All security boundaries are enforced inside the Rust Core rather than relying on
 
 ---
 
+## Built-in Guide Resources (MCP Resources)
+
+`xcpc mcp` embeds core statement and tool-ordering conventions in `initialize.instructions` and exposes 4 on-demand Markdown guides via standard MCP `resources/list` and `resources/read` (available even without installing Skills):
+
+| Resource URI | Contents |
+| :--- | :--- |
+| `xcpc://guides/statement-format` | Statement & editorial Markdown rules (no H1 title, recognized `##` headings, `samples/01.{in,ans}` convention, math, local images, interactive/grader/subtasks sections) |
+| `xcpc://guides/problem-toml` | Complete `problem.toml` schema reference (metadata, limits, sources, template options, `[package]`, `[[subtask]]`, `[[test]]`, `[solutions.*]`) |
+| `xcpc://guides/package-workflow` | Canonical authoring & local judge workflow (`write_problem` before `init_package`, debug/stress iteration, strict verify gates) |
+| `xcpc://guides/contest-and-templates` | Contest live references, overrides, templates, readiness audit, freezing/archiving, and OJ package export |
+
+---
+
 ## Complete MCP Tool Reference (64 Tools)
 
 The tables below list all 64 tools exposed by `xcpc mcp`, grouped by functional domain. The **Read-Only** column reflects each tool's `readOnlyHint` annotation and `--read-only` policy.
@@ -104,7 +117,7 @@ The tables below list all 64 tools exposed by `xcpc mcp`, grouped by functional 
 | :--- | :---: | :--- |
 | `search_problems` | Yes | Search problem metadata summaries by keyword, tags, rating range, platform, or group (`query`/`text`, `tags`, `rating_min`, `rating_max`, `platform`, `group`, `ungrouped`) |
 | `get_problem` | Yes | Read problem metadata, full `statement*.md` / `editorial.md` text with SHA-256 hashes, samples, and `solutions/` file inventory (`id`) |
-| `write_problem` | No | Atomically create or update allowlisted problem files (`id`, `files`, optional `expected_hash` for optimistic concurrency) |
+| `write_problem` | No | Atomically create or update allowlisted problem files (`id`, `files`, optional `expected_hash` for optimistic concurrency); call this first to create `problem.toml` for a new problem; returns lightweight static lint `warnings` when writing statement/metadata/sample files |
 | `duplicate_problem` | No | Duplicate a problem directory to a new slug (`source_id`, `new_id`, optional `title`), preserving `problem.toml` comments and unknown fields |
 | `manage_groups` | Varies | Manage persistent groups (`action: "list" \| "create" \| "rename" \| "delete" \| "reorder"`, with `name`/`new_name`/`order` as needed); only `list` is allowed under `--read-only` |
 | `batch_update_problems` | No | Batch-update group, tags, and rating across multiple problems (`ids`, optional `group`, `tags_add`, `tags_remove`, `rating`) |
@@ -127,7 +140,7 @@ The tables below list all 64 tools exposed by `xcpc mcp`, grouped by functional 
 | :--- | :---: | :--- |
 | `inspect_package` | Yes | Read-only package overview: file inventory (including `grader`, `sample_grader`, `grader_headers`), interactive/multi-run/OI subtask config, expanded tests, verification freshness, gate status, and next-step guidance (`id`) |
 | `inspect_test_case` | Yes | Safely inspect a test case's generator command, byte size, line count, and bounded head/tail preview (`id`, `test`, optional `head_lines`, `tail_lines`) without flooding context |
-| `init_package` | No | Generate problem authoring scaffolding without overwriting existing files (`id`, optional `grader`, `sample_grader`, `interactive`, `runs`, `subtasks`) |
+| `init_package` | No | Generate problem authoring scaffolding inside an existing problem directory (`problem.toml` must exist first) without overwriting existing files (`id`, optional `grader`, `sample_grader`, `interactive`, `runs`, `subtasks`) |
 | `build_package` | No | Compile components and run the test matrix (automatically links `grader/grader.cpp`; `verify` includes `sample_grader_compile` gate; `id`, `mode: "debug" \| "verify" \| "sanitize"`, optional `tests`, `solutions`, `jobs`, `contest`) |
 | `stress_package` | No | Bounded randomized stress testing (supports traditional, interactive, functional `grader/`, and multi-run problems); writes the first counterexample to `tests/stress-<n>.in` (`id`, `gen`, optional `args`, `solutions`, `max_iter`, `timeout`) |
 | `audit_contest` | Yes | Read-only contest readiness audit aggregating verification freshness, time-limit margins, data volume, solution coverage, and `xcpc-lint` risk flags (`id`) |

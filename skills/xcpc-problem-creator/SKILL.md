@@ -51,18 +51,20 @@ description: 在 XCPC Workstation 中端到端创作、验证与出版算法竞�
 
 按以下 7 步推进，每步完成后确认状态再进入下一步：
 
-### Step 1：审题与初始化
+### Step 1：审题、建题与编写题面样例
 1. 与用户确认题型（传统题 / stdio 交互题 / 函数式交互题（单进程或双进程） / `runs = N` 多轮通信 / OI 子任务与部分分）、核心做法、数据范围、`[limits]`（时限/内存）与输出判定方式（内置 Checker / 自定义 Checker / `interactor.cpp` / 二段复判 / `quitp` 部分分）。
-2. 调用 `inspect_package` 检查题目现状；若尚未建立题目包骨架，调用 `init_package`（按需传入 `grader`、`sample_grader`、`interactive`、`runs`、`subtasks`）生成基础目录与模板文件。
-
-### Step 2：编写题面与样例
-1. 使用 `write_problem` 编写 `problem.toml`、`statement.md`（按 `## 输入`、`## 输出`、`## 提示` 划分章节；**样例只放 `samples/01.in` & `01.ans`，不写进题面正文**）。
+2. **先调 `write_problem` 创建题目**（`problem.toml`、`statement.md` 与 `samples/01..NN.{in,ans}`），检查返回值中可能附带的静态 lint `warnings`：
+   - **题面硬约束**：`statement.md` **禁止写一级标题 `# 题名`**（题名与限制表由 `problem.toml` 自动渲染），正文直接从题目描述开始并用 `##` 划分章节（`## 输入格式`、`## 输出格式`、`## 提示` 等）；**样例只放 `samples/01.in` & `01.ans`，禁止在题面正文中手写样例代码块或 `### 样例输入`/`### 样例输出`**（模板会自动渲染样例表）。
    - 交互题 / 多轮通信题：必须写清 **`## 交互方式`** 章节（明确交互流程、每轮输入输出格式、查询次数上限、flush 要求、交互器是否自适应 / adaptive，以及多轮通信的轮次标识与信道限制）。
    - 函数式交互题（存在 `grader/grader.cpp`）：必须写清 **`## 实现细节`**（或 `## 交互方式` / `## 函数接口`）章节，准确列出需 `#include` 的头文件名、需要实现的 C++ 函数签名与可调用的交互函数、禁止自行编写 `main()`，以及双进程模式下严禁向标准输出打印调试信息。
    - OI 子任务题：必须写清 **`## 子任务`** 章节（列出各子任务分值、数据范围、特殊性质、依赖关系与捆绑/按点计分规则，与 `problem.toml` 严格对齐）。
-2. 确保题面约束精确无歧义：明确 0/1-indexed、多测 $\sum n$ 上界、图是否连通/无重边自环、模数、误差要求与无解输出格式。
-3. 手写 1–3 组覆盖核心逻辑与边界的 `samples/01..NN.{in,ans}`，并在 `## 提示` 中补充必要的样例解释。
-   - **注意**：交互题或函数式交互题（存在 `interactor.cpp` 或 `grader/grader.cpp`）的 `samples/` 多为题面展示用的示例而非合法隐藏输入，引擎**默认不自动将其纳入评测**；若确有可机器执行的样例输入，需在 `[[test]]` 中显式声明。
+   - 确保题面约束精确无歧义：明确 0/1-indexed、多测 $\sum n$ 上界、图是否连通/无重边自环、模数、误差要求与无解输出格式。
+   - 手写 1–3 组覆盖核心逻辑与边界的 `samples/01..NN.{in,ans}`，并在 `## 提示` 中补充必要的样例解释。
+     - **注意**：交互题或函数式交互题（存在 `interactor.cpp` 或 `grader/grader.cpp`）的 `samples/` 多为题面展示用的示例而非合法隐藏输入，引擎**默认不自动将其纳入评测**；若确有可机器执行的样例输入，需在 `[[test]]` 中显式声明。
+
+### Step 2：初始化题目包骨架
+1. 调用 `inspect_package` 检查题目现状；确认 `problems/<id>/problem.toml` 已存在后，再调用 `init_package`（按需传入 `grader`、`sample_grader`、`interactive`、`runs`、`subtasks`）生成 `validator.cpp`、`generators/`、`solutions/std.cpp` 与自测目录，并自动向 `problem.toml` 追加初始 `[[test]]` 与 `[solutions.std]`。
+2. 后续如需通过 `write_problem` 更新 `problem.toml`，务必先用 `get_problem` 读取现有内容并在其上修改，避免全量覆盖掉 `init_package` 写入的 `[[test]]` / `[solutions.*]` / `[[subtask]]`。
 
 ### Step 3：Validator、Checker、Interactor 与 Grader（详见子 Skill）
 - 阅读并遵循 [`judge-validator/SKILL.md`](./judge-validator/SKILL.md)。

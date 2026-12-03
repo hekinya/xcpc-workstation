@@ -93,16 +93,25 @@ impl Server {
                     .unwrap_or(VERSIONS[0]);
                 json!({
                     "protocolVersion": version,
-                    "capabilities": { "tools": { "listChanged": false } },
+                    "capabilities": {
+                        "tools": { "listChanged": false },
+                        "resources": { "subscribe": false, "listChanged": false },
+                    },
                     "serverInfo": { "name": "xcpc", "version": env!("CARGO_PKG_VERSION") },
-                    "instructions": "Manages and typesets problems and contests of an XCPC workspace in olymp-classic. \
-                        Problems live in problems/<id>/ (problem.toml, statement.md, samples/, editorial.md); \
-                        contests live in contests/<id>/contest.toml. Diagnostics include preflight lint findings \
-                        and point into workspace files. Frozen contests are strictly read-only; unfreezing is \
-                        restricted to human confirmation in the GUI or CLI and is never available over MCP.",
+                    "instructions": crate::guides::MCP_INSTRUCTIONS,
                 })
             }
             "ping" => json!({}),
+            "resources/list" => json!({ "resources": crate::guides::list_resources() }),
+            "resources/read" => {
+                let Some(uri) = params.get("uri").and_then(Value::as_str) else {
+                    return Some(error(id, -32602, "`uri` is required and must be a string"));
+                };
+                match crate::guides::read_resource(uri) {
+                    Some(res) => res,
+                    None => return Some(error(id, -32002, &format!("unknown resource {uri:?}"))),
+                }
+            }
             "tools/list" => json!({ "tools": tools() }),
             "tools/call" => {
                 let name = params.get("name").and_then(Value::as_str).unwrap_or("");
@@ -574,11 +583,31 @@ impl Server {
             .ws
             .write_problem_files(&id, &files, expected_hash.as_deref())
             .map_err(|e| fail(e.code(), e.to_string()))?;
-        Ok(structured(json!({
+
+        let touches_statement_or_meta = files.keys().any(|k| {
+            k == "problem.toml"
+                || k == "editorial.md"
+                || (k.starts_with("statement") && k.ends_with(".md"))
+                || k.starts_with("samples/")
+        });
+
+        let mut payload = json!({
             "ok": true,
             "id": id,
             "hashes": hashes,
-        })))
+        });
+        if touches_statement_or_meta {
+            let lint_opts = xcpc_lint::LintOptions {
+                skip_package_freshness: true,
+                ..xcpc_lint::LintOptions::default()
+            };
+            if let Ok(findings) = xcpc_lint::lint_problem(&self.ws, &id, &lint_opts)
+                && !findings.is_empty()
+            {
+                payload["warnings"] = serde_json::to_value(&findings).expect("serializable");
+            }
+        }
+        Ok(structured(payload))
     }
 
     fn tool_compose_contest(&mut self, args: &Map<String, Value>) -> Result<Value, ToolErr> {
@@ -1014,8 +1043,20 @@ impl Server {
             runs,
             subtasks,
         };
-        let res = xcpc_judge::init_package_with_options(&self.ws, &id, &opts)
-            .map_err(|e| fail(e.code(), e.to_string()))?;
+        let res = xcpc_judge::init_package_with_options(&self.ws, &id, &opts).map_err(|e| {
+            if e.code() == "not_found" {
+                fail(
+                    "not_found",
+                    format!(
+                        "problem {id:?} does not exist yet (problems/{id}/problem.toml not found). \
+                         Call `write_problem` first to create `problem.toml` (with `title` and `[limits]`), \
+                         `statement.md`, and `samples/`, then call `init_package`."
+                    ),
+                )
+            } else {
+                fail(e.code(), e.to_string())
+            }
+        })?;
         let mut value = serde_json::to_value(&res).expect("serializable");
         value["ok"] = json!(true);
         Ok(structured(value))
@@ -2900,7 +2941,13 @@ fn tools() -> Value {
                 editorial.md, samples/*, solutions/*, generators/*, tests/*, checker.{cpp,17.cpp,20.cpp,23.cpp}, \
                 validator.{cpp,17.cpp,20.cpp,23.cpp}, interactor.{cpp,17.cpp,20.cpp,23.cpp}, \
                 grader/grader.{cpp,17.cpp,20.cpp,23.cpp}, grader/sample_grader.{cpp,17.cpp,20.cpp,23.cpp}, grader/<name>.{h,hpp}). \
-                Validates problem.toml syntax and optionally checks expected_hash (SHA-256) to detect concurrent edits.",
+                Call this FIRST to create a new problem (`problem.toml`, `statement.md`, `samples/01.in`, `samples/01.ans`) \
+                before calling `init_package`. Statement rules: do NOT write an H1 `# Title` (rendered automatically from `problem.toml`), \
+                use H2 `##` headings (`## 输入格式`/`## Input`, `## 输出格式`/`## Output`, `## 提示`/`## Note`), and put sample I/O in \
+                `samples/01.in` & `samples/01.ans` (NOT code blocks in `statement.md`). Replaces each listed file in full — read \
+                `problem.toml` first if updating after `init_package` so `[[test]]` / `[solutions.*]` are preserved. Validates \
+                `problem.toml` syntax, optionally checks `expected_hash`, and returns lightweight static lint `warnings` when \
+                writing statement/metadata/sample files. See MCP resource `xcpc://guides/statement-format` for details.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -3400,11 +3447,13 @@ fn package_tools() -> Value {
         {
             "name": "init_package",
             "title": "Initialize problem package scaffold",
-            "description": "Scaffold a problem package inside problems/<id>/ (validator.cpp, generators/gen_random.cpp, \
-                solutions/std.cpp, validator self-tests, and initial [[test]] / [solutions.std] in problem.toml) without overwriting existing files. \
+            "description": "Scaffold a problem package inside an EXISTING problem directory problems/<id>/ (validator.cpp, \
+                generators/gen_random.cpp, solutions/std.cpp, validator self-tests, and initial [[test]] / [solutions.std] \
+                appended to problem.toml) without overwriting existing files. PREREQUISITE: `problems/<id>/problem.toml` MUST \
+                already exist — call `write_problem` first to create the problem before calling `init_package`. \
                 Supports optional `grader` (functional interactive grader scaffold under `grader/`), `sample_grader` (generates `grader/sample_grader.cpp`; \
                 requires `grader: true`), `interactive` (generates interactor.cpp with flush/deadlock best practices; combinable with `grader` for dual-process), \
-                `runs` (multi-run pass count >= 2), and `subtasks` (OI [[subtask]] scaffold).",
+                `runs` (multi-run pass count >= 2), and `subtasks` (OI [[subtask]] scaffold). See MCP resource `xcpc://guides/package-workflow`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
