@@ -504,9 +504,9 @@
 
 **不做**（Phase 8 整体）：全局 RPG 经验值/人物等级数值体系、桌面端可视化拖拽式技能树编辑器、技能树/成就插件 QuickJS 脚本钩子、社交排行榜/好友对比/年度海报、混入出题/验题/定稿等创作者指标、初次或后台静默同步弹窗轰炸及礼花粒子动画、将 `luogu`/`nowcoder` 内置进主仓库、跨平台官方难度换算公式、把优先级写入工作区内容文件（`problem.toml` 等）。
 
-## Phase 9：「信息」空间（动态导航、榜单与本地 VP、离线算法百科，排期中，`v0.9.0`）
+## Phase 9：「信息」空间（动态导航、榜单与本地 VP、离线算法百科，收口中，`v0.9.0`）
 
-2026-12-02 `/grill-me` 对齐确认并正式排期，聚焦「信息（Info）」模块完整三期，详细规格见 [specs/info/prd.md](./specs/info/prd.md)、[specs/info/hub.md](./specs/info/hub.md)、[specs/info/board-vp.md](./specs/info/board-vp.md) 与 [specs/info/wiki.md](./specs/info/wiki.md)。按 **9A → 9B → 9C** 顺序推进，不穿插待定远期项；每个子阶段发 beta 前直接完成该模块的 **linux-cua 实机走查与 UI 精修**、双语文档站同步及全量本地门禁（不单设 9D），9C 验收通过后统一收口发布 **`v0.9.0`** 正式版与 `@xcpc-workstation/plugin-sdk` **`v0.5.0`**。
+2026-12-02 `/grill-me` 对齐确认并正式排期，聚焦「信息（Info）」模块完整三期，详细规格见 [specs/info/prd.md](./specs/info/prd.md)、[specs/info/hub.md](./specs/info/hub.md)、[specs/info/board-vp.md](./specs/info/board-vp.md)、[specs/info/wiki.md](./specs/info/wiki.md) 与 [specs/9d-convergence.md](./specs/9d-convergence.md)。9A–9C 已完成并依次发布 `v0.9.0-beta.0`–`beta.2`，2026-12-03 增设 **Phase 9D（全局 UI/UX 收敛）** 统一全部一级空间的共享组件、改版榜单与插件市场入口并收口 9A/9B/9C 遗留，验收通过后统一发布 **`v0.9.0`** 正式版与 `@xcpc-workstation/plugin-sdk` **`v0.5.0`**。
 
 ### Phase 9A：资源导航与动态资讯流（已完成，`v0.9.0-beta.0`）
 
@@ -545,6 +545,14 @@
    - 上线 5 个渐进式只读 MCP 工具（`wiki_search`、`wiki_get_toc`、`wiki_get_section`、`wiki_get_notes`、`wiki_resolve_skill`）；「信息」顶部分段扩展为 `导航 | 动态 | 榜单 | 百科`（2 栏自适应阅读布局、扩展市场优先入口、管理知识库模态框、正文末尾个人笔记、多标签页、页内查找、`Cmd+K` 单一「百科」分组与 `oi:`/`cp:`/`note:`/`skill:` 前缀直达）。
 4. **验收与发布**：
    - 完成 9C 的 linux-cua 实机走查与 UI 精修、首批 3 个官方知识包独立仓库发布（`oi-wiki`、`cp-algorithms`、`xcpc-beginner-guide`），同步收口 `@xcpc-workstation/plugin-sdk` **`v0.5.0`**、`docs/` 与中英双语 `website/` 文档站，通过全量本地门禁后切出 **`v0.9.0-beta.2`**。
+
+### Phase 9D：全局 UI/UX 收敛（规格已对齐，待实施）
+
+2026-12-03 linux-cua 双 profile 实机走查 + 独立审阅 + `/grill-me` 28 项对齐，详细规格见 [specs/9d-convergence.md](./specs/9d-convergence.md)。范围从「信息」空间扩大为全部一级空间，`v0.9.0` 正式版前不新增与收敛无关的业务功能。分三个子阶段、七个本地验收点，只在子阶段末发版：
+
+1. **9D-1 共享骨架（`v0.9.0-beta.3`）**：1a 静态部分，包括一级空间子页面切换统一为 `SpaceTabs`、空态以内嵌面板约 `38%` 处为固定锚点、空态与引导用锚点而有内容页面顶部对齐、`Segmented` 同心圆角与列表行圆角、刷新图标 / 日期字体 / 页头 / 侧栏宽度收敛与 token 扫描，并应用到全部空间；1b 侧栏收起和展开时主区跟随滑动（FLIP，新增 `WithSidebar`，迁移全部列表-详情视图与百科侧栏）。
+2. **9D-2 信息专项（`v0.9.0-beta.4`）**：2a 导航表格、百科首页、管理源弹窗、`Cmd+K` 分段过滤与动态列表精修；2b 榜单改为全宽「类型 → 赛季 / 省份 → 比赛」分层浏览，层级与短名由插件契约 `group` / `short_title` 提供（删除标题关键字推断），比赛页不含结果、「开始 VP」与「查看终榜」并列，终榜去掉单元格小卡片、打星显示 `*`、深层页隐藏顶栏源管理并保活；官方榜单源插件同步改为直连 `algoux/srk-collection`；2c 动态阅读器改用 Core 渲染的 `TextView` 并补 KaTeX / 知乎公式识别。
+3. **9D-3 插件市场（`v0.9.0-rc.0`）**：3a 新增「设置 → 扩展」统一管理（按 6 类筛选），「工具」空间只负责运行工具；3b 各空间通过共用「获取更多」弹窗就地安装，仓库索引新增 `provides`（`nav` / `feed` / `board`）。`rc.0` 完整做双 profile 实机复测与双语文档站同步，通过全量本地门禁后发布 **`v0.9.0`** 与 SDK **`v0.5.0`**（插件契约变化一次随 SDK 发布）。
 
 **不做**（Phase 9 整体）：在 Core 硬编码第三方站点清单/RSS/榜单 CDN/百科正文、内置通用浏览器或外链网页 iframe、自动拉取正文外链图片、Legado 式 JSON 内嵌任意 JS 规则、原网页正文抓取（Readability）、赛前战力预测 / Elo 排行、重型现场滚榜演出器（Resolver）、代选手向外部 OJ 提交代码、内置 MDX/JSX 编译器、本地编译 TikZ/Graphviz、向量数据库/本地 Embedding、上游百科编辑器或 Git PR、将百科正文塞进 TRD PDF。
 
