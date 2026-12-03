@@ -867,7 +867,7 @@ export function LibraryView(props: { active: boolean }) {
           onNewGroup={() => dialog.set({ kind: "newGroup" })}
           onRenameGroup={(name) => dialog.set({ kind: "renameGroup", name })}
           onDeleteGroup={(name) => dialog.set({ kind: "deleteGroup", name })}
-        />
+        >
 
       <View style={{ flex: 1, minWidth: 0 }}>
         <ResizablePanelGroup handleClass="bg-border w-px group-hover:bg-primary/50 group-active:bg-primary transition-colors">
@@ -1414,6 +1414,7 @@ export function LibraryView(props: { active: boolean }) {
           </ResizablePanel>
         </ResizablePanelGroup>
       </View>
+      </GroupSidebar>
       </If>
     </View>
   );

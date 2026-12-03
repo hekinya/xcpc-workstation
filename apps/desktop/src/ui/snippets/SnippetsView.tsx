@@ -15,11 +15,11 @@ import {
   EmptyState,
   FilterEmpty,
   GUTTER,
-  Sidebar,
   SidebarAction,
   SidebarToggle,
   SpaceTabs,
   Toolbar,
+  WithSidebar,
 } from "../layout";
 import { StatusMark } from "../studio/StatusSlot";
 import { wikiResolveSkill } from "../info/wikiBridge";
@@ -233,7 +233,12 @@ export function SnippetsView(props: { active: boolean }) {
         >
           <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
             {/* Wide sidebar keeping its 52pt toolbar (search + filter + New, G-4) */}
-            <Sidebar open={sidebarOpen("snippets") || !selectedSnippetSlug()} width="wide" testID="snippets-sidebar">
+            <WithSidebar
+              open={sidebarOpen("snippets") || !selectedSnippetSlug()}
+              width="wide"
+              testID="snippets-sidebar"
+              sidebar={
+              <>
               <Toolbar style={{ paddingLeft: SPACE[12], paddingRight: SPACE[12] }}>
                 <View
                   class="bg-card border border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring transition-colors"
@@ -488,7 +493,9 @@ export function SnippetsView(props: { active: boolean }) {
                   </View>
                 </Scroll>
               </If>
-            </Sidebar>
+              </>
+              }
+            >
 
             {/* Right detail pane centered on live rendered snippet preview */}
             <View style={{ flex: 1, minWidth: 0 }}>
@@ -502,6 +509,7 @@ export function SnippetsView(props: { active: boolean }) {
                 />
               </If>
             </View>
+            </WithSidebar>
           </View>
         </If>
       </If>
@@ -529,7 +537,7 @@ export function SnippetsView(props: { active: boolean }) {
           }
         >
           <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
-            <Sidebar
+            <WithSidebar
               open={sidebarOpen("trd") || !selectedTrdId()}
               testID="trd-sidebar"
               footer={
@@ -541,7 +549,8 @@ export function SnippetsView(props: { active: boolean }) {
                   onPress={() => newTrdModalOpen.set(true)}
                 />
               }
-            >
+              sidebar={
+              <>
               <Scroll style={{ flex: 1 }} contentStyle={{ padding: SPACE[8], gap: SPACE[2] }}>
                 <View ref={(r) => trdListMotion.containerRef(r)} style={{ gap: SPACE[2] }}>
                   <Each of={trdParts().active} key={(trd) => trd.id}>
@@ -603,7 +612,9 @@ export function SnippetsView(props: { active: boolean }) {
                   </View>
                 </If>
               </Scroll>
-            </Sidebar>
+              </>
+              }
+            >
 
             <View style={{ flex: 1, minWidth: 0 }}>
               <If when={!!selectedTrdId()}>
@@ -615,6 +626,7 @@ export function SnippetsView(props: { active: boolean }) {
                 />
               </If>
             </View>
+            </WithSidebar>
           </View>
         </If>
       </If>

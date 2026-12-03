@@ -207,6 +207,11 @@ export function panelTransform(shown: boolean, offsetPx: number): string | undef
   return shown ? "translateX(0px)" : `translateX(${offsetPx}px)`;
 }
 
+/** The spring a collapsible sidebar and its main column slide on together (`SPRING.smooth`, Phase 9D G-4). */
+export function sidebarSpring(): MotionSpring {
+  return scaledSpring(SPRING.smooth);
+}
+
 /** Time (ms) to keep a closing side panel mounted before unmounting. */
 export function panelExitMs(): number {
   return scaledDuration(isReducedMotion() ? DURATION.base : 220);

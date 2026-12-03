@@ -3,26 +3,27 @@
 // whose head puts the title and its facts on the left and the actions on the right,
 // top-aligned with the title. Empty states are an icon, one sentence and one way on.
 
-import { cleanup, effect, signal, Text, untracked, View, type ContextMenuEvent, type JSX, type StyleProp, type ViewRef, type ViewStyle } from "nsh";
+import { cleanup, createAnimatedValue, effect, signal, Text, untracked, View, type ContextMenuEvent, type JSX, type StyleProp, type ViewRef, type ViewStyle } from "nsh";
 import { t } from "./i18n";
 import { Icon, type IconName } from "./Icon";
 import { DelayedSpinner, FOCUS_RING, IconBtn, Segmented, tip, TruncText } from "./kit";
-import { panelShadow } from "./theme";
+import { panelShadow, popoverShadow } from "./theme";
 import {
   animateLayoutStandard,
   colorTransition,
   CONTROL,
+  DURATION,
   FONT_SIZE,
   GUTTER,
   LINE_HEIGHT,
   opacityTransition,
-  panelExitMs,
-  panelTransform,
-  panelTransition,
   RADIUS,
   SIDEBAR,
   SPACE,
   insertFadeDelayMs,
+  isReducedMotion,
+  scaledDuration,
+  sidebarSpring,
   structuralFadeMs,
   TOOLBAR,
   TYPE,
@@ -86,76 +87,117 @@ export function Toolbar(props: { children?: JSX.Element; style?: StyleProp<ViewS
 }
 
 /**
- * The shared collapsible left sidebar (Phase 8F-Refine G-3): fully hidden when collapsed (no
- * rail), `standard` 240 / `wide` 280 for sidebars with a search field. Opening commits the
- * width once and slides the content in; closing slides it out on the compositor and commits
- * the width once at the end (§8.1). The toggle lives at the left end of the content toolbar
- * (`SidebarToggle`), never inside the sidebar, so it does not jump between columns.
+ * A collapsible left sidebar beside its main column (Phase 8F-Refine G-3, Phase 9D G-4): fully
+ * hidden when collapsed (no rail), `standard` 240 / `wide` 280 / `list` 340. Both directions
+ * commit the final width once, when the motion starts, and the main column never moves, so its
+ * right-hand actions stay put: expanding slides the sidebar into the slot it has just taken;
+ * collapsing floats it out above the already-widened main column, uncovering content that is
+ * already in place. One native animated value drives the slide, so a toggle mid-motion carries
+ * on from where it is. `float` lays the open sidebar over the main column (narrow windows).
+ * The toggle lives at the left end of the main column's toolbar (`SidebarToggle`).
  */
-export function Sidebar(props: {
+export function WithSidebar(props: {
   open: boolean;
   width?: keyof typeof SIDEBAR;
+  float?: boolean;
+  sidebar: JSX.Element;
   footer?: JSX.Element;
   testID?: string;
   children?: JSX.Element;
 }) {
   const width = () => SIDEBAR[props.width ?? "standard"];
-  const mounted = signal(props.open);
-  const shown = signal(props.open);
+  const initiallyOpen = untracked(() => props.open);
+  const initiallyFloat = untracked(() => props.float ?? false);
+  const slide = createAnimatedValue(initiallyOpen ? 0 : -untracked(width));
+  const fade = createAnimatedValue(1);
+  /** The sidebar is rendered (open, or still sliding out). */
+  const mounted = signal(initiallyOpen);
+  /** The sidebar takes its width in the row (committed at the start of a motion). */
+  const docked = signal(initiallyOpen && !initiallyFloat);
+  let generation = 0;
   let initialized = false;
-  let raf: number | undefined;
-  let closeTimer: ReturnType<typeof setTimeout> | undefined;
-  const cancel = () => {
-    if (raf !== undefined) cancelAnimationFrame(raf);
-    if (closeTimer !== undefined) clearTimeout(closeTimer);
-    raf = undefined;
-    closeTimer = undefined;
-  };
+  /** Until the frame after the first layout, a change (a width-driven auto-collapse) lands at once. */
+  let settled = false;
+  let settleRaf: number | undefined;
+
   effect(() => {
     const open = props.open;
+    const float = props.float ?? false;
     if (!initialized) {
       initialized = true;
       return;
     }
-    cancel();
-    if (open) {
-      const wasMounted = untracked(mounted);
-      mounted.set(true);
-      if (wasMounted) shown.set(true);
-      else
-        raf = afterFirstPaint(
-          () => {
-            raf = undefined;
-            shown.set(true);
-          },
-          (next) => (raf = next),
-        );
-    } else {
-      shown.set(false);
-      closeTimer = setTimeout(() => {
-        closeTimer = undefined;
+    untracked(() => {
+      const gen = ++generation;
+      if (!settled) {
+        void slide.stop();
+        void fade.stop();
+        slide.set(open ? 0 : -width());
+        fade.set(1);
+        mounted.set(open);
+        docked.set(open && !float);
+        return;
+      }
+      if (open) {
+        mounted.set(true);
+        docked.set(!float);
+        if (isReducedMotion()) {
+          slide.set(0);
+          fade.set(0);
+          void fade.timing(1, { duration: scaledDuration(DURATION.base) });
+        } else {
+          fade.set(1);
+          void slide.spring(0, sidebarSpring());
+        }
+        return;
+      }
+      docked.set(false);
+      const finish = () => {
+        if (gen !== generation) return;
+        slide.set(-width());
         mounted.set(false);
-      }, panelExitMs());
-    }
+      };
+      if (isReducedMotion()) void fade.timing(0, { duration: scaledDuration(DURATION.base) }).then(finish);
+      else void slide.spring(-width(), sidebarSpring()).then(finish);
+    });
   });
-  cleanup(cancel);
+  cleanup(() => {
+    generation++;
+    if (settleRaf !== undefined) cancelAnimationFrame(settleRaf);
+    void slide.stop();
+    void fade.stop();
+  });
+
+  const floating = () => (props.float ?? false) && mounted();
   return (
-    <If when={mounted()}>
-      <View
-        testID={props.testID}
-        class="bg-card border-border"
-        style={{ width: width(), flexShrink: 0, borderRightWidth: 1, overflow: "hidden" }}
-      >
+    <View
+      style={{ flex: 1, minWidth: 0, minHeight: 0, flexDirection: "row", overflow: "hidden" }}
+      onLayout={() => {
+        if (settled || settleRaf !== undefined) return;
+        settleRaf = requestAnimationFrame(() => {
+          settleRaf = undefined;
+          settled = true;
+        });
+      }}
+    >
+      <If when={mounted()}>
         <View
+          testID={props.testID}
+          class="bg-card border-border"
           style={{
-            flex: 1,
+            width: width(),
+            flexShrink: 0,
+            borderRightWidth: 1,
+            flexDirection: "column",
             minHeight: 0,
-            opacity: shown() ? 1 : 0,
-            transform: panelTransform(shown(), -width()),
-            ...panelTransition(),
+            zIndex: 1,
+            ...(docked() ? {} : { position: "absolute", left: 0, top: 0, bottom: 0 }),
+            boxShadow: floating() ? popoverShadow() : undefined,
+            opacity: fade,
+            transform: [{ translateX: slide }],
           }}
         >
-          <View style={{ flex: 1, minHeight: 0 }}>{props.children}</View>
+          <View style={{ flex: 1, minHeight: 0 }}>{props.sidebar}</View>
           {props.footer && (
             <View
               class="border-border"
@@ -165,8 +207,9 @@ export function Sidebar(props: {
             </View>
           )}
         </View>
-      </View>
-    </If>
+      </If>
+      <View style={{ flex: 1, minWidth: 0, minHeight: 0, flexDirection: "row" }}>{props.children}</View>
+    </View>
   );
 }
 

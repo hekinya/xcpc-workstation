@@ -12,7 +12,7 @@ import { Input } from "nsh/base";
 import { locale, t } from "../i18n";
 import { Icon } from "../Icon";
 import { Btn, DelayedSpinner, FOCUS_RING, IconBtn, Segmented, tip, TruncText } from "../kit";
-import { DetailHeader, EmptyState, FilterEmpty, Sidebar, SidebarToggle } from "../layout";
+import { DetailHeader, EmptyState, FilterEmpty, SidebarToggle, WithSidebar } from "../layout";
 import { AppMenu, type MenuEntry } from "../Menu";
 import { activeVpSessionId, boardFocusContestId, infoRevision, preview } from "../store";
 import { showToast } from "../Toast";
@@ -313,7 +313,6 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
   }
 
   const picker = (
-    <Sidebar open={listOpen()} width="wide" testID="board-picker">
       <View style={{ flex: 1, minHeight: 0 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6], padding: SPACE[8], flexShrink: 0 }}>
           <View
@@ -408,7 +407,6 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
             </If>
         </View>
       </View>
-    </Sidebar>
   );
 
   const detail = (
@@ -680,12 +678,13 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
               />
             }
           >
-            {picker}
-            <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-              <If when={standingsOpen()} else={detail}>
-                {standingsPane}
-              </If>
-            </View>
+            <WithSidebar open={listOpen()} width="wide" testID="board-picker" sidebar={picker}>
+              <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+                <If when={standingsOpen()} else={detail}>
+                  {standingsPane}
+                </If>
+              </View>
+            </WithSidebar>
           </If>
         </View>
       }

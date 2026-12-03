@@ -17,7 +17,7 @@ import {
   tip,
   TruncText,
 } from "../kit";
-import { Collapsible, EmptyState, FilterEmpty, SectionEmpty, Sidebar, SidebarRow } from "../layout";
+import { Collapsible, EmptyState, FilterEmpty, SectionEmpty, SidebarRow, WithSidebar } from "../layout";
 import { DialogHeader, Modal } from "../Modal";
 import { bumpInfoRevision, infoRevision, preview } from "../store";
 import { showToast } from "../Toast";
@@ -1164,7 +1164,11 @@ export function NavView(props: {
       >
         <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
           {/* Sidebar: search over the whole directory, then pinned and each source's categories. */}
-          <Sidebar open width="wide" testID="info-nav-sidebar">
+          <WithSidebar
+            open
+            width="wide"
+            testID="info-nav-sidebar"
+            sidebar={
             <View style={{ flex: 1, minHeight: 0 }}>
               <View style={{ padding: SPACE[8], flexShrink: 0 }}>
                 <View
@@ -1243,7 +1247,8 @@ export function NavView(props: {
                 </View>
               </Scroll>
             </View>
-          </Sidebar>
+            }
+          >
 
           <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
             <If
@@ -1321,6 +1326,7 @@ export function NavView(props: {
               </Scroll>
             </If>
           </View>
+          </WithSidebar>
         </View>
       </If>
 

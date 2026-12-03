@@ -1,12 +1,13 @@
-// Library group sidebar on the shared `Sidebar` (Phase 8F-Refine G-3 / G-4): no top toolbar,
-// the list starts at the top, and 「+ 新建分组」 sits in the fixed bottom action row.
+// Library group sidebar on the shared `WithSidebar` (Phase 8F-Refine G-3 / G-4, Phase 9D G-4): no
+// top toolbar, the list starts at the top, and 「+ 新建分组」 sits in the fixed bottom action row.
+// The library's main column is passed as `children` so it slides with the sidebar.
 
-import { Scroll, View } from "nsh";
+import { Scroll, View, type JSX } from "nsh";
 import { Menu as DesktopMenu } from "nsh/desktop";
 import type { GroupSummaryJs } from "xcpc-workstation/native";
 import { t } from "../i18n";
 import { tip } from "../kit";
-import { createListMotion, Sidebar, SidebarAction, SidebarRow } from "../layout";
+import { createListMotion, SidebarAction, SidebarRow, WithSidebar } from "../layout";
 import { SPACE } from "../tokens";
 
 export type SidebarGroupSelection =
@@ -25,6 +26,7 @@ export function GroupSidebar(props: {
   onNewGroup: () => void;
   onRenameGroup: (name: string) => void;
   onDeleteGroup: (name: string) => void;
+  children?: JSX.Element;
 }) {
   const groupListMotion = createListMotion();
   groupListMotion.watchKeys(() => props.groups.map((g) => g.name));
@@ -50,7 +52,7 @@ export function GroupSidebar(props: {
   };
 
   return (
-    <Sidebar
+    <WithSidebar
       open={props.open}
       testID="library-group-sidebar"
       footer={
@@ -63,7 +65,7 @@ export function GroupSidebar(props: {
           onPress={props.onNewGroup}
         />
       }
-    >
+      sidebar={
       <View style={{ flex: 1, minHeight: 0, padding: SPACE[8], gap: SPACE[2] }}>
         <SidebarRow
           testID="group-item-all"
@@ -100,6 +102,9 @@ export function GroupSidebar(props: {
           </View>
         </Scroll>
       </View>
-    </Sidebar>
+      }
+    >
+      {props.children}
+    </WithSidebar>
   );
 }

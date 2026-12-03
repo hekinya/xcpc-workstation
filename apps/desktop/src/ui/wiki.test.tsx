@@ -320,7 +320,7 @@ describe("Phase 9C WikiView Headless UI", () => {
     await app.waitFor("id:wiki-sidebar-floating");
     await app.press("id:wiki-toc-node-doc-bit");
     await app.waitFor("id:wiki-doc-title");
-    // Opening a page puts the floating sidebar away.
-    expect(app.accessibility("id:wiki-sidebar-floating")).toBeNull();
+    // Opening a page puts the floating sidebar away (it slides out, then unmounts).
+    await app.waitUntil(() => app.accessibility("id:wiki-sidebar-floating") === null);
   });
 });

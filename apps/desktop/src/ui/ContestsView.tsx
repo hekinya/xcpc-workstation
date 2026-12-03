@@ -13,7 +13,7 @@ import { Icon } from "./Icon";
 import { AppMenu, MoreTrigger, PrimarySplitBtn } from "./Menu";
 import { ErrorDisplay } from "./ErrorDisplay";
 import { ContestStats, createFreeze, freezeBlockedCopy } from "./Contest";
-import { Collapsible, createListMotion, DetailHeader, EmptyState, GUTTER, Sidebar, SidebarAction, SidebarToggle } from "./layout";
+import { Collapsible, createListMotion, DetailHeader, EmptyState, GUTTER, SidebarAction, SidebarToggle, WithSidebar } from "./layout";
 import { labels, moveItem, partitionContests } from "./logic";
 import { PreviewCanvas, type CanvasController } from "./studio/PreviewCanvas";
 import { popoverShadow } from "./theme";
@@ -303,7 +303,7 @@ export function ContestsView(props: { active: boolean }) {
           />
         }
       >
-      <Sidebar
+      <WithSidebar
         open={sidebarOpen("contests") || !contests().some((c) => c.id === selectedContest())}
         testID="contests-sidebar"
         footer={
@@ -332,7 +332,8 @@ export function ContestsView(props: { active: boolean }) {
             />
           </>
         }
-      >
+        sidebar={
+          <>
         <Scroll
           ref={(r) => (listScroll = r)}
           style={{ flex: 1 }}
@@ -402,7 +403,9 @@ export function ContestsView(props: { active: boolean }) {
             </Collapsible>
           </View>
         </If>
-      </Sidebar>
+          </>
+        }
+      >
         <If
           when={selectedContest() && contests().some((c) => c.id === selectedContest())}
           else={
@@ -420,6 +423,7 @@ export function ContestsView(props: { active: boolean }) {
         >
           <ContestPanel id={selectedContest()!} active={props.active} />
         </If>
+      </WithSidebar>
       </If>
     </View>
   );

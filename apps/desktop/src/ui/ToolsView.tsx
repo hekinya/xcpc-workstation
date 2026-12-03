@@ -12,7 +12,7 @@ import type {
 import { t } from "./i18n";
 import { Icon } from "./Icon";
 import { Btn, FOCUS_RING, IconBtn, tip, TruncText } from "./kit";
-import { GUTTER, PageLoading, Sidebar, SidebarAction, SidebarToggle, Spacer, Toolbar } from "./layout";
+import { GUTTER, PageLoading, SidebarAction, SidebarToggle, Spacer, Toolbar, WithSidebar } from "./layout";
 import { AppMenu, MoreTrigger, type MenuEntry } from "./Menu";
 import { DialogHeader, Modal } from "./Modal";
 import {
@@ -636,10 +636,9 @@ export function ToolsView(props: { active?: boolean }) {
 
   return (
     <View testID="tools-view" style={{ flex: 1, flexDirection: "row", minHeight: 0 }} class="bg-card">
-      {/* Left sidebar: hidden completely when 0 tools are installed (D-3); shared `Sidebar` (G-3 / G-4) */}
-      <If when={toolGroups().length > 0}>
-          <Sidebar
-            open={sidebarOpen("tools")}
+      {/* Left sidebar: hidden completely when 0 tools are installed (D-3); shared `WithSidebar` (G-3 / G-4) */}
+          <WithSidebar
+            open={toolGroups().length > 0 && sidebarOpen("tools")}
             testID="tools-sidebar"
             footer={
               <SidebarAction
@@ -649,7 +648,7 @@ export function ToolsView(props: { active?: boolean }) {
                 onPress={() => toolsShowCatalog.set(true)}
               />
             }
-          >
+            sidebar={
             <Scroll style={{ flex: 1 }} contentStyle={{ padding: SPACE[8], gap: SPACE[4] }}>
               <Each of={toolGroups()} key={(g) => g.plugin_id}>
                 {(group) => {
@@ -710,8 +709,8 @@ export function ToolsView(props: { active?: boolean }) {
                 }}
               </Each>
             </Scroll>
-          </Sidebar>
-      </If>
+            }
+          >
 
       {/* Main area: either Extensions Catalog or active Tool surface */}
       <View style={{ flex: 1, minWidth: 0, minHeight: 0, flexDirection: "column" }}>
@@ -1221,6 +1220,7 @@ export function ToolsView(props: { active?: boolean }) {
           )}
         </If>
       </View>
+          </WithSidebar>
 
       {/* Confirmation dialog before removing a repository */}
       <Modal

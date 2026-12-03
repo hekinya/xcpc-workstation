@@ -58,6 +58,7 @@ export {
   scaledSpring,
   scrollAnimated,
   setMotionSlowFactorForTest,
+  sidebarSpring,
   setReducedMotionForTest,
   shimmerHoldMs,
   spatialEnabled,

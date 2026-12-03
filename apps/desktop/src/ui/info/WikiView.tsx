@@ -25,7 +25,7 @@ import { Input } from "nsh/base";
 import { t } from "../i18n";
 import { Icon } from "../Icon";
 import { Btn, FOCUS_RING, IconBtn, tip, TruncText } from "../kit";
-import { EmptyState, FilterEmpty } from "../layout";
+import { EmptyState, FilterEmpty, WithSidebar } from "../layout";
 import { AppMenu, type MenuEntry } from "../Menu";
 import { parseJsonPayload } from "../snippets/snippetLogic";
 import type { SnippetListPayload, SnippetSummaryItem } from "../snippets/types";
@@ -46,7 +46,6 @@ import {
   wikiManagerOpen,
   wikiRecent,
 } from "../store";
-import { popoverShadow } from "../theme";
 import { dismissToast, showToast } from "../Toast";
 import {
   colorTransition,
@@ -905,8 +904,7 @@ export function WikiView(props: { active: boolean }) {
   const renderSidebar = () => (
     <View
       testID="wiki-toc-sidebar"
-      class="border-border bg-card"
-      style={{ width: SIDEBAR_WIDTH, flexShrink: 0, borderRightWidth: 1, flexDirection: "column", minHeight: 0, height: "100%" }}
+      style={{ flex: 1, flexDirection: "column", minHeight: 0 }}
     >
       {/* Pack switcher */}
       <View class="border-border" style={{ height: ROW.table, paddingHorizontal: SPACE[8], borderBottomWidth: 1, flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
@@ -1037,8 +1035,14 @@ export function WikiView(props: { active: boolean }) {
           />
         }
       >
-        <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
-          <If when={docked() && sidebarShown()}>{renderSidebar()}</If>
+        {/* Docked beside the reader, or floating over it in a narrow window. */}
+        <WithSidebar
+          open={sidebarShown()}
+          float={!docked()}
+          width="wide"
+          testID={docked() ? undefined : "wiki-sidebar-floating"}
+          sidebar={renderSidebar()}
+        >
 
           {/* Reader column */}
           <View style={{ flex: 1, minWidth: 0, flexDirection: "column", minHeight: 0 }}>
@@ -1137,17 +1141,7 @@ export function WikiView(props: { active: boolean }) {
               }}
             />
           </View>
-
-          {/* Narrow: the sidebar floats over the reader. */}
-          <If when={!docked() && sidebarShown()}>
-            <View
-              testID="wiki-sidebar-floating"
-              style={{ position: "absolute", left: 0, top: 0, bottom: 0, boxShadow: popoverShadow() }}
-            >
-              {renderSidebar()}
-            </View>
-          </If>
-        </View>
+        </WithSidebar>
       </If>
 
       <WikiPackManager
