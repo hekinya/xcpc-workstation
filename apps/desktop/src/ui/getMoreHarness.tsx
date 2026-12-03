@@ -6,9 +6,12 @@ import { mount, View } from "nsh";
 import type { PluginsOverviewJs } from "xcpc-workstation/native";
 import { catalogItems, type CatalogEntryItem } from "./extensionCatalog";
 import { GetMoreModal } from "./GetMoreModal";
+import { languagePref } from "./i18n";
 import { Btn } from "./kit";
 import { cachedPluginsOverview, openGetMore } from "./store";
 import { SPACE } from "./tokens";
+
+languagePref.set("zh-CN");
 
 const entry = (id: string, capabilities: string[], provides: string[] = []): CatalogEntryItem => ({
   repoUrl: "https://repo.example/index.json",
