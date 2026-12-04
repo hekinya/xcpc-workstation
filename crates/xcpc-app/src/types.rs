@@ -206,12 +206,6 @@ pub struct WorkspaceInfo {
     /// Its directory; empty when none is open.
     pub root: String,
     pub read_only: bool,
-    /// True when `workspace.toml` enables training features (defaults to `true` when open).
-    pub training_enabled: bool,
-    /// True when `workspace.toml` enables snippets / TRD features (defaults to `true` when open).
-    pub snippets_enabled: bool,
-    /// True when `workspace.toml` enables Info Hub features (defaults to `true` when open).
-    pub info_enabled: bool,
     /// True when startup tried to reopen the last remembered workspace (`prefs.json` or
     /// legacy `last-workspace`) and its directory no longer exists or lacks `workspace.toml`.
     /// False on a fresh launch with no history or once any workspace is opened/initialized.
@@ -386,9 +380,6 @@ pub struct ProblemSummaryJs {
     pub package_status: Option<String>,
     /// Sorted IDs of non-archived contests that include this problem.
     pub contest_ids: Vec<String>,
-    /// Derived training status (`"none" | "todo" | "attempted" | "ac" | "upsolved"`).
-    /// Always `"none"` when `workspace.toml` sets `training = false`.
-    pub training_status: String,
 }
 
 /// Summary of one persistent problem group for the library sidebar.
@@ -618,7 +609,7 @@ pub struct AppPrefsJs {
     pub recent_workspaces: Vec<String>,
     /// Editor/preview split ratio (`0.1..=0.9`, default `0.5`).
     pub split_ratio: f64,
-    /// Last active navigation space (`"problems"`, `"contests"`, `"settings"`).
+    /// Last active navigation space (`"training"`, `"authoring"`, `"settings"`, …).
     pub last_space: String,
     /// Last opened studio target kind (`"problem"` or `"contest"`).
     pub last_target: Option<String>,
@@ -644,6 +635,12 @@ pub struct AppPrefsJs {
     pub library_checker_mirror_url: Option<String>,
     /// Optional local filesystem path to a `library-checker-problems` clone.
     pub library_checker_local_repo_path: Option<String>,
+    /// User-ordered nav rail spaces (`"training"`, `"info"`, …); empty = default order.
+    pub nav_order: Vec<String>,
+    /// Nav rail spaces hidden by the user.
+    pub nav_hidden: Vec<String>,
+    /// Last active tab inside the authoring space (`"problems"` or `"contests"`).
+    pub authoring_tab: Option<String>,
 }
 
 impl Default for AppPrefsJs {
@@ -651,7 +648,7 @@ impl Default for AppPrefsJs {
         Self {
             recent_workspaces: Vec::new(),
             split_ratio: 0.5,
-            last_space: "problems".to_owned(),
+            last_space: "training".to_owned(),
             last_target: None,
             last_id: None,
             last_label: None,
@@ -664,6 +661,9 @@ impl Default for AppPrefsJs {
             library_group_by: None,
             library_checker_mirror_url: None,
             library_checker_local_repo_path: None,
+            nav_order: Vec::new(),
+            nav_hidden: Vec::new(),
+            authoring_tab: None,
         }
     }
 }
@@ -1900,28 +1900,6 @@ pub struct IngestProblemResultJs {
 pub struct ManualLogResultJs {
     pub ok: bool,
     pub library_problem_id: Option<String>,
-    pub created_in_library: bool,
-    pub error: Option<String>,
-}
-
-/// One non-empty editorial summary returned by `trainingListEditorials`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct EditorialSummaryJs {
-    pub problem_id: String,
-    pub title: String,
-    pub rating: Option<i32>,
-    pub tags: Vec<String>,
-    pub sources: Vec<ProblemSourceJs>,
-    pub excerpt: String,
-    pub updated_at: String,
-}
-
-/// Result of `trainingListEditorials(queryJson)`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct EditorialListResultJs {
-    pub items: Vec<EditorialSummaryJs>,
-    pub total: u32,
-    pub available_tags: Vec<String>,
     pub error: Option<String>,
 }
 

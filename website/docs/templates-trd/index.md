@@ -14,7 +14,7 @@ XCPC Workstation 将算法模板库与团队参考手册（TRD，Team Reference 
 
 ```text
 <workspace>/
-├── workspace.toml                  # 可通过 snippets = false 关闭模板模块（默认开启）
+├── workspace.toml
 ├── snippets/                       # 算法模板库（每个条目一个独立目录）
 │   ├── modint/
 │   │   ├── snippet.toml            # 标题、标签、复杂度、[[verify]] 声明

@@ -1,6 +1,6 @@
 # 题库组织与检索
 
-题库是 XCPC Workstation 的内容底座：每道题独立持久化于 `problems/<slug>/`，不依附于任何一场比赛。你可以在桌面端「题库」视图中进行分组整理、即时预览与批量操作，也可以通过 `xcpc search`、`xcpc group` 与 `xcpc problem` 在命令行完成相同工作。
+题库是 XCPC Workstation 的内容底座：每道题独立持久化于 `problems/<slug>/`，不依附于任何一场比赛。你可以在桌面端「出题 → 题库」中进行分组整理、即时预览与批量操作，也可以通过 `xcpc search`、`xcpc group` 与 `xcpc problem` 在命令行完成相同工作。
 
 ![XCPC Workstation 题库中心：持久化分组侧栏、动态视图分组、验收状态与即时题面预览](../assets/images/library.png)
 

@@ -184,12 +184,6 @@ pub struct WorkspaceInfo {
     /// Its directory; empty when none is open.
     pub root: String,
     pub read_only: bool,
-    /// True when `workspace.toml` enables training features (defaults to `true` when open).
-    pub training_enabled: bool,
-    /// True when `workspace.toml` enables snippets / TRD features (defaults to `true` when open).
-    pub snippets_enabled: bool,
-    /// True when `workspace.toml` enables the Info Hub space (defaults to `true` when open).
-    pub info_enabled: bool,
     /// True when startup tried to reopen the last remembered workspace (`prefs.json` or
     /// legacy `last-workspace`) and its directory no longer exists or lacks `workspace.toml`.
     /// False on a fresh launch with no history or once any workspace is opened/initialized.
@@ -373,10 +367,6 @@ pub struct ProblemSummaryJs {
     /// Sorted IDs of non-archived contests that include this problem.
     #[prop(default)]
     pub contest_ids: Vec<String>,
-    /// Derived training status (`"none" | "todo" | "attempted" | "ac" | "upsolved"`).
-    /// Always `"none"` when `workspace.toml` sets `training = false`.
-    #[prop(default)]
-    pub training_status: String,
 }
 
 /// Summary of one persistent problem group for the library sidebar.
@@ -669,6 +659,15 @@ pub struct AppPrefsJs {
     /// Optional local filesystem path to a `library-checker-problems` clone.
     #[prop(skip_none)]
     pub library_checker_local_repo_path: Option<String>,
+    /// User-ordered nav rail spaces; empty = default order.
+    #[prop(default)]
+    pub nav_order: Vec<String>,
+    /// Nav rail spaces hidden by the user.
+    #[prop(default)]
+    pub nav_hidden: Vec<String>,
+    /// Last active tab inside the authoring space (`"problems"` or `"contests"`).
+    #[prop(skip_none)]
+    pub authoring_tab: Option<String>,
 }
 
 impl Default for AppPrefsJs {
@@ -676,7 +675,7 @@ impl Default for AppPrefsJs {
         Self {
             recent_workspaces: Vec::new(),
             split_ratio: 0.5,
-            last_space: "problems".to_owned(),
+            last_space: "training".to_owned(),
             last_target: None,
             last_id: None,
             last_label: None,
@@ -689,6 +688,9 @@ impl Default for AppPrefsJs {
             library_group_by: None,
             library_checker_mirror_url: None,
             library_checker_local_repo_path: None,
+            nav_order: Vec::new(),
+            nav_hidden: Vec::new(),
+            authoring_tab: None,
         }
     }
 }
@@ -1975,30 +1977,6 @@ pub struct ManualLogResultJs {
     pub ok: bool,
     #[prop(skip_none)]
     pub library_problem_id: Option<String>,
-    pub created_in_library: bool,
-    #[prop(skip_none)]
-    pub error: Option<String>,
-}
-
-/// One non-empty editorial summary returned by `trainingListEditorials`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
-pub struct EditorialSummaryJs {
-    pub problem_id: String,
-    pub title: String,
-    #[prop(skip_none)]
-    pub rating: Option<i32>,
-    pub tags: Vec<String>,
-    pub sources: Vec<ProblemSourceJs>,
-    pub excerpt: String,
-    pub updated_at: String,
-}
-
-/// Result of `trainingListEditorials(queryJson)`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
-pub struct EditorialListResultJs {
-    pub items: Vec<EditorialSummaryJs>,
-    pub total: u32,
-    pub available_tags: Vec<String>,
     #[prop(skip_none)]
     pub error: Option<String>,
 }
@@ -2437,9 +2415,6 @@ impl From<xcpc_app::WorkspaceInfo> for WorkspaceInfo {
         Self {
             root: v.root,
             read_only: v.read_only,
-            training_enabled: v.training_enabled,
-            snippets_enabled: v.snippets_enabled,
-            info_enabled: v.info_enabled,
             last_workspace_missing: v.last_workspace_missing,
             error: v.error,
             problems: v.problems.into_iter().map(Into::into).collect(),
@@ -2453,9 +2428,6 @@ impl From<WorkspaceInfo> for xcpc_app::WorkspaceInfo {
         Self {
             root: v.root,
             read_only: v.read_only,
-            training_enabled: v.training_enabled,
-            snippets_enabled: v.snippets_enabled,
-            info_enabled: v.info_enabled,
             last_workspace_missing: v.last_workspace_missing,
             error: v.error,
             problems: v.problems.into_iter().map(Into::into).collect(),
@@ -2700,7 +2672,6 @@ impl From<xcpc_app::ProblemSummaryJs> for ProblemSummaryJs {
             statement_path: v.statement_path,
             package_status: v.package_status,
             contest_ids: v.contest_ids,
-            training_status: v.training_status,
         }
     }
 }
@@ -2719,7 +2690,6 @@ impl From<ProblemSummaryJs> for xcpc_app::ProblemSummaryJs {
             statement_path: v.statement_path,
             package_status: v.package_status,
             contest_ids: v.contest_ids,
-            training_status: v.training_status,
         }
     }
 }
@@ -3128,6 +3098,9 @@ impl From<xcpc_app::AppPrefsJs> for AppPrefsJs {
             library_group_by: v.library_group_by,
             library_checker_mirror_url: v.library_checker_mirror_url,
             library_checker_local_repo_path: v.library_checker_local_repo_path,
+            nav_order: v.nav_order,
+            nav_hidden: v.nav_hidden,
+            authoring_tab: v.authoring_tab,
         }
     }
 }
@@ -3150,6 +3123,9 @@ impl From<AppPrefsJs> for xcpc_app::AppPrefsJs {
             library_group_by: v.library_group_by,
             library_checker_mirror_url: v.library_checker_mirror_url,
             library_checker_local_repo_path: v.library_checker_local_repo_path,
+            nav_order: v.nav_order,
+            nav_hidden: v.nav_hidden,
+            authoring_tab: v.authoring_tab,
         }
     }
 }
@@ -4839,7 +4815,6 @@ impl From<xcpc_app::ManualLogResultJs> for ManualLogResultJs {
         Self {
             ok: v.ok,
             library_problem_id: v.library_problem_id,
-            created_in_library: v.created_in_library,
             error: v.error,
         }
     }
@@ -4850,57 +4825,6 @@ impl From<ManualLogResultJs> for xcpc_app::ManualLogResultJs {
         Self {
             ok: v.ok,
             library_problem_id: v.library_problem_id,
-            created_in_library: v.created_in_library,
-            error: v.error,
-        }
-    }
-}
-
-impl From<xcpc_app::EditorialSummaryJs> for EditorialSummaryJs {
-    fn from(v: xcpc_app::EditorialSummaryJs) -> Self {
-        Self {
-            problem_id: v.problem_id,
-            title: v.title,
-            rating: v.rating,
-            tags: v.tags,
-            sources: v.sources.into_iter().map(Into::into).collect(),
-            excerpt: v.excerpt,
-            updated_at: v.updated_at,
-        }
-    }
-}
-
-impl From<EditorialSummaryJs> for xcpc_app::EditorialSummaryJs {
-    fn from(v: EditorialSummaryJs) -> Self {
-        Self {
-            problem_id: v.problem_id,
-            title: v.title,
-            rating: v.rating,
-            tags: v.tags,
-            sources: v.sources.into_iter().map(Into::into).collect(),
-            excerpt: v.excerpt,
-            updated_at: v.updated_at,
-        }
-    }
-}
-
-impl From<xcpc_app::EditorialListResultJs> for EditorialListResultJs {
-    fn from(v: xcpc_app::EditorialListResultJs) -> Self {
-        Self {
-            items: v.items.into_iter().map(Into::into).collect(),
-            total: v.total,
-            available_tags: v.available_tags,
-            error: v.error,
-        }
-    }
-}
-
-impl From<EditorialListResultJs> for xcpc_app::EditorialListResultJs {
-    fn from(v: EditorialListResultJs) -> Self {
-        Self {
-            items: v.items.into_iter().map(Into::into).collect(),
-            total: v.total,
-            available_tags: v.available_tags,
             error: v.error,
         }
     }

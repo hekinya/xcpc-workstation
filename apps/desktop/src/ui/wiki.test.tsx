@@ -220,7 +220,6 @@ describe("Phase 9C Wiki URI, Prefix Routing & Pure Logic", () => {
     const prevInfo = info();
     const prevTab = infoSubTab();
     try {
-      info.set({ ...prevInfo, infoEnabled: true });
       goInfoWiki({ docUid: "doc-seg", anchor: "intro" });
       expect(infoSubTab()).toBe("wiki");
       expect(wikiFocusTarget()?.docUid).toBe("doc-seg");

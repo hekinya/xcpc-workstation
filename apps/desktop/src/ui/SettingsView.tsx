@@ -107,6 +107,7 @@ import {
   normalizeCxxOverrideInput,
 } from "./studio/buildLogic";
 
+import { NavLayoutPane } from "./NavLayoutPane";
 import { CONTROL, FONT_SIZE, FONT_WEIGHT, ICON_SIZE, LINE_HEIGHT, RADIUS, ROW, SPACE } from "./tokens";
 const NAV_ITEMS: readonly { id: SettingsSection; labelKey: MessageKey; icon: IconName }[] = [
   { id: "workspace", labelKey: "settings.nav.workspace", icon: "folder" },
@@ -115,6 +116,7 @@ const NAV_ITEMS: readonly { id: SettingsSection; labelKey: MessageKey; icon: Ico
   { id: "accounts", labelKey: "settings.nav.accounts", icon: "circleUser" },
   { id: "extensions", labelKey: "settings.nav.extensions", icon: "package" },
   { id: "appearance", labelKey: "settings.nav.appearance", icon: "palette" },
+  { id: "sidebar", labelKey: "settings.nav.sidebar", icon: "panelLeft" },
   { id: "editor", labelKey: "settings.nav.editor", icon: "squareCode" },
   { id: "shortcuts", labelKey: "settings.nav.shortcuts", icon: "keyboard" },
   { id: "about", labelKey: "settings.nav.about", icon: "info" },
@@ -1993,6 +1995,14 @@ export function SettingsView(props: { active?: boolean } = {}) {
             </If>
             <If when={active() === "appearance"}>
               <AppearancePane />
+            </If>
+            <If when={active() === "sidebar"}>
+              <View style={{ gap: SPACE[12] }}>
+                <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-muted-foreground">
+                  {t("settings.navLayout.desc")}
+                </Text>
+                <NavLayoutPane />
+              </View>
             </If>
             <If when={active() === "editor"}>
               <EditorPane />

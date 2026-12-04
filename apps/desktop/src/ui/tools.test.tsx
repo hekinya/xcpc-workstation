@@ -40,11 +40,11 @@ import {
 } from "./tools/types";
 
 describe("Phase 4C/4D Pure Tools space & WebView Plugin Bridge", () => {
-  test("tools space is always navigable even without a workspace or with training disabled", () => {
+  test("tools space is always navigable even without a workspace", () => {
     const prevInfo = info();
     const prevSpace = space();
     try {
-      info.set({ ...prevInfo, root: "", trainingEnabled: false });
+      info.set({ ...prevInfo, root: "" });
       goSpace("tools");
       expect(space()).toBe("tools");
       expect(windowTitle({ workspace: false, space: "tools" })).toContain(spaceName("tools"));

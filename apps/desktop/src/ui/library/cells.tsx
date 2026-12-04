@@ -128,7 +128,6 @@ export function LibraryListRow(props: {
   row: LibraryRow;
   showRatingCol: boolean;
   showStatusCol: boolean;
-  trainingEnabled?: boolean;
   selected: boolean;
   anySelected: boolean;
   focused: boolean;

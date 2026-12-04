@@ -1,5 +1,5 @@
 // Info Hub top-level space (`docs/specs/info/hub.md` §8.1, `9a-polish.md` P-2 / P-7).
-// Top `SpaceTabs` (Phase 9D G-1): `导航 | 动态 | 榜单 | 百科` on the left; on the right one fixed set of slots shared by both
+// Top `SpaceTabs` (Phase 9D G-1): `导航 | 动态 | 赛程 | 看榜 | 百科` on the left (赛程 since Phase 10); on the right one fixed set of slots shared by both
 // views (refresh as an icon that spins in place, `添加` acting on the current view, `管理源`).
 // The board stays mounted once opened (hidden, not unmounted), so switching segments and back
 // returns to the same page and scroll position and a running VP keeps its clock. On the board's
@@ -30,6 +30,7 @@ import { BoardView } from "./BoardView";
 import { FeedView } from "./FeedView";
 import { hasEnabledFeedSources, hasRefreshableBoardSources, hasRefreshableNavSources, parseInfoReport } from "./infoLogic";
 import { NavView } from "./NavView";
+import { ScheduleView } from "./ScheduleView";
 import { SourceManagerModal, type AddMode } from "./SourceManagerModal";
 import type { InfoSource, SyncResult } from "./types";
 import { WikiView } from "./WikiView";
@@ -39,7 +40,10 @@ export function InfoView(props: { active: boolean }) {
   const syncing = signal(false);
   const addLinkOpen = signal(false);
   /** The source manager opens on the current segment (百科 has no sources: 导航). */
-  const managerMode = computed<AddMode>(() => (infoSubTab() === "wiki" ? "nav" : infoSubTab()) as AddMode);
+  const managerMode = computed<AddMode>(() => {
+    const tab = infoSubTab();
+    return (tab === "wiki" || tab === "schedule" ? "nav" : tab) as AddMode;
+  });
   const refreshedFlag = createTransientFlag(1600);
   let silentSyncedOnce = false;
   let lastHandledSyncTrigger = infoSyncTrigger();
@@ -138,6 +142,7 @@ export function InfoView(props: { active: boolean }) {
         items={[
           { value: "nav" as const, label: t("info.tab.nav"), testID: "info-tab-nav" },
           { value: "feed" as const, label: t("info.tab.feed"), testID: "info-tab-feed" },
+          { value: "schedule" as const, label: t("info.tab.schedule"), testID: "info-tab-schedule" },
           { value: "board" as const, label: t("info.tab.board"), testID: "info-tab-board" },
           { value: "wiki" as const, label: t("info.tab.wiki"), testID: "info-tab-wiki" },
         ]}
@@ -145,7 +150,7 @@ export function InfoView(props: { active: boolean }) {
         onChange={(v) => infoSubTab.set(v)}
         trailing={
           <>
-            <If when={infoSubTab() !== "wiki" && !boardDeep()}>
+            <If when={infoSubTab() !== "wiki" && infoSubTab() !== "schedule" && !boardDeep()}>
               {/* Refresh is leftmost so appearing never moves the other two. */}
               <If when={canRefresh()}>
                 <View style={{ width: CONTROL.md, height: CONTROL.md, alignItems: "center", justifyContent: "center" }}>
@@ -217,6 +222,9 @@ export function InfoView(props: { active: boolean }) {
             onOpenAddLink={() => addLinkOpen.set(true)}
             onBrowsePacks={() => openGetMore("info", "nav")}
           />
+        </If>
+        <If when={infoSubTab() === "schedule"}>
+          <ScheduleView active={props.active && infoSubTab() === "schedule"} />
         </If>
         <If when={boardMounted()}>
           {/* Stacked and hidden, not `display: none` (which tears down the native views and their scroll offsets). */}

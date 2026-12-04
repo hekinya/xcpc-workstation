@@ -92,7 +92,7 @@ blank-pages = false
 
 XCPC Workstation 不设云端账号或在线协同服务器；多人命题推荐直接为单场赛事或命题组建立独立的 Git 仓库：
 
-1. **初始化赛事仓**：由命题组长执行 `xcpc init my-contest-2026`，在 `workspace.toml` 中设置 `training = false`（隐藏个人训练页），并按需通过 `xcpc template add` 安装好本场赛事使用的模板。
+1. **初始化赛事仓**：由命题组长执行 `xcpc init my-contest-2026`，并按需通过 `xcpc template add` 安装好本场赛事使用的模板。
 2. **分工独立目录**：每位出题人负责各自的 `problems/<slug>/` 目录，题目 ID（目录名 slug）创建后不再改名，天然避免目录间冲突。
 3. **统一字体与 CI 门禁**：团队约定统一的 `XCPC_FONT_DIRS`（或在 CI 中运行 `xcpc check contest <id>` 与 `xcpc package build <slug> --strict`），保证合并到主分支前题面排版与题目数据全部通过检查。
 4. **定稿归档**：赛前最终审校完成后，在主分支执行 `xcpc contest freeze <id>`（或在桌面端点击定稿），将 `contests/<id>/snapshot/` 连同最终 PDF 一并提交并打 Git Tag 归档。

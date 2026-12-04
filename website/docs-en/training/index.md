@@ -108,22 +108,14 @@ The merge precedence is **`ac` / `upsolved` > `attempted` > `todo` > `none`**:
 
 ---
 
-## Disabling the Training Module per Workspace
+## Hiding the Training Space
 
-In dedicated authoring workspaces, team collaboration repositories, or workspaces where training tracking is not needed, you can disable the training module in the workspace root `workspace.toml`:
-
-```toml
-# workspace.toml
-training = false
-```
-
-- When `training` is omitted or set to `true`, the training module is enabled by default.
-- When set to `training = false`, the desktop sidebar hides the **Training** space and the problem library hides personal training status badges. This setting applies only to the current workspace and does not affect the global personal cache in `<dataDir>/oj_sync.db`.
+If you do not need training tracking, turn **Training** off in **Settings → Sidebar**, or right-click its sidebar icon and choose **Hide from Sidebar**. The setting belongs to you rather than to a workspace and never deletes anything in `training/logs.jsonl` or `<dataDir>/oj_sync.db`.
 
 ---
 
 ## Next Steps
 
-- Explore the Overview dashboard, Contests calendar, Submissions search, and manual logging: [Dashboard Views & Manual Logging](./dashboard.md)
+- Explore the Overview dashboard, Submissions search, and manual logging: [Dashboard Views & Manual Logging](./dashboard.md)
 - Explore the Algorithm Skill Tree, three-layer Problem Sheets, and Milestone Achievements: [Progression: Skill Tree, Sheets & Achievements](./progression.md)
 - Reference all `xcpc sync` and `xcpc training` commands: [CLI Reference](../cli-mcp/cli.md)

@@ -10,7 +10,7 @@ import { t } from "./i18n";
 import { Btn, FieldLabel, FOCUS_RING, IconBtn, Segmented, tip, TruncText } from "./kit";
 import { abbreviateHome } from "./logic";
 import { Modal } from "./Modal";
-import { goSpace, info, openRecent, preview, refresh } from "./store";
+import { goAuthoring, goSpace, info, openRecent, preview, refresh } from "./store";
 import { MONO } from "./theme";
 import { colorTransition, CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE } from "./tokens";
 import { zhEn } from "./training/locale";
@@ -98,7 +98,6 @@ export function NewWorkspaceModal(props: { open: boolean; onClose: () => void })
     const trimmedBase = base.replace(/[\\/]+$/, "") || base;
     const targetPath = rawName ? `${trimmedBase}${sep}${rawName}` : base;
     const template = intent() === "authoring" ? selectedTemplate() : null;
-    const targetSpace = intent() === "training" ? "training" : "problems";
 
     creating.set(true);
     err.set(undefined);
@@ -113,7 +112,8 @@ export function NewWorkspaceModal(props: { open: boolean; onClose: () => void })
       } else {
         refresh();
       }
-      goSpace(targetSpace);
+      if (intent() === "training") goSpace("training");
+      else goAuthoring("problems");
       props.onClose();
     } catch (e) {
       err.set(e instanceof Error ? e.message : String(e));

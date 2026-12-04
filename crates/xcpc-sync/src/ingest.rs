@@ -73,8 +73,6 @@ pub struct ManualLogRequest {
     pub at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    #[serde(default)]
-    pub create_in_library: bool,
 }
 
 impl Default for ManualLogRequest {
@@ -89,7 +87,6 @@ impl Default for ManualLogRequest {
             status: TrainingLogStatus::Ac,
             at: None,
             note: None,
-            create_in_library: false,
         }
     }
 }
@@ -100,12 +97,10 @@ pub struct ManualLogResult {
     pub entry: TrainingLogEntry,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library_problem_id: Option<String>,
-    pub created_in_library: bool,
 }
 
 /// Records a manual training entry into `training/logs.jsonl`, optionally enriching from
-/// offline OJ URL parsing / local `oj_sync.db` cache and optionally creating a linked
-/// problem in the workspace library (`create_in_library = true`).
+/// offline OJ URL parsing / local `oj_sync.db` cache.
 pub fn log_training_record(
     workspace: &Workspace,
     data_dir: &Path,
@@ -190,7 +185,7 @@ pub fn log_training_record(
     let final_url = req_url
         .map(str::to_owned)
         .or_else(|| resolved.as_ref().map(|r| r.url.clone()));
-    let mut final_title = req_title
+    let final_title = req_title
         .map(str::to_owned)
         .or_else(|| resolved.as_ref().and_then(|r| r.title.clone()));
     let final_rating = req.rating.or_else(|| {
@@ -210,7 +205,6 @@ pub fn log_training_record(
 
     let mut entry_problem_id: Option<String> = None;
     let mut library_problem_id: Option<String> = None;
-    let mut created_in_library = false;
 
     if let Some(pid) = req_problem_id {
         let problem = workspace.load_problem(pid)?;
@@ -225,36 +219,6 @@ pub fn log_training_record(
         }
         entry_problem_id = Some(problem.id.clone());
         library_problem_id = Some(problem.id);
-    } else if req.create_in_library {
-        if source.is_none() && final_title.is_none() {
-            return Err(SyncError::InvalidInput(
-                "must provide `problem_id`, recognizable `url`, or `title` to create a library problem"
-                    .into(),
-            ));
-        }
-        let ingest_req = IngestProblemRequest {
-            url: final_url.clone(),
-            platform: source
-                .as_ref()
-                .map(|s| s.platform.clone())
-                .or_else(|| final_platform.clone()),
-            problem_key: source.as_ref().map(|s| s.id.clone()),
-            id: None,
-            title: final_title.clone(),
-            tags: (!final_tags.is_empty()).then_some(final_tags.clone()),
-            rating: final_rating.map(i64::from),
-            initial_status: None,
-        };
-        let res = ingest_problem_inner(workspace, data_dir, plugins, &ingest_req, false)?;
-        if source.is_none() {
-            source = res.source;
-        }
-        if final_title.is_none() {
-            final_title = Some(res.title);
-        }
-        entry_problem_id = Some(res.problem_id.clone());
-        library_problem_id = Some(res.problem_id);
-        created_in_library = res.created;
     } else if let Some(ref src) = source {
         library_problem_id = workspace.find_problem_by_source(&src.platform, &src.id)?;
     }
@@ -278,7 +242,6 @@ pub fn log_training_record(
     Ok(ManualLogResult {
         entry,
         library_problem_id,
-        created_in_library,
     })
 }
 

@@ -183,7 +183,6 @@ impl Server {
             "set_training_status" => self.tool_set_training_status(obj),
             "ingest_problem" => self.tool_ingest_problem(obj),
             "log_training_record" => self.tool_log_training_record(obj),
-            "list_training_editorials" => self.tool_list_training_editorials(obj),
             "get_oj_platforms_metadata" => self.tool_get_oj_platforms_metadata(obj),
             "list_difficulty_priorities" => self.tool_list_difficulty_priorities(obj),
             "set_platform_difficulty_priority" => self.tool_set_platform_difficulty_priority(obj),
@@ -2052,7 +2051,6 @@ impl Server {
                 "status",
                 "at",
                 "note",
-                "create_in_library",
             ],
             "log_training_record",
         )
@@ -2072,9 +2070,6 @@ impl Server {
         };
         let at = opt_str(args, "at").map_err(|m| fail("invalid_arguments", m))?;
         let note = opt_str(args, "note").map_err(|m| fail("invalid_arguments", m))?;
-        let create_in_library = opt_bool(args, "create_in_library")
-            .map_err(|m| fail("invalid_arguments", m))?
-            .unwrap_or(false);
 
         let data_dir = mcp_data_dir()?;
         let req = xcpc_sync::ManualLogRequest {
@@ -2087,38 +2082,9 @@ impl Server {
             status,
             at,
             note,
-            create_in_library,
         };
         let res =
             xcpc_sync::log_training_record(&self.ws, &data_dir, None, &req).map_err(sync_err)?;
-        let mut value = serde_json::to_value(&res).expect("serializable");
-        value["ok"] = json!(true);
-        Ok(structured(value))
-    }
-
-    fn tool_list_training_editorials(
-        &mut self,
-        args: &Map<String, Value>,
-    ) -> Result<Value, ToolErr> {
-        reject_unknown_keys(
-            args,
-            &["search", "tag", "min_rating", "max_rating"],
-            "list_training_editorials",
-        )
-        .map_err(|m| fail("invalid_arguments", m))?;
-
-        let search = opt_str(args, "search").map_err(|m| fail("invalid_arguments", m))?;
-        let tag = opt_str(args, "tag").map_err(|m| fail("invalid_arguments", m))?;
-        let min_rating = opt_i32(args, "min_rating").map_err(|m| fail("invalid_arguments", m))?;
-        let max_rating = opt_i32(args, "max_rating").map_err(|m| fail("invalid_arguments", m))?;
-
-        let query = xcpc_sync::EditorialQuery {
-            search,
-            tag,
-            min_rating,
-            max_rating,
-        };
-        let res = xcpc_sync::query_training_editorials(&self.ws, &query).map_err(sync_err)?;
         let mut value = serde_json::to_value(&res).expect("serializable");
         value["ok"] = json!(true);
         Ok(structured(value))
@@ -2436,7 +2402,6 @@ fn is_known_tool(name: &str) -> bool {
             | "set_training_status"
             | "ingest_problem"
             | "log_training_record"
-            | "list_training_editorials"
             | "get_oj_platforms_metadata"
             | "list_difficulty_priorities"
             | "set_platform_difficulty_priority"
@@ -3271,8 +3236,7 @@ fn training_tools() -> Value {
             "name": "log_training_record",
             "title": "Log manual training record",
             "description": "Append a manual training record (workspace problem check-in or standalone external/offline problem) \
-                to `training/logs.jsonl`, optionally enriching from offline URL parsing / `oj_sync.db` and optionally creating \
-                a linked problem in the workspace library (`create_in_library: true`). Refused under `--read-only`.",
+                to `training/logs.jsonl`, optionally enriching from offline URL parsing / `oj_sync.db`. Refused under `--read-only`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -3285,28 +3249,10 @@ fn training_tools() -> Value {
                     "status": { "type": "string", "enum": ["todo", "attempted", "ac", "upsolved", "clear"], "description": "Training status to record (default \"ac\")." },
                     "at": { "type": "string", "description": "Optional RFC 3339 timestamp (defaults to current UTC time)." },
                     "note": { "type": "string", "description": "Optional short note for this training entry." },
-                    "create_in_library": { "type": "boolean", "description": "If true, also create (or link) the problem in the workspace library (default false)." },
                 },
                 "additionalProperties": false,
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false },
-        },
-        {
-            "name": "list_training_editorials",
-            "title": "List training editorials",
-            "description": "Read-only list of workspace problems with a non-empty `editorial.md`, filterable by free-text search, \
-                tag, and difficulty rating range. Returns summaries with excerpt and updated_at.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "search": { "type": "string", "description": "Optional free-text search against problem ID, title, tags, and excerpt." },
-                    "tag": { "type": "string", "description": "Optional tag filter (case-insensitive)." },
-                    "min_rating": { "type": "integer", "description": "Optional minimum difficulty rating (inclusive)." },
-                    "max_rating": { "type": "integer", "description": "Optional maximum difficulty rating (inclusive)." },
-                },
-                "additionalProperties": false,
-            },
-            "annotations": { "readOnlyHint": true },
         },
         {
             "name": "get_oj_platforms_metadata",
@@ -3714,7 +3660,6 @@ mod tests {
                 "set_training_status",
                 "ingest_problem",
                 "log_training_record",
-                "list_training_editorials",
                 "get_oj_platforms_metadata",
                 "list_difficulty_priorities",
                 "set_platform_difficulty_priority",

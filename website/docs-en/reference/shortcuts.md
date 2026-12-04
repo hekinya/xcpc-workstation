@@ -16,13 +16,7 @@ Press `Ctrl+/` (`⌘+/` on macOS) anywhere in the desktop app to open the search
 | :--- | :--- | :--- |
 | Command Palette | `Ctrl+K` | Global. Supports English, Chinese, and Pinyin search ranked by frecency, `>` action filtering, and `oi:` / `cp:` / `note:` / `skill:` offline wiki prefixes. |
 | Keyboard Shortcuts | `Ctrl+/` | Global. |
-| Go to Problems | `Ctrl+1` | Main navigation. |
-| Go to Contests | `Ctrl+2` | Main navigation. |
-| Switch to Snippets | `Ctrl+3` | Main navigation (hidden if `snippets = false` in `workspace.toml`, shifting subsequent spaces up). |
-| Switch to Training | `Ctrl+4` | Main navigation (hidden if `training = false` in `workspace.toml`, shifting subsequent spaces up). |
-| Switch to Info | `Ctrl+5` | Main navigation (hidden if `info = false` in `workspace.toml`, shifting subsequent spaces up). |
-| Switch to Tools | `Ctrl+6` | Main navigation. |
-| Go to Settings | `Ctrl+7` | Main navigation. |
+| Go to the Nth sidebar space | `Ctrl+1` … `Ctrl+6` | Main navigation. Keys follow the sidebar order, by default **Training**, **Info**, **Snippets**, **Authoring**, **Tools**, **Settings**; reordering or hiding spaces in **Settings → Sidebar** shifts them accordingly. |
 | Open Workspace | `Ctrl+O` | Global. |
 | Close overlay or go back | `Esc` | Global. |
 

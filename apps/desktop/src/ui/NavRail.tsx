@@ -1,12 +1,16 @@
-// The 3 spaces (§2.1): 题库 Cmd+1 and 比赛 Cmd+2 at the top, 设置 Cmd+3 at the bottom,
-// each an icon over its name. The top indicator glides smoothly between adjacent top-group
-// items (题库 ↔ 比赛); entering or leaving 设置 cross-fades in place (120ms opacity) rather
-// than sweeping across the full rail height. The rail folds away in the studio.
+// The nav rail (Phase 10 §1.2): the user's ordered top spaces, then 设置 pinned at the bottom,
+// each an icon over its name with a dynamic `mod+N` shortcut. The top indicator glides smoothly
+// between top-group items; entering or leaving 设置 cross-fades in place (120ms opacity) rather
+// than sweeping across the full rail height. Right-clicking a hideable space offers only
+// 「在侧栏隐藏」; order and visibility otherwise live in Settings → 侧栏. The rail folds away in
+// the studio.
 
 import { effect, signal, Text, View } from "nsh";
+import { Menu as DesktopMenu } from "nsh/desktop";
+import { t } from "./i18n";
 import { Icon, type IconName } from "./Icon";
 import { tip } from "./kit";
-import { shortcutForSpace, spaceName, visibleSpaces, type Space } from "./logic";
+import { isPinnedSpace, isTopSpace, shortcutForSpace, spaceName, visibleSpaces, type NavOpts, type Space, type TopSpace } from "./logic";
 import { colorTransition, indicatorTransition, opacityTransition } from "./tokens";
 
 import { FONT_SIZE, LINE_HEIGHT, RADIUS, SPACE } from "./tokens";
@@ -14,12 +18,38 @@ export const RAIL_WIDTH = 68;
 const ITEM_SIZE = 52;
 const ITEM_GAP = 4;
 
-function Item(props: { space: Space; icon: IconName; keys: string; current: Space; onChange: (s: Space) => void }) {
+/** Nav icon of each space (shared with Settings → 侧栏). */
+export const SPACE_ICON: Record<Space, IconName> = {
+  training: "activity",
+  info: "compass",
+  snippets: "codeXml",
+  authoring: "pencilRuler",
+  tools: "wrench",
+  settings: "settings",
+};
+
+function Item(props: {
+  space: Space;
+  keys: string;
+  current: Space;
+  onChange: (s: Space) => void;
+  onHide?: (s: TopSpace) => void;
+  canHide?: (s: TopSpace) => boolean;
+}) {
   const on = () => props.current === props.space;
   return (
     <View
       testID={`nav-${props.space}`}
       onPress={() => props.onChange(props.space)}
+      onContextMenu={(e) => {
+        const s = props.space;
+        if (!props.onHide || isPinnedSpace(s) || !isTopSpace(s)) return;
+        const hide = props.onHide;
+        void DesktopMenu.popup(
+          [{ label: t("nav.hide"), disabled: props.canHide ? !props.canHide(s) : false, onSelect: () => hide(s) }],
+          e.pagePosition,
+        );
+      }}
       tooltip={tip(spaceName(props.space), props.keys, "right")}
       style={{
         width: ITEM_SIZE,
@@ -36,40 +66,26 @@ function Item(props: { space: Space; icon: IconName; keys: string; current: Spac
           : "hover:bg-muted/70 active:bg-accent/60 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
       }
     >
-      <Icon name={props.icon} size="lg" tone={on() ? "foreground" : "secondary-foreground"} />
-      <Text style={{ fontSize: FONT_SIZE.micro, lineHeight: LINE_HEIGHT.micro }} class={on() ? "text-foreground" : "text-secondary-foreground"}>
+      <Icon name={SPACE_ICON[props.space]} size="lg" tone={on() ? "foreground" : "secondary-foreground"} />
+      <Text
+        style={{ fontSize: FONT_SIZE.micro, lineHeight: LINE_HEIGHT.micro, numberOfLines: 1, textOverflow: "ellipsis" }}
+        class={on() ? "text-foreground" : "text-secondary-foreground"}
+      >
         {spaceName(props.space)}
       </Text>
     </View>
   );
 }
 
-type TopSpace = "problems" | "contests" | "snippets" | "training" | "info" | "tools";
-
-function isTopSpace(s: Space): s is TopSpace {
-  return s === "problems" || s === "contests" || s === "snippets" || s === "training" || s === "info" || s === "tools";
-}
-
 export function NavRail(props: {
   space: Space;
-  snippetsEnabled?: boolean;
-  trainingEnabled?: boolean;
-  infoEnabled?: boolean;
-  hasWorkspace?: boolean;
+  opts: NavOpts;
   onChange: (space: Space) => void;
+  onHide?: (space: TopSpace) => void;
+  canHide?: (space: TopSpace) => boolean;
 }) {
-  const wsOpen = () => props.hasWorkspace !== false;
-  const showSnippets = () => wsOpen() && props.snippetsEnabled !== false;
-  const showTraining = () => wsOpen() && props.trainingEnabled !== false;
-  const showInfo = () => wsOpen() && props.infoEnabled !== false;
-  const navOpts = () => ({
-    hasWorkspace: wsOpen(),
-    snippetsEnabled: showSnippets(),
-    trainingEnabled: showTraining(),
-    infoEnabled: showInfo(),
-  });
-  const topList = () => visibleSpaces(navOpts()).filter(isTopSpace);
-  const lastTopSpace = signal<TopSpace>(isTopSpace(props.space) ? props.space : wsOpen() ? "problems" : "tools");
+  const topList = () => visibleSpaces(props.opts).filter(isTopSpace);
+  const lastTopSpace = signal<TopSpace>(isTopSpace(props.space) ? props.space : (topList()[0] ?? "tools"));
   const slideTop = signal(false);
   let prevSpace: Space = props.space;
 
@@ -92,13 +108,14 @@ export function NavRail(props: {
     return (idx >= 0 ? idx : 0) * (ITEM_SIZE + ITEM_GAP);
   };
 
-  const item = (space: Space, icon: IconName) => (
+  const item = (space: Space) => (
     <Item
       space={space}
-      icon={icon}
-      keys={shortcutForSpace(space, navOpts()) ?? ""}
+      keys={shortcutForSpace(space, props.opts) ?? ""}
       current={props.space}
       onChange={props.onChange}
+      onHide={props.onHide}
+      canHide={props.canHide}
     />
   );
   return (
@@ -136,22 +153,11 @@ export function NavRail(props: {
           }}
           class="bg-accent"
         />
-        <If when={wsOpen()}>
-          {item("problems", "libraryBig")}
-          {item("contests", "trophy")}
-          <If when={showSnippets()}>
-            {item("snippets", "codeXml")}
-          </If>
-          <If when={showTraining()}>
-            {item("training", "activity")}
-          </If>
-          <If when={showInfo()}>
-            {item("info", "compass")}
-          </If>
-        </If>
-        {item("tools", "wrench")}
+        <Each of={topList()} key={(sp) => sp}>
+          {(sp) => item(sp())}
+        </Each>
         <View style={{ flex: 1 }} />
-        {item("settings", "settings")}
+        {item("settings")}
       </View>
     </View>
   );

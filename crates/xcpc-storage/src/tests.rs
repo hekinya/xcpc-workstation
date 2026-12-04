@@ -2452,39 +2452,6 @@ fn batch_delete_problems_reference_and_symlink_guards() {
 }
 
 #[test]
-fn workspace_training_enabled_default_and_preserves_unknown_fields() {
-    let (dir, ws) = workspace();
-    // Absent key defaults to true.
-    assert!(ws.training_enabled());
-
-    // Populate workspace.toml with comments, template, groups, and unknown fields.
-    let initial = "# header comment\ntemplate = \"olymp-classic\"\ngroups = [\"DP\"]\ncustom_flag = 42\n\n[unknown_section]\nfoo = \"bar\"\n";
-    fs::write(dir.path().join(WORKSPACE_FILE), initial).unwrap();
-    assert!(ws.training_enabled());
-
-    ws.set_training_enabled(false).unwrap();
-    assert!(!ws.training_enabled());
-
-    let after_false = fs::read_to_string(dir.path().join(WORKSPACE_FILE)).unwrap();
-    assert!(after_false.contains("# header comment"));
-    assert!(after_false.contains("template = \"olymp-classic\""));
-    assert!(after_false.contains("groups = [\"DP\"]"));
-    assert!(after_false.contains("custom_flag = 42"));
-    assert!(after_false.contains("[unknown_section]"));
-    assert!(after_false.contains("foo = \"bar\""));
-    assert!(after_false.contains("training = false"));
-
-    ws.set_training_enabled(true).unwrap();
-    assert!(ws.training_enabled());
-
-    // Read-only workspace rejects set_training_enabled.
-    let ro = Workspace::open(dir.path(), true).unwrap();
-    let err = ro.set_training_enabled(false).unwrap_err();
-    assert_eq!(err.code(), "read_only");
-    assert!(ro.training_enabled());
-}
-
-#[test]
 fn training_logs_atomic_append_read_clear_and_derivation() {
     use xcpc_domain::{
         ProblemSource, SyncedProblemStatus, TrainingLogEntry, TrainingLogStatus, TrainingStatus,

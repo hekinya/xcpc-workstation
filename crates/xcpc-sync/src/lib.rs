@@ -12,12 +12,12 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use analytics::{
-    ContestCalendarItem, ContestsQuery, DifficultyBucket, DifficultyTrendPoint, EditorialQuery,
-    EditorialQueryResult, HeatmapCell, PlatformAccountMetric, PlatformDifficultyStats,
-    PlatformRatingSeries, PlatformTierCount, RatingPoint, SubmissionViewRow, SubmissionsPage,
-    SubmissionsQuery, TagStat, TimeWindow, TrainingDashboard, TrainingDashboardQuery, TrainingKpi,
-    WorkspaceBacklogItem, compute_training_dashboard, compute_training_dashboard_with_resolver,
-    query_contests, query_submissions, query_submissions_with_resolver, query_training_editorials,
+    ContestCalendarItem, ContestsQuery, DifficultyBucket, DifficultyTrendPoint, HeatmapCell,
+    PlatformAccountMetric, PlatformDifficultyStats, PlatformRatingSeries, PlatformTierCount,
+    RatingPoint, SubmissionViewRow, SubmissionsPage, SubmissionsQuery, TagStat, TimeWindow,
+    TrainingDashboard, TrainingDashboardQuery, TrainingKpi, WorkspaceBacklogItem,
+    compute_training_dashboard, compute_training_dashboard_with_resolver, query_contests,
+    query_submissions, query_submissions_with_resolver,
 };
 pub use config::{CONFIG_FILENAME, PlatformDifficultyPriority, SyncConfig};
 pub use db::{
@@ -50,7 +50,6 @@ pub use sheets::{
     load_active_problem_sheets, read_workspace_sheet, read_workspace_sheets, save_workspace_sheet,
     toggle_sheet_item_ac, upsert_workspace_sheet_section,
 };
-pub use xcpc_domain::EditorialSummary;
 
 /// Desktop application ID from `apps/desktop/nsh.json`, used to share `<dataDir>`
 /// seamlessly between the CLI and the NSH desktop application.

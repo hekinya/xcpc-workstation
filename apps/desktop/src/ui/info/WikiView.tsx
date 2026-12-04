@@ -46,6 +46,7 @@ import {
   wikiFocusTarget,
   wikiManagerOpen,
   wikiRecent,
+  spaceEnabled,
 } from "../store";
 import { dismissToast, showToast } from "../Toast";
 import {
@@ -78,7 +79,6 @@ import {
   wikiRelocatePackDialog,
   wikiRemovePack,
   wikiResolvePath,
-  wikiSaveSnippetDraft,
   wikiSearch,
   wikiSyncPack,
   wikiUnlinkSkill,
@@ -510,11 +510,11 @@ export function WikiView(props: { active: boolean }) {
 
   function loadWorkspaceContext() {
     if (!info().root) return;
-    if (info().snippetsEnabled) {
+    if (spaceEnabled("snippets")) {
       const parsed = parseJsonPayload<SnippetListPayload>(preview.listSnippetsJson());
       workspaceSnippets.set(parsed?.snippets ?? []);
     }
-    if (info().trainingEnabled) {
+    if (spaceEnabled("training")) {
       void fetchTrainingProgression().then((res) => {
         if (!res) return;
         const m = new Map<string, SkillNodeState>();
@@ -724,24 +724,6 @@ export function WikiView(props: { active: boolean }) {
     loadPacks();
     bumpInfoRevision();
     showToast({ tone: "success", text: t("info.wiki.packRemoved", { name: pack.name }) });
-  }
-
-  function handleSaveSnippetDraft(code: string, language: string) {
-    const doc = currentDoc();
-    if (!doc) return;
-    const primarySkill = docSkillLinks()[0]?.skill_node_id ?? null;
-    const res = wikiSaveSnippetDraft(doc.doc_uid, doc.title, code, language, primarySkill);
-    if (res.ok) {
-      bumpSnippetsRevision();
-      const slug = res.result?.slug;
-      showToast({
-        tone: "success",
-        text: t("info.wiki.savedSnippetDraft"),
-        action: slug ? { label: t("info.wiki.openDraft"), run: () => jumpToSnippet(slug) } : undefined,
-      });
-    } else {
-      showToast({ tone: "issues", text: res.error ?? t("info.wiki.saveSnippetFailed") });
-    }
   }
 
   function handleLinkSkill(skillNodeId: string) {
@@ -1136,14 +1118,12 @@ export function WikiView(props: { active: boolean }) {
               onScrollY={(y) => tabScrollY.set(untracked(viewKey), y)}
               noteRequest={noteRequest()}
               findRequest={findRequest()}
-              canSaveSnippet={Boolean(info().root && info().snippetsEnabled && !info().readOnly)}
               onOpenSnippet={(slug) => jumpToSnippet(slug)}
               onLinkSkill={handleLinkSkill}
               onUnlinkSkill={handleUnlinkSkill}
               onOpenAncestor={openAncestor}
               onOpenPage={openPage}
               onOpenWikiLink={(packId, relPath, anchor) => openByPath(packId, relPath, anchor)}
-              onSaveSnippetDraft={handleSaveSnippetDraft}
               registerNoteFlush={(flush) => {
                 flushReaderNote = flush;
               }}

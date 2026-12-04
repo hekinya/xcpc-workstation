@@ -14,7 +14,7 @@ Algorithm snippets and Team Reference Documents live under `snippets/` and `trds
 
 ```text
 <workspace>/
-├── workspace.toml                  # Set snippets = false to disable the snippets module (enabled by default)
+├── workspace.toml
 ├── snippets/                       # Algorithm snippet library (one directory per snippet)
 │   ├── modint/
 │   │   ├── snippet.toml            # Title, tags, complexity, [[verify]] declarations

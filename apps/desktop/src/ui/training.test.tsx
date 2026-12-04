@@ -1,7 +1,7 @@
 import { describe, expect, open, test } from "nsh/test";
 import { resolveLocalized } from "./i18n";
 import { spaceName, windowTitle } from "./logic";
-import { goSpace, info, space } from "./store";
+import { goSpace, info, setSpaceHidden, space } from "./store";
 import {
   applyOptimisticDomainSkillStatus,
   applyOptimisticSkillStatus,
@@ -206,21 +206,23 @@ describe("Training space helpers & drill-down state", () => {
     expect(formatTagLabel("dp", true)).toBe("dp");
   });
 
-  test("goSpace('training') falls back to 'problems' when workspace.trainingEnabled is false", () => {
+  test("hiding training from the rail sends goSpace('training') to the first visible space", () => {
     const prevInfo = info();
     const prevSpace = space();
     try {
-      info.set({ ...prevInfo, trainingEnabled: false });
+      info.set({ ...prevInfo, root: "/tmp/ws" });
+      setSpaceHidden("training", true);
       goSpace("training");
-      expect(space()).toBe("problems");
+      expect(space()).toBe("info");
 
-      info.set({ ...prevInfo, trainingEnabled: true });
+      setSpaceHidden("training", false);
       goSpace("training");
       expect(space()).toBe("training");
       expect(windowTitle({ workspace: true, workspaceName: "ws", space: "training" })).toBe(
         `${spaceName("training")} — ws`,
       );
     } finally {
+      setSpaceHidden("training", false);
       info.set(prevInfo);
       space.set(prevSpace);
     }
@@ -286,15 +288,15 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(app.shows("id:training-last-synced")).toBe(false);
     expect(app.texts().some((s) => s.includes("上次同步"))).toBe(false);
 
-    // Switching to Contests hides the time-range selector
-    await app.press("id:training-tab-contests");
+    // The overview names the next upcoming contest and links to 信息 → 赛程
+    expect(app.shows("id:training-next-contest")).toBe(true);
+    expect(app.texts()).toContain("Codeforces Round 2077 (Div. 2)");
+
+    // Switching to Submissions hides the time-range selector
+    await app.press("id:training-tab-submissions");
     expect(app.shows("id:training-window-90d")).toBe(false);
     expect(app.shows("id:training-sync-btn")).toBe(true);
     expect(app.shows("id:training-manual-log-btn")).toBe(true);
-
-    // Switching to Submissions also keeps time-range hidden
-    await app.press("id:training-tab-submissions");
-    expect(app.shows("id:training-window-90d")).toBe(false);
 
     // Switching back to Overview restores the time-range selector
     await app.press("id:training-tab-overview");
@@ -384,7 +386,7 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(app.texts()).toContain("cf-1900a:editorial");
   });
 
-  test("TrainingView shell renders 4 tabs, hides Sync when unconfigured, and submits ManualLogModal", async () => {
+  test("TrainingView shell renders 3 tabs, hides Sync when unconfigured, and submits ManualLogModal", async () => {
     const app = await open("./training/testHarness.tsx", {
       width: 960,
       height: 980,
@@ -394,9 +396,12 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(app.shows("id:training-view")).toBe(true);
     expect(app.shows("id:training-topbar")).toBe(true);
     expect(app.shows("id:training-tab-overview")).toBe(true);
-    expect(app.shows("id:training-tab-contests")).toBe(true);
     expect(app.shows("id:training-tab-submissions")).toBe(true);
-    expect(app.shows("id:training-tab-editorials")).toBe(true);
+    expect(app.shows("id:training-tab-progression")).toBe(true);
+    expect(app.shows("id:training-tab-contests")).toBe(false);
+    expect(app.shows("id:training-tab-editorials")).toBe(false);
+    // No upcoming contest: no 下一场 line
+    expect(app.shows("id:training-next-contest")).toBe(false);
     // On empty onboarding overview, avoid duplicate manual-log buttons (card CTA is the single entry)
     expect(app.shows("id:training-onboarding-manual-log-btn")).toBe(true);
     expect(app.shows("id:training-manual-log-btn")).toBe(false);
@@ -413,56 +418,19 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
 
     const payloadText = app.texts().find((s) => s.includes("My Custom DP Problem")) ?? "";
     expect(payloadText.length).toBeGreaterThan(0);
-    const parsed = JSON.parse(payloadText) as {
-      title: string;
-      status: string;
-      create_in_library: boolean;
-    };
+    const parsed = JSON.parse(payloadText) as Record<string, unknown>;
     expect(parsed.title).toBe("My Custom DP Problem");
     expect(parsed.status).toBe("ac");
-    expect(parsed.create_in_library).toBe(false);
+    expect("create_in_library" in parsed).toBe(false);
   });
 
-  test("Editorials tab renders items, filters by search/tag, and opens Studio on editorial tab", async () => {
+  test("信息 → 赛程 renders platform dropdown filter defaulting to 全部平台 (D-7)", async () => {
     const app = await open("./training/testHarness.tsx", {
       width: 960,
       height: 980,
-      storage: { mode: "shell" },
+      storage: { mode: "schedule-populated" },
     });
 
-    await app.press("id:training-tab-editorials");
-    expect(app.shows("id:training-editorials-root")).toBe(true);
-    expect(app.shows("id:editorial-item-tree-dp")).toBe(true);
-    expect(app.shows("id:editorial-item-graph-flow")).toBe(true);
-
-    // Filter by tag via dropdown
-    await app.press("id:editorials-tag-menu");
-    await app.press("动态规划 >> nth=2");
-    await new Promise((r) => setTimeout(r, 20));
-    expect(app.shows("id:editorial-item-tree-dp")).toBe(true);
-    expect(app.shows("id:editorial-item-graph-flow")).toBe(false);
-
-    // Clear filters and filter by search
-    await app.press("id:editorials-clear-filters");
-    expect(app.shows("id:editorial-item-graph-flow")).toBe(true);
-    await app.type("id:editorials-search", "最小割");
-    await new Promise((r) => setTimeout(r, 20));
-    expect(app.shows("id:editorial-item-graph-flow")).toBe(true);
-    expect(app.shows("id:editorial-item-tree-dp")).toBe(false);
-
-    // Click Edit button on selected editorial and verify Studio handoff on editorial tab
-    await app.press("id:editorial-edit-btn");
-    expect(app.texts()).toContain("graph-flow:editorial");
-  });
-
-  test("ContestsTab renders platform dropdown filter defaulting to 全部平台 (D-7)", async () => {
-    const app = await open("./training/testHarness.tsx", {
-      width: 960,
-      height: 980,
-      storage: { mode: "shell-populated" },
-    });
-
-    await app.press("id:training-tab-contests");
     expect(app.shows("id:training-contests-scroll")).toBe(true);
     expect(app.shows("id:contests-platform-bar")).toBe(true);
     expect(app.shows("id:contests-platform-menu")).toBe(true);
@@ -473,10 +441,9 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     const app = await open("./training/testHarness.tsx", {
       width: 960,
       height: 980,
-      storage: { mode: "shell" },
+      storage: { mode: "schedule-empty" },
     });
 
-    await app.press("id:training-tab-contests");
     expect(app.shows("id:training-contests-empty")).toBe(true);
     expect(app.shows("id:training-contests-scroll")).toBe(false);
     expect(app.shows("id:contests-platform-bar")).toBe(false);
@@ -869,7 +836,7 @@ describe("Training UI headless layout & interaction tests (960x980)", () => {
     expect(flat[0].id).toBe("");
   });
 
-  test("TrainingView 5-tab topbar, Overview progression strip, Skill Tree inspector & Achievements markSeen flow", async () => {
+  test("TrainingView topbar, Overview progression strip, Skill Tree inspector & Achievements markSeen flow", async () => {
     const app = await open("./training/testHarness.tsx", {
       width: 1120,
       height: 820,

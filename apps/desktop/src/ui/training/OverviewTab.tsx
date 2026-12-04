@@ -1,15 +1,15 @@
 // Training space View 1: Overview (Phase 8F-Refine §3) — a panoramic dashboard, top to bottom:
-// header (cross-OJ numbers) → progress band (点亮 / 下一题 / 成就) → heatmap → 难度与标签 →
+// header (cross-OJ numbers) → 下一场 line → progress band (点亮 / 下一题 / 成就) → heatmap → 难度与标签 →
 // OJ section. Unified data first, OJ-specific last; recent to long-term. No rules or cards:
 // sections are separated by space (48) and titled by `SectionTitle` (O-1).
 
-import { computed, Scroll, Text, View, type JSX } from "nsh";
+import { cleanup, computed, Scroll, signal, Text, View, type JSX } from "nsh";
 import { Preview } from "xcpc-workstation/native";
 import { resolveLocalized, t } from "../i18n";
-import { FOCUS_RING, Segmented, TruncText } from "../kit";
+import { FOCUS_RING, Segmented, tip, TruncText } from "../kit";
 import { showToast } from "../Toast";
 import { PanelAnchorSpacer } from "../layout";
-import { LINE_HEIGHT, RADIUS, SPACE, TOOLBAR, TYPE } from "../tokens";
+import { CONTROL, LINE_HEIGHT, RADIUS, SPACE, TOOLBAR, TYPE } from "../tokens";
 import { DifficultyTrendCard } from "./DifficultyTrendCard";
 import { TagDistributionCard } from "./DistributionsRow";
 import { HeatmapCard } from "./HeatmapCard";
@@ -18,10 +18,49 @@ import { OnboardingEmptyState, type OnboardingOjSource } from "./OnboardingEmpty
 import { SECTION_GAP, SECTION_HEAD_GAP, SectionTitle } from "./OverviewSection";
 import type { TrainingProgression } from "./progressionLogic";
 import { RatingChartCard } from "./RatingChartCard";
-import type { DifficultyBucket, TimeWindow, TrainingDashboardData } from "./types";
+import { formatCountdown, type ContestCalendarItem, type DifficultyBucket, type TimeWindow, type TrainingDashboardData } from "./types";
 
 
 /** One header cell: caption label, display number, caption sub line. 0 looks like any number. */
+/** One quiet line under the header: 「下一场  <name>  还有 3 小时」 (Phase 10 §1.1). */
+function NextContestLine(props: { contest: ContestCalendarItem; onPress?: () => void }) {
+  const nowSec = signal(Math.floor(Date.now() / 1000));
+  const timer = setInterval(() => nowSec.set(Math.floor(Date.now() / 1000)), 30_000);
+  cleanup(() => clearInterval(timer));
+  return (
+    <View
+      testID="training-next-contest"
+      onPress={props.onPress}
+      tooltip={tip(zhEn("查看赛程", "Open schedule"))}
+      class={`hover:bg-muted active:bg-accent ${FOCUS_RING}`}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        alignSelf: "center",
+        maxWidth: "100%",
+        gap: SPACE[12],
+        height: CONTROL.md,
+        paddingLeft: SPACE[12],
+        paddingRight: SPACE[12],
+        borderRadius: RADIUS.md,
+      }}
+    >
+      <Text style={{ ...TYPE.caption, numberOfLines: 1, textOverflow: "ellipsis", flexShrink: 0 }} class="text-muted-foreground">
+        {zhEn("下一场", "Next")}
+      </Text>
+      <Text style={{ ...TYPE.caption, numberOfLines: 1, textOverflow: "ellipsis", flexShrink: 1 }} class="text-foreground">
+        {props.contest.name}
+      </Text>
+      <Text style={{ ...TYPE.caption, numberOfLines: 1, textOverflow: "ellipsis", flexShrink: 0, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
+        {zhEn(
+          `还有 ${formatCountdown(props.contest.start_time, nowSec())}`,
+          `in ${formatCountdown(props.contest.start_time, nowSec(), true)}`,
+        )}
+      </Text>
+    </View>
+  );
+}
+
 function HeaderMetric(props: { label: string; value: string; sub: string; testID?: string }) {
   return (
     <View testID={props.testID} style={{ flex: 1, minWidth: 0, gap: SPACE[4], alignItems: "center" }}>
@@ -160,6 +199,9 @@ export function OverviewTab(props: {
   onOpenAchievements?: () => void;
   onAccountConfigured?: () => void;
   onOpenManualLog?: () => void;
+  /** The next upcoming OJ contest; pressing the line opens 信息 → 赛程. */
+  nextContest?: ContestCalendarItem;
+  onOpenSchedule?: () => void;
 }) {
   const d = () => props.data;
   const hasAnyData = () => {
@@ -234,6 +276,9 @@ export function OverviewTab(props: {
                       sub={t("training.kpi.subsCount", { count: cur().kpi.today_submissions })}
                     />
                   </View>
+                  <If when={props.nextContest}>
+                    {(c) => <NextContestLine contest={c()} onPress={props.onOpenSchedule} />}
+                  </If>
                   <If when={props.progression}>
                     {(prog) => (
                       <ProgressBand

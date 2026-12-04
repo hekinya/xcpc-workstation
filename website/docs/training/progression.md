@@ -152,5 +152,5 @@ xcpc training sheets add-item my-dp-sprint linear-dp \
 
 ## 下一步
 
-- 查看总览仪表盘、比赛日历、提交检索与手动记录：[数据视图与手动记录](./dashboard.md)
+- 查看总览仪表盘、提交检索与手动记录：[数据视图与手动记录](./dashboard.md)
 - 打包分发自定义技能树预设、题单与成就包：[训练成长包插件](../plugins/training-packs.md)

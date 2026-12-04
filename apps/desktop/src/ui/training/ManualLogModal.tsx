@@ -18,11 +18,10 @@ import { CONTROL, FONT_SIZE, FONT_WEIGHT, RADIUS, SPACE } from "../tokens";
 export interface ManualLogModalProps {
   open: boolean;
   onClose: () => void;
-  onSaved: (res: { libraryProblemId?: string; createdInLibrary: boolean; openEditorial: boolean }) => void;
+  onSaved: () => void;
   submitRecord?: (reqJson: string) => {
     ok: boolean;
     libraryProblemId?: string | null;
-    createdInLibrary: boolean;
     error?: string | null;
   };
 }
@@ -152,7 +151,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
     { value: "todo" as const, label: t("training.manualLog.statusTodo"), testID: "manual-log-status-todo" },
   ]);
 
-  const submit = (createInLibrary: boolean) => {
+  const submit = () => {
     if (saving()) return;
     const rawProblem = problemInput().trim();
     const pid = linkedProblemId();
@@ -183,7 +182,6 @@ export function ManualLogModal(props: ManualLogModalProps) {
 
     const payload: Record<string, unknown> = {
       status: status(),
-      create_in_library: createInLibrary,
     };
     if (pid) payload.problem_id = pid;
     if (effectiveTitle) payload.title = effectiveTitle;
@@ -204,11 +202,7 @@ export function ManualLogModal(props: ManualLogModalProps) {
       }
       refresh();
       props.onClose();
-      props.onSaved({
-        libraryProblemId: res.libraryProblemId ?? undefined,
-        createdInLibrary: res.createdInLibrary,
-        openEditorial: createInLibrary,
-      });
+      props.onSaved();
     } catch (err) {
       errorMsg.set(err instanceof Error ? err.message : t("training.manualLog.errorSaveFailed"));
     } finally {
@@ -509,19 +503,10 @@ export function ManualLogModal(props: ManualLogModalProps) {
           <Btn
             testID="manual-log-save"
             label={t("training.manualLog.save")}
-            variant="outline"
-            size="lg"
-            disabled={saving()}
-            onPress={() => submit(false)}
-          />
-          <Btn
-            testID="manual-log-save-editorial"
-            label={t("training.manualLog.saveAndEditorial")}
-            icon="filePenLine"
             variant="primary"
             size="lg"
             disabled={saving()}
-            onPress={() => submit(true)}
+            onPress={submit}
           />
         </View>
       </View>

@@ -59,7 +59,7 @@ import {
 } from "./info/infoLogic";
 import { displayRank, medalCutoffIndices, standingsCellPalette } from "./info/StandingsTable";
 import type { BoardContestSummary, BoardRow, InfoSource, NavCategoryGroup, NavEntry } from "./info/types";
-import { shortcutForSpace, spaceName, visibleSpaces } from "./logic";
+import { spaceName } from "./logic";
 import { infoSubTab } from "./store";
 
 function makeSource(partial: Partial<InfoSource> & Pick<InfoSource, "id" | "kind" | "name">): InfoSource {
@@ -72,32 +72,7 @@ function makeSource(partial: Partial<InfoSource> & Pick<InfoSource, "id" | "kind
   };
 }
 
-describe("Phase 9A 7-slot NavRail & Info space", () => {
-  test("places info between training (mod+4) and tools (mod+6) when enabled", () => {
-    const opts = { hasWorkspace: true, snippetsEnabled: true, trainingEnabled: true, infoEnabled: true };
-    expect(visibleSpaces(opts)).toEqual([
-      "problems",
-      "contests",
-      "snippets",
-      "training",
-      "info",
-      "tools",
-      "settings",
-    ]);
-    expect(shortcutForSpace("training", opts)).toBe("mod+4");
-    expect(shortcutForSpace("info", opts)).toBe("mod+5");
-    expect(shortcutForSpace("tools", opts)).toBe("mod+6");
-    expect(shortcutForSpace("settings", opts)).toBe("mod+7");
-  });
-
-  test("hides info slot and shifts tools/settings shortcuts when infoEnabled is false", () => {
-    const opts = { hasWorkspace: true, snippetsEnabled: true, trainingEnabled: true, infoEnabled: false };
-    expect(visibleSpaces(opts)).toEqual(["problems", "contests", "snippets", "training", "tools", "settings"]);
-    expect(shortcutForSpace("info", opts)).toBeUndefined();
-    expect(shortcutForSpace("tools", opts)).toBe("mod+5");
-    expect(shortcutForSpace("settings", opts)).toBe("mod+6");
-  });
-
+describe("Phase 9A Info space", () => {
   test("returns bilingual space names for info", () => {
     const prev = languagePref();
     try {

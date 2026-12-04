@@ -213,10 +213,6 @@ setWikiBridgeOverride({
         : [],
     ),
   }),
-  infoWikiSaveSnippetDraft: () => ({
-    ok: true,
-    reportJson: JSON.stringify({ rel_path: "snippets/drafts/seg.hpp" }),
-  }),
 });
 
 function Harness() {

@@ -568,13 +568,6 @@ export interface WikiAssetPayload {
   bytes?: number[];
 }
 
-export interface WikiSnippetDraftResult {
-  path?: string;
-  rel_path?: string;
-  slug?: string;
-  title?: string;
-}
-
 export interface WikiFocusTarget {
   docUid?: string;
   packId?: string;

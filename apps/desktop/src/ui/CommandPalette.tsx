@@ -9,7 +9,7 @@ import { t } from "./i18n";
 import { Kbd, TruncText } from "./kit";
 import { Icon, type IconName } from "./Icon";
 import { FilterEmpty } from "./layout";
-import { buildPaletteItems, shortcutForSpace } from "./logic";
+import { buildPaletteItems, shortcutForSpace, type Space } from "./logic";
 import { TITLE_BAR, titleBarCenterBounds } from "./TitleBar";
 import { backdropTransition, CONTROL, overlayCloseMs, overlayTransform, overlayTransition, ROW } from "./tokens";
 import { openDiagnosticsWindow } from "./o11y/windowManager";
@@ -36,6 +36,7 @@ import {
   goInfo,
   goInfoWiki,
   goSettings,
+  goAuthoring,
   goSpace,
   hasWorkspace,
   importPolygon,
@@ -57,6 +58,8 @@ import {
   selectedProblem,
   snippetsRevision,
   snippetsSubTab,
+  authoringTab,
+  navOpts,
   space,
   studio,
   wikiManagerOpen,
@@ -64,6 +67,7 @@ import {
   toggleSidebar,
   unfreezeFor,
   workspaceVersion,
+  spaceEnabled,
 } from "./store";
 
 import { FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE } from "./tokens";
@@ -121,15 +125,11 @@ function actions(): Action[] {
   const contest = inStudio && s!.isContest();
   const frozen = contest && s!.frozen();
   const archived = contest && s!.archived();
-  const curSpace = space();
-  const navOpts = {
-    hasWorkspace: hasWorkspace(),
-    snippetsEnabled: info().snippetsEnabled,
-    trainingEnabled: info().trainingEnabled,
-    infoEnabled: info().infoEnabled,
-  };
-  const spaceShortcut = (sp: "problems" | "contests" | "snippets" | "training" | "info" | "tools" | "settings") =>
-    inStudio || activeSnippetStudio() || activeTrdStudio() ? undefined : shortcutForSpace(sp, navOpts);
+  // The authoring space's two tabs stand in for the old 题库 / 比赛 spaces in context matching.
+  const curSpace: Space | "problems" | "contests" = space() === "authoring" ? authoringTab() : space();
+  const opts = navOpts();
+  const spaceShortcut = (sp: Space) =>
+    inStudio || activeSnippetStudio() || activeTrdStudio() ? undefined : shortcutForSpace(sp, opts);
 
   const list: Action[] = [
     { id: "a:export-statements", category: "context", icon: "fileDown", label: t("palette.action.exportStatements"), keywords: ["pdf", "export", "statement", "statements", "导出", "题面册", "daochu", "timian"], run: () => s!.exportBook("statements"), when: () => inStudio },
@@ -239,7 +239,7 @@ function actions(): Action[] {
       label: t("palette.action.bundleSingleFile"),
       keywords: ["bundle", "combine", "merge", "expand", "cpp", "single", "合并", "单文件", "展开", "提交代码", "hebing", "danwenjian"],
       run: () => bundlerModalOpen.set(true),
-      when: () => hasWorkspace() && info().snippetsEnabled,
+      when: () => hasWorkspace() && spaceEnabled("snippets"),
       contextWhen: () => !inStudio && curSpace === "snippets",
     },
     {
@@ -253,7 +253,7 @@ function actions(): Action[] {
         snippetsSubTab.set("library");
         openNewSnippetModal();
       },
-      when: () => hasWorkspace() && info().snippetsEnabled && !info().readOnly,
+      when: () => hasWorkspace() && spaceEnabled("snippets") && !info().readOnly,
       contextWhen: () => !inStudio && curSpace === "snippets",
     },
     {
@@ -267,7 +267,7 @@ function actions(): Action[] {
         snippetsSubTab.set("trds");
         newTrdModalOpen.set(true);
       },
-      when: () => hasWorkspace() && info().snippetsEnabled && !info().readOnly,
+      when: () => hasWorkspace() && spaceEnabled("snippets") && !info().readOnly,
       contextWhen: () => !inStudio && curSpace === "snippets",
     },
     {
@@ -281,24 +281,24 @@ function actions(): Action[] {
           showToast({ tone: "info", text: t("snippets.action.verifying") });
         }
       },
-      when: () => hasWorkspace() && info().snippetsEnabled,
+      when: () => hasWorkspace() && spaceEnabled("snippets"),
       contextWhen: () => !inStudio && curSpace === "snippets",
     },
     // ── Navigation / Jump actions ────────────────────────────────────────────
-    { id: "a:space-problems", category: "nav", icon: "libraryBig", label: t("space.problems"), keywords: ["problems", "library", "题库", "tiku"], shortcut: spaceShortcut("problems"), run: () => goSpace("problems"), when: hasWorkspace },
-    { id: "a:space-contests", category: "nav", icon: "trophy", label: t("space.contests"), keywords: ["contests", "比赛", "bisai"], shortcut: spaceShortcut("contests"), run: () => goSpace("contests"), when: hasWorkspace },
-    { id: "a:space-snippets", category: "nav", icon: "codeXml", label: t("space.snippets"), keywords: ["snippets", "trd", "algorithms", "算法库", "模板册", "suanfaku"], shortcut: spaceShortcut("snippets"), run: () => goSpace("snippets"), when: () => hasWorkspace() && info().snippetsEnabled },
-    { id: "a:space-training", category: "nav", icon: "activity", label: t("space.training"), keywords: ["training", "dashboard", "calendar", "submissions", "训练", "看板", "xunlian"], shortcut: spaceShortcut("training"), run: () => goSpace("training"), when: () => hasWorkspace() && info().trainingEnabled },
-    { id: "a:space-info", category: "nav", icon: "compass", label: t("space.info"), keywords: ["info", "feed", "rss", "directory", "nav", "信息", "动态", "导航", "xinxi", "dongtai", "daohang"], shortcut: spaceShortcut("info"), run: () => goSpace("info"), when: () => hasWorkspace() && info().infoEnabled },
-    { id: "a:info-nav", category: "nav", icon: "globe", label: t("palette.action.infoNav"), keywords: ["info", "nav", "directory", "links", "bookmark", "信息", "导航", "链接", "daohang"], run: () => goInfo("nav"), when: () => hasWorkspace() && info().infoEnabled },
-    { id: "a:info-feed", category: "nav", icon: "rss", label: t("palette.action.infoFeed"), keywords: ["info", "feed", "rss", "news", "blog", "信息", "动态", "订阅", "dongtai"], run: () => goInfo("feed"), when: () => hasWorkspace() && info().infoEnabled },
-    { id: "a:info-board", category: "nav", icon: "trophy", label: t("palette.action.infoBoard"), keywords: ["info", "board", "standings", "vp", "xcpcio", "srk", "榜单", "模拟赛", "bangdan"], run: () => goInfo("board"), when: () => hasWorkspace() && info().infoEnabled },
-    { id: "a:info-wiki", category: "nav", icon: "bookOpen", label: t("palette.action.infoWiki"), keywords: ["info", "wiki", "oi-wiki", "cp-algorithms", "knowledge", "百科", "算法百科", "baike"], run: () => goInfo("wiki"), when: () => hasWorkspace() && info().infoEnabled },
+    { id: "a:space-problems", category: "nav", icon: "libraryBig", label: t("authoring.tab.problems"), keywords: ["problems", "library", "authoring", "题库", "出题", "tiku"], run: () => goAuthoring("problems"), when: () => hasWorkspace() && spaceEnabled("authoring") },
+    { id: "a:space-contests", category: "nav", icon: "trophy", label: t("authoring.tab.contests"), keywords: ["contests", "authoring", "比赛", "出题", "bisai"], run: () => goAuthoring("contests"), when: () => hasWorkspace() && spaceEnabled("authoring") },
+    { id: "a:space-snippets", category: "nav", icon: "codeXml", label: t("space.snippets"), keywords: ["snippets", "trd", "algorithms", "算法库", "模板册", "suanfaku"], shortcut: spaceShortcut("snippets"), run: () => goSpace("snippets"), when: () => hasWorkspace() && spaceEnabled("snippets") },
+    { id: "a:space-training", category: "nav", icon: "activity", label: t("space.training"), keywords: ["training", "dashboard", "calendar", "submissions", "训练", "看板", "xunlian"], shortcut: spaceShortcut("training"), run: () => goSpace("training"), when: () => hasWorkspace() && spaceEnabled("training") },
+    { id: "a:space-info", category: "nav", icon: "compass", label: t("space.info"), keywords: ["info", "feed", "rss", "directory", "nav", "信息", "动态", "导航", "xinxi", "dongtai", "daohang"], shortcut: spaceShortcut("info"), run: () => goSpace("info"), when: () => hasWorkspace() && spaceEnabled("info") },
+    { id: "a:info-nav", category: "nav", icon: "globe", label: t("palette.action.infoNav"), keywords: ["info", "nav", "directory", "links", "bookmark", "信息", "导航", "链接", "daohang"], run: () => goInfo("nav"), when: () => hasWorkspace() && spaceEnabled("info") },
+    { id: "a:info-feed", category: "nav", icon: "rss", label: t("palette.action.infoFeed"), keywords: ["info", "feed", "rss", "news", "blog", "信息", "动态", "订阅", "dongtai"], run: () => goInfo("feed"), when: () => hasWorkspace() && spaceEnabled("info") },
+    { id: "a:info-board", category: "nav", icon: "trophy", label: t("palette.action.infoBoard"), keywords: ["info", "board", "standings", "vp", "xcpcio", "srk", "榜单", "模拟赛", "bangdan"], run: () => goInfo("board"), when: () => hasWorkspace() && spaceEnabled("info") },
+    { id: "a:info-wiki", category: "nav", icon: "bookOpen", label: t("palette.action.infoWiki"), keywords: ["info", "wiki", "oi-wiki", "cp-algorithms", "knowledge", "百科", "算法百科", "baike"], run: () => goInfo("wiki"), when: () => hasWorkspace() && spaceEnabled("info") },
     // Source actions belong to 导航 / 动态 / 榜单, 「管理知识库」 to 百科 (Phase 9D §4.5); run from the
     // other segment (found by a query), they switch to where they act.
-    { id: "a:info-refresh", category: "context", icon: "refreshCw", label: t("palette.action.infoRefresh"), keywords: ["info", "refresh", "sync", "feed", "刷新", "信息源", "同步", "shuaxin"], run: () => goInfo(infoSubTab() === "wiki" ? "nav" : undefined, { triggerSync: true }), when: () => hasWorkspace() && info().infoEnabled, contextWhen: () => !inStudio && curSpace === "info" && infoSubTab() !== "wiki" },
-    { id: "a:info-manage-sources", category: "context", icon: "slidersHorizontal", label: t("palette.action.infoManageSources"), keywords: ["info", "source", "sources", "rss", "opml", "manage", "管理", "信息源", "订阅源", "guanli"], run: () => goInfo(infoSubTab() === "wiki" ? "nav" : undefined, { openSourceManager: true }), when: () => hasWorkspace() && info().infoEnabled, contextWhen: () => !inStudio && curSpace === "info" && infoSubTab() !== "wiki" },
-    { id: "a:info-manage-wiki", category: "context", icon: "slidersHorizontal", label: t("palette.action.infoManageWiki"), keywords: ["info", "wiki", "knowledge", "pack", "library", "manage", "百科", "知识库", "知识包", "管理", "guanli", "zhishiku"], run: () => { goInfo("wiki"); wikiManagerOpen.set(true); }, when: () => hasWorkspace() && info().infoEnabled, contextWhen: () => !inStudio && curSpace === "info" && infoSubTab() === "wiki" },
+    { id: "a:info-refresh", category: "context", icon: "refreshCw", label: t("palette.action.infoRefresh"), keywords: ["info", "refresh", "sync", "feed", "刷新", "信息源", "同步", "shuaxin"], run: () => goInfo(infoSubTab() === "wiki" ? "nav" : undefined, { triggerSync: true }), when: () => hasWorkspace() && spaceEnabled("info"), contextWhen: () => !inStudio && curSpace === "info" && infoSubTab() !== "wiki" },
+    { id: "a:info-manage-sources", category: "context", icon: "slidersHorizontal", label: t("palette.action.infoManageSources"), keywords: ["info", "source", "sources", "rss", "opml", "manage", "管理", "信息源", "订阅源", "guanli"], run: () => goInfo(infoSubTab() === "wiki" ? "nav" : undefined, { openSourceManager: true }), when: () => hasWorkspace() && spaceEnabled("info"), contextWhen: () => !inStudio && curSpace === "info" && infoSubTab() !== "wiki" },
+    { id: "a:info-manage-wiki", category: "context", icon: "slidersHorizontal", label: t("palette.action.infoManageWiki"), keywords: ["info", "wiki", "knowledge", "pack", "library", "manage", "百科", "知识库", "知识包", "管理", "guanli", "zhishiku"], run: () => { goInfo("wiki"); wikiManagerOpen.set(true); }, when: () => hasWorkspace() && spaceEnabled("info"), contextWhen: () => !inStudio && curSpace === "info" && infoSubTab() === "wiki" },
     { id: "a:space-tools", category: "nav", icon: "wrench", label: t("space.tools"), keywords: ["tools", "toolbox", "plugin", "extension", "工具", "扩展", "插件", "gongju"], shortcut: spaceShortcut("tools"), run: () => goSpace("tools") },
     { id: "a:space-settings", category: "nav", icon: "settings", label: t("space.settings"), keywords: ["settings", "preferences", "设置", "shezhi"], shortcut: spaceShortcut("settings"), run: () => goSpace("settings") },
     { id: "a:appearance", category: "nav", icon: "palette", label: t("palette.action.appearance"), keywords: ["appearance", "theme", "dark", "light", "language", "外观", "主题", "语言", "waiguan", "yuyan"], run: () => goSettings("appearance") },
@@ -538,14 +538,14 @@ function PaletteBody(props: { anchored: boolean; width: number }) {
   });
 
   const snippetCatalog = computed(() => {
-    if (!paletteOpen() || !hasWorkspace() || !info().snippetsEnabled) {
+    if (!paletteOpen() || !hasWorkspace() || !spaceEnabled("snippets")) {
       return { snips: [] as SnippetListPayload["snippets"], trds: [] as TrdSummaryItem[] };
     }
     return getCachedSnippetCatalog(snippetsRevision(), workspaceVersion());
   });
 
   const snippetHits = computed(() => {
-    if (!paletteOpen() || !hasWorkspace() || !info().snippetsEnabled || actionMode()) return [];
+    if (!paletteOpen() || !hasWorkspace() || !spaceEnabled("snippets") || actionMode()) return [];
     const { snips, trds } = snippetCatalog();
     const q = query().trim().toLowerCase();
     const out: { id: string; kind: "snippet" | "trd"; slug: string; label: string; group: string; hasCode?: boolean }[] = [];
@@ -615,7 +615,7 @@ function PaletteBody(props: { anchored: boolean; width: number }) {
   }
 
   const wikiHits = computed<WikiPaletteHit[]>(() => {
-    if (!paletteOpen() || !hasWorkspace() || !info().infoEnabled || actionMode()) return [];
+    if (!paletteOpen() || !hasWorkspace() || !spaceEnabled("info") || actionMode()) return [];
     const pref = wikiPrefix();
     const multiPack = wikiListPacks().length > 1;
     if (pref) {

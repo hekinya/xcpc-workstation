@@ -88,13 +88,16 @@ impl StoredPrefs {
             next.split_ratio = next.split_ratio.clamp(0.1, 0.9);
         }
         if next.last_space.is_empty() {
-            next.last_space = "problems".to_owned();
+            next.last_space = "training".to_owned();
         }
         if next.last_book != "editorial" {
             next.last_book = "statements".to_owned();
         }
         next.language = normalize_language_pref(next.language.as_deref());
         next.library_group_by = normalize_library_group_by(next.library_group_by.as_deref());
+        next.nav_order = normalize_space_list(next.nav_order.iter().map(String::as_str));
+        next.nav_hidden = normalize_space_list(next.nav_hidden.iter().map(String::as_str));
+        next.authoring_tab = normalize_authoring_tab(next.authoring_tab.as_deref());
         // Preserve fields mutated by dedicated Rust-side setters so debounced/stale
         // frontend `savePrefs` snapshots cannot silently reset them.
         next.cxx_override = self.app.cxx_override.clone();
@@ -241,6 +244,26 @@ fn normalize_library_group_by(raw: Option<&str>) -> Option<String> {
     }
 }
 
+/// Keeps unique, non-empty space ids in their given order.
+fn normalize_space_list<'a>(items: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in items {
+        let id = raw.trim();
+        if !id.is_empty() && !out.iter().any(|s| s == id) {
+            out.push(id.to_owned());
+        }
+    }
+    out
+}
+
+fn normalize_authoring_tab(raw: Option<&str>) -> Option<String> {
+    match raw.map(str::trim) {
+        Some("problems") => Some("problems".to_owned()),
+        Some("contests") => Some("contests".to_owned()),
+        _ => None,
+    }
+}
+
 fn normalize_workspace_entry(path: &Path) -> String {
     let normalized = xcpc_storage::canonicalize_clean(path)
         .unwrap_or_else(|_| xcpc_storage::strip_verbatim_prefix(path));
@@ -328,6 +351,14 @@ fn parse_prefs_json(text: &str) -> Option<StoredPrefs> {
     }
     app.library_group_by =
         normalize_library_group_by(obj.get("libraryGroupBy").and_then(JsonValue::as_str));
+    if let Some(arr) = obj.get("navOrder").and_then(JsonValue::as_array) {
+        app.nav_order = normalize_space_list(arr.iter().filter_map(JsonValue::as_str));
+    }
+    if let Some(arr) = obj.get("navHidden").and_then(JsonValue::as_array) {
+        app.nav_hidden = normalize_space_list(arr.iter().filter_map(JsonValue::as_str));
+    }
+    app.authoring_tab =
+        normalize_authoring_tab(obj.get("authoringTab").and_then(JsonValue::as_str));
     app.library_checker_mirror_url = normalize_cxx_override(
         obj.get("libraryCheckerMirrorUrl")
             .and_then(JsonValue::as_str),
@@ -418,6 +449,31 @@ fn serialize_prefs_json(prefs: &StoredPrefs) -> String {
     }
     if let Some(ref group_by) = prefs.app.library_group_by {
         root["libraryGroupBy"] = JsonValue::from(group_by.as_str());
+    }
+    if !prefs.app.nav_order.is_empty() {
+        root["navOrder"] = JsonValue::Array(
+            prefs
+                .app
+                .nav_order
+                .iter()
+                .cloned()
+                .map(JsonValue::from)
+                .collect(),
+        );
+    }
+    if !prefs.app.nav_hidden.is_empty() {
+        root["navHidden"] = JsonValue::Array(
+            prefs
+                .app
+                .nav_hidden
+                .iter()
+                .cloned()
+                .map(JsonValue::from)
+                .collect(),
+        );
+    }
+    if let Some(ref tab) = prefs.app.authoring_tab {
+        root["authoringTab"] = JsonValue::from(tab.as_str());
     }
     if let Some(ref mirror) = prefs.app.library_checker_mirror_url {
         root["libraryCheckerMirrorUrl"] = JsonValue::from(mirror.as_str());

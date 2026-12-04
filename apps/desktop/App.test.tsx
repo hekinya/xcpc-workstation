@@ -358,13 +358,13 @@ test("the window title names what is open", () => {
   const prev = languagePref();
   languagePref.set("zh-CN");
   try {
-    expect(windowTitle({ workspace: false, space: "problems" })).toBe("XCPC Workstation");
-    expect(windowTitle({ workspace: true, space: "contests" })).toBe("比赛");
-    expect(windowTitle({ workspace: true, workspaceName: "icpc-2026", space: "contests" })).toBe("比赛 — icpc-2026");
-    expect(windowTitle({ workspace: true, space: "problems", studio: { problemTitle: "Two Sum", label: "A", contestName: "春季训练赛" } })).toBe(
+    expect(windowTitle({ workspace: false, space: "authoring" })).toBe("XCPC Workstation");
+    expect(windowTitle({ workspace: true, space: "authoring" })).toBe("出题");
+    expect(windowTitle({ workspace: true, workspaceName: "icpc-2026", space: "authoring" })).toBe("出题 — icpc-2026");
+    expect(windowTitle({ workspace: true, space: "authoring", studio: { problemTitle: "Two Sum", label: "A", contestName: "春季训练赛" } })).toBe(
       "A. Two Sum — 春季训练赛",
     );
-    expect(windowTitle({ workspace: true, space: "problems", studio: { problemTitle: "Two Sum" } })).toBe("Two Sum");
+    expect(windowTitle({ workspace: true, space: "authoring", studio: { problemTitle: "Two Sum" } })).toBe("Two Sum");
   } finally {
     languagePref.set(prev);
   }

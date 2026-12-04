@@ -50,6 +50,7 @@ import {
   setSidebarOpen,
   startBatchBuildTask,
   workspaceVersion,
+  spaceEnabled,
 } from "./store";
 import { showToast } from "./Toast";
 import {
@@ -155,7 +156,6 @@ export function LibraryView(props: { active: boolean }) {
   const tags = signal<string[]>([]);
   const tier = signal<TierName | undefined>(undefined);
   const platform = signal<string | undefined>(undefined);
-  const trainingStatusFilter = signal<string | undefined>(undefined);
   const sidebarGroup = signal<SidebarGroupSelection>({ kind: "all" });
   const sortKey = signal<LibrarySortKey>(DEFAULT_LIBRARY_SORT);
   const filterOpen = signal(false);
@@ -212,7 +212,6 @@ export function LibraryView(props: { active: boolean }) {
       tags.set([]);
       tier.set(undefined);
       platform.set(undefined);
-      trainingStatusFilter.set(undefined);
       sidebarGroup.set({ kind: "all" });
       setLibraryGroupBy("none");
     });
@@ -226,7 +225,6 @@ export function LibraryView(props: { active: boolean }) {
       tags.set([]);
       tier.set(undefined);
       platform.set(undefined);
-      trainingStatusFilter.set(undefined);
       sidebarGroup.set({ kind: "all" });
     });
   };
@@ -240,13 +238,6 @@ export function LibraryView(props: { active: boolean }) {
   });
 
   const readOnly = () => info().readOnly;
-  const trainingEnabled = () => info().trainingEnabled;
-
-  effect(() => {
-    if (!trainingEnabled() && trainingStatusFilter() !== undefined) {
-      trainingStatusFilter.set(undefined);
-    }
-  });
 
   const rev = activeRevision(() => props.active);
 
@@ -294,12 +285,7 @@ export function LibraryView(props: { active: boolean }) {
       group: sg.kind === "named" ? sg.name : null,
       ungroupedOnly: sg.kind === "ungrouped",
     });
-    const activeTrainingFilter = trainingEnabled() ? trainingStatusFilter() : undefined;
     const list: LibraryRow[] = found
-      .filter((p) => {
-        if (!activeTrainingFilter) return true;
-        return (p.trainingStatus || "none") === activeTrainingFilter;
-      })
       .map((p) => ({
         ...p,
         ratingText: p.rating == null ? "" : String(p.rating),
@@ -363,13 +349,6 @@ export function LibraryView(props: { active: boolean }) {
     return { hasRating, hasStatus };
   });
 
-  const trainingStatusLabel = (st: string) => {
-    if (st === "none") return t("training.status.none");
-    if (st === "todo") return t("training.status.todo");
-    if (st === "attempted") return t("training.status.attempted");
-    if (st === "ac") return t("training.status.ac");
-    return t("training.status.upsolved");
-  };
 
   const groupByOptionLabel = (mode: LibraryGroupBy) => {
     if (mode === "none") return t("library.groupBy.none");
@@ -408,14 +387,6 @@ export function LibraryView(props: { active: boolean }) {
         onRemove: () => platform.set(undefined),
       });
     }
-    const curTr = trainingEnabled() ? trainingStatusFilter() : undefined;
-    if (curTr !== undefined) {
-      chips.push({
-        id: `training:${curTr}`,
-        label: `${t("training.filter.label")} ${trainingStatusLabel(curTr)}`,
-        onRemove: () => trainingStatusFilter.set(undefined),
-      });
-    }
     const curGroupBy = libraryGroupBy();
     if (curGroupBy !== "none") {
       chips.push({
@@ -445,7 +416,6 @@ export function LibraryView(props: { active: boolean }) {
     tags().length > 0 ||
     tier() !== undefined ||
     platform() !== undefined ||
-    (trainingEnabled() && trainingStatusFilter() !== undefined) ||
     libraryGroupBy() !== "none" ||
     sortKey() !== DEFAULT_LIBRARY_SORT;
 
@@ -455,7 +425,6 @@ export function LibraryView(props: { active: boolean }) {
     tags().length > 0 ||
     tier() !== undefined ||
     platform() !== undefined ||
-    (trainingEnabled() && trainingStatusFilter() !== undefined) ||
     sidebarGroup().kind !== "all";
 
   const visibleSelected = computed(() => {
@@ -634,45 +603,6 @@ export function LibraryView(props: { active: boolean }) {
       { label: t("library.sidebar.newGroup"), disabled: ro, onSelect: () => dialog.set({ kind: "newGroup" }) },
     ];
 
-    const setProblemTrainingStatus = (problemId: string, status: string) => {
-      if (ro) return;
-      const res = preview.setTrainingStatus(problemId, status);
-      if (res.ok) refresh();
-    };
-
-    const trainingSubmenu = [
-      {
-        label: t("training.status.todo"),
-        checked: row.trainingStatus === "todo",
-        disabled: ro,
-        onSelect: () => setProblemTrainingStatus(row.id, "todo"),
-      },
-      {
-        label: t("training.status.attempted"),
-        checked: row.trainingStatus === "attempted",
-        disabled: ro,
-        onSelect: () => setProblemTrainingStatus(row.id, "attempted"),
-      },
-      {
-        label: t("training.status.ac"),
-        checked: row.trainingStatus === "ac",
-        disabled: ro,
-        onSelect: () => setProblemTrainingStatus(row.id, "ac"),
-      },
-      {
-        label: t("training.status.upsolved"),
-        checked: row.trainingStatus === "upsolved",
-        disabled: ro,
-        onSelect: () => setProblemTrainingStatus(row.id, "upsolved"),
-      },
-      { type: "separator" as const },
-      {
-        label: t("training.status.clearManual"),
-        disabled: ro,
-        onSelect: () => setProblemTrainingStatus(row.id, "clear"),
-      },
-    ];
-
     void DesktopMenu.popup(
       [
         { label: ro ? t("common.view") : t("common.edit"), onSelect: () => openStudio({ target: "problem", id: row.id }) },
@@ -698,9 +628,6 @@ export function LibraryView(props: { active: boolean }) {
             }
           },
         },
-        ...(trainingEnabled()
-          ? [{ label: t("library.menu.trainingStatus"), disabled: ro, submenu: trainingSubmenu }]
-          : []),
         { label: t("library.menu.moveToGroup"), disabled: ro, submenu: singleGroupSubmenu },
         { label: t("library.menu.addToContest"), disabled: ro, onSelect: () => dialog.set({ kind: "addToContest", problemId: row.id }) },
         { label: t("common.revealInFolder"), onSelect: () => void preview.revealInFolder(`problems/${row.id}`) },
@@ -1087,33 +1014,6 @@ export function LibraryView(props: { active: boolean }) {
                         </View>
                       </If>
 
-                      {/* Training status (when enabled) */}
-                      <If when={trainingEnabled()}>
-                        <View style={{ gap: SPACE[6] }}>
-                          <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-muted-foreground">
-                            {t("training.filter.label")}
-                          </Text>
-                          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[4] }}>
-                            <FilterOptionPill
-                              label={t("training.filter.all")}
-                              active={trainingStatusFilter() === undefined}
-                              onPress={() => trainingStatusFilter.set(undefined)}
-                            />
-                            <Each of={["todo", "attempted", "ac", "upsolved", "none"] as const} key={(st) => st}>
-                              {(st) => (
-                                <FilterOptionPill
-                                  label={trainingStatusLabel(st())}
-                                  active={trainingStatusFilter() === st()}
-                                  onPress={() =>
-                                    trainingStatusFilter.set(trainingStatusFilter() === st() ? undefined : st())
-                                  }
-                                />
-                              )}
-                            </Each>
-                          </View>
-                        </View>
-                      </If>
-
                       <View style={{ height: 1 }} class="bg-border" />
 
                       {/* Group-by */}
@@ -1309,7 +1209,6 @@ export function LibraryView(props: { active: boolean }) {
                       sections={sections()}
                       showRatingCol={workspaceColPresence().hasRating}
                       showStatusCol={workspaceColPresence().hasStatus}
-                      trainingEnabled={trainingEnabled()}
                       selectedIds={selection().selectedIds}
                       focusedId={visibleSelected()}
                       onRowClick={(id, opts) => applySel({ kind: "click", id, ...opts })}
@@ -1340,8 +1239,7 @@ export function LibraryView(props: { active: boolean }) {
                               row={row()}
                               showRatingCol={workspaceColPresence().hasRating}
                               showStatusCol={workspaceColPresence().hasStatus}
-                              trainingEnabled={trainingEnabled()}
-                              selected={selection().selectedIds.has(row().id)}
+                                      selected={selection().selectedIds.has(row().id)}
                               anySelected={selection().selectedIds.size > 0}
                               focused={visibleSelected() === row().id && selection().selectedIds.size === 0}
                               onRowClick={(id, opts) => applySel({ kind: "click", id, ...opts })}
@@ -1388,7 +1286,6 @@ export function LibraryView(props: { active: boolean }) {
                       id={id()}
                       active={props.active}
                       groups={facets().groups}
-                      trainingStatus={rows().find((r) => r.id === id())?.trainingStatus}
                     />
                   )}
                 </If>
@@ -1427,7 +1324,6 @@ function ProblemInspector(props: {
   id: string;
   active: boolean;
   groups: readonly { name: string; count: number }[];
-  trainingStatus?: string | null;
 }) {
   const tab = signal<Tab>("statements");
   const solution = signal<string | undefined>(undefined);
@@ -1498,30 +1394,6 @@ function ProblemInspector(props: {
   const moreEntries = (): MenuEntry[] => {
     const ro = readOnly();
     const curGroup = detail().group ?? null;
-    const curTraining = props.trainingStatus ?? "none";
-    const trainingEntries: MenuEntry[] = info().trainingEnabled
-      ? [
-          { separator: true as const, id: "sep-training" },
-          {
-            id: "training:ac",
-            label: t("library.menu.markAc"),
-            checked: curTraining === "ac",
-            disabled: ro,
-          },
-          {
-            id: "training:todo",
-            label: t("library.menu.markTodo"),
-            checked: curTraining === "todo",
-            disabled: ro,
-          },
-          {
-            id: "training:clear",
-            label: t("training.status.clearManual"),
-            icon: "x" as const,
-            disabled: ro || curTraining === "none",
-          },
-        ]
-      : [];
     const groupEntries: MenuEntry[] = [
       ...props.groups.map((g) => ({
         id: `group:${g.name}`,
@@ -1541,7 +1413,6 @@ function ProblemInspector(props: {
         : [{ id: "createPackage", label: t("library.menu.createPackage"), icon: "code" as const }]),
       { id: "duplicate", label: t("library.menu.duplicate"), icon: "copy", disabled: ro },
       { id: "add", label: t("library.menu.addToContest"), icon: "listPlus", disabled: ro },
-      ...trainingEntries,
       ...(groupEntries.length > 0 ? [{ separator: true as const, id: "sep-grp" }, ...groupEntries] : []),
       { separator: true, id: "sep-rev" },
       { id: "reveal", label: t("common.revealInFolder"), icon: "folderOpen" },
@@ -1736,12 +1607,7 @@ function ProblemInspector(props: {
                     }
                   } else if (id === "duplicate") dialog.set({ kind: "duplicateProblem", problemId: props.id });
                   else if (id === "add") dialog.set({ kind: "addToContest", problemId: props.id });
-                  else if (id.startsWith("training:")) {
-                    if (!readOnly()) {
-                      const res = preview.setTrainingStatus(props.id, id.slice("training:".length));
-                      if (res.ok) refresh();
-                    }
-                  } else if (id === "group:__clear__") {
+                  else if (id === "group:__clear__") {
                     const res = preview.batchSetGroup([props.id], null);
                     if (res.ok || res.succeeded > 0) refresh();
                   } else if (id.startsWith("group:")) {
@@ -1760,7 +1626,7 @@ function ProblemInspector(props: {
         <View style={{ height: ROW.table, flexDirection: "row", alignItems: "stretch", paddingLeft: SPACE[20], paddingRight: SPACE[20], gap: SPACE[8], borderBottomWidth: 1 }} class="border-border">
           <Segmented items={tabs()} value={tab()} onChange={(v) => tab.set(v)} itemWidth={72} underline />
           <View style={{ flex: 1 }} />
-          <If when={tab() === "code" && info().snippetsEnabled && !info().readOnly}>
+          <If when={tab() === "code" && spaceEnabled("snippets") && !info().readOnly}>
             <View style={{ justifyContent: "center" }}>
               <Btn
                 testID="library-promote-snippet"

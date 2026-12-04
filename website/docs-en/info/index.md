@@ -4,9 +4,10 @@ title: Info Hub Overview
 
 # Info Hub Overview
 
-The **Info** space (`Ctrl+5`, or `⌘+5` on macOS) provides a unified information, contest-simulation, and offline reference workspace with four views in the top segmented bar — **Directory | Feed | Standings | Wiki** (defaulting to **Directory**):
+The **Info** space (`Ctrl+2` by default, or `⌘+2` on macOS; the key follows the sidebar order) provides a unified information, contest-simulation, and offline reference workspace with five views in the top segmented bar — **Directory | Feed | Schedule | Standings | Wiki** (defaulting to **Directory**):
 
 - **[Directory &amp; Feed Reader](./nav-and-feed.md)**: Aggregates curated online judges, standings boards, official schedules, community groups, and personal entries, alongside a distraction-free feed reader (with built-in official announcements &amp; release notes) featuring native math and code rendering.
+- **Schedule**: upcoming contests synced by enabled OJ plugins, grouped by local time into **Today**, **This Week**, and **Later** (plus **Finished** when **Show finished** is on). Running contests show the time left, upcoming ones a countdown; a platform filter appears when several platforms have contests; clicking a row opens the contest page in your browser. From the terminal, use `xcpc training contests`.
 - **[Offline Standings &amp; Local VP](./boards-and-vp.md)**: Natively parses RankLand, XCPCIO, and CLICS open standings protocols, organizes contests by type and season, and provides spoiler-free contest pages, 5-hour frozen local Virtual Participation (VP), and post-contest training sync.
 - **[Offline Algorithm Wiki](./wiki.md)**: Installs declarative knowledge packs in place or mounts local OI-wiki / CP-Algorithms / personal notes directories with zero copy, offering pure-Rust offline KaTeX rendering, millisecond search, personal notes, and bidirectional Skill Tree &amp; Snippets linkages.
 
@@ -92,17 +93,9 @@ See [OJ Sources, Info Sources &amp; Extensions](../plugins/oj-and-extensions.md)
 
 ---
 
-## Hiding the Info Space per Workspace
+## Hiding the Info Space
 
-In authoring-only or shared workspaces where you do not want the **Info** entry in the left navigation rail, disable it in `workspace.toml`:
-
-```toml
-# workspace.toml
-info = false
-```
-
-- When omitted or set to `true`, the Info space is shown by default.
-- Setting `info = false` hides the **Info** slot in the navigation rail and shifts subsequent space shortcuts accordingly; it only affects the current workspace and preserves your global `<dataDir>/info.db` subscriptions and starred items.
+To remove the **Info** entry, turn it off in **Settings → Sidebar**, or right-click its sidebar icon and choose **Hide from Sidebar**; later space shortcuts shift up. Hiding never deletes the subscriptions and starred items in your global `<dataDir>/info.db`.
 
 ---
 

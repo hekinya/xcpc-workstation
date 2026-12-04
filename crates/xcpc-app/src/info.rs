@@ -2630,86 +2630,6 @@ impl State {
         ok_json(&enriched)
     }
 
-    pub fn info_wiki_save_snippet_draft(
-        &self,
-        doc_uid: &str,
-        title: &str,
-        code: &str,
-        language: &str,
-        skill_node_id: Option<&str>,
-    ) -> JsonReportResultJs {
-        let ws = {
-            let core = self.core.lock().unwrap();
-            core.workspace.clone()
-        };
-        let Some(ws) = ws else {
-            return err_json(
-                "no_workspace",
-                "no workspace is open; open a workspace before saving a snippet draft",
-            );
-        };
-        if ws.is_read_only() {
-            return err_json(
-                "read_only",
-                "the workspace is open read-only; cannot save snippet draft",
-            );
-        }
-
-        let (_, svc) = match self.open_info_service() {
-            Ok(pair) => pair,
-            Err((code, msg)) => return err_json(code, msg),
-        };
-        let doc = match svc.wiki_get_doc(doc_uid) {
-            Ok(d) => d,
-            Err(e) => return err_json(info_err_code(&e), e.to_string()),
-        };
-
-        let effective_skill = skill_node_id
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned)
-            .or_else(|| doc.skill_links.first().map(|l| l.skill_node_id.clone()));
-
-        let effective_title = {
-            let t = title.trim();
-            if t.is_empty() { doc.title.as_str() } else { t }
-        };
-
-        let base_slug = slugify_draft_name(effective_title, &doc.rel_path);
-        let ext = ext_for_snippet_language(language);
-        let (slug, rel_path) = pick_unique_draft_path(&ws, &base_slug, ext);
-
-        let wiki_ref = format!("xcpc-wiki://{}/{}", doc.pack_id, doc.rel_path);
-        let header = build_snippet_draft_header(
-            effective_title,
-            effective_skill.as_deref(),
-            &wiki_ref,
-            doc.upstream_url.as_deref(),
-            doc.license.as_deref(),
-            doc.attribution.as_ref(),
-            language,
-        );
-
-        let mut content = String::with_capacity(header.len() + code.len() + 2);
-        content.push_str(&header);
-        content.push('\n');
-        content.push_str(code.trim_end());
-        content.push('\n');
-
-        if let Err(e) = ws.write(&rel_path, content.as_bytes()) {
-            return err_json(e.code(), e.to_string());
-        }
-        self.revision.fetch_add(1, Ordering::AcqRel);
-
-        ok_json(&json!({
-            "path": rel_path,
-            "abs_path": ws.root().join(&rel_path).display().to_string(),
-            "slug": slug,
-            "skill_node_id": effective_skill,
-            "wiki_ref": wiki_ref,
-        }))
-    }
-
     /// Manually link a skill node ID to a wiki document (`origin = "user"`).
     pub fn info_wiki_link_skill(
         &self,
@@ -2741,7 +2661,7 @@ impl State {
     }
 }
 
-/// Finds workspace snippets (`snippets/<slug>/` and `snippets/drafts/*`) matching `skill_node_id`
+/// Finds workspace snippets (`snippets/<slug>/`) matching `skill_node_id`
 /// or any of `node_tags` (plus any snippets already verified for this skill node).
 pub fn find_workspace_snippets_for_skill(
     ws: &Workspace,
@@ -2784,45 +2704,6 @@ pub fn find_workspace_snippets_for_skill(
                         "title": s.title,
                         "path": path,
                         "verified": is_verified,
-                        "draft": false,
-                    }));
-                }
-            }
-        }
-    }
-
-    // Also scan `snippets/drafts/` for saved wiki drafts referencing this `skill_node_id`.
-    let drafts_dir = ws.root().join("snippets").join("drafts");
-    if let Ok(entries) = std::fs::read_dir(&drafts_dir) {
-        let mut draft_paths: Vec<std::path::PathBuf> = entries
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.is_file())
-            .collect();
-        draft_paths.sort();
-        for p in draft_paths {
-            let Ok(head) = std::fs::read_to_string(&p) else {
-                continue;
-            };
-            let header_slice: String = head.lines().take(12).collect::<Vec<_>>().join("\n");
-            if header_slice.contains(skill_node_id) {
-                let file_name = p
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("draft.cpp");
-                let slug = p
-                    .file_stem()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("draft")
-                    .to_owned();
-                let rel = format!("snippets/drafts/{file_name}");
-                if seen_paths.insert(rel.clone()) {
-                    out.push(json!({
-                        "slug": slug,
-                        "title": file_name,
-                        "path": rel,
-                        "verified": false,
-                        "draft": true,
                     }));
                 }
             }
@@ -2830,116 +2711,6 @@ pub fn find_workspace_snippets_for_skill(
     }
 
     out
-}
-
-fn slugify_draft_name(title: &str, rel_path: &str) -> String {
-    let mut slug = String::new();
-    let mut prev_dash = false;
-    for ch in title.chars() {
-        if ch.is_ascii_alphanumeric() {
-            slug.push(ch.to_ascii_lowercase());
-            prev_dash = false;
-        } else if (ch == '-' || ch == '_' || ch.is_whitespace() || ch == '/')
-            && !prev_dash
-            && !slug.is_empty()
-        {
-            slug.push('-');
-            prev_dash = true;
-        }
-    }
-    let slug = slug.trim_matches('-').to_owned();
-    if !slug.is_empty() {
-        return slug.chars().take(64).collect();
-    }
-    // Fallback to rel_path stem for non-ASCII titles (e.g. pure Chinese titles)
-    let stem = Path::new(rel_path)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("wiki-draft");
-    let mut fallback = String::new();
-    for ch in stem.chars() {
-        if ch.is_ascii_alphanumeric() {
-            fallback.push(ch.to_ascii_lowercase());
-        } else if (ch == '-' || ch == '_') && !fallback.ends_with('-') && !fallback.is_empty() {
-            fallback.push('-');
-        }
-    }
-    let fallback = fallback.trim_matches('-').to_owned();
-    if fallback.is_empty() {
-        "wiki-draft".to_owned()
-    } else {
-        fallback.chars().take(64).collect()
-    }
-}
-
-fn ext_for_snippet_language(language: &str) -> &'static str {
-    match language.trim().to_ascii_lowercase().as_str() {
-        "cpp" | "c++" | "cc" | "cxx" | "hpp" => "cpp",
-        "c" => "c",
-        "py" | "python" | "python3" => "py",
-        "rs" | "rust" => "rs",
-        "java" => "java",
-        "go" | "golang" => "go",
-        "js" | "javascript" => "js",
-        "ts" | "typescript" => "ts",
-        "sh" | "bash" | "zsh" => "sh",
-        _ => "cpp",
-    }
-}
-
-fn pick_unique_draft_path(ws: &Workspace, base_slug: &str, ext: &str) -> (String, String) {
-    let first_rel = format!("snippets/drafts/{base_slug}.{ext}");
-    if !ws.root().join(&first_rel).exists() {
-        return (base_slug.to_owned(), first_rel);
-    }
-    for idx in 2u32..=999 {
-        let candidate_slug = format!("{base_slug}-{idx}");
-        let rel = format!("snippets/drafts/{candidate_slug}.{ext}");
-        if !ws.root().join(&rel).exists() {
-            return (candidate_slug, rel);
-        }
-    }
-    (base_slug.to_owned(), first_rel)
-}
-
-fn build_snippet_draft_header(
-    title: &str,
-    skill_node_id: Option<&str>,
-    wiki_ref: &str,
-    upstream_url: Option<&str>,
-    license: Option<&str>,
-    attribution: Option<&xcpc_info::TaslAttribution>,
-    language: &str,
-) -> String {
-    let prefix = match language.trim().to_ascii_lowercase().as_str() {
-        "py" | "python" | "python3" | "sh" | "bash" | "zsh" => "#",
-        _ => "//",
-    };
-    let mut lines: Vec<String> = Vec::new();
-    lines.push(format!("{prefix} Snippet Draft: {title}"));
-    if let Some(sid) = skill_node_id {
-        lines.push(format!("{prefix} skill_node_id: {sid}"));
-    }
-    lines.push(format!("{prefix} wiki_ref: {wiki_ref}"));
-    if let Some(url) = upstream_url {
-        lines.push(format!("{prefix} upstream: {url}"));
-    }
-    if let Some(attr) = attribution {
-        lines.push(format!(
-            "{prefix} Attribution (TASL): \"{}\" by {} ({}) — licensed under {} ({})",
-            attr.title,
-            attr.author,
-            attr.source,
-            license.unwrap_or("CC BY-SA 4.0"),
-            attr.license_url
-        ));
-    } else {
-        let lic = license.unwrap_or("CC BY-SA 4.0");
-        lines.push(format!(
-            "{prefix} License / Attribution (TASL): \"{title}\" — {wiki_ref} ({lic}, https://creativecommons.org/licenses/by-sa/4.0/)"
-        ));
-    }
-    lines.join("\n")
 }
 
 fn default_true() -> bool {
@@ -3329,27 +3100,6 @@ mod tests {
             }
         });
         (format!("http://127.0.0.1:{}/", addr.port()), handle)
-    }
-
-    #[test]
-    fn workspace_info_feature_flag_defaults_true_and_respects_false() {
-        let ws_dir = temp_dir("xcpc-app-info-flag-ws");
-        let data_dir = temp_dir("xcpc-app-info-flag-data");
-        xcpc_storage::init_workspace(&ws_dir).unwrap();
-
-        let ctrl = AppController::new(Some(data_dir.display().to_string()));
-        let ws = xcpc_storage::Workspace::open(&ws_dir, false).unwrap();
-        let info = ctrl.switch(ws);
-        assert!(info.info_enabled);
-
-        let ws2 = xcpc_storage::Workspace::open(&ws_dir, false).unwrap();
-        ws2.set_info_enabled(false).unwrap();
-        let ws3 = xcpc_storage::Workspace::open(&ws_dir, false).unwrap();
-        let info2 = ctrl.switch(ws3);
-        assert!(!info2.info_enabled);
-
-        let _ = std::fs::remove_dir_all(&ws_dir);
-        let _ = std::fs::remove_dir_all(&data_dir);
     }
 
     #[test]
@@ -4365,7 +4115,7 @@ module.exports = {{ syncSummary, syncSubmissions }};
     }
 
     #[test]
-    fn wiki_lifecycle_mount_plugin_pack_search_notes_skill_and_snippet_draft() {
+    fn wiki_lifecycle_mount_plugin_pack_search_notes_and_skill() {
         let data_dir = temp_dir("xcpc-app-wiki-data");
         let ws_dir = temp_dir("xcpc-app-wiki-ws");
         let local_wiki = temp_dir("xcpc-app-wiki-local");
@@ -4483,61 +4233,14 @@ struct SegTree {
             serde_json::from_str(notes_res.report_json.as_deref().unwrap()).unwrap();
         assert_eq!(notes.len(), 1);
 
-        // 6. Save snippet draft guards: no_workspace -> read_only -> writable.
-        let no_ws = ctrl.info_wiki_save_snippet_draft(
-            doc_uid.clone(),
-            "Segment Tree".to_owned(),
-            "struct SegTree {};".to_owned(),
-            "cpp".to_owned(),
-            Some("segtree".to_owned()),
-        );
-        assert!(!no_ws.ok);
-        assert_eq!(no_ws.code.as_deref(), Some("no_workspace"));
-
-        let ro_ws = xcpc_storage::Workspace::open(&ws_dir, true).unwrap();
-        ctrl.switch(ro_ws);
-        let ro_res = ctrl.info_wiki_save_snippet_draft(
-            doc_uid.clone(),
-            "Segment Tree".to_owned(),
-            "struct SegTree {};".to_owned(),
-            "cpp".to_owned(),
-            Some("segtree".to_owned()),
-        );
-        assert!(!ro_res.ok);
-        assert_eq!(ro_res.code.as_deref(), Some("read_only"));
-
+        // 6. Skill resolution & doc skill links enriched with workspace proficiency & snippets.
         let rw_ws = xcpc_storage::Workspace::open(&ws_dir, false).unwrap();
         ctrl.switch(rw_ws);
-        let saved = ctrl.info_wiki_save_snippet_draft(
-            doc_uid.clone(),
-            "Segment Tree".to_owned(),
-            "struct SegTree {};".to_owned(),
-            "cpp".to_owned(),
-            Some("segtree".to_owned()),
-        );
-        assert!(saved.ok, "{:?}", saved.error);
-        let saved_val: Value = serde_json::from_str(saved.report_json.as_deref().unwrap()).unwrap();
-        let rel_draft = saved_val["path"].as_str().unwrap();
-        assert_eq!(rel_draft, "snippets/drafts/segment-tree.cpp");
-        let draft_body = std::fs::read_to_string(ws_dir.join(rel_draft)).unwrap();
-        assert!(draft_body.contains("skill_node_id: segtree"));
-        assert!(draft_body.contains(&format!("xcpc-wiki://{pack_id}/ds/seg.md")));
-        assert!(draft_body.contains("CC BY-SA 4.0"));
-        assert!(draft_body.contains("struct SegTree {};"));
-
-        // 7. Skill resolution & doc skill links enriched with workspace proficiency & snippets.
         let skill_res = ctrl.info_wiki_resolve_skill("segtree".to_owned());
         assert!(skill_res.ok, "{:?}", skill_res.error);
         let skill_val: Value =
             serde_json::from_str(skill_res.report_json.as_deref().unwrap()).unwrap();
         assert!(skill_val["proficiency"].is_number());
-        assert!(
-            skill_val["snippets"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|s| s["path"] == "snippets/drafts/segment-tree.cpp")
-        );
 
         let links_res = ctrl.info_wiki_get_skill_links_for_doc(doc_uid.clone());
         assert!(links_res.ok, "{:?}", links_res.error);

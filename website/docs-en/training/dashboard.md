@@ -4,19 +4,20 @@ title: Dashboard Views & Manual Logging
 
 # Dashboard Views & Manual Logging
 
-Switching to the **Training** space in the desktop app presents five sub-views in the top toolbar — **Overview**, **Progression**, **Contests**, **Submissions**, and **Editorials** — alongside quick **Sync** and **Log Problem** actions. All core metrics and logging workflows are also exposed via the `xcpc training` CLI and MCP tools.
+Switching to the **Training** space in the desktop app presents three sub-views in the top toolbar — **Overview**, **Submissions**, and **Progression** — alongside quick **Sync** and **Log Problem** actions. All core metrics and logging workflows are also exposed via the `xcpc training` CLI and MCP tools.
 
 ![XCPC Workstation Training Dashboard Overview](../assets/images/training.png)
 
 ---
 
-## Five Sub-Views
+## Sub-Views
 
 ### 1. Overview
 
-The Overview is a panoramic dashboard, top to bottom: **header → progress band → heatmap → Difficulty & Tags → OJ section** (cross-platform numbers first, per-OJ data last; recent to long-term). Sections are separated by whitespace only.
+The Overview is a panoramic dashboard, top to bottom: **header → next contest → progress band → heatmap → Difficulty & Tags → OJ section** (cross-platform numbers first, per-OJ data last; recent to long-term). Sections are separated by whitespace only.
 
 - **Header**: three centered columns — **Solved** (all-time, with "+N in 30 days"), **Streak** (N days, with the longest streak), and **Today** (solved, with today's submission count). These numbers are fixed and never follow the time window; zero is shown like any other number.
+- **Next contest**: when a contest is coming up, one line under the header reads "Next  contest name  in N h"; clicking it opens **Info → Schedule**. It is hidden when nothing is scheduled.
 - **Progress band**: **Lit x / y** with a progress bar opens the Skill Tree on the next node to light; **Next** (problem key, title, and topic) opens the problem on its OJ; **Achievements x / y** with the latest unlock opens the Achievements page.
 - **Past-Year Heatmap**: a rolling 52–53 week grid ending today with Monday-start weeks. Shades adapt to your own P25 / P50 / P75 daily solve counts over the past year, with a "Less → More" legend. The readout row shows today by default and switches to the hovered or pinned day (`Solved N, Hardest: <Platform> <Native Difficulty>`).
 - **Difficulty & Tags**: the time window on the right of the section title — **90 Days `90d`**, **Past Year `year`**, **All Time `all`** (default All) — **only affects the difficulty bars and the tag table**.
@@ -25,21 +26,7 @@ The Overview is a panoramic dashboard, top to bottom: **header → progress band
   - **Clicking any difficulty bar or tag row** opens **Submissions** with the matching filters.
 - **OJ section**: one metric tab per platform with a rating (tier dot + platform name / current rating / max rating, sorted by current rating). Below it, the selected platform's rating curve uses a real-time axis with vertical ticks at the tier cutoffs declared in the plugin's `[rating]`; hover or click to read a contest's name, rank, and delta. The section is hidden when no platform has a rating.
 
-### 2. Progression
-
-Derived from full-history training data (independent of the Overview time-window filter), the Progression view brings together the **Algorithm Skill Tree** (10 domains, 110 nodes, unified 0–100 proficiency and single counting standard), **three-layer Problem Sheets** (built-in SFOI Luogu sheet + plugin sheets + workspace sheets), and **43 Milestone Achievements**.
-
-See the dedicated guide for full details, workspace customization (`training/progression.toml`), and progression CLI commands: [Progression: Skill Tree, Sheets & Achievements](./progression.md).
-
-### 3. Contests
-
-Aggregates schedules synced from all enabled `oj_source` plugins and groups them by local time into **Today**, **This Week**, and **Later** (enabling the **Show finished** toggle appends a **Finished** group):
-
-- Running contests show live remaining time; upcoming contests display a countdown and start time;
-- A platform filter bar appears automatically when multiple platforms have contests;
-- Clicking any row opens the contest page in your default browser.
-
-### 4. Submissions & One-Click Library Ingestion
+### 2. Submissions & One-Click Library Ingestion
 
 Searches external submissions from `oj_sync.db` together with local records in a compact single-row toolbar, ordered reverse-chronologically by submission time. Each record is one row: a gray problem-key column (such as `CF 165D`, `AT agc079_d`, `LG P5594`), the title, tags on the same line (shown through skill-tree aliases, or as the OJ wrote them), the native difficulty (dot + number), the verdict, and the time (the year is omitted within the current year):
 
@@ -49,12 +36,11 @@ Searches external submissions from `oj_sync.db` together with local records in a
 - **Compact Single-Row Filter Bar**: Provides free-text search (problem key, title, or contest ID), platform dropdown, verdict dropdown (**All** / **AC** / **Non-AC**), and tag filters carried over from Overview drill-downs. A difficulty filter appears once a single platform is selected (the unified bands for `rating` platforms, native tiers for `tiers` platforms). (The desktop UI does not expose priority sorting or per-problem override controls; use `xcpc training submissions --unsolved` / `--sort-by` in the CLI when needed.)
 - **One-click Add to Library**: Hover any external problem not yet in your workspace and click **Add to Library**. Core deduplicates by `[[source]]`, writes the platform-native difficulty to `[[source]].difficulty` (a numeric string for `rating` platforms or tier label such as `"入门"` for `tiers` platforms) instead of top-level `rating` (reserved for authors), populates the title and tags from `oj_sync.db` (using `[oj].slug_prefix` when declared), and calls the plugin's `fetchProblem` hook to atomically persist `statement.md` (rewriting site-relative links to absolute source URLs) and `samples/01.{in,ans}` into the workspace (gracefully degrading to metadata-only if offline or challenged), with a direct link in the confirmation toast to jump to the **Editorial** tab in Studio. Problems already in the workspace display an **Open** action directly.
 
-### 5. Editorials
+### 3. Progression
 
-Displays a split-pane browser of every problem in the current workspace that has a non-empty `editorial.md`, designed for pre-contest review and topic revision:
+Derived from full-history training data (independent of the Overview time-window filter), the Progression view brings together the **Algorithm Skill Tree** (10 domains, 110 nodes, unified 0–100 proficiency and single counting standard), **three-layer Problem Sheets** (built-in SFOI Luogu sheet + plugin sheets + workspace sheets), and **43 Milestone Achievements**.
 
-- **Left list**: Filter by keyword (problem ID, title, tags, or editorial excerpt), algorithm tag, and difficulty range;
-- **Right preview**: Renders a live Typst preview of the selected editorial (`book = "editorial"`), with an edit button to open `editorial.md` directly in Studio.
+See the dedicated guide for full details, workspace customization (`training/progression.toml`), and progression CLI commands: [Progression: Skill Tree, Sheets & Achievements](./progression.md).
 
 ---
 
@@ -66,13 +52,13 @@ The desktop **Log Problem** dialog supports three input workflows:
 
 1. **Link an existing library problem**: Search workspace problems by keyword and record a status update;
 2. **Paste an external problem URL**: Enabled plugins parse the platform and problem key offline and enrich metadata from `oj_sync.db`;
-3. **Create a standalone entry**: Enter a title, optional difficulty rating, tags, date, and note without creating a problem directory first. Choosing **Save & Write Editorial** automatically creates or links the problem in the library and opens the editorial editor.
+3. **Create a standalone entry**: Enter a title, optional difficulty rating, tags, date, and note without creating a problem directory first.
 
 ---
 
 ## `xcpc training` CLI Reference
 
-`xcpc training` provides 11 subcommands. All subcommands support the global `--json` flag for structured machine-readable output. This page covers the 7 dashboard, logging, and priority subcommands; the 4 progression subcommands (`progression`, `skill-set`, `domain-set`, `sheets`) are documented in [Progression: Skill Tree, Sheets & Achievements](./progression.md#progression-cli-reference).
+`xcpc training` provides 10 subcommands. All subcommands support the global `--json` flag for structured machine-readable output. This page covers the 6 dashboard, logging, and priority subcommands; the 4 progression subcommands (`progression`, `skill-set`, `domain-set`, `sheets`) are documented in [Progression: Skill Tree, Sheets & Achievements](./progression.md#progression-cli-reference).
 
 ### `xcpc training status` — Update a Workspace Problem's Training Status
 
@@ -91,7 +77,7 @@ Valid status values: `todo`, `attempted`, `ac`, `upsolved`, `clear`.
 
 ### `xcpc training log` — Record a Manual Training Entry
 
-Logs a status update for a workspace problem or a standalone external/offline practice entry. Pass `--create-in-library` to simultaneously create or link the problem in the workspace library.
+Logs a status update for a workspace problem or a standalone external/offline practice entry.
 
 ```bash
 # Log a standalone external or offline practice entry
@@ -103,11 +89,10 @@ xcpc training log \
   --status ac \
   --note "Watch sentinel boundary characters"
 
-# Log via external URL and add to the workspace library
+# Log via external URL (title and difficulty are filled in when an enabled plugin recognizes it)
 xcpc training log \
   --url "https://codeforces.com/problemset/problem/1999/A" \
-  --status upsolved \
-  --create-in-library
+  --status upsolved
 
 # Log an existing workspace problem with a backdated RFC 3339 timestamp
 xcpc training log --problem cf-1999a --status ac --at "2026-11-20T14:30:00Z"
@@ -126,7 +111,6 @@ Common options:
 | `--url <URL>` | External problem URL (parsed offline when recognized by an enabled plugin) |
 | `--at <RFC3339>` | Record timestamp (defaults to current UTC time) |
 | `--note <TEXT>` | Short note or takeaway |
-| `--create-in-library` | Also create or link the problem in the workspace library |
 
 ### `xcpc training dashboard` — Query Dashboard Metrics
 
@@ -147,7 +131,7 @@ xcpc training dashboard --year 2026
 - `--year <YYYY>`: Calendar year for the heatmap (defaults to the current year).
 - `--min-rating <INT>`: Minimum unified rating threshold for tag distribution.
 
-### `xcpc training contests` — Query Contest Schedule
+### `xcpc training contests` — Query Contest Schedule (desktop: **Info → Schedule**)
 
 ```bash
 # View upcoming and running contests across all enabled platforms
@@ -173,18 +157,6 @@ xcpc training submissions --tag dp --verdict AC --search "tree" --sort-by priori
 ```
 
 Common options: `--by-problem`, `--unsolved`, `--platform <ID>`, `--verdict <V>`, `--min-rating <INT>`, `--max-rating <INT>`, `--tag <TAG>`, `--search <TEXT>`, `--sort-by <submitted_at|priority_desc|priority_asc>`, `--limit <N>` (default `100`), `--offset <N>` (default `0`).
-
-### `xcpc training editorials` — Search Workspace Editorials
-
-Lists all problems in the current workspace that contain a non-empty `editorial.md` along with excerpts:
-
-```bash
-# Search editorials tagged dp with rating >= 1800
-xcpc training editorials --tag dp --min-rating 1800
-
-# Search by keyword (matches problem ID, title, tags, and editorial excerpt)
-xcpc training editorials --search "convex hull trick" --max-rating 2400 --json
-```
 
 ### `xcpc training priority` — Manage Platform & Per-Problem Difficulty Priorities
 

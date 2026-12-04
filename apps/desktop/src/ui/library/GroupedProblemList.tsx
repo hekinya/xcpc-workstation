@@ -14,7 +14,6 @@ export function GroupedProblemList(props: {
   sections: readonly ProblemGroupSection<LibraryRow>[];
   showRatingCol: boolean;
   showStatusCol: boolean;
-  trainingEnabled?: boolean;
   selectedIds: ReadonlySet<string>;
   focusedId: string | undefined;
   onRowClick: (id: string, opts: { shift: boolean; mod: boolean; checkbox: boolean }) => void;
@@ -122,7 +121,6 @@ export function GroupedProblemList(props: {
                               row={row()}
                               showRatingCol={props.showRatingCol}
                               showStatusCol={props.showStatusCol}
-                              trainingEnabled={props.trainingEnabled}
                               selected={props.selectedIds.has(row().id)}
                               anySelected={props.selectedIds.size > 0}
                               focused={props.focusedId === row().id && props.selectedIds.size === 0}

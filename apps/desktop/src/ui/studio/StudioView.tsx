@@ -39,7 +39,7 @@ import {
   closeStudio,
   dialog,
   errorOf,
-  goSpace,
+  goAuthoring,
   info,
   loadPrefs,
   onExternalChange,
@@ -868,7 +868,7 @@ export function StudioView(props: { active: boolean }) {
     const tg = target();
     if (tg?.target === "contest") {
       selectedContest.set(tg.id);
-      goSpace("contests");
+      goAuthoring("contests");
     } else {
       closeStudio();
     }
@@ -1792,7 +1792,7 @@ export function StudioView(props: { active: boolean }) {
                         hint={t("studio.emptyContestHint")}
                         action={
                           <View style={{ flexDirection: "row", gap: SPACE[8] }}>
-                            <Btn label={t("studio.goLibrary")} icon="libraryBig" onPress={() => goSpace("problems")} />
+                            <Btn label={t("studio.goLibrary")} icon="libraryBig" onPress={() => goAuthoring("problems")} />
                             <Btn
                               label={t("library.newProblem")}
                               icon="plus"

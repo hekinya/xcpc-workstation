@@ -9,10 +9,9 @@ use xcpc_storage::{CreateProblemOptions, Workspace, init_workspace};
 
 use crate::analytics::ymd_to_unix_secs;
 use crate::{
-    ContestsQuery, EditorialQuery, IngestProblemRequest, ManualLogRequest, SubmissionsQuery,
-    SyncConfig, SyncDb, SyncError, TimeWindow, TrainingDashboardQuery, compute_training_dashboard,
-    ingest_problem, log_training_record, query_contests, query_submissions,
-    query_training_editorials,
+    ContestsQuery, IngestProblemRequest, ManualLogRequest, SubmissionsQuery, SyncConfig, SyncDb,
+    SyncError, TimeWindow, TrainingDashboardQuery, compute_training_dashboard, ingest_problem,
+    log_training_record, query_contests, query_submissions,
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -1190,14 +1189,14 @@ fn cross_source_dedup_prevents_double_counting_oj_ac_problems() {
 }
 
 #[test]
-fn log_training_record_create_in_library_url_enrichment_and_readonly() {
+fn log_training_record_standalone_and_readonly() {
     let data_dir = TempDir::new().unwrap();
     let ws_dir = TempDir::new().unwrap();
     init_workspace(ws_dir.path()).unwrap();
     let ws = Workspace::open(ws_dir.path(), false).unwrap();
     let pm = PluginManager::new(data_dir.path());
 
-    // 1. Standalone log with create_in_library = true creates problem without fake default limits
+    // 1. Standalone log keeps the record out of the library.
     let res = log_training_record(
         &ws,
         data_dir.path(),
@@ -1211,28 +1210,16 @@ fn log_training_record_create_in_library_url_enrichment_and_readonly() {
             status: TrainingLogStatus::Upsolved,
             at: Some("2026-11-24T10:00:00Z".into()),
             note: Some("Lazy propagation".into()),
-            create_in_library: true,
             ..Default::default()
         },
     )
     .unwrap();
 
-    assert!(res.created_in_library);
-    let pid = res
-        .library_problem_id
-        .as_deref()
-        .expect("library_problem_id populated");
-    assert_eq!(res.entry.problem_id.as_deref(), Some(pid));
+    assert!(res.library_problem_id.is_none());
+    assert!(res.entry.problem_id.is_none());
     assert_eq!(res.entry.status, TrainingLogStatus::Upsolved);
     assert_eq!(res.entry.rating, Some(2100));
-
-    let loaded = ws.load_problem(pid).unwrap();
-    assert_eq!(loaded.meta.title, "Custom Segment Tree");
-    assert_eq!(loaded.meta.rating, Some(2100));
-    assert_eq!(loaded.meta.tags, vec!["data structures", "dp"]);
-    // Fake default limits (1s / 256MB) must be omitted
-    assert!(loaded.meta.limits.time.is_none());
-    assert!(loaded.meta.limits.memory.is_none());
+    assert!(ws.list_problems().unwrap().is_empty());
 
     // 2. Read-only workspace must reject log_training_record
     let ro_ws = Workspace::open(ws_dir.path(), true).unwrap();
@@ -1366,105 +1353,6 @@ fn query_submissions_includes_local_records_and_filters() {
     )
     .unwrap();
     assert_eq!(combined.total, 3);
-}
-
-#[test]
-fn query_training_editorials_filters_by_search_tag_and_rating() {
-    let ws_dir = TempDir::new().unwrap();
-    init_workspace(ws_dir.path()).unwrap();
-    let ws = Workspace::open(ws_dir.path(), false).unwrap();
-
-    ws.create_problem_with_options(
-        "dp-tree",
-        "Tree Knapsack",
-        &CreateProblemOptions {
-            sources: vec![],
-            tags: vec!["dp".into(), "trees".into()],
-            difficulty: None,
-            rating: Some(1900),
-        },
-    )
-    .unwrap();
-    ws.write(
-        "problems/dp-tree/editorial.md",
-        b"# Solution\nUse subtree size trick to achieve $O(n^2)$.\n",
-    )
-    .unwrap();
-
-    ws.create_problem_with_options(
-        "math-gcd",
-        "GCD Counting",
-        &CreateProblemOptions {
-            sources: vec![],
-            tags: vec!["math".into(), "number theory".into()],
-            difficulty: None,
-            rating: Some(1300),
-        },
-    )
-    .unwrap();
-    ws.write(
-        "problems/math-gcd/editorial.md",
-        b"Apply Mobius inversion on divisors.\n",
-    )
-    .unwrap();
-
-    // Problem without editorial should not appear
-    ws.create_problem_with_options(
-        "no-ed",
-        "No Editorial Yet",
-        &CreateProblemOptions {
-            sources: vec![],
-            tags: vec!["greedy".into()],
-            difficulty: None,
-            rating: Some(1000),
-        },
-    )
-    .unwrap();
-
-    let all = query_training_editorials(&ws, &EditorialQuery::default()).unwrap();
-    assert_eq!(all.total, 2);
-    assert_eq!(
-        all.available_tags,
-        vec!["dp", "math", "number theory", "trees"]
-    );
-
-    // Filter by tag
-    let by_tag = query_training_editorials(
-        &ws,
-        &EditorialQuery {
-            tag: Some("TREES".into()),
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    assert_eq!(by_tag.total, 1);
-    assert_eq!(by_tag.items[0].problem_id, "dp-tree");
-    assert_eq!(by_tag.available_tags.len(), 4);
-
-    // Filter by search matching excerpt
-    let by_search = query_training_editorials(
-        &ws,
-        &EditorialQuery {
-            search: Some("mobius".into()),
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    assert_eq!(by_search.total, 1);
-    assert_eq!(by_search.items[0].problem_id, "math-gcd");
-
-    // Filter by rating bounds
-    let by_rating = query_training_editorials(
-        &ws,
-        &EditorialQuery {
-            min_rating: Some(1500),
-            max_rating: Some(2000),
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    assert_eq!(by_rating.total, 1);
-    assert_eq!(by_rating.items[0].problem_id, "dp-tree");
 }
 
 #[test]

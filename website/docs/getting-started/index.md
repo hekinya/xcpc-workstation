@@ -38,7 +38,7 @@ flowchart LR
 ## 适用场景
 
 - **个人日常刷题、备赛与知识沉淀**：追踪多平台提交与成长曲线、用本地 VP 复现历年区域赛、离线查阅算法百科并随手记笔记与沉淀个人模板库。
-- **赛事命题组基于 Git 的多人协同**：为校赛、省赛或集训单独建立一个工作区仓库（可在 `workspace.toml` 中设置 `training = false`、`info = false` 聚焦命题），命题、验题、排版与定稿全部通过 Git 协作完成。
+- **赛事命题组基于 Git 的多人协同**：为校赛、省赛或集训单独建立一个工作区仓库（可在「设置 → 侧栏」隐藏「训练」「信息」，只留「出题」），命题、验题、排版与定稿全部通过 Git 协作完成。
 - **无头 CI 与 Agent 自动化环境**：在服务器或终端仅安装 `xcpc` CLI，执行 `xcpc sync`、`xcpc info`、`xcpc check`、`xcpc build`、`xcpc package build --strict` 或启动 `xcpc mcp`。
 
 !!! note "范围说明"

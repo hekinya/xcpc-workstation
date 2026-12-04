@@ -648,9 +648,6 @@ impl State {
         let mut info = WorkspaceInfo {
             root: ws.root().display().to_string(),
             read_only: ws.is_read_only(),
-            training_enabled: core.index.training_enabled(),
-            snippets_enabled: core.index.snippets_enabled(),
-            info_enabled: core.index.info_enabled(),
             last_workspace_missing: false,
             ..Default::default()
         };
@@ -1278,20 +1275,6 @@ impl State {
                 .collect();
             (ws, contest_map, matched, has_pkg_flags)
         };
-        let training_statuses = ws
-            .as_ref()
-            .map(|w| {
-                let pairs: Vec<(&str, &[xcpc_domain::ProblemSource])> = matched
-                    .iter()
-                    .map(|p| (p.id.as_str(), p.sources.as_slice()))
-                    .collect();
-                crate::plugins::derive_library_training_statuses(
-                    w,
-                    self.data_dir.as_deref(),
-                    &pairs,
-                )
-            })
-            .unwrap_or_default();
         matched
             .into_iter()
             .zip(has_pkg_flags)
@@ -1300,10 +1283,6 @@ impl State {
                     .as_ref()
                     .and_then(|w| package_status_fast(w, &p.id, has_package));
                 let contest_ids = contest_map.get(&p.id).cloned().unwrap_or_default();
-                let training_status = training_statuses
-                    .get(&p.id)
-                    .cloned()
-                    .unwrap_or_else(crate::plugins::default_training_status_str);
                 ProblemSummaryJs {
                     id: p.id,
                     title: p.title,
@@ -1316,7 +1295,6 @@ impl State {
                     statement_path: p.statement_path,
                     package_status,
                     contest_ids,
-                    training_status,
                 }
             })
             .collect()

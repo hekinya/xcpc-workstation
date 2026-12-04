@@ -152,5 +152,5 @@ xcpc training sheets add-item my-dp-sprint linear-dp \
 
 ## Next Steps
 
-- Explore the Overview dashboard, Contests calendar, Submissions search, and manual logging: [Dashboard Views & Manual Logging](./dashboard.md)
+- Explore the Overview dashboard, Submissions search, and manual logging: [Dashboard Views & Manual Logging](./dashboard.md)
 - Package and share custom skill tree presets, sheets, and achievements: [Training Pack Plugins](../plugins/training-packs.md)

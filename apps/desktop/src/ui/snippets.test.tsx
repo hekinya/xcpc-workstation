@@ -1,5 +1,5 @@
 import { describe, expect, test } from "nsh/test";
-import { shortcutForSpace, visibleSpaces } from "./logic";
+import { orderedTopSpaces, shortcutForSpace, visibleSpaces } from "./logic";
 import {
   collectMissingDeps,
   encodeStringPatch,
@@ -14,31 +14,31 @@ import {
 } from "./snippets/snippetLogic";
 import type { SnippetSummaryItem, TrdChapter, TrdPreflightIssue, TrdSummaryItem } from "./snippets/types";
 
-describe("Phase 5 NavRail dynamic shortcuts", () => {
-  test("assigns mod+1..7 when workspace, snippets, training, and info are all enabled", () => {
-    const opts = { hasWorkspace: true, snippetsEnabled: true, trainingEnabled: true, infoEnabled: true };
-    expect(visibleSpaces(opts)).toEqual(["problems", "contests", "snippets", "training", "info", "tools", "settings"]);
-    expect(shortcutForSpace("problems", opts)).toBe("mod+1");
-    expect(shortcutForSpace("contests", opts)).toBe("mod+2");
-    expect(shortcutForSpace("snippets", opts)).toBe("mod+3");
-    expect(shortcutForSpace("training", opts)).toBe("mod+4");
-    expect(shortcutForSpace("info", opts)).toBe("mod+5");
-    expect(shortcutForSpace("tools", opts)).toBe("mod+6");
-    expect(shortcutForSpace("settings", opts)).toBe("mod+7");
-  });
-
-  test("hides snippets and shifts shortcuts cleanly when snippets = false", () => {
-    const opts = { hasWorkspace: true, snippetsEnabled: false, trainingEnabled: true, infoEnabled: true };
-    expect(visibleSpaces(opts)).toEqual(["problems", "contests", "training", "info", "tools", "settings"]);
-    expect(shortcutForSpace("snippets", opts)).toBeUndefined();
-    expect(shortcutForSpace("training", opts)).toBe("mod+3");
-    expect(shortcutForSpace("info", opts)).toBe("mod+4");
-    expect(shortcutForSpace("tools", opts)).toBe("mod+5");
+describe("Phase 10 NavRail order, hiding and dynamic shortcuts", () => {
+  test("defaults to 训练 / 信息 / 算法库 / 出题 / 工具 with settings last", () => {
+    const opts = { hasWorkspace: true };
+    expect(visibleSpaces(opts)).toEqual(["training", "info", "snippets", "authoring", "tools", "settings"]);
+    expect(shortcutForSpace("training", opts)).toBe("mod+1");
+    expect(shortcutForSpace("authoring", opts)).toBe("mod+4");
     expect(shortcutForSpace("settings", opts)).toBe("mod+6");
   });
 
+  test("follows the user's order, appending spaces it does not mention and dropping stale ids", () => {
+    expect(orderedTopSpaces(["authoring", "bogus", "training"])).toEqual(["authoring", "training", "info", "snippets", "tools"]);
+    const opts = { hasWorkspace: true, order: ["tools", "authoring"] };
+    expect(visibleSpaces(opts)).toEqual(["tools", "authoring", "training", "info", "snippets", "settings"]);
+    expect(shortcutForSpace("tools", opts)).toBe("mod+1");
+  });
+
+  test("hides spaces and shifts shortcuts, but never hides tools or settings", () => {
+    const opts = { hasWorkspace: true, hidden: ["snippets", "tools", "settings"] };
+    expect(visibleSpaces(opts)).toEqual(["training", "info", "authoring", "tools", "settings"]);
+    expect(shortcutForSpace("snippets", opts)).toBeUndefined();
+    expect(shortcutForSpace("authoring", opts)).toBe("mod+3");
+  });
+
   test("shows only tools and settings when no workspace is open", () => {
-    const opts = { hasWorkspace: false, snippetsEnabled: true, trainingEnabled: true, infoEnabled: true };
+    const opts = { hasWorkspace: false };
     expect(visibleSpaces(opts)).toEqual(["tools", "settings"]);
     expect(shortcutForSpace("tools", opts)).toBe("mod+1");
     expect(shortcutForSpace("settings", opts)).toBe("mod+2");

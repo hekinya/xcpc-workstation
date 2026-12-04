@@ -810,24 +810,6 @@ enum TrainingCommand {
         /// Optional short note for this training entry.
         #[arg(long)]
         note: Option<String>,
-        /// Also create (or link) a problem entry in the workspace library.
-        #[arg(long)]
-        create_in_library: bool,
-    },
-    /// List workspace problems that have a non-empty editorial (`editorial.md`).
-    Editorials {
-        /// Free-text search against problem ID, title, tags, and editorial excerpt.
-        #[arg(long)]
-        search: Option<String>,
-        /// Filter by tag (case-insensitive).
-        #[arg(long)]
-        tag: Option<String>,
-        /// Minimum difficulty rating (inclusive).
-        #[arg(long)]
-        min_rating: Option<i32>,
-        /// Maximum difficulty rating (inclusive).
-        #[arg(long)]
-        max_rating: Option<i32>,
     },
     /// Show full-history algorithm skill tree, problem sheets, and milestone achievements progression.
     Progression {
@@ -5297,7 +5279,6 @@ fn run_training(cli: &Cli, action: &TrainingCommand) -> Result<ExitCode, Fatal> 
             url,
             at,
             note,
-            create_in_library,
         } => {
             let ws = open_workspace(cli)?;
             if ws.is_read_only() {
@@ -5319,7 +5300,6 @@ fn run_training(cli: &Cli, action: &TrainingCommand) -> Result<ExitCode, Fatal> 
                 status: status.into_log_status(),
                 at: at.clone(),
                 note: note.clone(),
-                create_in_library: *create_in_library,
             };
             let res = xcpc_sync::log_training_record(&ws, &data_dir, None, &req)?;
             if cli.json {
@@ -5337,41 +5317,15 @@ fn run_training(cli: &Cli, action: &TrainingCommand) -> Result<ExitCode, Fatal> 
                     .or(res.entry.problem_id.as_deref())
                     .or(res.entry.url.as_deref())
                     .unwrap_or("(untitled)");
-                let lib = match (&res.library_problem_id, res.created_in_library) {
-                    (Some(id), true) => format!("\tcreated_in_library={id}"),
-                    (Some(id), false) => format!("\tlibrary_problem_id={id}"),
-                    (None, _) => String::new(),
-                };
+                let lib = res
+                    .library_problem_id
+                    .as_deref()
+                    .map(|id| format!("\tlibrary_problem_id={id}"))
+                    .unwrap_or_default();
                 println!(
                     "{}\tstatus={}\tat={}{}",
                     label, res.entry.status, res.entry.at, lib
                 );
-            }
-            Ok(ExitCode::SUCCESS)
-        }
-        TrainingCommand::Editorials {
-            search,
-            tag,
-            min_rating,
-            max_rating,
-        } => {
-            let ws = open_workspace(cli)?;
-            let query = xcpc_sync::EditorialQuery {
-                search: search.clone(),
-                tag: tag.clone(),
-                min_rating: *min_rating,
-                max_rating: *max_rating,
-            };
-            let res = xcpc_sync::query_training_editorials(&ws, &query)?;
-            if cli.json {
-                let mut value = serde_json::to_value(&res).expect("serializable");
-                value["ok"] = json!(true);
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&value).expect("serializable")
-                );
-            } else {
-                print_training_editorials(&res);
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -6497,29 +6451,6 @@ fn print_training_submissions(page: &xcpc_sync::SubmissionsPage, by_problem: boo
                 ts, row.platform, row.problem_key, rating, row.verdict, title, lib
             );
         }
-    }
-}
-
-fn print_training_editorials(res: &xcpc_sync::EditorialQueryResult) {
-    if res.items.is_empty() {
-        println!("no editorials found (total=0)");
-        return;
-    }
-    println!("editorials: {}", res.total);
-    for item in &res.items {
-        let rating = item
-            .rating
-            .map(|r| r.to_string())
-            .unwrap_or_else(|| "-".to_owned());
-        let tags = if item.tags.is_empty() {
-            "-".to_owned()
-        } else {
-            item.tags.join(",")
-        };
-        println!(
-            "{:<24} {:<5} {:<20} {}\t{}",
-            item.problem_id, rating, tags, item.title, item.updated_at
-        );
     }
 }
 

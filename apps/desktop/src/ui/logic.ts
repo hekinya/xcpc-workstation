@@ -207,31 +207,56 @@ export function revealState(status: ExportBookStatusJs | undefined, book: Book):
 
 // ── Titles ───────────────────────────────────────────────────────────────────
 
-export type Space = "problems" | "contests" | "snippets" | "training" | "info" | "tools" | "settings";
+/** A nav rail space above the bottom-pinned settings. */
+export type TopSpace = "training" | "info" | "snippets" | "authoring" | "tools";
+export type Space = TopSpace | "settings";
 
-/** Ordered visible spaces for NavRail and dynamic `mod+1..N` shortcut assignment. */
-export function visibleSpaces(opts: {
+/** Default top-to-bottom nav rail order (Phase 10 §1.2). */
+export const DEFAULT_SPACE_ORDER: readonly TopSpace[] = ["training", "info", "snippets", "authoring", "tools"];
+
+/** Spaces that need an open workspace. */
+const WORKSPACE_SPACES: ReadonlySet<Space> = new Set<Space>(["training", "info", "snippets", "authoring"]);
+
+/** Spaces that can never be hidden. */
+export function isPinnedSpace(s: Space): boolean {
+  return s === "tools" || s === "settings";
+}
+
+export function isTopSpace(s: string): s is TopSpace {
+  return (DEFAULT_SPACE_ORDER as readonly string[]).includes(s);
+}
+
+/** Inputs for nav rail layout: the user's order and hidden set (both may contain stale ids). */
+export interface NavOpts {
   hasWorkspace: boolean;
-  snippetsEnabled: boolean;
-  trainingEnabled: boolean;
-  infoEnabled?: boolean;
-}): Space[] {
-  const out: Space[] = [];
-  if (opts.hasWorkspace) {
-    out.push("problems", "contests");
-    if (opts.snippetsEnabled) out.push("snippets");
-    if (opts.trainingEnabled) out.push("training");
-    if (opts.infoEnabled !== false) out.push("info");
-  }
-  out.push("tools", "settings");
+  order?: readonly string[];
+  hidden?: readonly string[];
+}
+
+/** The user's order filtered to known spaces, with any missing ones appended in default order. */
+export function orderedTopSpaces(order: readonly string[] = []): TopSpace[] {
+  const out: TopSpace[] = [];
+  for (const id of order) if (isTopSpace(id) && !out.includes(id)) out.push(id);
+  for (const id of DEFAULT_SPACE_ORDER) if (!out.includes(id)) out.push(id);
+  return out;
+}
+
+/** Whether `s` is shown in the rail (workspace-bound spaces need a workspace; pinned ones always show). */
+export function spaceVisible(s: Space, opts: NavOpts): boolean {
+  if (WORKSPACE_SPACES.has(s) && !opts.hasWorkspace) return false;
+  if (isPinnedSpace(s)) return true;
+  return !(opts.hidden ?? []).includes(s);
+}
+
+/** Ordered visible spaces for NavRail and dynamic `mod+1..N` shortcut assignment (settings last). */
+export function visibleSpaces(opts: NavOpts): Space[] {
+  const out: Space[] = orderedTopSpaces(opts.order).filter((s) => spaceVisible(s, opts));
+  out.push("settings");
   return out;
 }
 
 /** Returns the dynamic `mod+1..N` shortcut string for `target`, or `undefined` when hidden. */
-export function shortcutForSpace(
-  target: Space,
-  opts: { hasWorkspace: boolean; snippetsEnabled: boolean; trainingEnabled: boolean; infoEnabled?: boolean },
-): string | undefined {
+export function shortcutForSpace(target: Space, opts: NavOpts): string | undefined {
   const idx = visibleSpaces(opts).indexOf(target);
   return idx >= 0 ? `mod+${idx + 1}` : undefined;
 }
@@ -239,10 +264,8 @@ export function shortcutForSpace(
 /** Reactive localized display name for a top-level space. */
 export function spaceName(s: Space): string {
   switch (s) {
-    case "problems":
-      return t("space.problems");
-    case "contests":
-      return t("space.contests");
+    case "authoring":
+      return t("space.authoring");
     case "snippets":
       return t("space.snippets");
     case "training":

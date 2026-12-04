@@ -84,17 +84,16 @@ describe("locale normalization & reactive hot-switching", () => {
       systemLocale.set("zh-CN");
       languagePref.set("system");
       expect(locale()).toBe("zh-CN");
-      expect(t("space.problems")).toBe("题库");
-      expect(windowTitle({ workspace: true, workspaceName: "ws", space: "contests" })).toBe("比赛 — ws");
+      expect(t("space.authoring")).toBe("出题");
+      expect(windowTitle({ workspace: true, workspaceName: "ws", space: "authoring" })).toBe("出题 — ws");
       expect(errorCopy("contest_frozen").message).toBe("比赛已定稿，内容只读");
       expect(diffKind("statement_changed")).toBe("题面");
 
       languagePref.set("en");
       expect(locale()).toBe("en");
-      expect(t("space.problems")).toBe("Problems");
-      expect(t("space.contests")).toBe("Contests");
+      expect(t("space.authoring")).toBe("Authoring");
       expect(t("space.settings")).toBe("Settings");
-      expect(windowTitle({ workspace: true, workspaceName: "ws", space: "contests" })).toBe("Contests — ws");
+      expect(windowTitle({ workspace: true, workspaceName: "ws", space: "authoring" })).toBe("Authoring — ws");
       expect(errorCopy("contest_frozen").message).toBe("Contest is finalized and read-only");
       expect(diffKind("statement_changed")).toBe("Statement");
       expect(filterShortcutGroups("Properties").flatMap((g) => g.items).some((it) => it.id === "inspector")).toBe(true);

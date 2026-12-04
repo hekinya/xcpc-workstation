@@ -38,7 +38,7 @@ flowchart LR
 ## Typical Use Cases
 
 - **Daily Competitive Programming Workstation**: Track cross-platform practice and skill growth, simulate past regional contests offline via local VP, read offline algorithm references with personal notes, and maintain a verified template library.
-- **Git-Based Contest Authoring Teams**: Create a dedicated workspace repository for a contest (optionally hiding `training = false` and `info = false` in `workspace.toml`) so authoring, verification, typesetting, and finalization flow through standard Git branches and pull requests.
+- **Git-Based Contest Authoring Teams**: Create a dedicated workspace repository for a contest (optionally hiding **Training** and **Info** in **Settings → Sidebar** to keep only **Authoring**) so authoring, verification, typesetting, and finalization flow through standard Git branches and pull requests.
 - **Headless CI &amp; AI Agent Environments**: Install only the `xcpc` CLI on servers or terminals to run `xcpc sync`, `xcpc info`, `xcpc check`, `xcpc build`, `xcpc package build --strict`, or `xcpc mcp`.
 
 !!! note "Scope"

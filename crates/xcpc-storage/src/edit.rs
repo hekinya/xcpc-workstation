@@ -63,22 +63,6 @@ pub struct CreateProblemOptions {
 impl Workspace {
     // ---- Workspace-level settings ------------------------------------------------------
 
-    /// Updates `training = <bool>` in `workspace.toml` via `toml_edit`, preserving comments,
-    /// key order, `[template-options]`, `groups`, and unknown fields.
-    pub fn set_training_enabled(&self, enabled: bool) -> Result<()> {
-        self.check_writable(WORKSPACE_FILE)?;
-        let raw = match self.read_text(WORKSPACE_FILE) {
-            Ok(s) => s,
-            Err(Error::NotFound(_)) => String::new(),
-            Err(e) => return Err(e),
-        };
-        let mut doc = parse_doc(WORKSPACE_FILE, &raw)?;
-        set_scalar(doc.as_table_mut(), "training", Value::from(enabled));
-        let rendered = doc.to_string();
-        let _: toml::Table = parse_toml(WORKSPACE_FILE, &rendered)?;
-        self.write(WORKSPACE_FILE, rendered.as_bytes())
-    }
-
     // ---- Workspace-level template settings ---------------------------------------------
 
     /// Partially updates `workspace.toml`'s default `template` and `[template-options.<tpl>]`

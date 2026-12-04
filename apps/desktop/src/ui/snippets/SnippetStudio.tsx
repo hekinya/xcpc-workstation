@@ -25,6 +25,7 @@ import {
   registerQuitFlusher,
   revision,
   snippetsRevision,
+  spaceEnabled,
 } from "../store";
 import { editorFontSize, editorLineHeight, MONO, monoFont } from "../theme";
 import {
@@ -275,7 +276,7 @@ export function SnippetStudio(props: { active: boolean }) {
   const hasCode = () => Boolean(payload()?.detail.code);
   const linkedWikiTarget = computed<{ docUid?: string; packId?: string; relPath?: string; anchor?: string } | null>(() => {
     const p = payload();
-    if (!p || !info().infoEnabled) return null;
+    if (!p || !spaceEnabled("info")) return null;
     const refs = extractWikiRefsFromText(`${notesText()}\n${p.detail.meta.description ?? ""}`);
     if (refs.length > 0) {
       return { packId: refs[0].packId, relPath: refs[0].relPath, anchor: refs[0].anchor };

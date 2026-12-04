@@ -157,8 +157,7 @@ title: MCP 服务接入
 | `get_training_dashboard` | 是 | 读取融合 `oj_sync.db` 与当前工作区的训练统计（`window: "30d" \| "90d" \| "year" \| "all"`, 可选 `heatmap_year`, `tag_min_rating`） |
 | `set_training_status` | 否 | 向 `training/logs.jsonl` 追加工作区题目的手动状态变更并返回派生结果（`problem_id`, `status`, 可选 `platform` + `source_id`） |
 | `ingest_problem` | 否 | 按 URL 或 `(platform, problem_key)` 将外部 OJ 题目收入工作区题库，自动去重并补全元数据（可选 `id`, `title`, `tags`, `rating`, `initial_status`） |
-| `log_training_record` | 否 | 追加手动训练记录（支持工作区题目或独立外站/离线条目，可选 `create_in_library: true` 同步入库） |
-| `list_training_editorials` | 是 | 检索工作区包含非空 `editorial.md` 的题目列表及摘要（可选 `search`, `tag`, `min_rating`, `max_rating`） |
+| `log_training_record` | 否 | 追加手动训练记录（支持工作区题目或独立外站/离线条目） |
 | `get_training_progression` | 是 | 读取全量历史派生的算法技能树 0–100 熟练度、激活题单、具体推荐题目（`recommended_problems`）与里程碑成就进度（可选 `preset`） |
 | `set_skill_status` | 否 | 原子更新 `training/skill-states.toml` 中指定技能树节点的手动状态（`node_id`, `status: "auto" \| "learning" \| "proficient"`） |
 | `list_problem_sheets` | 是 | 列出全部激活题单（内置、插件与工作区）的完成进度及归属许可摘要 |

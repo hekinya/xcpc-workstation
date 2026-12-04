@@ -1169,12 +1169,6 @@ impl AppController {
 
     // ---- Phase 4A: Training status, URL resolution, Plugins & OJ Sync ------------------
 
-    /// Appends a manual training status event (`todo | attempted | ac | upsolved | clear`)
-    /// to `training/logs.jsonl`.
-    pub fn set_training_status(&self, problem_id: String, status: String) -> ActionResult {
-        self.state.set_training_status(&problem_id, &status)
-    }
-
     /// Creates a problem from a resolved OJ URL (or returns the existing problem ID if a
     /// matching `(platform, sourceId)` already exists in the workspace).
     #[allow(clippy::too_many_arguments)]
@@ -1428,11 +1422,6 @@ impl AppController {
     /// `training/logs.jsonl`, optionally creating a linked library problem.
     pub fn training_log_record(&self, req_json: String) -> ManualLogResultJs {
         self.state.training_log_record(&req_json)
-    }
-
-    /// Lists non-empty problem editorials in the open workspace, filtered by `queryJson`.
-    pub fn training_list_editorials(&self, query_json: String) -> EditorialListResultJs {
-        self.state.training_list_editorials(&query_json)
     }
 
     /// Opens an external `http://` or `https://` URL in the user's default browser.
@@ -2215,24 +2204,6 @@ impl AppController {
     /// Lists skill links for a wiki document, enriched with workspace proficiency when open.
     pub fn info_wiki_get_skill_links_for_doc(&self, doc_uid: String) -> JsonReportResultJs {
         self.state.info_wiki_get_skill_links_for_doc(&doc_uid)
-    }
-
-    /// Saves a code block from a wiki document into `snippets/drafts/<slug>.<ext>` with TASL attribution.
-    pub fn info_wiki_save_snippet_draft(
-        &self,
-        doc_uid: String,
-        title: String,
-        code: String,
-        language: String,
-        skill_node_id: Option<String>,
-    ) -> JsonReportResultJs {
-        self.state.info_wiki_save_snippet_draft(
-            &doc_uid,
-            &title,
-            &code,
-            &language,
-            skill_node_id.as_deref(),
-        )
     }
 
     /// Manually links a skill node ID to a wiki document (`origin = "user"`).

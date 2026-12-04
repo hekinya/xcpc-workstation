@@ -158,7 +158,7 @@ erDiagram
 ```text
 xcpc-workspace/
 ├── .xcpc/                    # 纯本地派生目录，固定写入 .gitignore，绝不进 Git
-├── workspace.toml            # 工作区配置：默认 template、`[template-options.<template>]`、标签词典、可选 `training = false`（不含个人 OJ 账号）
+├── workspace.toml            # 工作区配置：默认 template、`[template-options.<template>]`、标签词典（不含个人 OJ 账号）
 ├── AGENTS.md                 # 工作区级 Agent 指南（`xcpc init` 时写入的静态文本，之后归用户）
 ├── templates/                # 工作区 Typst 模板（`<name>.typ`，初始化时按所选预设落盘，进 Git，全部可自由编辑）
 │   └── preamble.typ          # 可选：工作区级 Typst 宏与样式注入（保留名，进 Git，不列为可选比赛模板）

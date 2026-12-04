@@ -8,9 +8,9 @@ import { t, type MessageKey } from "./i18n";
 import { Icon } from "./Icon";
 import { IconBtn, Kbd, keyLabel, TruncText } from "./kit";
 import { FilterEmpty } from "./layout";
-import { shortcutForSpace, type Space } from "./logic";
+import { shortcutForSpace, type NavOpts, type Space } from "./logic";
 import { Modal } from "./Modal";
-import { hasWorkspace, info } from "./store";
+import { navOpts } from "./store";
 
 import { CONTROL, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, ROW, SPACE } from "./tokens";
 export interface ShortcutItem {
@@ -55,13 +55,12 @@ const SHORTCUT_GROUP_DEFS: readonly ShortcutGroupDef[] = [
     items: [
       { id: "palette", labelKey: "shortcuts.item.palette", keys: "mod+k", keywords: ["command", "search", "jump", "命令", "跳转"] },
       { id: "shortcuts", labelKey: "shortcuts.item.shortcuts", keys: "mod+/", keywords: ["shortcut", "help", "key", "帮助", "快捷键"] },
-      { id: "space-problems", labelKey: "shortcuts.item.spaceProblems", keys: "mod+1", keywords: ["library", "problems", "题库"] },
-      { id: "space-contests", labelKey: "shortcuts.item.spaceContests", keys: "mod+2", keywords: ["contests", "比赛"] },
+      { id: "space-training", labelKey: "shortcuts.item.spaceTraining", keys: "mod+1", keywords: ["training", "dashboard", "训练", "看板"] },
+      { id: "space-info", labelKey: "shortcuts.item.spaceInfo", keys: "mod+2", keywords: ["info", "feed", "directory", "nav", "信息", "动态", "导航"] },
       { id: "space-snippets", labelKey: "shortcuts.item.spaceSnippets", keys: "mod+3", keywords: ["snippets", "trd", "algorithms", "算法库", "模板册"] },
-      { id: "space-training", labelKey: "shortcuts.item.spaceTraining", keys: "mod+4", keywords: ["training", "dashboard", "训练", "看板"] },
-      { id: "space-info", labelKey: "shortcuts.item.spaceInfo", keys: "mod+5", keywords: ["info", "feed", "directory", "nav", "信息", "动态", "导航"] },
-      { id: "space-tools", labelKey: "shortcuts.item.spaceTools", keys: "mod+6", keywords: ["tools", "toolbox", "plugin", "工具", "扩展", "插件"] },
-      { id: "space-settings", labelKey: "shortcuts.item.spaceSettings", keys: "mod+7", keywords: ["settings", "设置"] },
+      { id: "space-authoring", labelKey: "shortcuts.item.spaceAuthoring", keys: "mod+4", keywords: ["authoring", "problems", "contests", "出题", "题库", "比赛"] },
+      { id: "space-tools", labelKey: "shortcuts.item.spaceTools", keys: "mod+5", keywords: ["tools", "toolbox", "plugin", "工具", "扩展", "插件"] },
+      { id: "space-settings", labelKey: "shortcuts.item.spaceSettings", keys: "mod+6", keywords: ["settings", "设置"] },
       { id: "open-workspace", labelKey: "shortcuts.item.openWorkspace", keys: "mod+o", keywords: ["workspace", "folder", "工作区"] },
       { id: "escape", labelKey: "shortcuts.item.escape", keys: "escape", keywords: ["esc", "close", "back", "退出", "关闭"] },
     ],
@@ -178,8 +177,7 @@ const SHORTCUT_GROUP_DEFS: readonly ShortcutGroupDef[] = [
 ];
 
 const SPACE_SHORTCUT_MAP: Record<string, Space> = {
-  "space-problems": "problems",
-  "space-contests": "contests",
+  "space-authoring": "authoring",
   "space-snippets": "snippets",
   "space-training": "training",
   "space-info": "info",
@@ -189,28 +187,32 @@ const SPACE_SHORTCUT_MAP: Record<string, Space> = {
 
 /** Resolves all shortcut groups in the active `locale()` and workspace visibility. */
 export function getShortcutGroups(): ShortcutGroup[] {
-  let navOpts = { hasWorkspace: true, snippetsEnabled: true, trainingEnabled: true, infoEnabled: true };
+  let opts: NavOpts = { hasWorkspace: true };
   try {
-    if (hasWorkspace()) {
-      navOpts = {
-        hasWorkspace: true,
-        snippetsEnabled: info().snippetsEnabled,
-        trainingEnabled: info().trainingEnabled,
-        infoEnabled: info().infoEnabled,
-      };
-    }
+    // The list describes the app, so workspace-bound spaces keep their keys even with none open.
+    opts = { ...navOpts(), hasWorkspace: true };
   } catch {
     // Headless unit test fallback where store/native bridge is not initialized.
   }
 
+  // Space items follow the user's rail order (their `mod+N` slot), keeping the others in place.
+  const slot = (it: ShortcutItemDef) => {
+    const sp = SPACE_SHORTCUT_MAP[it.id];
+    return sp ? (shortcutForSpace(sp, opts) ?? "") : "";
+  };
+  const ordered = (items: readonly ShortcutItemDef[]) => {
+    const spaceItems = items.filter((it) => SPACE_SHORTCUT_MAP[it.id]).sort((a, b) => slot(a).localeCompare(slot(b), undefined, { numeric: true }));
+    let k = 0;
+    return items.map((it) => (SPACE_SHORTCUT_MAP[it.id] ? spaceItems[k++]! : it));
+  };
   return SHORTCUT_GROUP_DEFS.map((g) => ({
     id: g.id,
     title: t(g.titleKey),
-    items: g.items.flatMap((it): ShortcutItem[] => {
+    items: ordered(g.items).flatMap((it): ShortcutItem[] => {
       const targetSpace = SPACE_SHORTCUT_MAP[it.id];
       let resolvedKeys = it.keys;
       if (targetSpace) {
-        const dyn = shortcutForSpace(targetSpace, navOpts);
+        const dyn = shortcutForSpace(targetSpace, opts);
         if (!dyn) return [];
         resolvedKeys = dyn;
       }

@@ -1,7 +1,6 @@
-//! Phase 4A desktop bridge helpers: training status derivation & logging, OJ problem URL
+//! Phase 4A desktop bridge helpers: training logging, OJ problem URL
 //! resolution, plugin management, credentials, decentralized repo catalogs, and OJ sync.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,7 +10,7 @@ use std::str::FromStr;
 use base64::Engine as _;
 use xcpc_domain::{
     LocalizedText, ProblemSheetDef, ProblemSheetItemDef, ProblemSheetSectionDef, ProblemSource,
-    SkillManualStatus, SyncedProblemStatus, TrainingLogEntry, TrainingLogStatus, TrainingStatus,
+    SkillManualStatus, TrainingLogStatus,
 };
 use xcpc_plugin::{
     CommandContext, CreateProblemInput, DraftSample, ExportContext, HostContext, ImportFileInput,
@@ -23,27 +22,26 @@ use xcpc_plugin::{
 };
 use xcpc_storage::{CreateProblemOptions, Workspace};
 use xcpc_sync::{
-    ContestsQuery, DB_FILENAME, DifficultyResolver, EditorialQuery, IngestProblemRequest,
-    ManualLogRequest, PlatformDifficultyPriority, PluginProblemSheet, PluginProgressionOverlay,
+    ContestsQuery, DifficultyResolver, IngestProblemRequest, ManualLogRequest,
+    PlatformDifficultyPriority, PluginProblemSheet, PluginProgressionOverlay,
     PluginSkillTreePreset, ProgressionOptions, SubmissionsQuery, SyncConfig, SyncDb, SyncEngine,
     SyncOptions, TimeWindow, ToggleSheetItemAcRequest, TrainingDashboardQuery,
     add_workspace_sheet_item, compute_progression, compute_training_dashboard_with_resolver,
     create_workspace_sheet, ingest_problem, log_training_record, now_rfc3339_utc, query_contests,
-    query_submissions_with_resolver, query_training_editorials, read_progression_config,
-    resolve_progression_definitions, save_workspace_sheet, set_domain_skill_status,
-    set_skill_node_manual_status, toggle_sheet_item_ac, upsert_workspace_sheet_section,
+    query_submissions_with_resolver, read_progression_config, resolve_progression_definitions,
+    save_workspace_sheet, set_domain_skill_status, set_skill_node_manual_status,
+    toggle_sheet_item_ac, upsert_workspace_sheet_section,
 };
 
 use crate::state::State;
 use crate::types::{
-    ActionResult, AggregatedRepoPluginJs, CreateProblemFromUrlResultJs, EditorialListResultJs,
-    EditorialSummaryJs, ExportPluginResultJs, IngestProblemRequestJs, IngestProblemResultJs,
-    InstallPluginResultJs, JsonReportResultJs, ManualLogResultJs, PlatformSyncReportJs,
-    PluginCredentialFieldJs, PluginKvResultJs, PluginRenderPngResultJs, PluginRepoCatalogJs,
-    PluginRepoConfigJs, PluginSummaryJs, PluginUiHtmlJs, PluginWatchEventJs,
-    PluginWorkspaceResultJs, PluginsOverviewJs, ProblemSourceJs, RepoCatalogResultJs,
-    RepoFetchErrorJs, RepoPluginEntryJs, RepoPluginPermissionJs, ResolvedProblemUrlJs,
-    SyncReportJs, TrainingSubmissionsQueryJs, VerifyPluginResultJs,
+    ActionResult, AggregatedRepoPluginJs, CreateProblemFromUrlResultJs, ExportPluginResultJs,
+    IngestProblemRequestJs, IngestProblemResultJs, InstallPluginResultJs, JsonReportResultJs,
+    ManualLogResultJs, PlatformSyncReportJs, PluginCredentialFieldJs, PluginKvResultJs,
+    PluginRenderPngResultJs, PluginRepoCatalogJs, PluginRepoConfigJs, PluginSummaryJs,
+    PluginUiHtmlJs, PluginWatchEventJs, PluginWorkspaceResultJs, PluginsOverviewJs,
+    RepoCatalogResultJs, RepoFetchErrorJs, RepoPluginEntryJs, RepoPluginPermissionJs,
+    ResolvedProblemUrlJs, SyncReportJs, TrainingSubmissionsQueryJs, VerifyPluginResultJs,
 };
 
 fn origin_str(origin: PluginOrigin) -> &'static str {
@@ -208,41 +206,6 @@ struct CreateWorkspaceSheetRequest {
     description: Option<LocalizedText>,
 }
 
-/// Batch-derives effective training status strings for indexed problems when
-/// `ws.training_enabled()` is true. Returns an empty map when training is disabled.
-pub(crate) fn derive_library_training_statuses(
-    ws: &Workspace,
-    data_dir: Option<&Path>,
-    problems: &[(&str, &[ProblemSource])],
-) -> BTreeMap<String, String> {
-    if !ws.training_enabled() || problems.is_empty() {
-        return BTreeMap::new();
-    }
-
-    let logs = ws.read_training_logs().unwrap_or_default();
-    let synced_map = data_dir
-        .filter(|dir| dir.join(DB_FILENAME).is_file())
-        .and_then(|dir| SyncDb::open(dir).ok())
-        .and_then(|db| db.get_problems_sync_statuses(problems).ok())
-        .unwrap_or_default();
-
-    let derived = Workspace::derive_problem_training_statuses(
-        &logs,
-        problems.iter().map(|(id, sources)| {
-            let synced = synced_map
-                .get(*id)
-                .copied()
-                .unwrap_or(SyncedProblemStatus::default());
-            (*id, *sources, synced)
-        }),
-    );
-
-    derived
-        .into_iter()
-        .map(|(id, st)| (id, st.as_str().to_owned()))
-        .collect()
-}
-
 impl State {
     pub fn effective_data_dir(&self) -> Result<PathBuf, String> {
         self.data_dir
@@ -261,45 +224,6 @@ impl State {
     }
 
     // ---- Training status ---------------------------------------------------------------
-
-    pub fn set_training_status(&self, problem_id: &str, status: &str) -> ActionResult {
-        let Some(log_status) = TrainingLogStatus::parse(status) else {
-            return ActionResult::err(
-                "invalid",
-                format!(
-                    "invalid training status '{status}' (expected todo|attempted|ac|upsolved|clear)"
-                ),
-            );
-        };
-        let ws = {
-            let core = self.core.lock().unwrap();
-            core.workspace.clone()
-        };
-        let Some(ws) = ws else {
-            return ActionResult::err("no_workspace", "no workspace is open");
-        };
-        let pid = problem_id.trim();
-        if pid.is_empty() {
-            return ActionResult::err("invalid_id", "problem ID cannot be empty");
-        }
-        let source = match ws.load_problem(pid) {
-            Ok(problem) => problem.meta.sources.into_iter().next(),
-            Err(e) => return ActionResult::err(e.code(), e.to_string()),
-        };
-        let entry = TrainingLogEntry::for_problem(
-            now_rfc3339_utc(),
-            Some(pid.to_owned()),
-            source,
-            log_status,
-        );
-        match ws.append_training_log(&entry) {
-            Ok(()) => {
-                self.revision.fetch_add(1, Ordering::AcqRel);
-                ActionResult::ok()
-            }
-            Err(e) => ActionResult::err(e.code(), e.to_string()),
-        }
-    }
 
     // ---- Resolve & Create Problem from URL ---------------------------------------------
 
@@ -2060,85 +1984,17 @@ impl State {
         let pm = PluginManager::new(&dir);
         match log_training_record(&ws, &dir, Some(&pm), &req) {
             Ok(res) => {
-                if res.created_in_library
-                    && let Some(ref pid) = res.library_problem_id
-                {
-                    let _ = self.core.lock().unwrap().index.refresh_problem(&ws, pid);
-                    self.invalidate_cache();
-                } else {
-                    self.revision.fetch_add(1, Ordering::AcqRel);
-                }
+                self.revision.fetch_add(1, Ordering::AcqRel);
                 ManualLogResultJs {
                     ok: true,
                     library_problem_id: res.library_problem_id,
-                    created_in_library: res.created_in_library,
                     error: None,
                 }
             }
             Err(err) => ManualLogResultJs {
                 ok: false,
                 library_problem_id: None,
-                created_in_library: false,
                 error: Some(err.to_string()),
-            },
-        }
-    }
-
-    pub fn training_list_editorials(&self, query_json: &str) -> EditorialListResultJs {
-        let ws = {
-            let core = self.core.lock().unwrap();
-            core.workspace.clone()
-        };
-        let Some(ws) = ws else {
-            return EditorialListResultJs {
-                error: Some("no workspace is open".to_owned()),
-                ..Default::default()
-            };
-        };
-        let query: EditorialQuery = if query_json.trim().is_empty() {
-            EditorialQuery::default()
-        } else {
-            match serde_json::from_str(query_json) {
-                Ok(q) => q,
-                Err(err) => {
-                    return EditorialListResultJs {
-                        error: Some(format!("invalid editorial query: {err}")),
-                        ..Default::default()
-                    };
-                }
-            }
-        };
-        match query_training_editorials(&ws, &query) {
-            Ok(res) => EditorialListResultJs {
-                items: res
-                    .items
-                    .into_iter()
-                    .map(|item| EditorialSummaryJs {
-                        problem_id: item.problem_id,
-                        title: item.title,
-                        rating: item.rating,
-                        tags: item.tags,
-                        sources: item
-                            .sources
-                            .into_iter()
-                            .map(|s| ProblemSourceJs {
-                                platform: s.platform,
-                                id: s.id,
-                                url: s.url,
-                                difficulty: s.difficulty,
-                            })
-                            .collect(),
-                        excerpt: item.excerpt,
-                        updated_at: item.updated_at,
-                    })
-                    .collect(),
-                total: res.total as u32,
-                available_tags: res.available_tags,
-                error: None,
-            },
-            Err(err) => EditorialListResultJs {
-                error: Some(err.to_string()),
-                ..Default::default()
             },
         }
     }
@@ -3118,12 +2974,6 @@ pub fn atomic_write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         return Err(err);
     }
     Ok(())
-}
-
-/// Ensures [`TrainingStatus::None`] is used as fallback string when training is disabled.
-#[inline]
-pub(crate) fn default_training_status_str() -> String {
-    TrainingStatus::None.as_str().to_owned()
 }
 
 // ---- Phase 4D: Synchronous Plugin KV Bridge & `notify` Hot Reload Watcher --------------

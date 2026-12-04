@@ -108,22 +108,14 @@ xcpc sync --platform atcoder --full
 
 ---
 
-## 按工作区关闭训练模块
+## 隐藏训练空间
 
-在纯出题工作区、团队协作工作区或无需训练追踪的场景下，可以在工作区根目录的 `workspace.toml` 中显式关闭训练模块：
-
-```toml
-# workspace.toml
-training = false
-```
-
-- 未配置 `training` 字段或设为 `true` 时，训练模块默认启用。
-- 设为 `training = false` 后，桌面端侧边栏将隐藏「训练」空间入口，题库列表也不再展示个人训练状态标记；该设置仅作用于当前工作区，不影响全局 `<dataDir>/oj_sync.db` 中的个人同步缓存。
+不需要训练追踪时，可在「设置 → 侧栏」关闭「训练」，或右键侧栏图标选择「在侧栏隐藏」。该设置跟随用户而非工作区，不会删除 `training/logs.jsonl` 与 `<dataDir>/oj_sync.db` 中的任何记录。
 
 ---
 
 ## 下一步
 
-- 查看总览仪表盘、比赛日历、提交检索与手动记录：[数据视图与手动记录](./dashboard.md)
+- 查看总览仪表盘、提交检索与手动记录：[数据视图与手动记录](./dashboard.md)
 - 查看算法技能树、三层题单与里程碑成就体系：[成长：技能树、题单与成就](./progression.md)
 - 查看 `xcpc sync` 与 `xcpc training` 的完整命令速查：[命令行手册（CLI）](../cli-mcp/cli.md)

@@ -639,21 +639,6 @@ impl Workspace {
         self.read_only
     }
 
-    /// Reads the optional `training = <bool>` setting from `workspace.toml`, defaulting
-    /// to `true` when absent.
-    pub fn training_enabled(&self) -> bool {
-        let Ok(raw) = fs::read_to_string(self.root.join(WORKSPACE_FILE)) else {
-            return true;
-        };
-        let Ok(table) = toml::from_str::<toml::Table>(&raw) else {
-            return true;
-        };
-        table
-            .get("training")
-            .and_then(toml::Value::as_bool)
-            .unwrap_or(true)
-    }
-
     /// Reads all manual status events from `training/logs.jsonl`.
     ///
     /// Returns an empty list if `training/logs.jsonl` does not exist yet; skips blank lines;

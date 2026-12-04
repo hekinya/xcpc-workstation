@@ -13,7 +13,6 @@ import type {
   WikiPack,
   WikiSearchHit,
   WikiSkillResolution,
-  WikiSnippetDraftResult,
   WikiSyncReport,
 } from "./types";
 
@@ -58,13 +57,6 @@ export interface WikiBridgeHost {
     linkKind?: string | null,
   ) => JsonReportResultJs;
   infoWikiUnlinkSkill?: (skillNodeId: string, docUid: string) => JsonReportResultJs;
-  infoWikiSaveSnippetDraft?: (
-    docUid: string,
-    title: string,
-    code: string,
-    language: string,
-    skillNodeId?: string | null,
-  ) => JsonReportResultJs;
 }
 
 let bridgeOverride: WikiBridgeHost | null = null;
@@ -312,15 +304,3 @@ export function wikiUnlinkSkill(skillNodeId: string, docUid: string): { ok: bool
   return { ok: res.ok, deleted: parsed?.deleted, error: res.error };
 }
 
-export function wikiSaveSnippetDraft(
-  docUid: string,
-  title: string,
-  code: string,
-  language: string,
-  skillNodeId?: string | null,
-): { ok: boolean; result?: WikiSnippetDraftResult; error?: string | null } {
-  const fn = host().infoWikiSaveSnippetDraft;
-  if (typeof fn !== "function") return { ok: false, error: "unavailable" };
-  const res = fn.call(host(), docUid, title, code, language, skillNodeId ?? null);
-  return { ok: res.ok, result: parseInfoReport<WikiSnippetDraftResult | undefined>(res, undefined), error: res.error };
-}

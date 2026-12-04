@@ -92,7 +92,7 @@ To keep workspaces clean across Git collaboration and multi-device syncing, XCPC
 
 XCPC Workstation does not use cloud accounts or an online collaboration server. For team problem setting, create a dedicated Git repository per contest or problem-setting committee:
 
-1. **Initialize the Contest Repo**: The head setter runs `xcpc init my-contest-2026`, sets `training = false` in `workspace.toml` to hide personal training views, and installs the required template via `xcpc template add`.
+1. **Initialize the Contest Repo**: The head setter runs `xcpc init my-contest-2026`, and installs the required template via `xcpc template add`.
 2. **Assign Independent Directories**: Each problem author works in their own `problems/<slug>/` directory. Because a problem's folder slug is fixed upon creation, directory-level merge conflicts are naturally avoided.
 3. **Standardize Fonts & CI Gates**: Agree on a shared `XCPC_FONT_DIRS` setup and run `xcpc check contest <id>` and `xcpc package build <slug> --strict` in CI so every Pull Request passes typesetting and test-data verification before merging.
 4. **Finalize & Archive**: Once final proofreading is complete, run `xcpc contest freeze <id>` (or click **Finalize** in the desktop app) on the main branch, commit `contests/<id>/snapshot/` along with the final PDFs, and tag the release in Git.

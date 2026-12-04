@@ -1,10 +1,11 @@
 // Headless test harness for `training.test.tsx` (mounted via `open()` from `nsh/test`).
 // Exercises real NSH Yoga layout, scrolling at 960x980, empty & local-only states,
-// ManualLogModal submission, SubmissionsTab interactions, and EditorialsTab filtering/preview.
+// ManualLogModal submission and SubmissionsTab interactions.
 
 import "../theme";
 import { mount, signal, Storage, Text, View } from "nsh";
 import { languagePref } from "../i18n";
+import { ScheduleView } from "../info/ScheduleView";
 import { TrainingView } from "../TrainingView";
 import { setOjPlatformsMetadata } from "./difficultyState";
 import { DifficultyTrendCard } from "./DifficultyTrendCard";
@@ -19,7 +20,6 @@ import {
 import { SubmissionsTab } from "./SubmissionsTab";
 import {
   DEFAULT_SUBMISSIONS_FILTER,
-  type EditorialSummaryItem,
   type SubmissionsFilter,
   type SubmissionsPage,
   type TimeWindow,
@@ -160,54 +160,6 @@ function makeSampleSubmissions(): SubmissionsPage {
         library_problem_id: null,
       },
     ],
-  };
-}
-
-const SAMPLE_EDITORIALS: EditorialSummaryItem[] = [
-  {
-    problemId: "tree-dp",
-    title: "树形 DP 经典题",
-    rating: 2100,
-    tags: ["dp", "trees"],
-    sources: [{ platform: "codeforces", id: "1900E", url: "https://codeforces.com/problemset/problem/1900/E" }],
-    excerpt: "按子树大小做启发式合并，时间复杂度 O(n log n)。",
-    updatedAt: "2026-11-24T10:00:00Z",
-  },
-  {
-    problemId: "graph-flow",
-    title: "最小割建模",
-    rating: 2400,
-    tags: ["graphs", "flows"],
-    sources: [{ platform: "atcoder", id: "abc300_g", url: null }],
-    excerpt: "使用最大权闭合子图转化为 Dinic 最小割求解。",
-    updatedAt: "2026-11-23T08:00:00Z",
-  },
-];
-
-function filterSampleEditorials(queryJson: string) {
-  const q = JSON.parse(queryJson || "{}") as {
-    search?: string;
-    tag?: string;
-    min_rating?: number;
-    max_rating?: number;
-  };
-  const search = (q.search ?? "").trim().toLowerCase();
-  const tag = (q.tag ?? "").trim().toLowerCase();
-  const items = SAMPLE_EDITORIALS.filter((it) => {
-    if (search) {
-      const hay = `${it.problemId} ${it.title} ${it.excerpt} ${it.tags.join(" ")}`.toLowerCase();
-      if (!hay.includes(search)) return false;
-    }
-    if (tag && !it.tags.some((tg) => tg.toLowerCase() === tag)) return false;
-    if (q.min_rating != null && (it.rating == null || it.rating < q.min_rating)) return false;
-    if (q.max_rating != null && (it.rating == null || it.rating > q.max_rating)) return false;
-    return true;
-  });
-  return {
-    items,
-    total: items.length,
-    availableTags: ["dp", "flows", "graphs", "trees"],
-    error: null,
   };
 }
 
@@ -611,13 +563,7 @@ function TrainingTestHarness() {
             }}
             submitManualLog={(reqJson) => {
               submittedManualLog.set(reqJson);
-              const parsed = JSON.parse(reqJson) as { create_in_library?: boolean };
-              return {
-                ok: true,
-                libraryProblemId: parsed.create_in_library ? "manual-new-prob" : null,
-                createdInLibrary: Boolean(parsed.create_in_library),
-                error: null,
-              };
+              return { ok: true, libraryProblemId: null, error: null };
             }}
             fetchDashboard={() => makeEmptyDashboard()}
             fetchOjSources={() => [
@@ -626,7 +572,6 @@ function TrainingTestHarness() {
             ]}
             fetchContests={() => []}
             fetchSubmissions={() => ({ total: 0, offset: 0, limit: 50, items: [] })}
-            fetchEditorials={filterSampleEditorials}
           />
         </View>
       </If>
@@ -679,8 +624,45 @@ function TrainingTestHarness() {
               },
             ]}
             fetchSubmissions={() => makeSampleSubmissions()}
-            fetchEditorials={filterSampleEditorials}
           />
+        </View>
+      </If>
+
+      <If when={mode() === "schedule-populated"}>
+        <View style={{ flex: 1, height: "100%", minHeight: 0, overflow: "hidden", flexDirection: "column" }}>
+          <ScheduleView
+            active
+            fetchContests={() => [
+              {
+                platform: "codeforces",
+                contest_id: "2077",
+                name: "Codeforces Round 2077 (Div. 2)",
+                start_time: Math.floor(Date.now() / 1000) + 86400,
+                duration_sec: 7200,
+                end_time: Math.floor(Date.now() / 1000) + 86400 + 7200,
+                status: "upcoming",
+                url: null,
+                updated_at: "2026-12-03T00:00:00Z",
+              },
+              {
+                platform: "atcoder",
+                contest_id: "abc400",
+                name: "AtCoder Beginner Contest 400",
+                start_time: Math.floor(Date.now() / 1000) + 2 * 86400,
+                duration_sec: 6000,
+                end_time: Math.floor(Date.now() / 1000) + 2 * 86400 + 6000,
+                status: "upcoming",
+                url: null,
+                updated_at: "2026-12-03T00:00:00Z",
+              },
+            ]}
+          />
+        </View>
+      </If>
+
+      <If when={mode() === "schedule-empty"}>
+        <View style={{ flex: 1, height: "100%", minHeight: 0, overflow: "hidden", flexDirection: "column" }}>
+          <ScheduleView active fetchContests={() => []} />
         </View>
       </If>
 
@@ -700,7 +682,6 @@ function TrainingTestHarness() {
             fetchOjSources={() => [{ id: "codeforces", name: "Codeforces", handle: "tourist" }]}
             fetchContests={() => []}
             fetchSubmissions={() => makeSampleSubmissions()}
-            fetchEditorials={filterSampleEditorials}
           />
         </View>
       </If>

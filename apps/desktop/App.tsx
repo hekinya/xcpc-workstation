@@ -3,7 +3,7 @@ import { cleanup, computed, effect, keymap, mount, registerFont, signal, Text, V
 import { Preview } from "xcpc-workstation/native";
 import { CommandPalette } from "./src/ui/CommandPalette";
 import { UnfreezeDialog } from "./src/ui/Contest";
-import { ContestsView } from "./src/ui/ContestsView";
+import { AuthoringView } from "./src/ui/AuthoringView";
 import { Dialogs } from "./src/ui/Dialogs";
 import { ErrorDisplay } from "./src/ui/ErrorDisplay";
 import { Btn, Chevron, Kbd, tip } from "./src/ui/kit";
@@ -11,7 +11,6 @@ import { InsetPanel } from "./src/ui/layout";
 import { Icon } from "./src/ui/Icon";
 import { t } from "./src/ui/i18n";
 import { InfoView } from "./src/ui/info/InfoView";
-import { LibraryView } from "./src/ui/LibraryView";
 import { pathBase, visibleSpaces, windowTitle } from "./src/ui/logic";
 import { AppMenu, type MenuEntry } from "./src/ui/Menu";
 import { colorTransition, studioExitMs, studioTransform, studioTransition } from "./src/ui/tokens";
@@ -42,6 +41,8 @@ import {
   activeSnippetStudio,
   activeTrdStudio,
   brandReplayOpen,
+  canHideSpace,
+  firstVisibleSpace,
   flushPrefs,
   goSpace,
   hasWorkspace,
@@ -49,6 +50,7 @@ import {
   importWarnings,
   info,
   jumpToContest,
+  navOpts,
   newWorkspaceModalOpen,
   openError,
   openRecent,
@@ -58,7 +60,9 @@ import {
   requestNewWorkspace,
   selectedContest,
   selectedProblem,
+  setSpaceHidden,
   space,
+  spaceEnabled,
   startPluginWatch,
   startWatch,
   studio,
@@ -242,12 +246,7 @@ function App() {
 
   const goVisibleSlot = (idx: number) => {
     if (inAnyStudio()) return;
-    const list = visibleSpaces({
-      hasWorkspace: hasWorkspace(),
-      snippetsEnabled: info().snippetsEnabled,
-      trainingEnabled: info().trainingEnabled,
-      infoEnabled: info().infoEnabled,
-    });
+    const list = visibleSpaces(navOpts());
     const target = list[idx];
     if (target) traceInteraction("nav.space", () => goSpace(target), { space: target });
   };
@@ -389,32 +388,30 @@ function App() {
       <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
         <NavRail
           space={space()}
-          snippetsEnabled={info().snippetsEnabled}
-          trainingEnabled={info().trainingEnabled}
-          infoEnabled={info().infoEnabled}
-          hasWorkspace
+          opts={navOpts()}
+          onHide={(s) => setSpaceHidden(s, true)}
+          canHide={canHideSpace}
           onChange={(next) => traceInteraction("nav.space", () => goSpace(next), { space: next })}
         />
         <InsetPanel flushLeft testID="shell-inset-panel">
-          <SpaceStage visible={space() === "problems"} variant="space">
-            <LibraryView active={!inAnyStudio() && space() === "problems"} />
-          </SpaceStage>
-          <SpaceStage visible={space() === "contests"} variant="space">
-            <ContestsView active={!inAnyStudio() && space() === "contests"} />
-          </SpaceStage>
-          <SpaceStage visible={info().snippetsEnabled && space() === "snippets"} variant="space">
-            <If when={info().snippetsEnabled}>
-              <SnippetsView active={!inAnyStudio() && space() === "snippets"} />
-            </If>
-          </SpaceStage>
-          <SpaceStage visible={info().trainingEnabled && space() === "training"} variant="space">
-            <If when={info().trainingEnabled}>
+          <SpaceStage visible={space() === "training"} variant="space">
+            <If when={spaceEnabled("training")}>
               <TrainingView active={!inAnyStudio() && space() === "training"} />
             </If>
           </SpaceStage>
-          <SpaceStage visible={info().infoEnabled && space() === "info"} variant="space">
-            <If when={info().infoEnabled}>
+          <SpaceStage visible={space() === "info"} variant="space">
+            <If when={spaceEnabled("info")}>
               <InfoView active={!inAnyStudio() && space() === "info"} />
+            </If>
+          </SpaceStage>
+          <SpaceStage visible={space() === "snippets"} variant="space">
+            <If when={spaceEnabled("snippets")}>
+              <SnippetsView active={!inAnyStudio() && space() === "snippets"} />
+            </If>
+          </SpaceStage>
+          <SpaceStage visible={space() === "authoring"} variant="space">
+            <If when={spaceEnabled("authoring")}>
+              <AuthoringView active={!inAnyStudio() && space() === "authoring"} />
             </If>
           </SpaceStage>
           <SpaceStage visible={space() === "tools"} variant="space">
@@ -447,7 +444,7 @@ function App() {
               label={t("common.back")}
               icon="arrowLeft"
               variant="ghost"
-              onPress={() => goSpace("problems")}
+              onPress={() => goSpace(firstVisibleSpace())}
             />
           }
           trailing={
@@ -463,10 +460,7 @@ function App() {
         <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
           <NavRail
             space={space()}
-            hasWorkspace={false}
-            snippetsEnabled={false}
-            trainingEnabled={false}
-            infoEnabled={false}
+            opts={{ hasWorkspace: false }}
             onChange={(next) => traceInteraction("nav.space", () => goSpace(next), { space: next })}
           />
           <InsetPanel flushLeft>

@@ -47,6 +47,7 @@ import {
   sidebarOpen,
   snippetsRevision,
   snippetsSubTab,
+  spaceEnabled,
 } from "../store";
 import { editorFontSize, editorLineHeight, MONO, monoFont, popoverShadow } from "../theme";
 import {
@@ -779,7 +780,7 @@ function SnippetDetailPane(props: {
 
   const linkedWikiTarget = computed<{ docUid?: string; packId?: string; relPath?: string; anchor?: string } | null>(() => {
     const d = detail();
-    if (!d || !info().infoEnabled) return null;
+    if (!d || !spaceEnabled("info")) return null;
     const refs = extractWikiRefsFromText(`${d.notes?.text ?? ""}\n${d.meta.description ?? ""}`);
     if (refs.length > 0) {
       return { packId: refs[0].packId, relPath: refs[0].relPath, anchor: refs[0].anchor };

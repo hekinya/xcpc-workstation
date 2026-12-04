@@ -5,8 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use xcpc_domain::{
-    EditorialSummary, ProblemMeta, ProblemSource, RatingBand, TrainingLogEntry, TrainingLogStatus,
-    TrainingStatus,
+    ProblemMeta, ProblemSource, RatingBand, TrainingLogEntry, TrainingLogStatus, TrainingStatus,
 };
 use xcpc_plugin::DifficultyKind;
 use xcpc_storage::Workspace;
@@ -274,28 +273,6 @@ pub struct TrainingDashboard {
     pub tag_distribution: Vec<TagStat>,
     pub unsolved_problems: Vec<SubmissionViewRow>,
     pub workspace_backlog: Vec<WorkspaceBacklogItem>,
-}
-
-/// Query parameters for [`query_training_editorials`].
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EditorialQuery {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub search: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tag: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub min_rating: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_rating: Option<i32>,
-}
-
-/// Response payload for [`query_training_editorials`].
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EditorialQueryResult {
-    pub items: Vec<EditorialSummary>,
-    pub total: usize,
-    #[serde(default)]
-    pub available_tags: Vec<String>,
 }
 
 /// Query parameters for [`query_contests`].
@@ -1577,86 +1554,6 @@ pub fn query_submissions_with_resolver(
         offset,
         limit,
         items: page_items,
-    })
-}
-
-/// Queries workspace problems that have a non-empty `editorial.md`, filtering by search
-/// (problem_id, title, excerpt, tags, sources), tag, and rating bounds.
-pub fn query_training_editorials(
-    workspace: &Workspace,
-    query: &EditorialQuery,
-) -> Result<EditorialQueryResult> {
-    let all = workspace.list_editorials()?;
-
-    let mut tag_display_map: BTreeMap<String, String> = BTreeMap::new();
-    for item in &all {
-        for raw in &item.tags {
-            let trimmed = raw.trim();
-            if !trimmed.is_empty() {
-                tag_display_map
-                    .entry(trimmed.to_ascii_lowercase())
-                    .or_insert_with(|| trimmed.to_string());
-            }
-        }
-    }
-    let available_tags: Vec<String> = tag_display_map.into_values().collect();
-
-    let search_filter = query
-        .search
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_ascii_lowercase);
-    let tag_filter = query
-        .tag
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_ascii_lowercase);
-
-    let items: Vec<EditorialSummary> = all
-        .into_iter()
-        .filter(|item| {
-            if let Some(min_r) = query.min_rating
-                && item.rating.is_none_or(|r| r < min_r)
-            {
-                return false;
-            }
-            if let Some(max_r) = query.max_rating
-                && item.rating.is_none_or(|r| r > max_r)
-            {
-                return false;
-            }
-            if let Some(ref tf) = tag_filter
-                && !item.tags.iter().any(|t| t.trim().eq_ignore_ascii_case(tf))
-            {
-                return false;
-            }
-            if let Some(ref needle) = search_filter {
-                let id_match = item.problem_id.to_ascii_lowercase().contains(needle);
-                let title_match = item.title.to_ascii_lowercase().contains(needle);
-                let excerpt_match = item.excerpt.to_ascii_lowercase().contains(needle);
-                let tag_match = item
-                    .tags
-                    .iter()
-                    .any(|t| t.to_ascii_lowercase().contains(needle));
-                let source_match = item.sources.iter().any(|s| {
-                    s.platform.to_ascii_lowercase().contains(needle)
-                        || s.id.to_ascii_lowercase().contains(needle)
-                });
-                if !(id_match || title_match || excerpt_match || tag_match || source_match) {
-                    return false;
-                }
-            }
-            true
-        })
-        .collect();
-
-    let total = items.len();
-    Ok(EditorialQueryResult {
-        items,
-        total,
-        available_tags,
     })
 }
 

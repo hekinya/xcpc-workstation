@@ -1,7 +1,7 @@
 // Shared snippet verification runner & poller (used by SnippetsView, SnippetStudio, and CommandPalette).
 
 import { t } from "../i18n";
-import { bumpSnippetsRevision, goSettings, info, openTrainingAchievements, preview } from "../store";
+import { bumpSnippetsRevision, goSettings, info, openTrainingAchievements, preview, spaceEnabled } from "../store";
 import { showToast } from "../Toast";
 import { fetchTrainingProgression, showNewlyUnlockedAchievementsToast } from "../training/progressionBridge";
 import { parseJsonPayload } from "./snippetLogic";
@@ -66,10 +66,10 @@ export function runSnippetVerifyJob(opts: {
       });
     } else if (reports.length > 0) {
       const passText = t("snippets.studio.verifyDonePass", { count: reports.length });
-      if (info().trainingEnabled) {
+      if (spaceEnabled("training")) {
         void fetchTrainingProgression().then((prog) => {
           const toasted =
-            info().trainingEnabled && prog && prog.newly_unlocked.length > 0
+            spaceEnabled("training") && prog && prog.newly_unlocked.length > 0
               ? showNewlyUnlockedAchievementsToast(prog.newly_unlocked, () => {
                   openTrainingAchievements();
                 })

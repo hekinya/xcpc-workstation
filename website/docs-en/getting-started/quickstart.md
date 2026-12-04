@@ -13,7 +13,7 @@ Pick the track that matches what you want to do first — you can get up and run
 
 ### 2. Set Up the Info Hub (Local VP, Offline Wiki &amp; Feeds)
 
-1. Press `Ctrl+5` (`⌘+5` on macOS) to switch to the **Info** space:
+1. Press `Ctrl+2` (`⌘+2` on macOS) to switch to the **Info** space:
    - **Directory**: Click **Get More** to install curated directory packs, or click **Add** to maintain personal links and copyable group IDs.
    - **Feeds**: Official announcements and release notes are built in; click **Add Feed** to subscribe to any blog or community RSS / Atom / JSON Feed with `j` / `k` keyboard reading.
    - **Boards**: Install a standings source via **Get More** or import local `.srk.json` / XCPCIO / CLICS files. Open any contest's spoiler-free page and click **Start VP** to simulate a 5-hour frozen contest and sync your upsolve notes to training logs afterward.

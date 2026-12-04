@@ -68,7 +68,6 @@ export interface WikiLinkedSnippet {
 /** The reading column's width cap (wiki.md §2: a centered column). */
 export const READER_MAX_WIDTH = 740;
 
-const SAVE_DRAFT_ACTION = "save-draft";
 
 /** Long-form text in the readers (wiki and feed): colors and monospace runs. */
 export const READER_TEXT_CLASSES: TextViewClasses = {
@@ -697,14 +696,12 @@ export interface WikiReaderProps {
   noteRequest: number;
   /** Bumped by the view to open in-page find (Cmd+F). */
   findRequest: number;
-  canSaveSnippet: boolean;
   onOpenSnippet: (slug: string) => void;
   onLinkSkill?: (skillNodeId: string) => void;
   onUnlinkSkill?: (skillNodeId: string) => void;
   onOpenAncestor: (crumb: WikiBreadcrumb) => void;
   onOpenPage: (page: WikiNavPage) => void;
   onOpenWikiLink: (packId: string, relPath: string, anchor: string | null) => void;
-  onSaveSnippetDraft: (code: string, language: string) => void;
   /** The reader's note flush, so the view saves it before switching documents. */
   registerNoteFlush: (flush: () => void) => void;
 }
@@ -878,11 +875,7 @@ export function WikiReader(props: WikiReaderProps) {
     openExternalSafe(url);
   }
 
-  const codeActions = computed<TextViewCodeAction[]>(() =>
-    props.canSaveSnippet
-      ? [{ id: "copy", label: t("info.feed.copyCode") }, { id: SAVE_DRAFT_ACTION, label: t("info.wiki.saveSnippetDraft") }]
-      : [{ id: "copy", label: t("info.feed.copyCode") }],
-  );
+  const codeActions: TextViewCodeAction[] = [{ id: "copy", label: t("info.feed.copyCode") }];
 
   const textClasses = READER_TEXT_CLASSES;
   const textStyles = READER_TEXT_STYLES;
@@ -895,19 +888,8 @@ export function WikiReader(props: WikiReaderProps) {
         classes={textClasses}
         styles={textStyles}
         onLinkPress={handleLink}
-        codeBlockActions={codeActions()}
-        renderCodeBlockAction={(a) =>
-          a.id === SAVE_DRAFT_ACTION ? (
-            <View tooltip={tip(t("info.wiki.saveSnippetDraft"))}>
-              <Icon name="fileCode" size="sm" tone="secondary-foreground" />
-            </View>
-          ) : (
-            <Icon name="copy" size="sm" tone="secondary-foreground" />
-          )
-        }
-        onCodeBlockAction={(e) => {
-          if (e.id === SAVE_DRAFT_ACTION) props.onSaveSnippetDraft(e.code.code, e.code.language || "cpp");
-        }}
+        codeBlockActions={codeActions}
+        renderCodeBlockAction={() => <Icon name="copy" size="sm" tone="secondary-foreground" />}
         renderImage={renderWikiImage}
         renderCustom={(node) => {
           if (node.name === "tabs") return <WikiTabs node={node} renderBody={renderBlocks} />;

@@ -27,26 +27,25 @@ pub use crate::types::{
     BatchItemResultJs, BatchMutationResultJs, BatchStartResultJs, BatchTaskEventJs,
     BatchTaskItemJs, BatchTaskSnapshotJs, CleanUnusedAssetsResultJs, ColdStartSnapshotJs,
     ContestDetailJs, ContestItemDetailJs, ContestMetaPatchJs, ContestStatsJs,
-    CreateProblemFromUrlResultJs, DetectedCompilerJs, DialogLabelsJs, EditorialListResultJs,
-    EditorialSummaryJs, ExportBookStatusJs, ExportOjResultJs, ExportPluginResultJs, FreezeResultJs,
-    FuzzyHitJs, GroupSummaryJs, IngestProblemRequestJs, IngestProblemResultJs,
-    InstallPluginResultJs, JsonReportResultJs, LimitsJs, ManualLogResultJs, MarkdownSpanJs,
-    MathPreviewJs, NormalizeDirtyResultJs, OverridePatchJs, PackageBuildStatusJs,
-    PackageCreateResultJs, PackageFileContentJs, PackageInitResultJs, PackageInspectionResultJs,
-    PackageWarningJs, PdfFreshnessJs, PickedFolder, PickedPathsJs, PlatformSyncReportJs,
-    PluginCredentialFieldJs, PluginKvResultJs, PluginPickFileResultJs, PluginPickFilesResultJs,
-    PluginPickedFileJs, PluginRenderPngResultJs, PluginRepoCatalogJs, PluginRepoConfigJs,
-    PluginSummaryJs, PluginUiHtmlJs, PluginWatchEventJs, PluginWorkspaceResultJs,
-    PluginsOverviewJs, PolygonImportResultJs, PreviewDiagnostic, PreviewLayer, PreviewLocationJs,
-    PreviewPage, PreviewRequest, PreviewResult, PreviewStart, PreviewView, ProblemAssetJs,
-    ProblemDetailJs, ProblemMetaPatchJs, ProblemSearchQuery, ProblemSourceJs, ProblemSummaryJs,
-    RatingBucketJs, RepoCatalogResultJs, RepoFetchErrorJs, RepoPluginEntryJs,
-    RepoPluginPermissionJs, ResolvedProblemUrlJs, SamplePairJs, SavePackageFileResultJs,
-    SaveReportResultJs, SaveResult, SourceLocationJs, SyncReportJs, TagCountJs, TestCasePreviewJs,
-    ThemeColorEntryJs, ThemeOverridesJs, ToolchainStatusJs, TraceExportResultJs, TraceStatusJs,
-    TrainingSubmissionsQueryJs, UnfreezeDiffResultJs, UnfreezeProblemDiffJs, VerifyPluginResultJs,
-    WatchEventJs, WebFetchRequestJs, WorkspaceContest, WorkspaceFacets, WorkspaceFile,
-    WorkspaceInfo, WorkspaceItem, WorkspaceProblem,
+    CreateProblemFromUrlResultJs, DetectedCompilerJs, DialogLabelsJs, ExportBookStatusJs,
+    ExportOjResultJs, ExportPluginResultJs, FreezeResultJs, FuzzyHitJs, GroupSummaryJs,
+    IngestProblemRequestJs, IngestProblemResultJs, InstallPluginResultJs, JsonReportResultJs,
+    LimitsJs, ManualLogResultJs, MarkdownSpanJs, MathPreviewJs, NormalizeDirtyResultJs,
+    OverridePatchJs, PackageBuildStatusJs, PackageCreateResultJs, PackageFileContentJs,
+    PackageInitResultJs, PackageInspectionResultJs, PackageWarningJs, PdfFreshnessJs, PickedFolder,
+    PickedPathsJs, PlatformSyncReportJs, PluginCredentialFieldJs, PluginKvResultJs,
+    PluginPickFileResultJs, PluginPickFilesResultJs, PluginPickedFileJs, PluginRenderPngResultJs,
+    PluginRepoCatalogJs, PluginRepoConfigJs, PluginSummaryJs, PluginUiHtmlJs, PluginWatchEventJs,
+    PluginWorkspaceResultJs, PluginsOverviewJs, PolygonImportResultJs, PreviewDiagnostic,
+    PreviewLayer, PreviewLocationJs, PreviewPage, PreviewRequest, PreviewResult, PreviewStart,
+    PreviewView, ProblemAssetJs, ProblemDetailJs, ProblemMetaPatchJs, ProblemSearchQuery,
+    ProblemSourceJs, ProblemSummaryJs, RatingBucketJs, RepoCatalogResultJs, RepoFetchErrorJs,
+    RepoPluginEntryJs, RepoPluginPermissionJs, ResolvedProblemUrlJs, SamplePairJs,
+    SavePackageFileResultJs, SaveReportResultJs, SaveResult, SourceLocationJs, SyncReportJs,
+    TagCountJs, TestCasePreviewJs, ThemeColorEntryJs, ThemeOverridesJs, ToolchainStatusJs,
+    TraceExportResultJs, TraceStatusJs, TrainingSubmissionsQueryJs, UnfreezeDiffResultJs,
+    UnfreezeProblemDiffJs, VerifyPluginResultJs, WatchEventJs, WebFetchRequestJs, WorkspaceContest,
+    WorkspaceFacets, WorkspaceFile, WorkspaceInfo, WorkspaceItem, WorkspaceProblem,
 };
 
 /// The crate's UI set (`nsh.json` `"rust"`).
@@ -2230,12 +2229,6 @@ impl Preview {
 
     // ---- Phase 4A: Training status, URL resolution, Plugins & OJ Sync ------------------
 
-    /// Appends a manual training status event (`todo | attempted | ac | upsolved | clear`)
-    /// to `training/logs.jsonl`.
-    pub fn set_training_status(&self, problem_id: String, status: String) -> ActionResult {
-        self.app.set_training_status(problem_id, status).into()
-    }
-
     /// Resolves an external OJ problem URL via enabled `oj_source` plugins and `oj_sync.db`.
     pub async fn resolve_problem_url(this: Instance<Self>, url: String) -> ResolvedProblemUrlJs {
         if this.is_disposed() {
@@ -2802,11 +2795,6 @@ impl Preview {
     /// `training/logs.jsonl`, optionally creating a linked library problem.
     pub fn training_log_record(&self, req_json: String) -> ManualLogResultJs {
         self.app.training_log_record(req_json).into()
-    }
-
-    /// Lists non-empty problem editorials in the open workspace, filtered by `queryJson`.
-    pub fn training_list_editorials(&self, query_json: String) -> EditorialListResultJs {
-        self.app.training_list_editorials(query_json).into()
     }
 
     /// Opens an external `http://` or `https://` URL in the user's default browser.
@@ -4941,20 +4929,6 @@ impl Preview {
     /// Lists skill links for a wiki document, enriched with workspace proficiency when open.
     pub fn info_wiki_get_skill_links_for_doc(&self, doc_uid: String) -> JsonReportResultJs {
         self.app.info_wiki_get_skill_links_for_doc(doc_uid).into()
-    }
-
-    /// Saves a code block from a wiki document into `snippets/drafts/<slug>.<ext>` with TASL attribution.
-    pub fn info_wiki_save_snippet_draft(
-        &self,
-        doc_uid: String,
-        title: String,
-        code: String,
-        language: String,
-        skill_node_id: Option<String>,
-    ) -> JsonReportResultJs {
-        self.app
-            .info_wiki_save_snippet_draft(doc_uid, title, code, language, skill_node_id)
-            .into()
     }
 
     /// Manually links a skill node ID to a wiki document (`origin = "user"`).

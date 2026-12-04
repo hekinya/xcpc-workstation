@@ -1,5 +1,5 @@
 // Training space shell (Phase 4B+ / Phase 6D §8.4):
-// 52pt `SpaceTabs` (Phase 9D G-1) with underline tabs (Overview | Contests | Submissions | Editorials) on the left,
+// 52pt `SpaceTabs` (Phase 9D G-1) with underline tabs (Overview | Submissions | Growth) on the left,
 // Overview-only time-range pill Segmented, spinning Sync IconBtn (last-synced in tooltip only),
 // and primary Manual Log ("记一题") button on the right.
 
@@ -10,6 +10,7 @@ import { SpaceTabs, SubTabs } from "./layout";
 import { AppMenu, type MenuEntry } from "./Menu";
 import {
   globalLastSyncedAt,
+  goInfo,
   goInfoWiki,
   info,
   jumpToSnippet,
@@ -26,9 +27,8 @@ import {
 } from "./store";
 import { showToast } from "./Toast";
 import { AchievementsPane } from "./training/AchievementsPane";
-import { ContestsTab } from "./training/ContestsTab";
-import { EditorialsTab } from "./training/EditorialsTab";
 import { isEn, zhEn } from "./training/locale";
+import { loadContestCalendar } from "./info/ScheduleView";
 import { ManualLogModal } from "./training/ManualLogModal";
 import { parseJsonOpt, type OjMetaSpec } from "./training/difficulty";
 import type { OnboardingOjSource } from "./training/OnboardingEmptyState";
@@ -65,7 +65,6 @@ import { ProgressionErrorState, ProgressionWarningBar } from "./training/Progres
 import { SkillTreePane } from "./training/SkillTreePane";
 import { SubmissionsTab } from "./training/SubmissionsTab";
 import {
-  DEFAULT_EDITORIAL_FILTER,
   registerPlatformDisplayNames,
   DEFAULT_SUBMISSIONS_FILTER,
   drilldownFromBucket,
@@ -74,8 +73,6 @@ import {
   formatTagLabel,
   type ContestCalendarItem,
   type DifficultyBucket,
-  type EditorialFilter,
-  type EditorialSummaryItem,
   type HeatmapCell,
   type SubmissionsFilter,
   type SubmissionsPage,
@@ -101,13 +98,6 @@ export interface TrainingViewProps {
   submitManualLog?: (reqJson: string) => {
     ok: boolean;
     libraryProblemId?: string | null;
-    createdInLibrary: boolean;
-    error?: string | null;
-  };
-  fetchEditorials?: (queryJson: string) => {
-    items: EditorialSummaryItem[];
-    total: number;
-    availableTags: string[];
     error?: string | null;
   };
   fetchDashboard?: (
@@ -153,8 +143,9 @@ export interface TrainingViewProps {
     | Promise<{ ok: boolean; data?: TrainingProgression; error?: string }>;
   markAchievementsSeen?: () => boolean | Promise<boolean>;
   fetchOjSources?: () => OnboardingOjSource[];
-  fetchContests?: (platform: string | null, includeFinished: boolean) => ContestCalendarItem[];
   fetchSubmissions?: (filter: SubmissionsFilter, offset: number) => SubmissionsPage;
+  /** The contest calendar, for the overview's 「下一场」 line. */
+  fetchContests?: (platform: string | null, includeFinished: boolean) => ContestCalendarItem[];
 }
 
 function mergeHeatmapCells(prev: readonly HeatmapCell[], current: readonly HeatmapCell[]): HeatmapCell[] {
@@ -168,16 +159,10 @@ export function TrainingView(props: TrainingViewProps) {
   const tab = signal<TrainingTab>("overview");
   const windowVal = signal<TimeWindow>("all");
 
-  const contestsPlatform = signal<string>("");
-  const includeFinished = signal<boolean>(false);
 
   const subFilter = signal<SubmissionsFilter>(DEFAULT_SUBMISSIONS_FILTER);
   const subOffset = signal<number>(0);
 
-  const editorialFilter = signal<EditorialFilter>({ ...DEFAULT_EDITORIAL_FILTER });
-  const editorials = signal<EditorialSummaryItem[]>([]);
-  const editorialsTotal = signal<number>(0);
-  const editorialTags = signal<string[]>([]);
 
   const dashboard = signal<TrainingDashboardData | undefined>(undefined);
   const progression = signal<TrainingProgression | undefined>(undefined);
@@ -189,8 +174,6 @@ export function TrainingView(props: TrainingViewProps) {
   const selectedNodeId = signal<string | null>(null);
   const selectedSheetId = signal<string>("");
   const focusedSectionId = signal<string | null>(null);
-  const contests = signal<ContestCalendarItem[]>([]);
-  const seenContestPlatforms = signal<string[]>([]);
   const submissions = signal<SubmissionsPage>(EMPTY_SUBMISSIONS_PAGE);
   const ojSources = signal<OnboardingOjSource[]>([]);
 
@@ -315,44 +298,6 @@ export function TrainingView(props: TrainingViewProps) {
     }
   };
 
-  const loadContests = () => {
-    try {
-      const plat = contestsPlatform().trim();
-      if (props.fetchContests) {
-        const items = props.fetchContests(plat || null, includeFinished());
-        contests.set(items);
-        if (items.length > 0) {
-          const prev = seenContestPlatforms();
-          const merged = new Set<string>(prev);
-          for (const c of items) {
-            if (c.platform) merged.add(c.platform);
-          }
-          if (merged.size !== prev.length) {
-            seenContestPlatforms.set([...merged].sort());
-          }
-        }
-        return;
-      }
-      const res = preview.trainingContests(plat || null, includeFinished());
-      if (res.ok && res.reportJson) {
-        const items = JSON.parse(res.reportJson) as ContestCalendarItem[];
-        contests.set(items);
-        if (items.length > 0) {
-          const prev = seenContestPlatforms();
-          const merged = new Set<string>(prev);
-          for (const c of items) {
-            if (c.platform) merged.add(c.platform);
-          }
-          if (merged.size !== prev.length) {
-            seenContestPlatforms.set([...merged].sort());
-          }
-        }
-      }
-    } catch {
-      // Ignore in headless tests.
-    }
-  };
-
   const loadSubmissions = () => {
     try {
       const f = subFilter();
@@ -375,26 +320,6 @@ export function TrainingView(props: TrainingViewProps) {
       });
       if (res.ok && res.reportJson) {
         submissions.set(JSON.parse(res.reportJson) as SubmissionsPage);
-      }
-    } catch {
-      // Ignore in headless tests.
-    }
-  };
-
-  const loadEditorials = () => {
-    try {
-      const f = editorialFilter();
-      const query: Record<string, unknown> = {};
-      if (f.search.trim()) query.search = f.search.trim();
-      if (f.tag) query.tag = f.tag;
-      if (f.minRating !== null) query.min_rating = f.minRating;
-      if (f.maxRating !== null) query.max_rating = f.maxRating;
-      const fetchFn = props.fetchEditorials ?? ((json: string) => preview.trainingListEditorials(json));
-      const res = fetchFn(JSON.stringify(query));
-      if (!res.error) {
-        editorials.set(res.items ?? []);
-        editorialsTotal.set(res.total ?? 0);
-        editorialTags.set(res.availableTags ?? []);
       }
     } catch {
       // Ignore in headless tests.
@@ -662,16 +587,6 @@ export function TrainingView(props: TrainingViewProps) {
 
   effect(() => {
     void revision();
-    void pluginsRevision();
-    void reloadTick();
-    void contestsPlatform();
-    void includeFinished();
-    if (!props.active || tab() !== "contests") return;
-    loadContests();
-  });
-
-  effect(() => {
-    void revision();
     void workspaceVersion();
     void reloadTick();
     void subFilter();
@@ -680,13 +595,17 @@ export function TrainingView(props: TrainingViewProps) {
     loadSubmissions();
   });
 
+  // 「下一场」 on the overview (Phase 10 §1.1): the earliest upcoming contest, refreshed with the data.
+  const nextContest = signal<ContestCalendarItem | undefined>(undefined);
   effect(() => {
     void revision();
-    void workspaceVersion();
+    void pluginsRevision();
     void reloadTick();
-    void editorialFilter();
-    if (!props.active || tab() !== "editorials") return;
-    loadEditorials();
+    if (!props.active || tab() !== "overview") return;
+    const now = Math.floor(Date.now() / 1000);
+    const items = (props.fetchContests ?? loadContestCalendar)(null, false);
+    const upcoming = items.filter((c) => c.start_time > now).sort((a, b) => a.start_time - b.start_time);
+    nextContest.set(upcoming[0]);
   });
 
   const hasConfiguredAccounts = computed(() => {
@@ -708,24 +627,17 @@ export function TrainingView(props: TrainingViewProps) {
 
   const showingOnboarding = computed(() => tab() === "overview" && !hasAnyOverviewData());
 
-  const knownContestPlatforms = computed(() => {
-    const set = new Set<string>(seenContestPlatforms());
+  const knownSubmissionPlatforms = computed(() => {
+    const set = new Set<string>();
     for (const s of ojSources()) {
       if (s.id) set.add(s.id);
     }
     for (const a of dashboard()?.accounts ?? []) {
       if (a.platform) set.add(a.platform);
     }
-    for (const c of contests()) {
-      if (c.platform) set.add(c.platform);
+    for (const r of submissions().items) {
+      if (r.platform) set.add(r.platform);
     }
-    const activePlat = contestsPlatform().trim();
-    if (activePlat) set.add(activePlat);
-    return [...set].sort();
-  });
-
-  const knownSubmissionPlatforms = computed(() => {
-    const set = new Set<string>(knownContestPlatforms());
     if (dashboard()?.has_local_records || submissions().items.some((r) => r.platform === "local")) {
       set.add("local");
     }
@@ -854,6 +766,7 @@ export function TrainingView(props: TrainingViewProps) {
 
   const tabItems = computed(() => [
     { value: "overview" as const, label: t("training.tab.overview"), testID: "training-tab-overview" },
+    { value: "submissions" as const, label: t("training.tab.submissions"), testID: "training-tab-submissions" },
     {
       value: "progression" as const,
       label: t("training.tab.progression"),
@@ -861,9 +774,6 @@ export function TrainingView(props: TrainingViewProps) {
       // One dot at a time (8D §9.3): on the tab until the user is inside Growth.
       dot: unreadAchievementsCount() > 0 && tab() !== "progression",
     },
-    { value: "contests" as const, label: t("training.tab.contests"), testID: "training-tab-contests" },
-    { value: "submissions" as const, label: t("training.tab.submissions"), testID: "training-tab-submissions" },
-    { value: "editorials" as const, label: t("training.tab.editorials"), testID: "training-tab-editorials" },
   ]);
 
   const progressionSubItems = computed(() => [
@@ -971,6 +881,8 @@ export function TrainingView(props: TrainingViewProps) {
             onOpenSkillTree={openSkillTree}
             onOpenAchievements={openAchievements}
             onOpenManualLog={() => manualLogOpen.set(true)}
+            nextContest={nextContest()}
+            onOpenSchedule={() => goInfo("schedule")}
             onAccountConfigured={() => {
               loadOjSources();
               reloadTick.set(reloadTick() + 1);
@@ -1086,17 +998,6 @@ export function TrainingView(props: TrainingViewProps) {
           </If>
         </If>
 
-        <If when={tab() === "contests"}>
-          <ContestsTab
-            contests={contests()}
-            platforms={knownContestPlatforms()}
-            platformFilter={contestsPlatform()}
-            includeFinished={includeFinished()}
-            onPlatformChange={(p) => contestsPlatform.set(p)}
-            onIncludeFinishedChange={(v) => includeFinished.set(v)}
-          />
-        </If>
-
         <If when={tab() === "submissions"}>
           <SubmissionsTab
             page={submissions()}
@@ -1115,39 +1016,22 @@ export function TrainingView(props: TrainingViewProps) {
           />
         </If>
 
-        <If when={tab() === "editorials"}>
-          <EditorialsTab
-            active={props.active && tab() === "editorials"}
-            items={editorials()}
-            total={editorialsTotal()}
-            availableTags={editorialTags()}
-            filter={editorialFilter()}
-            onFilterChange={(next) => editorialFilter.set(next)}
-            onOpenProblem={props.onOpenProblem}
-            onOpenManualLog={() => manualLogOpen.set(true)}
-          />
-        </If>
       </View>
 
       <ManualLogModal
         open={manualLogOpen()}
         onClose={() => manualLogOpen.set(false)}
         submitRecord={props.submitManualLog}
-        onSaved={(res) => {
+        onSaved={() => {
           reloadTick.set(reloadTick() + 1);
-          if (res.openEditorial && res.libraryProblemId) {
-            openProblemEditorial(res.libraryProblemId);
-            void loadProgression({ notifyNew: true });
-          } else {
-            void loadProgression({ notifyNew: true }).then((progRes) => {
-              if (!progRes.toasted) {
-                showToast({
-                  tone: "success",
-                  text: t("training.manualLog.savedToast"),
-                });
-              }
-            });
-          }
+          void loadProgression({ notifyNew: true }).then((progRes) => {
+            if (!progRes.toasted) {
+              showToast({
+                tone: "success",
+                text: t("training.manualLog.savedToast"),
+              });
+            }
+          });
         }}
       />
     </View>

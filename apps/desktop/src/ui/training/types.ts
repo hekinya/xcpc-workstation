@@ -4,38 +4,14 @@ import { activeThemePalette } from "../theme";
 
 
 export type TimeWindow = "30d" | "90d" | "year" | "all";
-export type TrainingTab = "overview" | "progression" | "contests" | "submissions" | "editorials";
+export type TrainingTab = "overview" | "submissions" | "progression";
 export type ManualLogStatus = "ac" | "upsolved" | "attempted" | "todo";
 
-export interface EditorialSourceItem {
+export interface ProblemSourceItem {
   platform: string;
   id: string;
   url?: string | null;
 }
-
-export interface EditorialSummaryItem {
-  problemId: string;
-  title: string;
-  rating?: number | null;
-  tags: string[];
-  sources: EditorialSourceItem[];
-  excerpt: string;
-  updatedAt: string;
-}
-
-export interface EditorialFilter {
-  search: string;
-  tag: string;
-  minRating: number | null;
-  maxRating: number | null;
-}
-
-export const DEFAULT_EDITORIAL_FILTER: EditorialFilter = {
-  search: "",
-  tag: "",
-  minRating: null,
-  maxRating: null,
-};
 
 export interface PlatformAccountMetric {
   platform: string;
@@ -169,7 +145,7 @@ export interface WorkspaceBacklogItem {
   status: string;
   rating?: number | null;
   tags: string[];
-  sources?: EditorialSourceItem[];
+  sources?: ProblemSourceItem[];
 }
 
 export interface TrainingDashboardData {

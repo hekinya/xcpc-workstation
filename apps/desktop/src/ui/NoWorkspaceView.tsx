@@ -179,7 +179,7 @@ export function NoWorkspaceView(props: NoWorkspaceViewProps) {
 
   const btnStyle = { width: 240, height: ROW.table, borderRadius: RADIUS.md };
   const versionText = props.version ?? formatAppVersion(readAboutInfo());
-  const noWsNavOpts = { hasWorkspace: false, snippetsEnabled: false, trainingEnabled: false, infoEnabled: false };
+  const noWsNavOpts = { hasWorkspace: false };
 
   const recentWorkspaces = computed<string[]>(() => {
     void workspaceVersion();

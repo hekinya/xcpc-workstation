@@ -16,7 +16,7 @@ import { MONO } from "./theme";
 import {
   dialog,
   errorOf,
-  goSpace,
+  goAuthoring,
   info,
   jumpToContest,
   openStudio,
@@ -415,7 +415,7 @@ function NewContest(props: { withProblem?: string }) {
     refresh();
     dialog.set(undefined);
     selectedContest.set(cid);
-    goSpace("contests");
+    goAuthoring("contests");
   };
 
   const onNameSubmit = () => {

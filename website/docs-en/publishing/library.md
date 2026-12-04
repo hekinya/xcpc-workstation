@@ -1,6 +1,6 @@
 # Problem Library & Search
 
-The problem library is the content foundation of XCPC Workstation: each problem is persisted independently under `problems/<slug>/` and does not belong exclusively to any single contest. You can organize groups, preview statements, and run batch operations in the desktop **Problems** view, or perform the same tasks from the CLI using `xcpc search`, `xcpc group`, and `xcpc problem`.
+The problem library is the content foundation of XCPC Workstation: each problem is persisted independently under `problems/<slug>/` and does not belong exclusively to any single contest. You can organize groups, preview statements, and run batch operations in the desktop **Authoring → Problems** tab, or perform the same tasks from the CLI using `xcpc search`, `xcpc group`, and `xcpc problem`.
 
 ![XCPC Workstation Problem Library: persistent group sidebar, dynamic grouping, check status, and live statement preview](../assets/images/library.png)
 

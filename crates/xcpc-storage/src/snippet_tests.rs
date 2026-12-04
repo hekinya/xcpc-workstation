@@ -11,40 +11,9 @@ use xcpc_domain::{
 };
 
 use crate::{
-    Error, SnapshotTemplateArchive, SnapshotTemplateMeta, WatchEvent, Workspace,
-    init_example_workspace, init_example_workspace_with_options, init_workspace,
+    Error, SnapshotTemplateArchive, SnapshotTemplateMeta, WatchEvent, init_example_workspace,
+    init_example_workspace_with_options, init_workspace,
 };
-
-#[test]
-fn workspace_snippets_enabled_default_and_preserves_unknown_fields() {
-    let dir = tempfile::tempdir().unwrap();
-    let ws = init_workspace(dir.path()).unwrap();
-    assert!(ws.snippets_enabled());
-    assert!(ws.load_workspace_meta().unwrap().snippets_enabled());
-
-    ws.write(
-        "workspace.toml",
-        b"# keep this comment\ntemplate = \"olymp-classic\"\ncustom_key = 123\n",
-    )
-    .unwrap();
-    assert!(ws.snippets_enabled());
-
-    ws.set_snippets_enabled(false).unwrap();
-    assert!(!ws.snippets_enabled());
-    let raw = ws.read_text("workspace.toml").unwrap();
-    assert!(raw.contains("# keep this comment"));
-    assert!(raw.contains("custom_key = 123"));
-    assert!(raw.contains("snippets = false"));
-
-    ws.set_snippets_enabled(true).unwrap();
-    assert!(ws.snippets_enabled());
-
-    let ro = Workspace::open(dir.path(), true).unwrap();
-    assert!(matches!(
-        ro.set_snippets_enabled(false),
-        Err(Error::ReadOnly)
-    ));
-}
 
 #[test]
 fn snippet_crud_preserves_toml_comments_and_reverse_index() {

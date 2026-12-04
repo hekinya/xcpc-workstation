@@ -16,9 +16,10 @@ import {
   type ToolchainStatusJs,
   type WorkspaceInfo,
 } from "xcpc-workstation/native";
-import type { Book, LibraryGroupBy, Space } from "./logic";
-import { clampRatio, isLibraryGroupBy } from "./logic";
+import type { Book, LibraryGroupBy, NavOpts, Space, TopSpace } from "./logic";
+import { clampRatio, isLibraryGroupBy, isPinnedSpace, orderedTopSpaces, spaceVisible, visibleSpaces } from "./logic";
 import { parseOjPlatformsMetadata, type OjPlatformMetadata } from "./training/difficulty";
+import type { TrainingTab } from "./training/types";
 import { ojPlatformsMetadata, ojPlatformsMetadataMap, setOjPlatformsMetadata } from "./training/difficultyState";
 import type { ExtCategory, ExtFilter } from "./extensionCategories";
 export { ojPlatformsMetadata, ojPlatformsMetadataMap };
@@ -227,15 +228,7 @@ export function refresh() {
   const next = preview.workspace();
   batch(() => {
     info.set(next);
-    if (!next.trainingEnabled && space() === "training") {
-      space.set("problems");
-    }
-    if (!next.snippetsEnabled && space() === "snippets") {
-      space.set("problems");
-    }
-    if (!next.infoEnabled && space() === "info") {
-      space.set("problems");
-    }
+    if (!spaceEnabled(space())) space.set(firstVisibleSpace());
     revision.set(revision() + 1);
   });
 }
@@ -374,12 +367,79 @@ export function savePrefs(patch: Partial<AppPrefsJs>) {
 
 // ── Where the user is ────────────────────────────────────────────────────────
 
+// ── Nav rail layout (Phase 10 §1.2) ─────────────────────────────────────────
+
+/** The user's nav rail order (may hold stale ids; read through `orderedTopSpaces`). */
+export const navOrder = signal<string[]>(prefs.navOrder ?? []);
+/** Spaces the user hid from the nav rail. */
+export const navHidden = signal<string[]>(prefs.navHidden ?? []);
+
+export function navOpts(): NavOpts {
+  return { hasWorkspace: hasWorkspace(), order: navOrder(), hidden: navHidden() };
+}
+
+/** Whether `s` is currently shown in the nav rail (and so can be navigated to). */
+export function spaceEnabled(s: Space): boolean {
+  return spaceVisible(s, navOpts());
+}
+
+/** Whether the user hid `s` from the rail (independent of whether a workspace is open). */
+export function spaceHidden(s: Space): boolean {
+  return !isPinnedSpace(s) && navHidden().includes(s);
+}
+
+/** Where to land when the current space disappears. */
+export function firstVisibleSpace(): Space {
+  // With no workspace, any workspace-bound space shows the welcome view.
+  if (!hasWorkspace()) return "training";
+  return visibleSpaces(navOpts())[0] ?? "tools";
+}
+
+/** Persists a new nav rail order. */
+export function setNavOrder(order: readonly TopSpace[]) {
+  const next = orderedTopSpaces(order);
+  navOrder.set(next);
+  savePrefs({ navOrder: next });
+}
+
+/** Shows or hides `s` in the nav rail; at least one hideable space always stays visible. */
+export function setSpaceHidden(s: TopSpace, hidden: boolean) {
+  if (isPinnedSpace(s)) return;
+  const cur = navHidden();
+  if (hidden === cur.includes(s)) return;
+  if (hidden && !canHideSpace(s)) return;
+  const next = hidden ? [...cur, s] : cur.filter((x) => x !== s);
+  navHidden.set(next);
+  savePrefs({ navHidden: next });
+  if (hidden && space() === s) goSpace(firstVisibleSpace());
+}
+
+/** False when `s` is the last visible hideable space. */
+export function canHideSpace(s: TopSpace): boolean {
+  if (isPinnedSpace(s)) return false;
+  const hidden = navHidden();
+  return orderedTopSpaces(navOrder()).some((x) => x !== s && !isPinnedSpace(x) && !hidden.includes(x));
+}
+
+export type AuthoringTab = "problems" | "contests";
+/** The active tab of the authoring space (remembered across launches). */
+export const authoringTab = signal<AuthoringTab>(prefs.authoringTab === "contests" ? "contests" : "problems");
+
+export function setAuthoringTab(tab: AuthoringTab) {
+  authoringTab.set(tab);
+  savePrefs({ authoringTab: tab });
+}
+
+/** Opens the authoring space on `tab`. */
+export function goAuthoring(tab: AuthoringTab) {
+  setAuthoringTab(tab);
+  goSpace("authoring");
+}
+
 function initialSpace(): Space {
-  const s = prefs.lastSpace;
-  if (s === "training") return info().trainingEnabled ? "training" : "problems";
-  if (s === "snippets") return info().snippetsEnabled ? "snippets" : "problems";
-  if (s === "info") return info().infoEnabled ? "info" : "problems";
-  return s === "problems" || s === "contests" || s === "tools" || s === "settings" ? s : "problems";
+  const s = prefs.lastSpace as Space;
+  const known = s === "settings" || orderedTopSpaces().includes(s as TopSpace);
+  return known && (!hasWorkspace() || spaceEnabled(s)) ? s : firstVisibleSpace();
 }
 
 export const space = signal<Space>(initialSpace());
@@ -390,6 +450,7 @@ export type SettingsSection =
   | "accounts"
   | "extensions"
   | "appearance"
+  | "sidebar"
   | "editor"
   | "shortcuts"
   | "about";
@@ -578,9 +639,7 @@ function restoreStudio(): StudioTarget | undefined {
 
 export function goSpace(next: Space) {
   let target: Space = next;
-  if (target === "training" && !info().trainingEnabled) target = "problems";
-  if (target === "snippets" && !info().snippetsEnabled) target = "problems";
-  if (target === "info" && !info().infoEnabled) target = "problems";
+  if (hasWorkspace() && !spaceEnabled(target)) target = firstVisibleSpace();
   batch(() => {
     studio.set(undefined);
     activeSnippetStudio.set(undefined);
@@ -592,7 +651,7 @@ export function goSpace(next: Space) {
 
 // ── Phase 9A/9B/9C: Info Hub navigation state ────────────────────────────────
 
-export const infoSubTab = signal<"feed" | "nav" | "board" | "wiki">("nav");
+export const infoSubTab = signal<"feed" | "nav" | "schedule" | "board" | "wiki">("nav");
 export const infoRevision = signal(0);
 export const infoSourceManagerOpen = signal(false);
 export const infoSyncTrigger = signal(0);
@@ -636,10 +695,10 @@ export function bumpInfoRevision() {
 }
 
 export function goInfo(
-  tab?: "feed" | "nav" | "board" | "wiki",
+  tab?: "feed" | "nav" | "schedule" | "board" | "wiki",
   opts?: { openSourceManager?: boolean; triggerSync?: boolean },
 ) {
-  if (!info().infoEnabled) return;
+  if (spaceHidden("info")) return;
   batch(() => {
     if (tab) infoSubTab.set(tab);
     if (opts?.openSourceManager) infoSourceManagerOpen.set(true);
@@ -649,7 +708,7 @@ export function goInfo(
 }
 
 export function goInfoWiki(target?: Omit<WikiFocusTargetState, "seq">) {
-  if (!info().infoEnabled) return;
+  if (spaceHidden("info")) return;
   batch(() => {
     infoSubTab.set("wiki");
     if (target) {
@@ -711,13 +770,14 @@ export function jumpToProblem(problemId: string) {
     activeSnippetStudio.set(undefined);
     activeTrdStudio.set(undefined);
     selectedProblem.set(problemId);
-    space.set("problems");
+    authoringTab.set("problems");
+    space.set("authoring");
   });
-  savePrefs({ lastSpace: "problems", lastTarget: null, lastId: null, lastLabel: null });
+  savePrefs({ lastSpace: "authoring", authoringTab: "problems", lastTarget: null, lastId: null, lastLabel: null });
 }
 
 export interface TrainingRouteRequest {
-  tab: "overview" | "progression" | "contests" | "submissions" | "editorials";
+  tab: TrainingTab;
   subTab?: "skills" | "sheets" | "achievements";
   domainId?: string;
   nodeId?: string;
@@ -731,7 +791,7 @@ export const trainingRouteRequest = signal<TrainingRouteRequest | undefined>(und
 
 /** Navigates directly to Training -> Progression -> Achievements (e.g. from a Toast action). */
 export function openTrainingAchievements() {
-  if (!info().trainingEnabled) return;
+  if (spaceHidden("training")) return;
   batch(() => {
     studio.set(undefined);
     activeSnippetStudio.set(undefined);
@@ -748,7 +808,7 @@ export function openTrainingAchievements() {
 
 /** Navigates directly to Training -> Progression -> Skill Tree and selects `nodeId`. */
 export function jumpToSkillNode(nodeId: string, domainId?: string) {
-  if (!info().trainingEnabled) return;
+  if (spaceHidden("training")) return;
   batch(() => {
     studio.set(undefined);
     activeSnippetStudio.set(undefined);
@@ -767,7 +827,7 @@ export function jumpToSkillNode(nodeId: string, domainId?: string) {
 
 /** Navigates from Training Skill Tree inspector directly to a verified snippet in Snippets space. */
 export function jumpToSnippet(slug: string) {
-  if (!info().snippetsEnabled) return;
+  if (spaceHidden("snippets")) return;
   batch(() => {
     studio.set(undefined);
     activeTrdStudio.set(undefined);
@@ -838,15 +898,7 @@ function adopt(next: WorkspaceInfo, failContext: string) {
       workspaceVersion.set(workspaceVersion() + 1);
     }
     info.set(next);
-    if (!next.trainingEnabled && space() === "training") {
-      space.set("problems");
-    }
-    if (!next.snippetsEnabled && space() === "snippets") {
-      space.set("problems");
-    }
-    if (!next.infoEnabled && space() === "info") {
-      space.set("problems");
-    }
+    if (!spaceEnabled(space())) space.set(firstVisibleSpace());
     revision.set(revision() + 1);
   });
   if (switched) {
@@ -918,7 +970,7 @@ export async function openExampleWorkspace(template?: string) {
   }
   if (adopt(next, t("ctx.openExampleWorkspace"))) {
     brandReplayOpen.set(false);
-    goSpace("problems");
+    goAuthoring("contests");
     const preferredId = template === "cnoi-classic" ? "oi-mock" : "welcome-round";
     const welcome = next.contests.find((c) => c.id === preferredId) ?? next.contests[0];
     if (welcome) {
@@ -1200,7 +1252,7 @@ export function jumpToContest(contestId: string) {
   const c = info().contests.find((x) => x.id === contestId);
   if (c?.archived) archivedExpanded.set(true);
   selectedContest.set(contestId);
-  goSpace("contests");
+  goAuthoring("contests");
 }
 
 /** The contest whose unfreeze waits for the user's confirmation (GUI only). */
