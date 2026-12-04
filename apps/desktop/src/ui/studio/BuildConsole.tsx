@@ -2108,12 +2108,24 @@ export function BuildConsole(props: {
                                 <If when={spec().is_main}>
                                   <Icon name="crown" size="sm" tone="secondary-foreground" />
                                 </If>
-                                <TruncText
-                                  style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1, textOverflow: "ellipsis", flexShrink: 1 }}
-                                  class="text-foreground"
+                                <If
+                                  when={!!mismatch()}
+                                  else={
+                                    <TruncText
+                                      style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1, textOverflow: "ellipsis", flexShrink: 1, minWidth: 0 }}
+                                      class="text-foreground"
+                                    >
+                                      {spec().name}
+                                    </TruncText>
+                                  }
                                 >
-                                  {spec().name}
-                                </TruncText>
+                                  <Text
+                                    style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1, textOverflow: "ellipsis", flexShrink: 1, minWidth: 0 }}
+                                    class="text-foreground"
+                                  >
+                                    {spec().name}
+                                  </Text>
+                                </If>
                                 <If when={mismatch()}>
                                   <View style={{ width: 6, height: 6, borderRadius: RADIUS.xs, flexShrink: 0 }} class="bg-destructive" />
                                 </If>
@@ -2183,7 +2195,7 @@ export function BuildConsole(props: {
                                       tone="secondary-foreground"
                                     />
                                     <TruncText
-                                      style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis", flex: 1 }}
+                                      style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis", flex: 1, minWidth: 0 }}
                                       class="text-foreground"
                                     >
                                       {group().subtaskId
@@ -2281,7 +2293,7 @@ export function BuildConsole(props: {
                                           {String(row().index).padStart(2, "0")}
                                         </Text>
                                         <TruncText
-                                          style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis", flex: 1 }}
+                                          style={{ fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis", flex: 1, minWidth: 0 }}
                                           class="text-foreground"
                                         >
                                           {row().name}
@@ -2636,7 +2648,7 @@ export function BuildConsole(props: {
                             {t("build.tests.validatorFailed")}
                           </Text>
                           <If when={!!row()?.validator_message}>
-                            <TruncText style={{ fontSize: FONT_SIZE.caption, fontFamily: MONO, flex: 1, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-foreground">
+                            <TruncText style={{ fontSize: FONT_SIZE.caption, fontFamily: MONO, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-foreground">
                               {row()!.validator_message!}
                             </TruncText>
                           </If>
@@ -2924,7 +2936,7 @@ export function BuildConsole(props: {
                                   }}
                                 >
                                   <If when={matchSelfTestResult(activeRel()!, activeReport()?.self_tests)?.passed === false}>
-                                    <View style={{ width: 6, height: 6, borderRadius: RADIUS.xs }} class="bg-destructive" />
+                                    <View style={{ width: 6, height: 6, borderRadius: RADIUS.xs, flexShrink: 0 }} class="bg-destructive" />
                                   </If>
                                   <Text style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
                                     {activeRel()!.split("/").slice(-2).join("/")}
@@ -3170,7 +3182,7 @@ export function BuildConsole(props: {
                                 }}
                               >
                                 <Text
-                                  style={{ fontSize: FONT_SIZE.caption, fontWeight: isActive() ? FONT_WEIGHT.semibold : FONT_WEIGHT.regular, fontFamily: MONO }}
+                                  style={{ fontSize: FONT_SIZE.caption, fontFamily: MONO, numberOfLines: 1, textOverflow: "ellipsis" }}
                                   class={isActive() ? "text-foreground" : "text-secondary-foreground"}
                                 >
                                   {tab().fileName}
@@ -3830,7 +3842,7 @@ export function BuildConsole(props: {
                                 {sub().tester ?? ""}
                               </TruncText>
                             </If>
-                            <TruncText style={{ flex: 1, fontSize: FONT_SIZE.body, fontFamily: MONO, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-foreground">
+                            <TruncText style={{ flex: 1, minWidth: 0, fontSize: FONT_SIZE.body, fontFamily: MONO, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-foreground">
                               {sub().file_name}
                             </TruncText>
                             <Text

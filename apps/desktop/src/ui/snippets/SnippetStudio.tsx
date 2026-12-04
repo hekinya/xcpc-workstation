@@ -545,7 +545,7 @@ export function SnippetStudio(props: { active: boolean }) {
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
                                   <Chip label={verifyKindLabel(row().spec.kind as VerifyKindOption)} />
                                   <TruncText
-                                    style={{ fontSize: FONT_SIZE.body, fontFamily: row().spec.kind === "self" ? MONO : undefined, flex: 1, numberOfLines: 1, textOverflow: "ellipsis" }}
+                                    style={{ fontSize: FONT_SIZE.body, fontFamily: row().spec.kind === "self" ? MONO : undefined, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
                                     class="text-foreground"
                                   >
                                     {row().adapter ? `${row().target} (${row().adapter})` : row().target}
@@ -747,7 +747,7 @@ export function SnippetStudio(props: { active: boolean }) {
                       >
                         <Chip label={verifyKindLabel(spec().kind as VerifyKindOption)} />
                         <TruncText
-                          style={{ flex: 1, fontSize: FONT_SIZE.caption, fontFamily: spec().kind === "self" ? MONO : undefined, numberOfLines: 1, textOverflow: "ellipsis" }}
+                          style={{ flex: 1, minWidth: 0, fontSize: FONT_SIZE.caption, fontFamily: spec().kind === "self" ? MONO : undefined, numberOfLines: 1, textOverflow: "ellipsis" }}
                           class="text-foreground"
                         >
                           {spec().kind === "self"

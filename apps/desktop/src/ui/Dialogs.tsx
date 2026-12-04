@@ -588,7 +588,7 @@ function AddToContest(props: { problemId: string }) {
                       ...colorTransition(),
                     }}
                   >
-                    <TruncText style={{ numberOfLines: 1, textOverflow: "ellipsis", flex: 1, fontSize: FONT_SIZE.body }} class={off() && addedId() !== c().id ? "text-muted-foreground" : "text-foreground"}>
+                    <TruncText style={{ numberOfLines: 1, textOverflow: "ellipsis", flex: 1, minWidth: 0, fontSize: FONT_SIZE.body }} class={off() && addedId() !== c().id ? "text-muted-foreground" : "text-foreground"}>
                       {c().name}
                     </TruncText>
                     {c().frozen && <Icon name="lock" size="sm" tone="muted-foreground" />}
@@ -708,7 +708,7 @@ function DeleteProblem(props: { problemId: string; onJumpContest?: (contestId: s
                     }}
                   >
                     <Icon name="trophy" size="sm" tone="secondary-foreground" />
-                    <TruncText style={{ flex: 1, fontSize: FONT_SIZE.body, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-foreground">
+                    <TruncText style={{ flex: 1, minWidth: 0, fontSize: FONT_SIZE.body, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-foreground">
                       {c().name}
                     </TruncText>
                     <Icon name="arrowRight" size="sm" tone="muted-foreground" />
@@ -1323,7 +1323,7 @@ function BatchAddToContest(props: { problemIds: readonly string[] }) {
                     }}
                   >
                     <TruncText
-                      style={{ numberOfLines: 1, textOverflow: "ellipsis", flex: 1, fontSize: FONT_SIZE.body }}
+                      style={{ numberOfLines: 1, textOverflow: "ellipsis", flex: 1, minWidth: 0, fontSize: FONT_SIZE.body }}
                       class={off() && addedContestId() !== c().id ? "text-muted-foreground" : "text-foreground"}
                     >
                       {c().name}

@@ -1,4 +1,4 @@
-const FEED_BASE_URL = "https://lihaoze123.github.io/xcpc-workstation/feed";
+const FEED_BASE_URL = "https://chumeng.xyz/xcpc-workstation/feed";
 
 const FEED_ENDPOINTS = {
   announcements: FEED_BASE_URL + "/announcements.json",

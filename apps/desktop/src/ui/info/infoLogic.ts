@@ -84,8 +84,17 @@ export function formatRelativeTime(
   loc: "zh-CN" | "en",
   nowSecs: number = Math.floor(Date.now() / 1000),
 ): string {
-  if (!unixSecs || unixSecs <= 0) return "";
-  const diff = Math.max(0, nowSecs - unixSecs);
+  if (unixSecs == null || !Number.isFinite(unixSecs) || unixSecs <= 0) return "";
+  const rawDiff = nowSecs - unixSecs;
+  if (rawDiff < -60) {
+    const d = new Date(unixSecs * 1000);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    const nowYear = new Date(nowSecs * 1000).getFullYear();
+    return y === nowYear ? `${m}-${day}` : `${y}-${m}-${day}`;
+  }
+  const diff = Math.max(0, rawDiff);
   const zh = loc === "zh-CN";
   if (diff < 60) return zh ? "刚刚" : "Just now";
   const mins = Math.floor(diff / 60);
@@ -103,7 +112,7 @@ export function formatRelativeTime(
 }
 
 export function formatAbsoluteDateTime(unixSecs: number | null | undefined): string {
-  if (!unixSecs || unixSecs <= 0) return "";
+  if (unixSecs == null || !Number.isFinite(unixSecs) || unixSecs <= 0) return "";
   const d = new Date(unixSecs * 1000);
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");

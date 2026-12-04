@@ -1619,7 +1619,7 @@ export function PreviewHud(props: {
             ...colorTransition(),
           }}
         >
-          <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
+          <Text style={{ fontSize: FONT_SIZE.caption, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-secondary-foreground">
             {t("preview.fitWidth")}
           </Text>
         </View>
@@ -1683,8 +1683,8 @@ export function PreviewHud(props: {
                 }}
                 class={`hover:bg-accent active:bg-accent ${FOCUS_RING}`}
               >
-                <View style={{ width: 6, height: 6, borderRadius: RADIUS.xs }} class={props.errorCount > 0 ? "bg-destructive" : "bg-chart-4"} />
-                <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class={props.errorCount > 0 ? "text-destructive" : "text-chart-4"}>
+                <View style={{ width: 6, height: 6, borderRadius: RADIUS.xs, flexShrink: 0 }} class={props.errorCount > 0 ? "bg-destructive" : "bg-chart-4"} />
+                <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis" }} class={props.errorCount > 0 ? "text-destructive" : "text-chart-4"}>
                   {props.preflightLabel}
                 </Text>
               </View>
@@ -1699,8 +1699,8 @@ export function PreviewHud(props: {
                     style={{ paddingTop: SPACE[6], paddingBottom: SPACE[6], paddingLeft: SPACE[8], paddingRight: SPACE[8], borderRadius: RADIUS.sm, gap: SPACE[2] }}
                   >
                     <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-                      <View style={{ width: 6, height: 6, borderRadius: RADIUS.xs }} class={d().severity === "error" ? "bg-destructive" : "bg-chart-4"} />
-                      <TruncText style={{ numberOfLines: 2, textOverflow: "ellipsis", flex: 1, fontSize: FONT_SIZE.caption }} class="text-foreground">
+                      <View style={{ width: 6, height: 6, borderRadius: RADIUS.xs, flexShrink: 0 }} class={d().severity === "error" ? "bg-destructive" : "bg-chart-4"} />
+                      <TruncText style={{ numberOfLines: 2, textOverflow: "ellipsis", flex: 1, minWidth: 0, fontSize: FONT_SIZE.caption }} class="text-foreground">
                         {d().message}
                       </TruncText>
                     </View>

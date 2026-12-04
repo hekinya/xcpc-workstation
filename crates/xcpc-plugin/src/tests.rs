@@ -5874,7 +5874,7 @@ fn builtin_xcpc_official_end_to_end() {
     );
 
     let mock_http = Arc::new(MockHttpClient::new(|req| {
-        if req.url == "https://lihaoze123.github.io/xcpc-workstation/feed/announcements.json" {
+        if req.url == "https://chumeng.xyz/xcpc-workstation/feed/announcements.json" {
             return ok_json(
                 r##"{
   "schema_version": 1,
@@ -5883,7 +5883,7 @@ fn builtin_xcpc_official_end_to_end() {
     {
       "id": "2026-12-03-welcome",
       "title": "欢迎订阅 XCPC Workstation 官方动态",
-      "url": "https://lihaoze123.github.io/xcpc-workstation/",
+      "url": "https://chumeng.xyz/xcpc-workstation/",
       "author": "XCPC Workstation",
       "published_at": 1796256000,
       "summary": "官方公告与更新日志已内置",
@@ -5894,7 +5894,7 @@ fn builtin_xcpc_official_end_to_end() {
     {
       "id": "2026-11-01-old",
       "title": "旧公告",
-      "url": "https://lihaoze123.github.io/xcpc-workstation/",
+      "url": "https://chumeng.xyz/xcpc-workstation/",
       "published_at": 1793491200,
       "content": "旧内容"
     }
@@ -5902,7 +5902,7 @@ fn builtin_xcpc_official_end_to_end() {
 }"##,
             );
         }
-        if req.url == "https://lihaoze123.github.io/xcpc-workstation/feed/releases.json" {
+        if req.url == "https://chumeng.xyz/xcpc-workstation/feed/releases.json" {
             return ok_json(
                 r####"{
   "schema_version": 1,

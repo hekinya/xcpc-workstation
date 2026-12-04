@@ -114,10 +114,10 @@ export function ContestsTab(props: {
       const rem = formatCountdown(item.end_time, now, en);
       return (
         <View
-          style={{ height: 20, paddingLeft: SPACE[8], paddingRight: SPACE[8], borderRadius: RADIUS.xs, justifyContent: "center" }} // token-exempt: compact countdown badge height
+          style={{ height: 20, paddingLeft: SPACE[8], paddingRight: SPACE[8], borderRadius: RADIUS.xs, justifyContent: "center", flexShrink: 0 }} // token-exempt: compact countdown badge height
           class="bg-chart-2/15"
         >
-          <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }} class="text-chart-2">
+          <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis" }} class="text-chart-2">
             {en ? `Running  ${rem} left` : `进行中  剩 ${rem}`}
           </Text>
         </View>
@@ -135,7 +135,7 @@ export function ContestsTab(props: {
           style={{ height: 20, paddingLeft: SPACE[8], paddingRight: SPACE[8], borderRadius: RADIUS.xs, justifyContent: "center", flexShrink: 0 }} // token-exempt: compact countdown badge height
           class="bg-muted"
         >
-          <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }} class="text-secondary-foreground">
+          <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis" }} class="text-secondary-foreground">
             {label}
           </Text>
         </View>
@@ -215,6 +215,8 @@ export function ContestsTab(props: {
                       style={{
                         fontSize: FONT_SIZE.caption,
                         fontWeight: FONT_WEIGHT.semibold,
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
                       }}
                       class={props.platformFilter !== "" ? "text-foreground" : "text-muted-foreground"}
                     >
@@ -323,27 +325,52 @@ export function ContestsTab(props: {
                                         flexShrink: 0,
                                       }}
                                     >
-                                      <TruncText
-                                        style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1, textOverflow: "ellipsis" }}
-                                        class="text-secondary-foreground"
-                                      >
-                                        {platformDisplayName(item().platform)}
-                                      </TruncText>
+                                      {clickable() ? (
+                                        <Text
+                                          style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1, textOverflow: "ellipsis" }}
+                                          class="text-secondary-foreground"
+                                        >
+                                          {platformDisplayName(item().platform)}
+                                        </Text>
+                                      ) : (
+                                        <TruncText
+                                          style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1, textOverflow: "ellipsis" }}
+                                          class="text-secondary-foreground"
+                                        >
+                                          {platformDisplayName(item().platform)}
+                                        </TruncText>
+                                      )}
                                     </View>
                                   </If>
-                                  <TruncText
-                                    style={{
-                                      fontSize: FONT_SIZE.body,
-                                      fontWeight: FONT_WEIGHT.semibold,
-                                      flexShrink: 1,
-                                      minWidth: 0,
-                                      numberOfLines: 1,
-                                      textOverflow: "ellipsis",
-                                    }}
-                                    class="text-foreground"
-                                  >
-                                    {item().name}
-                                  </TruncText>
+                                  {clickable() ? (
+                                    <Text
+                                      style={{
+                                        fontSize: FONT_SIZE.body,
+                                        fontWeight: FONT_WEIGHT.semibold,
+                                        flexShrink: 1,
+                                        minWidth: 0,
+                                        numberOfLines: 1,
+                                        textOverflow: "ellipsis",
+                                      }}
+                                      class="text-foreground"
+                                    >
+                                      {item().name}
+                                    </Text>
+                                  ) : (
+                                    <TruncText
+                                      style={{
+                                        fontSize: FONT_SIZE.body,
+                                        fontWeight: FONT_WEIGHT.semibold,
+                                        flexShrink: 1,
+                                        minWidth: 0,
+                                        numberOfLines: 1,
+                                        textOverflow: "ellipsis",
+                                      }}
+                                      class="text-foreground"
+                                    >
+                                      {item().name}
+                                    </TruncText>
+                                  )}
                                 </View>
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12] }}>
                                   <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-secondary-foreground">

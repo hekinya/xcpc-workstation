@@ -4,11 +4,10 @@
 // 2-way "By Submission / By Problem" Segmented. Fixed chronological sort; no priority UI.
 
 import { computed, Scroll, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
 import { Preview } from "xcpc-workstation/native";
 import { t } from "../i18n";
 import { Icon } from "../Icon";
-import { Btn, FOCUS_RING, IconBtn, RatingBadge, Segmented, tip, TruncText } from "../kit";
+import { Btn, FOCUS_RING, RatingBadge, SearchInput, Segmented, tip, TruncText } from "../kit";
 import { EmptyState, FilterEmpty } from "../layout";
 import { AppMenu, type MenuEntry } from "../Menu";
 import { colorTransition } from "../tokens";
@@ -70,6 +69,7 @@ function DropdownChip(props: {
       }
       style={{
         height: CONTROL.md,
+        maxWidth: 200,
         paddingLeft: SPACE[8],
         paddingRight: SPACE[6],
         borderRadius: RADIUS.sm,
@@ -85,6 +85,10 @@ function DropdownChip(props: {
           fontSize: FONT_SIZE.caption,
           fontWeight: FONT_WEIGHT.semibold,
           fontVariant: ["tabular-nums"],
+          flexShrink: 1,
+          minWidth: 0,
+          numberOfLines: 1,
+          textOverflow: "ellipsis",
         }}
         class={props.active ? "text-foreground" : "text-muted-foreground"}
       >
@@ -427,34 +431,13 @@ export function SubmissionsTab(props: {
               gap: SPACE[8],
             }}
           >
-          <View
-            class="bg-card border border-border focus-within:border-input"
-            style={{
-              width: 220,
-              height: CONTROL.md,
-              borderRadius: RADIUS.sm,
-              paddingLeft: SPACE[8],
-              paddingRight: SPACE[6],
-              flexDirection: "row",
-              alignItems: "center",
-              gap: SPACE[6],
-            }}
-          >
-            <Icon name="search" size="sm" tone="muted-foreground" />
-            <Input
-              testID="submissions-search"
-              class="bg-transparent text-foreground placeholder:text-muted-foreground"
-              style={{ flex: 1, height: CONTROL.sm, fontSize: FONT_SIZE.caption }}
-              value={props.filter.search}
-              placeholder={t("training.submissions.searchPlaceholder")}
-              autoCapitalize="none"
-              autoCorrect={false}
-              onChange={(e) => patch({ search: e.value })}
-            />
-            <If when={props.filter.search.length > 0}>
-              <IconBtn icon="x" size="sm" tone="muted-foreground" onPress={() => patch({ search: "" })} />
-            </If>
-          </View>
+          <SearchInput
+            testID="submissions-search"
+            value={props.filter.search}
+            placeholder={t("training.submissions.searchPlaceholder")}
+            onChange={(v) => patch({ search: v })}
+            style={{ width: 220 }}
+          />
 
           {/* Platform dropdown (hidden when <= 1 platform) */}
           <If when={effectivePlatforms().length > 1}>
@@ -509,12 +492,14 @@ export function SubmissionsTab(props: {
               class={`bg-accent border border-foreground/40 active:opacity-90 ${FOCUS_RING}`}
               style={{
                 height: CONTROL.md,
+                maxWidth: 200,
                 paddingLeft: SPACE[8],
                 paddingRight: SPACE[6],
                 borderRadius: RADIUS.sm,
                 flexDirection: "row",
                 alignItems: "center",
                 gap: SPACE[4],
+                flexShrink: 0,
                 ...colorTransition(),
               }}
             >
@@ -523,6 +508,10 @@ export function SubmissionsTab(props: {
                   fontSize: FONT_SIZE.caption,
                   fontWeight: FONT_WEIGHT.semibold,
                   fontVariant: ["tabular-nums"],
+                  flexShrink: 1,
+                  minWidth: 0,
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
                 }}
                 class="text-foreground"
               >

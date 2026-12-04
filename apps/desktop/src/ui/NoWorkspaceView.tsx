@@ -24,7 +24,7 @@ import { BrandIcon, type BrandIconController } from "./BrandIcon";
 import { ErrorDisplay } from "./ErrorDisplay";
 import { t } from "./i18n";
 import { Icon } from "./Icon";
-import { Btn, FOCUS_RING, tip, TruncText } from "./kit";
+import { Btn, FOCUS_RING, tip } from "./kit";
 import { abbreviateHome, pathBase, shortcutForSpace } from "./logic";
 
 // Documented exception (§8.5): brand intro stagger uses an exponential ease-out curve.
@@ -360,7 +360,7 @@ export function NoWorkspaceView(props: NoWorkspaceViewProps) {
                 >
                   <Icon name="folder" size="sm" tone="muted-foreground" />
                   <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
-                    <TruncText
+                    <Text
                       style={{
                         fontSize: FONT_SIZE.body,
                         lineHeight: LINE_HEIGHT.caption,
@@ -371,8 +371,8 @@ export function NoWorkspaceView(props: NoWorkspaceViewProps) {
                       class="text-foreground"
                     >
                       {pathBase(path())}
-                    </TruncText>
-                    <TruncText
+                    </Text>
+                    <Text
                       style={{
                         fontSize: FONT_SIZE.caption,
                         lineHeight: LINE_HEIGHT.caption,
@@ -382,7 +382,7 @@ export function NoWorkspaceView(props: NoWorkspaceViewProps) {
                       class="text-secondary-foreground"
                     >
                       {truncateMiddle(abbreviateHome(path()), 42)}
-                    </TruncText>
+                    </Text>
                   </View>
                 </View>
               )}

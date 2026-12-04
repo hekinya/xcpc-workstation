@@ -1,15 +1,17 @@
-// Zero-reflow drag reordering (§8.3, Phase 6G §5) for the outline, samples, and contest
-// problem list: a 4-point threshold, rows measured once when drag starts, compositor-only
-// `translateY` throughout, and on drop the dragged row starts at its exact offset relative
-// to its new slot (zero jump) and springs to 0 via `SPRING.standard` preserving ~50ms
-// release velocity while displaced siblings glide via `SPRING.standard`.
+// Zero-reflow drag reordering (§8.3, Phase 6G §5) for the outline, samples, nav rail, and
+// contest problem list: a 4-point threshold, rows measured once when drag starts, native
+// `AnimatedValue` `translateY` on both the dragged row and live-displaced siblings via
+// `SPRING.standard`, and on drop the dragged row starts at its exact offset relative to its
+// new slot (zero jump) and springs to 0 preserving ~50ms release velocity.
 
 import {
   Animated,
   batch,
-  computed,
   createAnimatedValue,
+  effect,
   signal,
+  untracked,
+  type AnimatedValue,
   type CompositeAnimation,
   type MouseEvent,
   type PressEvent,
@@ -66,72 +68,113 @@ export function computeReleaseVelocity(samples: readonly PointerSample[], now: n
 
 export function createReorder(commit: (from: number, to: number) => void, gap = 0) {
   const drag = signal<{ from: number; to: number } | undefined>(undefined);
-  const offset = signal(0);
-  const settling = signal<{ dropped: number; sibLo: number; sibHi: number } | undefined>(undefined);
+  const settling = signal<number | undefined>(undefined);
+  const dragY = createAnimatedValue(0);
   const settleY = createAnimatedValue(0);
-  const siblingY = createAnimatedValue(0);
+  const sibY: AnimatedValue[] = [];
+  const sibTarget: number[] = [];
   const rows: (ViewRef | undefined)[] = [];
-  let container: ViewRef | undefined;
-  let containerTop = 0;
   let slots: ReorderSlot[] = [];
-  let press: { index: number; y: number; measured: boolean } | undefined;
+  let dragOffset = 0;
+  let pressSeq = 0;
+  let press:
+    | {
+        index: number;
+        y: number;
+        measured: boolean;
+        pendingMove?: MouseEvent;
+        pendingEnd?: { event: MouseEvent; samples: PointerSample[]; now: number };
+      }
+    | undefined;
   let dragged = false;
   let samples: PointerSample[] = [];
   let activeAnim: CompositeAnimation | undefined;
+
+  function ensureSib(i: number): AnimatedValue {
+    while (sibY.length <= i) {
+      sibY.push(createAnimatedValue(0));
+      sibTarget.push(0);
+    }
+    return sibY[i];
+  }
+
+  function resetSiblings() {
+    for (let i = 0; i < sibY.length; i += 1) {
+      void sibY[i].stop();
+      sibY[i].set(0);
+      sibTarget[i] = 0;
+    }
+  }
+
+  function updateSiblings(from: number, to: number) {
+    const fromSlot = slots[from];
+    if (!fromSlot) return;
+    const step =
+      from + 1 < slots.length && slots[from + 1].top > fromSlot.top
+        ? slots[from + 1].top - fromSlot.top
+        : fromSlot.height + gap;
+    const springCfg = spatialEnabled() ? scaledSpring(SPRING.standard) : undefined;
+    for (let i = 0; i < slots.length; i += 1) {
+      if (i === from) continue;
+      const target =
+        from < to && i > from && i <= to
+          ? -step
+          : from > to && i >= to && i < from
+            ? step
+            : 0;
+      const v = ensureSib(i);
+      if (sibTarget[i] !== target) {
+        sibTarget[i] = target;
+        if (springCfg) {
+          void v.spring(target, springCfg);
+        } else {
+          void v.stop();
+          v.set(target);
+        }
+      }
+    }
+  }
 
   function stopSettle() {
     if (activeAnim) {
       activeAnim.stop();
       activeAnim = undefined;
     }
-    if (settling()) settling.set(undefined);
+    void settleY.stop();
+    if (settling() !== undefined) settling.set(undefined);
     settleY.set(0);
-    siblingY.set(0);
   }
 
   function finish(to: number | undefined, from: number, releaseOffset: number, velocity: number) {
     const dest = to ?? from;
     const moved = dest !== from;
     const deltaY = computeDropDeltaY(slots, from, dest, releaseOffset);
-    const shiftH = slots[from] ? slots[from].height + gap : 0;
-    const sibDelta = !moved ? 0 : dest < from ? -shiftH : shiftH;
-    const sibLo = !moved ? -1 : dest < from ? dest + 1 : from;
-    const sibHi = !moved ? -2 : dest < from ? from : dest - 1;
+    const shouldSpring = spatialEnabled() && (Math.abs(deltaY) >= 0.5 || Math.abs(velocity) >= 5);
 
-    if (moved) commit(from, dest);
-
-    if (!spatialEnabled() || (Math.abs(deltaY) < 0.5 && Math.abs(sibDelta) < 0.5 && Math.abs(velocity) < 5)) {
+    batch(() => {
+      drag.set(undefined);
       stopSettle();
-      return;
-    }
+      resetSiblings();
+      dragY.set(0);
+      dragOffset = 0;
+      if (moved) commit(from, dest);
+      if (shouldSpring) {
+        settleY.set(deltaY);
+        settling.set(dest);
+      }
+    });
 
-    stopSettle();
+    if (!shouldSpring) return;
+
     const slow = motionSlowFactor();
     const springCfg = scaledSpring(SPRING.standard);
-    settleY.set(deltaY);
-    siblingY.set(sibDelta);
-    settling.set({ dropped: dest, sibLo, sibHi });
-
-    const anims: CompositeAnimation[] = [
-      Animated.spring(settleY, {
-        toValue: 0,
-        stiffness: springCfg.stiffness,
-        damping: springCfg.damping,
-        mass: springCfg.mass,
-        velocity: velocity / slow,
-      }),
-    ];
-    if (moved && Math.abs(sibDelta) >= 0.5) {
-      anims.push(
-        Animated.spring(siblingY, {
-          toValue: 0,
-          stiffness: springCfg.stiffness,
-          damping: springCfg.damping,
-          mass: springCfg.mass,
-        }),
-      );
-    }
-    const anim = anims.length === 1 ? anims[0] : Animated.parallel(anims);
+    const anim = Animated.spring(settleY, {
+      toValue: 0,
+      stiffness: springCfg.stiffness,
+      damping: springCfg.damping,
+      mass: springCfg.mass,
+      velocity: velocity / slow,
+    });
     activeAnim = anim;
     void anim.start(({ finished }) => {
       if (activeAnim === anim) {
@@ -139,7 +182,6 @@ export function createReorder(commit: (from: number, to: number) => void, gap = 
         if (finished) {
           settling.set(undefined);
           settleY.set(0);
-          siblingY.set(0);
         }
       }
     });
@@ -149,64 +191,133 @@ export function createReorder(commit: (from: number, to: number) => void, gap = 
   function end(e?: MouseEvent) {
     const d = drag();
     const p = press;
-    const releaseOffset = offset();
+    const releaseOffset = dragOffset;
     const now = performance.now();
     if (e) samples.push({ t: now, y: e.pagePosition.y });
-    const velocity = computeReleaseVelocity(samples, now);
+    const pendingSamples = samples;
     samples = [];
     press = undefined;
     if (!d && !p) return;
-    batch(() => {
-      drag.set(undefined);
-      offset.set(0);
-    });
-    if (d) return finish(d.to, d.from, releaseOffset, velocity);
-    if (p && p.measured && e && Math.abs(e.pagePosition.y - p.y) >= 4) {
-      dragged = true;
-      finish(dropIndex(slots, p.index, e.pagePosition.y), p.index, e.pagePosition.y - p.y, velocity);
+
+    if (d) {
+      const velocity = computeReleaseVelocity(pendingSamples, now);
+      finish(d.to, d.from, releaseOffset, velocity);
+      return;
+    }
+
+    if (p) {
+      const finalEvent = e ?? p.pendingMove;
+      if (!p.measured) {
+        if (finalEvent && Math.abs(finalEvent.pagePosition.y - p.y) >= 4) {
+          dragged = true;
+          p.pendingEnd = { event: finalEvent, samples: pendingSamples, now };
+        }
+        return;
+      }
+      if (finalEvent && Math.abs(finalEvent.pagePosition.y - p.y) >= 4) {
+        dragged = true;
+        const velocity = computeReleaseVelocity(pendingSamples, now);
+        finish(dropIndex(slots, p.index, finalEvent.pagePosition.y), p.index, finalEvent.pagePosition.y - p.y, velocity);
+      }
+    }
+  }
+
+  function move(e: MouseEvent) {
+    if (!press) return;
+    if (e.pressedButton !== "left") return end(e);
+    const now = performance.now();
+    samples.push({ t: now, y: e.pagePosition.y });
+    if (samples.length > 16) samples = samples.slice(-12);
+    if (!press.measured) {
+      press.pendingMove = e;
+      return;
+    }
+    const dy = e.pagePosition.y - press.y;
+    const d = drag();
+    if (!d && Math.abs(dy) < 4) return;
+    dragged = true;
+    dragOffset = dy;
+    dragY.set(dy);
+    const from = d ? d.from : press.index;
+    const to = dropIndex(slots, from, e.pagePosition.y);
+    if (!d || to !== d.to) {
+      drag.set({ from, to });
+      updateSiblings(from, to);
     }
   }
 
   return {
     /** The drag in progress: the row's index and where it would land. */
     drag,
-    /** How far the dragged row has moved, in points. */
-    offset,
-    /** Whether row `index` is currently dragged or springing into its new slot (keep elevated z-index). */
+    /** Whether row `index` is currently dragged or springing into its new slot (keep elevated z-index and shadow). */
     isElevated(index: number): boolean {
-      return drag()?.from === index || settling()?.dropped === index;
+      return drag()?.from === index || settling() === index;
     },
-    /** Compositor-only transform for row `index` during drag and spring settle. */
+    /** Compositor-only transform for row `index` during drag, live sibling displacement, and spring settle. */
     rowTransform(index: number): ViewStyle["transform"] {
-      if (drag()?.from === index) return `translateY(${offset()}px)`;
-      const s = settling();
-      if (!s) return undefined;
-      if (s.dropped === index) return [{ translateY: settleY }];
-      if (index >= s.sibLo && index <= s.sibHi) return [{ translateY: siblingY }];
+      const d = drag();
+      if (d) {
+        if (d.from === index) return [{ translateY: dragY }];
+        return [{ translateY: ensureSib(index) }];
+      }
+      if (settling() === index) return [{ translateY: settleY }];
       return undefined;
     },
-    container(r: ViewRef) {
-      container = r;
-    },
+    container(_r: ViewRef) {},
     row(index: number, r: ViewRef) {
       rows[index] = r;
     },
-    /** Truncates stale refs after rows are removed. */
+    /** Reactive row ref binding for `<Each>` lists: keeps `rows[index()]` in sync after reorders/deletions when keyed views are reused. */
+    bindRow(index: () => number): (r: ViewRef) => void {
+      let el: ViewRef | undefined;
+      effect(() => {
+        const i = index();
+        if (el) rows[i] = el;
+      });
+      return (r) => {
+        el = r;
+        rows[untracked(index)] = r;
+      };
+    },
+    /** Truncates stale refs and resets pooled sibling values after rows are removed. */
     prune(count: number) {
       if (rows.length > count) rows.length = count;
+      if (sibY.length > count) {
+        for (let i = count; i < sibY.length; i += 1) sibY[i].set(0);
+        sibY.length = count;
+        sibTarget.length = count;
+      }
     },
     /** A press on row `index` of `count`: the slots are measured now, once, for the drag it may start. */
     pressDown(index: number, e: PressEvent, count: number) {
       stopSettle();
+      resetSiblings();
+      dragY.set(0);
+      dragOffset = 0;
       if (rows.length > count) rows.length = count;
-      const p = { index, y: e.pagePosition.y, measured: false };
+      const seq = ++pressSeq;
+      const p: NonNullable<typeof press> = { index, y: e.pagePosition.y, measured: false };
       press = p;
       dragged = false;
       samples = [{ t: performance.now(), y: e.pagePosition.y }];
-      void Promise.all([container?.measure(), ...rows.slice(0, count).map((r) => r?.measure())]).then(([box, ...ms]) => {
-        containerTop = box?.pagePosition.y ?? 0;
+      void Promise.all(rows.slice(0, count).map((r) => r?.measure())).then((ms) => {
+        if (seq !== pressSeq) return;
         slots = ms.map((m) => (m ? { top: m.pagePosition.y, height: m.bounds.size.height } : { top: 0, height: 0 }));
         p.measured = true;
+        if (p.pendingEnd) {
+          const pe = p.pendingEnd;
+          p.pendingEnd = undefined;
+          const fy = pe.event.pagePosition.y;
+          const vel = computeReleaseVelocity(pe.samples, pe.now);
+          finish(dropIndex(slots, p.index, fy), p.index, fy - p.y, vel);
+          return;
+        }
+        if (press !== p) return;
+        if (p.pendingMove) {
+          const pm = p.pendingMove;
+          p.pendingMove = undefined;
+          move(pm);
+        }
       });
     },
     /** A press that ended a drag is no click. */
@@ -215,37 +326,12 @@ export function createReorder(commit: (from: number, to: number) => void, gap = 
       dragged = false;
       return !was;
     },
-    move(e: MouseEvent) {
-      if (!press) return;
-      if (e.pressedButton !== "left") return end(e);
-      const now = performance.now();
-      samples.push({ t: now, y: e.pagePosition.y });
-      if (samples.length > 16) samples = samples.slice(-12);
-      const dy = e.pagePosition.y - press.y;
-      const d = drag();
-      if (!d && (Math.abs(dy) < 4 || !press.measured)) return;
-      dragged = true;
-      const from = d ? d.from : press.index;
-      const to = dropIndex(slots, from, e.pagePosition.y);
-      batch(() => {
-        offset.set(dy);
-        if (!d || to !== d.to) drag.set({ from, to });
-      });
-    },
+    move,
     end,
     /** Settles an in-flight drag if the pointer leaves the outer scroll area. */
     leave(e?: MouseEvent) {
       if (press || drag()) end(e);
     },
-    /** Where the landing line goes, from the container's top; `undefined` while it would not move. */
-    line: computed(() => {
-      const d = drag();
-      if (!d || d.to === d.from || !slots[d.to]) return undefined;
-      const s = slots[d.to];
-      const half = gap / 2;
-      const y = d.to < d.from ? s.top - (d.to === 0 ? Math.min(half, 4) : half) : s.top + s.height + half;
-      return y - containerTop - 1;
-    }),
   };
 }
 

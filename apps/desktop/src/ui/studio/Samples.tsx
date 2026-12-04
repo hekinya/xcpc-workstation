@@ -105,6 +105,9 @@ export function Samples(props: { problemId: string; readOnly: boolean; onSaved: 
   };
 
   const r = createReorder((from, to) => change(moveItem(list(), from, to)), CARD_GAP);
+  effect(() => {
+    r.prune(list().length);
+  });
   const canDrag = () => !props.readOnly && list().length > 1;
 
   return (
@@ -152,14 +155,14 @@ export function Samples(props: { problemId: string; readOnly: boolean; onSaved: 
                 const dragging = () => r.drag()?.from === index();
                 return (
                   <View
-                    ref={(v) => r.row(index(), v)}
+                    ref={r.bindRow(index)}
                     class="border border-border bg-card"
                     style={{
                       borderRadius: RADIUS.md,
                       overflow: "hidden",
                       zIndex: r.isElevated(index()) ? 2 : 0,
                       transform: r.rowTransform(index()),
-                      boxShadow: dragging() ? popoverShadow() : cardShadow(),
+                      boxShadow: r.isElevated(index()) ? popoverShadow() : cardShadow(),
                       ...listMotion.rowStyle(String(s().key)),
                     }}
                   >
@@ -182,7 +185,7 @@ export function Samples(props: { problemId: string; readOnly: boolean; onSaved: 
                           gap: SPACE[6],
                           height: CONTROL.md,
                           paddingRight: SPACE[8],
-                          cursor: canDrag() ? "grab" : "default",
+                          cursor: canDrag() ? (dragging() ? "grabbing" : "grab") : "default",
                         }}
                       >
                         <If when={canDrag()}>
@@ -238,12 +241,6 @@ export function Samples(props: { problemId: string; readOnly: boolean; onSaved: 
                 );
               }}
             </Each>
-            <If when={r.line() !== undefined}>
-              <View
-                style={{ position: "absolute", left: 12, right: 12, top: r.line()!, height: 2, borderRadius: 1 }} // token-exempt: 2px drag-drop insertion line
-                class="bg-primary"
-              />
-            </If>
             <If when={deleted()}>
               {(d) => <UndoBar index={d().index} onUndo={undoDelete} onDismiss={() => deleted.set(undefined)} />}
             </If>
@@ -274,7 +271,7 @@ function UndoBar(props: { index: number; onUndo: () => void; onDismiss: () => vo
         gap: SPACE[6],
       }}
     >
-      <Text style={{ flex: 1, fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-secondary-foreground">
+      <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis", fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-secondary-foreground">
         {t("samples.deletedBanner", { num: String(props.index + 1).padStart(2, "0") })}
       </Text>
       <Btn label={t("common.undo")} variant="ghost" onPress={props.onUndo} />

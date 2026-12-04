@@ -122,7 +122,7 @@ const NAV_ITEMS: readonly { id: SettingsSection; labelKey: MessageKey; icon: Ico
   { id: "about", labelKey: "settings.nav.about", icon: "info" },
 ];
 
-const NAV_ITEM_HEIGHT = 34;
+const NAV_ITEM_HEIGHT = CONTROL.lg;
 const NAV_ITEM_GAP = 4;
 const PRESET_SWATCH_SIZE = 18;
 

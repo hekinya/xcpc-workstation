@@ -540,7 +540,7 @@ export function TrdStudio(props: { active: boolean }) {
                   >
                     <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
                       <TruncText
-                        style={{ flex: 1, fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1, textOverflow: "ellipsis" }}
+                        style={{ flex: 1, minWidth: 0, fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold, numberOfLines: 1, textOverflow: "ellipsis" }}
                         class="text-foreground"
                       >
                         {ch().title}
@@ -564,6 +564,7 @@ export function TrdStudio(props: { active: boolean }) {
                                 borderRadius: RADIUS.xs,
                                 alignItems: "center",
                                 justifyContent: "center",
+                                flexShrink: 0,
                               }}
                               class="hover:bg-muted"
                             >
@@ -643,6 +644,7 @@ export function TrdStudio(props: { active: boolean }) {
                                         borderRadius: RADIUS.xs,
                                         alignItems: "center",
                                         justifyContent: "center",
+                                        flexShrink: 0,
                                       }}
                                       class="hover:bg-accent"
                                     >
@@ -903,12 +905,12 @@ export function TrdStudio(props: { active: boolean }) {
         <View style={{ padding: SPACE[16], gap: SPACE[12] }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
             <View
-              style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center" }}
+              style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center", flexShrink: 0 }}
               class="bg-muted"
             >
               <Icon name="trash" size="md" tone="destructive" />
             </View>
-            <View style={{ flex: 1, gap: SPACE[2] }}>
+            <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
               <Text style={{ fontSize: FONT_SIZE.strong, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
                 {t("snippets.trd.deleteChapterTitle")}
               </Text>
@@ -931,12 +933,12 @@ export function TrdStudio(props: { active: boolean }) {
         <View style={{ padding: SPACE[16], gap: SPACE[12] }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
             <View
-              style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center" }}
+              style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center", flexShrink: 0 }}
               class="bg-muted"
             >
               <Icon name="stamp" size="md" tone="foreground" />
             </View>
-            <View style={{ flex: 1, gap: SPACE[2] }}>
+            <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
               <Text style={{ fontSize: FONT_SIZE.strong, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
                 {t("snippets.trd.finalizeConfirmTitle")}
               </Text>
@@ -993,12 +995,12 @@ export function TrdStudio(props: { active: boolean }) {
         <View style={{ padding: SPACE[16], gap: SPACE[12] }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
             <View
-              style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center" }}
+              style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center", flexShrink: 0 }}
               class="bg-muted"
             >
               <Icon name="lockOpen" size="md" tone="foreground" />
             </View>
-            <View style={{ flex: 1, gap: SPACE[2] }}>
+            <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
               <Text style={{ fontSize: FONT_SIZE.strong, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
                 {t("snippets.trd.reopenTitle")}
               </Text>

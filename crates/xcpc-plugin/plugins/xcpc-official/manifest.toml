@@ -7,7 +7,7 @@ entry = "index.js"
 capabilities = ["info_source"]
 
 [permissions]
-domains = ["lihaoze123.github.io"]
+domains = ["chumeng.xyz", "lihaoze123.github.io"]
 workspace_read = false
 
 [[info_feeds]]

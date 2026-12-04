@@ -264,6 +264,8 @@ struct Builder {
     /// Raw HTML is literal text (feed articles: their Markdown was sanitized from HTML, so a
     /// `<` left in it is prose such as `vector<int>`, never markup).
     literal_html: bool,
+    /// Treat Markdown soft breaks (`\n` inside a paragraph) as hard line breaks (feed articles).
+    soft_break_as_hard: bool,
 }
 
 impl Builder {
@@ -276,14 +278,19 @@ impl Builder {
             in_code: None,
             raw_html_block: None,
             literal_html: false,
+            soft_break_as_hard: false,
         }
     }
 
-    /// Raw HTML as prose: its lines become text runs joined by soft breaks.
+    /// Raw HTML as prose: its lines become text runs joined by soft breaks (or hard breaks in feed mode).
     fn push_literal_html(&mut self, html: &str) {
         for (i, line) in html.trim_end_matches('\n').split('\n').enumerate() {
             if i > 0 {
-                self.push_text(SOFT_BREAK);
+                if self.soft_break_as_hard {
+                    self.push_inline(RenderInline::Break);
+                } else {
+                    self.push_text(SOFT_BREAK);
+                }
             }
             self.push_text(line);
         }
@@ -703,7 +710,13 @@ impl Builder {
                 let index = *self.footnote_index.entry(label.clone()).or_insert(next);
                 self.push_inline(RenderInline::FootnoteReference { label, index });
             }
-            Event::SoftBreak => self.push_text(SOFT_BREAK),
+            Event::SoftBreak => {
+                if self.soft_break_as_hard {
+                    self.push_inline(RenderInline::Break);
+                } else {
+                    self.push_text(SOFT_BREAK);
+                }
+            }
             Event::HardBreak => self.push_inline(RenderInline::Break),
             Event::Rule => self.push_block(RenderBlock::Rule),
             Event::TaskListMarker(done) => {
@@ -1256,10 +1269,12 @@ fn inline_markdown(text: &str) -> Vec<RenderInline> {
 }
 
 /// The blocks and footnotes of a Markdown document (GFM, footnotes, math); `literal_html` keeps
-/// raw HTML as text instead of reading it as markup.
+/// raw HTML as text instead of reading it as markup; `soft_break_as_hard` preserves single
+/// newlines inside paragraphs as hard breaks.
 pub(crate) fn render_blocks(
     md: &str,
     literal_html: bool,
+    soft_break_as_hard: bool,
 ) -> (Vec<RenderBlock>, Vec<RenderFootnote>) {
     let mut opts = Options::empty();
     opts.insert(
@@ -1272,6 +1287,7 @@ pub(crate) fn render_blocks(
     );
     let mut builder = Builder::new();
     builder.literal_html = literal_html;
+    builder.soft_break_as_hard = soft_break_as_hard;
     for event in Parser::new_ext(md, opts) {
         builder.handle(event);
     }
@@ -1282,7 +1298,7 @@ pub(crate) fn render_blocks(
 /// is dropped (the reader shows the title itself); H2/H3 headings get the parser's anchors and
 /// start a new section.
 pub fn render_wiki_markdown(rendered_md: &str, title: &str) -> WikiRenderDoc {
-    let (blocks, footnotes) = render_blocks(rendered_md, false);
+    let (blocks, footnotes) = render_blocks(rendered_md, false, false);
 
     let mut sections = vec![WikiRenderSection {
         anchor: "intro".to_string(),

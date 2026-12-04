@@ -120,7 +120,7 @@ export function NavRail(props: {
   );
   return (
     <View
-      style={{ width: RAIL_WIDTH, paddingTop: SPACE[8], paddingBottom: SPACE[8], alignItems: "center" }}
+      style={{ width: RAIL_WIDTH, flexShrink: 0, paddingTop: SPACE[8], paddingBottom: SPACE[8], alignItems: "center" }}
       class="bg-background"
     >
       <View style={{ flex: 1, width: ITEM_SIZE, gap: ITEM_GAP }}>

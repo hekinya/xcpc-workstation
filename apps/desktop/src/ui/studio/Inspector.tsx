@@ -113,18 +113,40 @@ export function Inspector(props: {
   };
 
   // Hide closed drawer with `display: "none"` after the slide-out spring settles so
-  // off-screen `<Input>` controls never leak into Studio's Tab focus chain.
+  // off-screen `<Input>` controls never leak into Studio's Tab focus chain; on open,
+  // defer the final opacity/transform by one frame after `display: "flex"` so the
+  // slide-in transition actually animates instead of popping open.
   const displayed = signal(props.open);
+  const shown = signal(props.open);
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
+  let openRaf: number | undefined;
   effect(() => {
     const isOpen = props.open;
     if (hideTimer !== undefined) {
       clearTimeout(hideTimer);
       hideTimer = undefined;
     }
+    if (openRaf !== undefined) {
+      cancelAnimationFrame(openRaf);
+      openRaf = undefined;
+    }
     if (isOpen) {
-      displayed.set(true);
+      if (untracked(displayed)) {
+        shown.set(true);
+      } else {
+        displayed.set(true);
+        if (panelExitMs() === 0) {
+          shown.set(true);
+        } else {
+          shown.set(false);
+          openRaf = requestAnimationFrame(() => {
+            openRaf = undefined;
+            shown.set(true);
+          });
+        }
+      }
     } else {
+      shown.set(false);
       const dur = panelExitMs();
       if (dur === 0) {
         displayed.set(false);
@@ -138,6 +160,7 @@ export function Inspector(props: {
   });
   cleanup(() => {
     if (hideTimer !== undefined) clearTimeout(hideTimer);
+    if (openRaf !== undefined) cancelAnimationFrame(openRaf);
   });
 
   return (
@@ -152,8 +175,8 @@ export function Inspector(props: {
         borderLeftWidth: 1,
         display: displayed() ? "flex" : "none",
         flexDirection: "column",
-        opacity: props.open ? 1 : 0,
-        transform: panelTransform(props.open, INSPECTOR_WIDTH + 1),
+        opacity: shown() ? 1 : 0,
+        transform: panelTransform(shown(), INSPECTOR_WIDTH + 1),
         ...panelTransition(),
         pointerEvents: props.open ? "auto" : "none",
       }}

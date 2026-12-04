@@ -127,14 +127,14 @@ export function PackageQuickEditModal(props: {
         >
           <Icon name="code" size="md" tone="secondary-foreground" />
           <TruncText
-            style={{ flex: 1, numberOfLines: 1, textOverflow: "ellipsis", fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold, fontFamily: MONO }}
+            style={{ flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis", fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold, fontFamily: MONO }}
             class="text-foreground"
           >
             {props.relPath ?? ""}
           </TruncText>
           <If when={dirty()}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[4] }}>
-              <View style={{ width: 6, height: 6, borderRadius: RADIUS.xs }} class="bg-chart-4" />
+              <View style={{ width: 6, height: 6, borderRadius: RADIUS.xs, flexShrink: 0 }} class="bg-chart-4" />
               <Text style={{ fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
                 {t("build.quickEdit.unsaved")}
               </Text>

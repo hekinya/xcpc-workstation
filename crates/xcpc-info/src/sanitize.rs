@@ -45,10 +45,16 @@ pub fn build_summary(
 
 fn sanitize_plain_text(text: &str) -> String {
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
-    let mut out = String::with_capacity(normalized.len());
-    for line in normalized.lines() {
+    let lines: Vec<&str> = normalized.lines().collect();
+    let mut out = String::with_capacity(normalized.len() + lines.len() * 2);
+    for (i, line) in lines.iter().enumerate() {
         let escaped = escape_markdown_text(line);
-        out.push_str(&escaped);
+        let trimmed = escaped.trim_end();
+        out.push_str(trimmed);
+        let next_non_empty = lines.get(i + 1).is_some_and(|next| !next.trim().is_empty());
+        if !trimmed.is_empty() && next_non_empty {
+            out.push_str("  ");
+        }
         out.push('\n');
     }
     collapse_blank_lines(&out)
@@ -420,12 +426,12 @@ impl<'a> RenderCtx<'a> {
             }
             "div" | "section" | "article" | "main" | "header" | "footer" | "figure"
             | "figcaption" => {
-                self.ensure_newline();
+                self.ensure_blank_line();
                 self.walk_children(el);
-                self.ensure_newline();
+                self.ensure_blank_line();
             }
             "br" => {
-                self.out.push('\n');
+                self.out.push_str("  \n");
             }
             "hr" => {
                 self.ensure_blank_line();
@@ -873,6 +879,7 @@ fn collapse_blank_lines(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut empty_run = 0usize;
     for line in input.lines() {
+        let has_hard_break = line.ends_with("  ");
         let trimmed = line.trim_end();
         if trimmed.is_empty() {
             empty_run += 1;
@@ -882,6 +889,9 @@ fn collapse_blank_lines(input: &str) -> String {
         } else {
             empty_run = 0;
             out.push_str(trimmed);
+            if has_hard_break {
+                out.push_str("  ");
+            }
             out.push('\n');
         }
     }

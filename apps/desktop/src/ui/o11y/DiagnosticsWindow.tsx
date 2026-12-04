@@ -470,7 +470,7 @@ function TracesTab(props: {
                   >
                     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE[6] }}>
                       <TruncText
-                        style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, flex: 1, numberOfLines: 1, textOverflow: "ellipsis" }}
+                        style={{ fontSize: FONT_SIZE.caption, fontWeight: FONT_WEIGHT.semibold, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
                         class={tr().hasError ? "text-destructive" : "text-foreground"}
                       >
                         {tr().name}
@@ -534,7 +534,7 @@ function TracesTab(props: {
                       }}
                     >
                       <TruncText
-                        style={{ fontSize: FONT_SIZE.caption, flex: 1, numberOfLines: 1, textOverflow: "ellipsis" }}
+                        style={{ fontSize: FONT_SIZE.caption, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
                         class="text-foreground"
                       >
                         {b().label}
@@ -542,7 +542,7 @@ function TracesTab(props: {
                       <View
                         onPress={() => removeBaseline(b().id)}
                         class={`hover:bg-background ${FOCUS_RING}`}
-                        style={{ width: 18, height: 18, borderRadius: RADIUS.xs, alignItems: "center", justifyContent: "center" }} // token-exempt: compact inline icon box
+                        style={{ width: 18, height: 18, borderRadius: RADIUS.xs, alignItems: "center", justifyContent: "center", flexShrink: 0 }} // token-exempt: compact inline icon box
                       >
                         <Icon name="x" size="sm" tone="muted-foreground" />
                       </View>

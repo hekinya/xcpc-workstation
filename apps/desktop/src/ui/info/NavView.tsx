@@ -14,6 +14,7 @@ import {
   FieldLabel,
   FOCUS_RING,
   IconBtn,
+  SearchInput,
   tip,
   TruncText,
 } from "../kit";
@@ -1193,35 +1194,12 @@ export function NavView(props: {
             sidebar={
             <View style={{ flex: 1, minHeight: 0 }}>
               <View style={{ padding: SPACE[8], flexShrink: 0 }}>
-                <View
-                  captureKeys={["escape"]}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape" && query()) query.set("");
-                  }}
-                  class={`bg-card border border-border focus-within:border-primary ${FOCUS_RING}`}
-                  style={{
-                    height: CONTROL.md,
-                    borderRadius: RADIUS.sm,
-                    paddingLeft: SPACE[8],
-                    paddingRight: SPACE[4],
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: SPACE[6],
-                  }}
-                >
-                  <Icon name="search" size="sm" tone="muted-foreground" />
-                  <Input
-                    testID="info-nav-search"
-                    value={query()}
-                    placeholder={t("info.nav.searchPlaceholder")}
-                    onChange={(e) => query.set(e.value)}
-                    class="bg-transparent text-foreground placeholder:text-muted-foreground"
-                    style={{ flex: 1, height: CONTROL.sm, fontSize: FONT_SIZE.body }}
-                  />
-                  <View style={{ width: CONTROL.sm, opacity: query().length > 0 ? 1 : 0 }}>
-                    <IconBtn size="sm" icon="x" tone="muted-foreground" disabled={query().length === 0} onPress={() => query.set("")} />
-                  </View>
-                </View>
+                <SearchInput
+                  testID="info-nav-search"
+                  value={query()}
+                  placeholder={t("info.nav.searchPlaceholder")}
+                  onChange={(v) => query.set(v)}
+                />
               </View>
               <Scroll style={{ flex: 1 }}>
                 <View style={{ paddingHorizontal: SPACE[8], paddingBottom: SPACE[8], gap: SPACE[2] }}>

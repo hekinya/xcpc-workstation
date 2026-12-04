@@ -3,7 +3,7 @@
 import type { TextViewBlock, TextViewFootnote } from "nsh/base";
 import type { LocalizedText } from "../i18n";
 
-export type InfoSubTab = "feed" | "nav" | "board" | "wiki";
+export type InfoSubTab = "feed" | "nav" | "board" | "schedule" | "wiki";
 
 export type SourceKind =
   | "feed_url"

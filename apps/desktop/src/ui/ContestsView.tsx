@@ -749,7 +749,7 @@ function ContestPanel(props: { id: string; active: boolean }) {
                       const showHandle = () => canDrag() && (hoveredId() === x().item.id || dragging());
                       return (
                         <View
-                          ref={(v) => reorder.row(index(), v)}
+                          ref={reorder.bindRow(index)}
                           onMouseEnter={() => hoveredId.set(x().item.id)}
                           onMouseLeave={() => {
                             if (hoveredId() === x().item.id) hoveredId.set(undefined);
@@ -761,8 +761,8 @@ function ContestPanel(props: { id: string; active: boolean }) {
                             dragging()
                               ? "bg-card border border-border"
                               : x().item.missing
-                                ? `border-border ${FOCUS_RING}`
-                                : `hover:bg-muted active:bg-accent border-border ${FOCUS_RING}`
+                                ? `${index() === 0 ? "border border-transparent" : "border border-transparent border-t-border"} ${FOCUS_RING}`
+                                : `${index() === 0 ? "border border-transparent" : "border border-transparent border-t-border"} hover:bg-muted active:bg-accent ${FOCUS_RING}`
                           }
                           style={{
                             height: ROW.list,
@@ -771,11 +771,10 @@ function ContestPanel(props: { id: string; active: boolean }) {
                             flexDirection: "row",
                             alignItems: "center",
                             gap: SPACE[8],
-                            borderTopWidth: index() === 0 || dragging() ? 0 : 1,
                             borderRadius: dragging() ? RADIUS.sm : RADIUS.none,
                             zIndex: reorder.isElevated(index()) ? 2 : 0,
                             transform: reorder.rowTransform(index()),
-                            boxShadow: dragging() ? popoverShadow() : "none",
+                            boxShadow: reorder.isElevated(index()) ? popoverShadow() : "none",
                             cursor: canDrag() ? (dragging() ? "grabbing" : "grab") : "default",
                             opacity: x().item.missing ? 0.65 : 1,
                             ...colorTransition(),
@@ -784,6 +783,7 @@ function ContestPanel(props: { id: string; active: boolean }) {
                           <View
                             style={{
                               width: 16,
+                              flexShrink: 0,
                               alignItems: "center",
                               justifyContent: "center",
                               opacity: showHandle() ? 1 : 0,
@@ -793,17 +793,29 @@ function ContestPanel(props: { id: string; active: boolean }) {
                             <Icon name="gripVertical" size="sm" tone="muted-foreground" />
                           </View>
                           <Text
-                            style={{ width: 28, ...TYPE.strong, fontVariant: ["tabular-nums"] }}
+                            style={{ width: 28, flexShrink: 0, numberOfLines: 1, ...TYPE.strong, fontVariant: ["tabular-nums"] }}
                             class="text-foreground"
                           >
                             {x().label}
                           </Text>
-                          <TruncText
-                            style={{ ...TYPE.body, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
-                            class={x().item.missing ? "text-destructive" : "text-foreground"}
+                          <If
+                            when={x().item.missing}
+                            else={
+                              <TruncText
+                                style={{ ...TYPE.body, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
+                                class="text-foreground"
+                              >
+                                {x().item.title}
+                              </TruncText>
+                            }
                           >
-                            {x().item.missing ? t("contests.missingSuffix", { title: x().item.title }) : x().item.title}
-                          </TruncText>
+                            <Text
+                              style={{ ...TYPE.body, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
+                              class="text-destructive"
+                            >
+                              {t("contests.missingSuffix", { title: x().item.title })}
+                            </Text>
+                          </If>
                           <If
                             when={x().item.missing}
                             else={
@@ -813,18 +825,18 @@ function ContestPanel(props: { id: string; active: boolean }) {
                               />
                             }
                           >
-                            <View tooltip={tip(t("contests.missingProblemTooltip"))}>
+                            <View style={{ flexShrink: 0 }} tooltip={tip(t("contests.missingProblemTooltip"))}>
                               <Icon name="triangleAlert" size="sm" tone="destructive" />
                             </View>
                           </If>
                           <Text
-                            style={{ width: 110, ...TYPE.caption, textAlign: "right", fontVariant: ["tabular-nums"] }}
+                            style={{ width: 110, flexShrink: 0, numberOfLines: 1, textOverflow: "ellipsis", ...TYPE.caption, textAlign: "right", fontVariant: ["tabular-nums"] }}
                             class="text-secondary-foreground"
                           >
                             {[x().item.limits.time, x().item.limits.memory].filter(Boolean).join(" / ")}
                           </Text>
                           <If when={hasRated()}>
-                            <View style={{ width: 44, alignItems: "flex-end" }}>
+                            <View style={{ width: 44, flexShrink: 0, alignItems: "flex-end" }}>
                               <RatingBadge rating={x().item.rating} />
                             </View>
                           </If>
@@ -832,10 +844,6 @@ function ContestPanel(props: { id: string; active: boolean }) {
                       );
                     }}
                   </Each>
-                  <If when={reorder.line() !== undefined}>
-                    {/* token-exempt: 2px drag-drop insertion line */}
-                    <View style={{ position: "absolute", left: 8, right: 8, top: reorder.line()!, height: 2, borderRadius: 1 }} class="bg-primary" />
-                  </If>
                   <If when={!viewOnly()}>
                     <View
                       testID="contest-pick-problems"

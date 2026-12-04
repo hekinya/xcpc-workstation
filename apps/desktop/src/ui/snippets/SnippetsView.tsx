@@ -3,11 +3,11 @@
 // list (standard `Sidebar`, 「+ 新建模板册」 in its bottom row) with a collapsible Archived section.
 
 import { cleanup, Clipboard, colorScheme, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
-import { Editor, Input, Popover, ResizablePanel, ResizablePanelGroup } from "nsh/base";
+import { Editor, Popover, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import type { PreviewRequest } from "xcpc-workstation/native";
 import { Icon } from "../Icon";
 import { t, type MessageKey } from "../i18n";
-import { Btn, Chevron, Chip, DelayedSpinner, FOCUS_RING, IconBtn, Lock, Segmented, tip, TruncText } from "../kit";
+import { Btn, Chevron, Chip, DelayedSpinner, FOCUS_RING, IconBtn, Lock, SearchInput, Segmented, tip, TruncText } from "../kit";
 import {
   Collapsible,
   createListMotion,
@@ -240,30 +240,14 @@ export function SnippetsView(props: { active: boolean }) {
               testID="snippets-sidebar"
               sidebar={
               <>
-              <Toolbar style={{ paddingLeft: SPACE[12], paddingRight: SPACE[12] }}>
-                <View
-                  class="bg-card border border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring transition-colors"
-                  style={{
-                    flex: 1,
-                    minWidth: 80,
-                    height: CONTROL.md,
-                    borderRadius: RADIUS.sm,
-                    paddingLeft: SPACE[8],
-                    paddingRight: SPACE[6],
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: SPACE[6],
-                  }}
-                >
-                  <Icon name="search" size="sm" tone="muted-foreground" />
-                  <Input
-                    value={query()}
-                    placeholder={t("snippets.searchPlaceholder")}
-                    onChange={(e) => query.set(e.value)}
-                    class="bg-transparent text-foreground placeholder:text-muted-foreground"
-                    style={{ flex: 1, height: CONTROL.sm, fontSize: FONT_SIZE.body }}
-                  />
-                </View>
+              <Toolbar>
+                <SearchInput
+                  testID="snippets-search"
+                  value={query()}
+                  onChange={(v) => query.set(v)}
+                  placeholder={t("snippets.searchPlaceholder")}
+                  style={{ flex: 1, minWidth: 0 }}
+                />
 
                 <Popover
                   open={filterOpen()}
@@ -641,12 +625,12 @@ export function SnippetsView(props: { active: boolean }) {
         <View style={{ padding: SPACE[16], gap: SPACE[12] }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
             <View
-              style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center" }}
+              style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center", flexShrink: 0 }}
               class="bg-muted"
             >
               <Icon name="trash" size="md" tone="destructive" />
             </View>
-            <View style={{ flex: 1, gap: SPACE[2] }}>
+            <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
               <Text style={{ fontSize: FONT_SIZE.strong, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
                 {t("snippets.deleteTitle")}
               </Text>
@@ -667,12 +651,12 @@ export function SnippetsView(props: { active: boolean }) {
         <View style={{ padding: SPACE[16], gap: SPACE[12] }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
             <View
-              style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center" }}
+              style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center", flexShrink: 0 }}
               class="bg-muted"
             >
               <Icon name="trash" size="md" tone="destructive" />
             </View>
-            <View style={{ flex: 1, gap: SPACE[2] }}>
+            <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
               <Text style={{ fontSize: FONT_SIZE.strong, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
                 {t("snippets.trd.deleteTitle")}
               </Text>
@@ -827,9 +811,8 @@ function SnippetDetailPane(props: {
 
   return (
     <View style={{ flex: 1, flexDirection: "column" }} class="bg-card">
-      <View style={{ borderBottomWidth: 1 }} class="border-border">
-        <DetailHeader
-          leading={
+      <DetailHeader
+        leading={
             <SidebarToggle
               testID="snippets-sidebar-toggle"
               open={sidebarOpen("snippets")}
@@ -961,7 +944,6 @@ function SnippetDetailPane(props: {
             </If>
           </View>
         </If>
-      </View>
 
       {/* Optional Code | Notes switcher when a code snippet also has notes */}
       <If when={hasCode() && hasNotes()}>
@@ -1231,9 +1213,9 @@ function TrdDetailPane(props: {
 
   return (
     <View style={{ flex: 1, flexDirection: "column" }} class="bg-card">
-      <View style={{ borderBottomWidth: 1 }} class="border-border">
-        <DetailHeader
-          leading={
+      <DetailHeader
+        bordered
+        leading={
             <SidebarToggle
               testID="trd-sidebar-toggle"
               open={sidebarOpen("trd")}
@@ -1300,7 +1282,6 @@ function TrdDetailPane(props: {
             </>
           }
         />
-      </View>
 
       {/* D-10: Left chapter outline + right compiled book PDF preview */}
       <ResizablePanelGroup handleClass="bg-border w-px group-hover:bg-primary/50 group-active:bg-primary transition-colors">

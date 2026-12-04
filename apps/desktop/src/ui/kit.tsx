@@ -2,12 +2,26 @@
 // focus-visible ring (§8.3), keycaps, tooltips that name their shortcut, rating badges,
 // the freeze lock and a segmented control with a sliding indicator. All of them on `nsh` views.
 
-import { cleanup, colorScheme, effect, keymap, signal, Text, View, type JSX, type ViewStyle, type TextStyle, type StyleProp } from "nsh";
-import { Tooltip } from "nsh/base";
+import {
+  cleanup,
+  colorScheme,
+  effect,
+  keymap,
+  signal,
+  Text,
+  View,
+  type InputRef,
+  type JSX,
+  type KeyEvent,
+  type StyleProp,
+  type TextStyle,
+  type ViewStyle,
+} from "nsh";
+import { Input, Tooltip } from "nsh/base";
 import { colorTransition, indicatorTransition, opacityTransition, pressActiveStyle, pressTransition } from "./tokens";
 import { cardShadow, popoverShadow, tierColor, windowActive } from "./theme";
 import { type TierName } from "./logic";
-import { locale } from "./i18n";
+import { locale, t } from "./i18n";
 import {
   readableNativeColor,
   resolveNativeDifficulty,
@@ -40,10 +54,14 @@ export function Kbd(props: { keys: string; faint?: boolean; onPopover?: boolean 
         borderRadius: RADIUS.xs,
         borderWidth: 1,
         justifyContent: "center",
+        flexShrink: 0,
       }}
       class={props.faint ? "border-border" : props.onPopover ? "border-border bg-accent" : "border-border bg-muted"}
     >
-      <Text style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
+      <Text
+        style={{ fontSize: FONT_SIZE.micro, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"], numberOfLines: 1 }}
+        class="text-muted-foreground"
+      >
         {keyLabel(props.keys)}
       </Text>
     </View>
@@ -369,7 +387,10 @@ export function Btn(props: {
     >
       {props.icon && <Icon name={props.icon} size={size === "sm" ? "sm" : "md"} tone={VARIANT_TONE[variant]} />}
       {props.label !== undefined && (
-        <Text class={v.text} style={[{ fontSize: size === "sm" ? FONT_SIZE.caption : FONT_SIZE.body }, props.textStyle]}>
+        <Text
+          class={v.text}
+          style={[{ fontSize: size === "sm" ? FONT_SIZE.caption : FONT_SIZE.body, numberOfLines: 1, textOverflow: "ellipsis" }, props.textStyle]}
+        >
           {props.label}
         </Text>
       )}
@@ -533,12 +554,24 @@ export function Chip(props: { label: string; active?: boolean; onPress?: () => v
         ...colorTransition(),
       }}
     >
-      <TruncText
-        style={{ fontSize: FONT_SIZE.caption, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
-        class={props.active ? "text-foreground" : "text-secondary-foreground"}
+      <If
+        when={!!props.tooltip}
+        else={
+          <TruncText
+            style={{ fontSize: FONT_SIZE.caption, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
+            class={props.active ? "text-foreground" : "text-secondary-foreground"}
+          >
+            {props.label}
+          </TruncText>
+        }
       >
-        {props.label}
-      </TruncText>
+        <Text
+          style={{ fontSize: FONT_SIZE.caption, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
+          class={props.active ? "text-foreground" : "text-secondary-foreground"}
+        >
+          {props.label}
+        </Text>
+      </If>
     </View>
   );
 }
@@ -738,11 +771,14 @@ export function Segmented<T extends string>(props: {
                 ...colorTransition(),
               }}
             >
-              <View style={{ position: "relative", alignItems: "center", justifyContent: "center" }}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: SPACE[4], maxWidth: "100%" }}>
                 <Text
                   style={{
                     fontSize: size === "sm" ? FONT_SIZE.caption : FONT_SIZE.body,
                     numberOfLines: 1,
+                    textOverflow: "ellipsis",
+                    minWidth: 0,
+                    flexShrink: 1,
                     ...colorTransition(),
                   }}
                   class={active() ? "text-foreground" : props.disabled ? "text-secondary-foreground" : "text-secondary-foreground hover:text-foreground"}
@@ -753,12 +789,10 @@ export function Segmented<T extends string>(props: {
                   <View
                     testID={item().testID ? `${item().testID}-dot` : undefined}
                     style={{
-                      position: "absolute",
-                      right: -8,
-                      top: 0,
                       width: 5,
                       height: 5,
                       borderRadius: RADIUS.full,
+                      flexShrink: 0,
                     }}
                     class="bg-primary"
                   />
@@ -816,6 +850,88 @@ export function FieldLabel(props: { label: string }) {
 /** A small downward chevron. */
 export function Chevron(props: { size?: IconSize; tone?: IconTone }) {
   return <Icon name="chevronDown" size={props.size ?? "sm"} tone={props.tone ?? "muted-foreground"} />;
+}
+
+/**
+ * Shared search input with leading search icon, reserved clear-button slot (zero layout shift),
+ * focus-within ring, and Escape-to-clear when non-empty.
+ */
+export function SearchInput(props: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  testID?: string;
+  inputRef?: (r: InputRef) => void;
+  style?: StyleProp<ViewStyle>;
+  captureKeys?: readonly string[];
+  onKeyDown?: (e: KeyEvent) => void;
+  onSubmit?: () => void;
+  autoFocus?: boolean;
+}) {
+  let innerRef: InputRef | undefined;
+  const hasValue = () => props.value.length > 0;
+  const captureKeys = () => {
+    const base = props.captureKeys ? [...props.captureKeys] : [];
+    if (hasValue() && !base.includes("escape")) base.push("escape");
+    return base.length > 0 ? base : undefined;
+  };
+  return (
+    <View
+      style={[
+        {
+          height: CONTROL.md,
+          borderRadius: RADIUS.sm,
+          paddingLeft: SPACE[8],
+          paddingRight: SPACE[4],
+          flexDirection: "row",
+          alignItems: "center",
+          gap: SPACE[6],
+        },
+        props.style,
+      ]}
+      class="bg-card border border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring transition-colors"
+      captureKeys={captureKeys()}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && props.value.length > 0) {
+          props.onChange("");
+        }
+        props.onKeyDown?.(e);
+      }}
+    >
+      <Icon name="search" size="sm" tone="muted-foreground" />
+      <Input
+        ref={(r) => {
+          innerRef = r;
+          props.inputRef?.(r);
+        }}
+        testID={props.testID}
+        value={props.value}
+        placeholder={props.placeholder}
+        autoFocus={props.autoFocus}
+        autoCapitalize="none"
+        autoCorrect={false}
+        onChange={(e) => props.onChange(e.value)}
+        onSubmit={props.onSubmit}
+        style={{ flex: 1, minWidth: 0, height: CONTROL.sm, fontSize: FONT_SIZE.body }}
+        class="bg-transparent text-foreground placeholder:text-muted-foreground"
+      />
+      <View style={{ width: CONTROL.sm, height: CONTROL.sm, flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
+        <If when={hasValue()}>
+          <IconBtn
+            testID={props.testID ? `${props.testID}-clear` : undefined}
+            size="sm"
+            icon="x"
+            tone="muted-foreground"
+            tooltip={tip(t("library.clearSearch"), "escape")}
+            onPress={() => {
+              props.onChange("");
+              innerRef?.focus();
+            }}
+          />
+        </If>
+      </View>
+    </View>
+  );
 }
 
 /**

@@ -145,6 +145,22 @@ describe("Phase 9A Info Hub source classification & helpers", () => {
     expect(formatRelativeTime(now - 172800, "zh-CN", now)).toBe("2 天前");
     expect(formatRelativeTime(now - 172800, "en", now)).toBe("2d ago");
     expect(formatAbsoluteDateTime(now)).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    expect(formatRelativeTime(null, "zh-CN", now)).toBe("");
+    expect(formatRelativeTime(undefined, "en", now)).toBe("");
+    expect(formatRelativeTime(0, "zh-CN", now)).toBe("");
+    expect(formatRelativeTime(-100, "en", now)).toBe("");
+    expect(formatRelativeTime(Number.NaN, "zh-CN", now)).toBe("");
+    expect(formatRelativeTime(Number.POSITIVE_INFINITY, "en", now)).toBe("");
+    expect(formatAbsoluteDateTime(null)).toBe("");
+    expect(formatAbsoluteDateTime(0)).toBe("");
+    expect(formatAbsoluteDateTime(-10)).toBe("");
+    expect(formatAbsoluteDateTime(Number.NaN)).toBe("");
+    // Small future clock skew (<= 60s) still renders as "刚刚" / "Just now"
+    expect(formatRelativeTime(now + 30, "zh-CN", now)).toBe("刚刚");
+    expect(formatRelativeTime(now + 60, "en", now)).toBe("Just now");
+    // Larger future timestamps (> 60s) fall back to absolute date instead of clamping to "刚刚"
+    expect(formatRelativeTime(now + 3600, "zh-CN", now)).toMatch(/^\d{2}-\d{2}$/);
+    expect(formatRelativeTime(now + 400 * 86400, "en", now)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(formatTtlMinutes(1800, "zh-CN")).toBe("30 分钟");
     expect(formatTtlMinutes(3600, "en")).toBe("1h");
   });

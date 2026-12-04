@@ -20,10 +20,12 @@ import {
   RADIUS,
   SIDEBAR,
   SPACE,
+  SPRING,
   insertFadeDelayMs,
   isReducedMotion,
   scaledDuration,
   sidebarSpring,
+  springSettleMs,
   structuralFadeMs,
   TOOLBAR,
   TYPE,
@@ -72,7 +74,7 @@ export function Toolbar(props: { children?: JSX.Element; style?: StyleProp<ViewS
           flexDirection: "row",
           alignItems: "center",
           gap: SPACE[6],
-          paddingLeft: SPACE[16],
+          paddingLeft: SPACE[12],
           paddingRight: SPACE[12],
           borderBottomWidth: 1,
           flexShrink: 0,
@@ -88,13 +90,15 @@ export function Toolbar(props: { children?: JSX.Element; style?: StyleProp<ViewS
 
 /**
  * A collapsible left sidebar beside its main column (Phase 8F-Refine G-3, Phase 9D G-4): fully
- * hidden when collapsed (no rail), `standard` 240 / `wide` 280 / `list` 340. Both directions
- * commit the final width once, when the motion starts, and the main column never moves, so its
- * right-hand actions stay put: expanding slides the sidebar into the slot it has just taken;
- * collapsing floats it out above the already-widened main column, uncovering content that is
- * already in place. One native animated value drives the slide, so a toggle mid-motion carries
- * on from where it is. `float` lays the open sidebar over the main column (narrow windows).
- * The toggle lives at the left end of the main column's toolbar (`SidebarToggle`).
+ * hidden when collapsed (no rail), `standard` 240 / `wide` 280 / `list` 340.
+ * - Docked (non-float): an always-mounted clipping slot transitions `width: 0 <-> W` via NSH's
+ *   native UI-thread `ViewRef.animateLayout(SPRING.smooth)` with the full-width sidebar anchored
+ *   to its right edge (`alignItems: "flex-end"`), so the sidebar, main column, right-aligned
+ *   actions, and centered empty states all interpolate together in one spring with zero frame-0
+ *   or settle-time jumps.
+ * - Float (narrow windows): the sidebar slides over a stationary main column via a native
+ *   `AnimatedValue` `translateX` with `popoverShadow()`.
+ * - Reduced motion: docks immediately and fades opacity over `DURATION.base`.
  */
 export function WithSidebar(props: {
   open: boolean;
@@ -106,19 +110,29 @@ export function WithSidebar(props: {
   children?: JSX.Element;
 }) {
   const width = () => SIDEBAR[props.width ?? "standard"];
+  const initialWidth = untracked(width);
   const initiallyOpen = untracked(() => props.open);
   const initiallyFloat = untracked(() => props.float ?? false);
-  const slide = createAnimatedValue(initiallyOpen ? 0 : -untracked(width));
+  const floatSlide = createAnimatedValue(initiallyOpen && initiallyFloat ? 0 : -initialWidth);
   const fade = createAnimatedValue(1);
-  /** The sidebar is rendered (open, or still sliding out). */
+  /** The sidebar content is rendered (open, or still animating out). */
   const mounted = signal(initiallyOpen);
-  /** The sidebar takes its width in the row (committed at the start of a motion). */
+  /** The sidebar slot takes its width in the row (open and non-float). */
   const docked = signal(initiallyOpen && !initiallyFloat);
+  let slotRef: ViewRef | undefined;
   let generation = 0;
   let initialized = false;
   /** Until the frame after the first layout, a change (a width-driven auto-collapse) lands at once. */
   let settled = false;
   let settleRaf: number | undefined;
+  let unmountTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function clearUnmountTimer() {
+    if (unmountTimer !== undefined) {
+      clearTimeout(unmountTimer);
+      unmountTimer = undefined;
+    }
+  }
 
   effect(() => {
     const open = props.open;
@@ -129,46 +143,103 @@ export function WithSidebar(props: {
     }
     untracked(() => {
       const gen = ++generation;
+      const w = width();
+      clearUnmountTimer();
       if (!settled) {
-        void slide.stop();
+        void floatSlide.stop();
         void fade.stop();
-        slide.set(open ? 0 : -width());
+        floatSlide.set(open && float ? 0 : -w);
         fade.set(1);
         mounted.set(open);
         docked.set(open && !float);
         return;
       }
+      if (float) {
+        docked.set(false);
+        if (open) {
+          mounted.set(true);
+          if (isReducedMotion()) {
+            floatSlide.set(0);
+            fade.set(0);
+            void fade.timing(1, { duration: scaledDuration(DURATION.base) });
+          } else {
+            fade.set(1);
+            void floatSlide.spring(0, sidebarSpring());
+          }
+          return;
+        }
+        const finishFloatClose = () => {
+          if (gen !== generation) return;
+          floatSlide.set(-w);
+          mounted.set(false);
+        };
+        if (isReducedMotion()) void fade.timing(0, { duration: scaledDuration(DURATION.base) }).then(finishFloatClose);
+        else void floatSlide.spring(-w, sidebarSpring()).then(finishFloatClose);
+        return;
+      }
+
+      // Docked (non-float): animate the slot width natively via `slotRef.animateLayout`.
+      void floatSlide.stop();
+      floatSlide.set(-w);
       if (open) {
         mounted.set(true);
-        docked.set(!float);
         if (isReducedMotion()) {
-          slide.set(0);
+          docked.set(true);
           fade.set(0);
           void fade.timing(1, { duration: scaledDuration(DURATION.base) });
         } else {
           fade.set(1);
-          void slide.spring(0, sidebarSpring());
+          if (!docked()) {
+            slotRef?.animateLayout({ type: "spring", ...sidebarSpring() });
+            docked.set(true);
+          }
         }
         return;
       }
-      docked.set(false);
-      const finish = () => {
+      if (isReducedMotion()) {
+        const finishReducedClose = () => {
+          if (gen !== generation) return;
+          docked.set(false);
+          mounted.set(false);
+          fade.set(1);
+        };
+        void fade.timing(0, { duration: scaledDuration(DURATION.base) }).then(finishReducedClose);
+        return;
+      }
+      if (docked()) {
+        slotRef?.animateLayout({ type: "spring", ...sidebarSpring() });
+        docked.set(false);
+      }
+      unmountTimer = setTimeout(() => {
+        unmountTimer = undefined;
         if (gen !== generation) return;
-        slide.set(-width());
         mounted.set(false);
-      };
-      if (isReducedMotion()) void fade.timing(0, { duration: scaledDuration(DURATION.base) }).then(finish);
-      else void slide.spring(-width(), sidebarSpring()).then(finish);
+      }, springSettleMs(SPRING.smooth) + 40);
     });
   });
   cleanup(() => {
     generation++;
+    clearUnmountTimer();
     if (settleRaf !== undefined) cancelAnimationFrame(settleRaf);
-    void slide.stop();
+    void floatSlide.stop();
     void fade.stop();
   });
 
   const floating = () => (props.float ?? false) && mounted();
+  const renderSidebarBody = () => (
+    <>
+      <View style={{ flex: 1, minHeight: 0 }}>{props.sidebar}</View>
+      {props.footer && (
+        <View
+          class="border-border"
+          style={{ flexShrink: 0, borderTopWidth: 1, padding: SPACE[8], flexDirection: "row", alignItems: "center", gap: SPACE[4] }}
+        >
+          {props.footer}
+        </View>
+      )}
+    </>
+  );
+
   return (
     <View
       style={{ flex: 1, minWidth: 0, minHeight: 0, flexDirection: "row", overflow: "hidden" }}
@@ -180,32 +251,56 @@ export function WithSidebar(props: {
         });
       }}
     >
-      <If when={mounted()}>
+      <View
+        ref={(r) => (slotRef = r)}
+        style={{
+          width: docked() ? width() : 0,
+          flexShrink: 0,
+          overflow: "hidden",
+          alignItems: "flex-end",
+          flexDirection: "row",
+          justifyContent: "flex-end",
+          minHeight: 0,
+        }}
+      >
+        <If when={mounted() && !(props.float ?? false)}>
+          <View
+            testID={props.testID}
+            class="bg-card border-border"
+            style={{
+              width: width(),
+              flexShrink: 0,
+              alignSelf: "stretch",
+              borderRightWidth: 1,
+              flexDirection: "column",
+              minHeight: 0,
+              opacity: fade,
+            }}
+          >
+            {renderSidebarBody()}
+          </View>
+        </If>
+      </View>
+      <If when={floating()}>
         <View
           testID={props.testID}
           class="bg-card border-border"
           style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            bottom: 0,
             width: width(),
-            flexShrink: 0,
             borderRightWidth: 1,
             flexDirection: "column",
             minHeight: 0,
             zIndex: 1,
-            ...(docked() ? {} : { position: "absolute", left: 0, top: 0, bottom: 0 }),
-            boxShadow: floating() ? popoverShadow() : undefined,
+            boxShadow: popoverShadow(),
             opacity: fade,
-            transform: [{ translateX: slide }],
+            transform: [{ translateX: floatSlide }],
           }}
         >
-          <View style={{ flex: 1, minHeight: 0 }}>{props.sidebar}</View>
-          {props.footer && (
-            <View
-              class="border-border"
-              style={{ flexShrink: 0, borderTopWidth: 1, padding: SPACE[8], flexDirection: "row", alignItems: "center", gap: SPACE[4] }}
-            >
-              {props.footer}
-            </View>
-          )}
+          {renderSidebarBody()}
         </View>
       </If>
       <View style={{ flex: 1, minWidth: 0, minHeight: 0, flexDirection: "row" }}>{props.children}</View>
@@ -330,7 +425,16 @@ export function SidebarAction(props: {
     >
       {props.icon && <Icon name={props.icon} size="sm" tone="secondary-foreground" />}
       {props.label && (
-        <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body }} class="text-secondary-foreground">
+        <Text
+          style={{
+            fontSize: FONT_SIZE.body,
+            lineHeight: LINE_HEIGHT.body,
+            numberOfLines: 1,
+            textOverflow: "ellipsis",
+            minWidth: 0,
+          }}
+          class="text-secondary-foreground"
+        >
           {props.label}
         </Text>
       )}
@@ -349,11 +453,13 @@ export function SubTabs<T extends string>(props: {
   value: T;
   onChange: (value: T) => void;
   trailing?: JSX.Element;
+  bordered?: boolean;
   testID?: string;
 }) {
   return (
     <View
       testID={props.testID}
+      class={props.bordered ? "border-border" : undefined}
       style={{
         height: CONTROL.lg + SPACE[8],
         flexShrink: 0,
@@ -362,6 +468,7 @@ export function SubTabs<T extends string>(props: {
         gap: SPACE[4],
         paddingLeft: GUTTER - SPACE[8],
         paddingRight: GUTTER,
+        ...(props.bordered ? { borderBottomWidth: 1 } : {}),
       }}
     >
       <Each of={props.items} key={(it) => it.value}>
@@ -384,7 +491,13 @@ export function SubTabs<T extends string>(props: {
               }}
             >
               <Text
-                style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body }}
+                style={{
+                  fontSize: FONT_SIZE.body,
+                  lineHeight: LINE_HEIGHT.body,
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
+                  minWidth: 0,
+                }}
                 class={active() ? "text-foreground" : "text-muted-foreground"}
               >
                 {it().label}
@@ -392,7 +505,7 @@ export function SubTabs<T extends string>(props: {
               {it().dot && (
                 <View
                   testID={it().testID ? `${it().testID}-dot` : undefined}
-                  style={{ width: SPACE[6], height: SPACE[6], borderRadius: RADIUS.full }}
+                  style={{ width: SPACE[6], height: SPACE[6], borderRadius: RADIUS.full, flexShrink: 0 }}
                   class="bg-primary"
                 />
               )}
@@ -449,6 +562,8 @@ export function DetailHeader(props: {
   bordered?: boolean;
 }) {
   const hasSecond = () => props.second !== undefined && props.second !== null && props.second !== false;
+  const hasLeading = () => props.leading !== undefined && props.leading !== null && props.leading !== false;
+  const padLeft = () => (hasLeading() ? SPACE[12] : GUTTER);
   return (
     <View
       class={props.bordered ? "border-border" : undefined}
@@ -457,16 +572,16 @@ export function DetailHeader(props: {
           ? {
               paddingTop: (TOOLBAR - CONTROL.md) / 2,
               paddingBottom: SPACE[12],
-              paddingLeft: GUTTER,
+              paddingLeft: padLeft(),
               paddingRight: GUTTER,
               gap: SPACE[8],
             }
-          : { height: TOOLBAR, justifyContent: "center", paddingLeft: GUTTER, paddingRight: GUTTER },
+          : { height: TOOLBAR, justifyContent: "center", paddingLeft: padLeft(), paddingRight: GUTTER },
         props.bordered ? { borderBottomWidth: 1, flexShrink: 0 } : { flexShrink: 0 },
       ]}
     >
       <View style={{ height: CONTROL.md, flexDirection: "row", alignItems: "center", gap: SPACE[8], overflow: "hidden" }}>
-        {props.leading && <View style={{ flexShrink: 0, marginLeft: -SPACE[8] }}>{props.leading}</View>}
+        {props.leading && <View style={{ flexShrink: 0 }}>{props.leading}</View>}
         <TruncText style={{ numberOfLines: 1, textOverflow: "ellipsis", flexShrink: 1, minWidth: 0, ...TYPE.title }} class="text-foreground">
           {props.title}
         </TruncText>

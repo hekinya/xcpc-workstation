@@ -10,7 +10,7 @@ import { Input } from "nsh/base";
 import { Preview } from "xcpc-workstation/native";
 import { Icon } from "../Icon";
 import { resolveLocalized, t } from "../i18n";
-import { Btn, Chevron, Chip, FieldLabel, FOCUS_RING, Segmented, TruncText } from "../kit";
+import { Btn, Chevron, Chip, FieldLabel, FOCUS_RING, SearchInput, Segmented, TruncText } from "../kit";
 import { FilterEmpty, PageLoading } from "../layout";
 import { AppMenu, type MenuEntry } from "../Menu";
 import { DialogHeader, Modal } from "../Modal";
@@ -595,29 +595,13 @@ export function ProblemSheetsPane(props: {
                         onChange={(next) => filter.set(next)}
                         autoWidth
                       />
-                      <View
-                        class="bg-muted border border-border"
-                        style={{
-                          height: CONTROL.md,
-                          width: 240,
-                          borderRadius: RADIUS.sm,
-                          paddingLeft: SPACE[8],
-                          paddingRight: SPACE[8],
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: SPACE[6],
-                        }}
-                      >
-                        <Icon name="search" size="sm" tone="muted-foreground" />
-                        <Input
-                          testID="sheets-search-input"
-                          value={search()}
-                          placeholder={t("training.sheets.searchPlaceholder")}
-                          onChange={(e) => search.set(e.value)}
-                          style={{ flex: 1, minWidth: 0, fontSize: FONT_SIZE.caption, backgroundColor: "transparent", borderWidth: 0 }}
-                          class="text-foreground"
-                        />
-                      </View>
+                      <SearchInput
+                        testID="sheets-search-input"
+                        value={search()}
+                        placeholder={t("training.sheets.searchPlaceholder")}
+                        onChange={(v) => search.set(v)}
+                        style={{ width: 240 }}
+                      />
                     </View>
                   </View>
 

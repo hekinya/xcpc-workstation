@@ -6,7 +6,7 @@ import { UnfreezeDialog } from "./src/ui/Contest";
 import { AuthoringView } from "./src/ui/AuthoringView";
 import { Dialogs } from "./src/ui/Dialogs";
 import { ErrorDisplay } from "./src/ui/ErrorDisplay";
-import { Btn, Chevron, Kbd, tip } from "./src/ui/kit";
+import { Btn, Chevron, FOCUS_RING, Kbd, tip } from "./src/ui/kit";
 import { InsetPanel } from "./src/ui/layout";
 import { Icon } from "./src/ui/Icon";
 import { locale, t } from "./src/ui/i18n";
@@ -366,7 +366,7 @@ function App() {
           <View
             testID="palette-trigger"
             onPress={() => paletteOpen.set(true)}
-            class="border border-border bg-card hover:bg-muted active:bg-accent"
+            class={`border border-border bg-card hover:bg-muted active:bg-accent ${FOCUS_RING}`}
             style={{
               width: 320,
               height: CONTROL.md,

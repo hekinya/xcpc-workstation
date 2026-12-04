@@ -25,7 +25,7 @@ use crate::wiki_model::{
 };
 
 pub const DB_FILENAME: &str = "info.db";
-pub const SCHEMA_VERSION: i32 = 8;
+pub const SCHEMA_VERSION: i32 = 9;
 
 const MIGRATION_V7_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS wiki_doc_registry (
@@ -73,6 +73,10 @@ CREATE INDEX IF NOT EXISTS idx_wiki_notes_doc ON wiki_notes(doc_uid, updated_at 
 
 /// Board browse paths come from the source (`meta_json.group`), not a keyword-inferred column.
 const MIGRATION_V8_SQL: &str = "ALTER TABLE board_contests DROP COLUMN category;";
+
+/// Clear legacy fallback timestamps where undated items copied `fetched_at` into `published_at`.
+const MIGRATION_V9_SQL: &str =
+    "UPDATE info_items SET published_at = NULL WHERE published_at = fetched_at;";
 
 const MIGRATION_V5_SQL: &str = "ALTER TABLE info_sources ADD COLUMN filter_json TEXT;";
 
@@ -380,6 +384,22 @@ impl InfoDb {
             tx.execute_batch(MIGRATION_V8_SQL)?;
             tx.pragma_update(None, "user_version", 8)?;
             tx.commit()?;
+            version = 8;
+        }
+
+        if version < 9 {
+            let tx = self.conn.transaction()?;
+            let has_info_items: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'info_items')",
+                    [],
+                    |row| row.get(0),
+                )?;
+            if has_info_items {
+                tx.execute_batch(MIGRATION_V9_SQL)?;
+            }
+            tx.pragma_update(None, "user_version", 9)?;
+            tx.commit()?;
         }
 
         Ok(())
@@ -643,7 +663,6 @@ impl InfoDb {
                     url = excluded.url,
                     author = excluded.author,
                     published_at = COALESCE(excluded.published_at, info_items.published_at),
-                    fetched_at = excluded.fetched_at,
                     summary_md = excluded.summary_md,
                     content_md = excluded.content_md,
                     tags_json = excluded.tags_json
@@ -672,7 +691,7 @@ impl InfoDb {
                     &summary_md,
                 );
                 let id = format!("{source_id}::{stable_key}");
-                let published_at = item.published_at.unwrap_or(fetched_at);
+                let published_at = item.published_at;
                 let tags_json = serde_json::to_string(&item.tags)?;
 
                 stmt.execute(params![

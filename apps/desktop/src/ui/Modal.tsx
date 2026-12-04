@@ -132,10 +132,10 @@ export function Modal(props: {
 export function DialogHeader(props: { icon: IconName; tone?: IconTone; title: string; description?: string }) {
   return (
     <View style={{ flexDirection: "row", alignItems: props.description ? "flex-start" : "center", gap: SPACE[12] }}>
-      <View style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center" }} class="bg-muted">
+      <View style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center", flexShrink: 0 }} class="bg-muted">
         <Icon name={props.icon} size="md" tone={props.tone ?? "foreground"} />
       </View>
-      <View style={{ flex: 1, gap: SPACE[2], paddingTop: props.description ? SPACE[2] : SPACE[0] }}>
+      <View style={{ flex: 1, minWidth: 0, gap: SPACE[2], paddingTop: props.description ? SPACE[2] : SPACE[0] }}>
         <Text style={{ fontSize: FONT_SIZE.strong, lineHeight: LINE_HEIGHT.strong, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
           {props.title}
         </Text>

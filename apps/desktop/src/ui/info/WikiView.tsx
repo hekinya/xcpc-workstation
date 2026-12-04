@@ -21,11 +21,10 @@ import {
   type ScrollRef,
   type ViewRef,
 } from "nsh";
-import { Input } from "nsh/base";
 import { t } from "../i18n";
 import { Icon } from "../Icon";
-import { Btn, FOCUS_RING, IconBtn, tip, TruncText } from "../kit";
-import { EmptyState, FilterEmpty, WithSidebar } from "../layout";
+import { Btn, FOCUS_RING, IconBtn, SearchInput, tip, TruncText } from "../kit";
+import { EmptyState, FilterEmpty, SidebarToggle, WithSidebar } from "../layout";
 import { AppMenu, type MenuEntry } from "../Menu";
 import { parseJsonPayload } from "../snippets/snippetLogic";
 import type { SnippetListPayload, SnippetSummaryItem } from "../snippets/types";
@@ -930,29 +929,15 @@ export function WikiView(props: { active: boolean }) {
 
       {/* Search */}
       <View style={{ padding: SPACE[8], borderBottomWidth: 1 }} class="border-border">
-        <View
-          class={`bg-card border border-border focus-within:border-primary ${FOCUS_RING}`}
-          style={{ height: CONTROL.md, borderRadius: RADIUS.sm, paddingHorizontal: SPACE[8], flexDirection: "row", alignItems: "center", gap: SPACE[6], ...colorTransition() }}
-        >
-          <Icon name="search" size="sm" tone="muted-foreground" />
-          <Input
-            ref={(r) => {
-              searchInput = r;
-            }}
-            testID="wiki-search-input"
-            value={searchQuery()}
-            placeholder={t("info.wiki.searchPlaceholder")}
-            onChange={(e) => searchQuery.set(e.value)}
-            class="flex-1 bg-transparent text-foreground placeholder:text-muted-foreground"
-            style={{ fontSize: FONT_SIZE.body, height: CONTROL.sm }}
-          />
-          {/* Fixed slot: the clear button never moves the text. */}
-          <View style={{ width: CONTROL.sm, height: CONTROL.sm }}>
-            <If when={searchQuery().length > 0}>
-              <IconBtn icon="x" size="sm" tooltip={tip(t("common.clear"))} onPress={() => searchQuery.set("")} />
-            </If>
-          </View>
-        </View>
+        <SearchInput
+          inputRef={(r) => {
+            searchInput = r;
+          }}
+          testID="wiki-search-input"
+          value={searchQuery()}
+          placeholder={t("info.wiki.searchPlaceholder")}
+          onChange={(v) => searchQuery.set(v)}
+        />
       </View>
 
       {/* Search results or the tree */}
@@ -1033,14 +1018,12 @@ export function WikiView(props: { active: boolean }) {
             <View
               testID="wiki-tab-bar"
               class="border-border bg-card"
-              style={{ height: ROW.table, paddingHorizontal: SPACE[8], borderBottomWidth: 1, flexDirection: "row", alignItems: "center", gap: SPACE[6] }}
+              style={{ height: ROW.table, paddingLeft: SPACE[12], paddingRight: SPACE[8], borderBottomWidth: 1, flexDirection: "row", alignItems: "center", gap: SPACE[6] }}
             >
-              <IconBtn
+              <SidebarToggle
                 testID="wiki-sidebar-toggle"
-                icon="panelLeft"
-                tone={sidebarShown() ? "foreground" : "secondary-foreground"}
-                tooltip={tip(t("info.wiki.toggleSidebar"))}
-                onPress={toggleSidebar}
+                open={sidebarShown()}
+                onToggle={toggleSidebar}
               />
               {/* Tabs only with two or more; the row's height never changes. A plain row, not
                   a horizontal Scroll (a press inside one left wheel scrolling dead, B-4). */}

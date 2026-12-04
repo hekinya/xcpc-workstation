@@ -18,7 +18,7 @@ import {
 import { Preview } from "xcpc-workstation/native";
 import { t } from "../i18n";
 import { Icon } from "../Icon";
-import { Btn } from "../kit";
+import { Btn, DelayedSpinner } from "../kit";
 import {
   bumpSnippetsRevision,
   openExtensions,
@@ -32,7 +32,7 @@ import { showToast, type ToastTone } from "../Toast";
 import { classifyPluginUiError, formatPluginError, type PluginUiErrorInfo } from "./pluginErrors";
 import { HOST_WEBVIEW_BASE_CSS } from "./pluginHostCss";
 
-import { FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, RADIUS, SPACE } from "../tokens";
+import { FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, opacityTransition, RADIUS, SPACE } from "../tokens";
 
 let cachedWebviewFontCss: string | null = null;
 function getHostWebviewFontCss(): string {
@@ -461,6 +461,11 @@ if(frame){
     if(latestTheme&&frame&&frame.contentWindow){
       frame.contentWindow.postMessage(latestTheme,"*");
     }
+    requestAnimationFrame(function(){
+      requestAnimationFrame(function(){
+        sendToHost(JSON.stringify({__xcpc:"ready",token:cfg.token}));
+      });
+    });
   });
   frame.srcdoc=cfg.srcdoc;
 }
@@ -516,10 +521,10 @@ export function isTrustedPluginUrl(url?: string): boolean {
 }
 
 interface BridgeRpcMessage {
-  __xcpc: "rpc" | "notify";
+  __xcpc: "rpc" | "notify" | "ready";
   token?: string;
   id?: number;
-  method: string;
+  method?: string;
   params?: Record<string, unknown>;
 }
 
@@ -528,6 +533,7 @@ export function PluginWebView(props: {
   getInitialPayload?: () => unknown;
 }) {
   const htmlDoc = signal<string | null>(null);
+  const loaded = signal(false);
   const errorInfo = signal<PluginUiErrorInfo | null>(null);
   const showDetails = signal(false);
   const reloadTick = signal(0);
@@ -535,6 +541,32 @@ export function PluginWebView(props: {
   let loadGen = 0;
   let activeBridgeToken = "";
   let navigatedAway = false;
+  let revealRaf: number | undefined;
+  let revealFallback: ReturnType<typeof setTimeout> | undefined;
+
+  const cancelReveal = () => {
+    if (revealRaf !== undefined) {
+      cancelAnimationFrame(revealRaf);
+      revealRaf = undefined;
+    }
+    if (revealFallback !== undefined) {
+      clearTimeout(revealFallback);
+      revealFallback = undefined;
+    }
+  };
+
+  const revealWebView = (gen: number) => {
+    if (gen !== loadGen) return;
+    cancelReveal();
+    // Wait two frames after `onLoadEnd` so WebKitGTK / WebView2 commits its first
+    // painted HTML frame before revealing the surface (eliminates initial black flash).
+    revealRaf = requestAnimationFrame(() => {
+      revealRaf = requestAnimationFrame(() => {
+        revealRaf = undefined;
+        if (gen === loadGen) loaded.set(true);
+      });
+    });
+  };
 
   const postToWebView = (payload: unknown) => {
     if (navigatedAway) return;
@@ -552,10 +584,12 @@ export function PluginWebView(props: {
     void pluginRevisionFor(id);
     void reloadTick();
 
-    loadGen += 1;
+    const gen = ++loadGen;
     navigatedAway = false;
     activeBridgeToken = generateBridgeToken();
+    cancelReveal();
     untracked(() => {
+      loaded.set(false);
       showDetails.set(false);
       if (typeof preview.loadPluginUiHtml !== "function") {
         htmlDoc.set(null);
@@ -584,6 +618,12 @@ export function PluginWebView(props: {
         });
         errorInfo.set(null);
         htmlDoc.set(injected);
+        // Safety net: if a plugin page holds `onLoadEnd` open on a slow external resource,
+        // still reveal the WebView so it never stays permanently hidden.
+        revealFallback = setTimeout(() => {
+          revealFallback = undefined;
+          if (gen === loadGen) loaded.set(true);
+        }, 1500);
       } catch (err) {
         htmlDoc.set(null);
         errorInfo.set(
@@ -606,6 +646,7 @@ export function PluginWebView(props: {
 
   cleanup(() => {
     loadGen += 1;
+    cancelReveal();
     webViewRef = undefined;
   });
 
@@ -803,6 +844,10 @@ export function PluginWebView(props: {
     if (!msg || typeof msg !== "object") return;
     // Reject any message not authenticated by our outer host shell's per-mount token.
     if (msg.token !== activeBridgeToken) return;
+    if (msg.__xcpc === "ready") {
+      revealWebView(loadGen);
+      return;
+    }
     const params = msg.params ?? {};
 
     if (msg.__xcpc === "notify") {
@@ -831,13 +876,14 @@ export function PluginWebView(props: {
       return;
     }
 
-    if (msg.__xcpc !== "rpc" || typeof msg.id !== "number") return;
+    if (msg.__xcpc !== "rpc" || typeof msg.id !== "number" || typeof msg.method !== "string") return;
     const reqId = msg.id;
+    const method = msg.method;
     const gen = loadGen;
 
     void (async () => {
       try {
-        const result = await executeRpc(msg.method, params);
+        const result = await executeRpc(method, params);
         if (gen !== loadGen) return;
         postToWebView({ __xcpc: "res", id: reqId, ok: true, result });
       } catch (err) {
@@ -885,29 +931,52 @@ export function PluginWebView(props: {
         else={
           <If when={htmlDoc()}>
             {(doc) => (
-              <WebView
-                testID={`plugin-webview-${props.pluginId}`}
-                ref={(node) => {
-                  webViewRef = node;
-                }}
-                html={doc()}
-                incognito
-                onMessage={handleMessage}
-                onLoadStart={(nav) => {
-                  if (!isTrustedPluginUrl(nav?.url)) {
-                    navigatedAway = true;
-                    activeBridgeToken = "";
-                  }
-                }}
-                onNavigationStateChange={(nav) => {
-                  if (!isTrustedPluginUrl(nav?.url)) {
-                    navigatedAway = true;
-                    activeBridgeToken = "";
-                  }
-                }}
-                onError={handleWebViewError}
-                style={{ flex: 1, backgroundColor: token("card") }}
-              />
+              <View style={{ flex: 1, minWidth: 0, minHeight: 0, flexDirection: "column", position: "relative" }} class="bg-card">
+                <WebView
+                  testID={`plugin-webview-${props.pluginId}`}
+                  ref={(node) => {
+                    webViewRef = node;
+                  }}
+                  html={doc()}
+                  incognito
+                  onMessage={handleMessage}
+                  onLoadStart={(nav) => {
+                    if (!isTrustedPluginUrl(nav?.url)) {
+                      navigatedAway = true;
+                      activeBridgeToken = "";
+                    }
+                  }}
+                  onNavigationStateChange={(nav) => {
+                    if (!isTrustedPluginUrl(nav?.url)) {
+                      navigatedAway = true;
+                      activeBridgeToken = "";
+                    }
+                  }}
+                  onError={handleWebViewError}
+                  style={{
+                    flex: 1,
+                    backgroundColor: token("card"),
+                    opacity: loaded() ? 1 : 0,
+                    ...opacityTransition(),
+                  }}
+                />
+                <If when={!loaded()}>
+                  <View
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      right: 0,
+                      bottom: 0,
+                      left: 0,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      pointerEvents: "none",
+                    }}
+                  >
+                    <DelayedSpinner active={!loaded()} />
+                  </View>
+                </If>
+              </View>
             )}
           </If>
         }

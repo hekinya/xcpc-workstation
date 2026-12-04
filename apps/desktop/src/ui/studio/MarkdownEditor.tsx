@@ -1654,7 +1654,7 @@ export function MarkdownEditor(props: {
                 {(d) => (
                   <View style={{ flexDirection: "row", alignItems: "flex-start", gap: SPACE[6] }}>
                     <View
-                      style={{ width: 6, height: 6, borderRadius: RADIUS.xs, marginTop: SPACE[6] }}
+                      style={{ width: 6, height: 6, borderRadius: RADIUS.xs, marginTop: SPACE[6], flexShrink: 0 }}
                       class={d().severity === "error" ? "bg-destructive" : "bg-chart-4"}
                     />
                     <Text style={{ flex: 1, fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-foreground">

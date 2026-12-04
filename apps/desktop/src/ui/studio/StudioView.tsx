@@ -1647,9 +1647,9 @@ export function StudioView(props: { active: boolean }) {
                       <View
                         testID="studio-readonly-badge"
                         class="bg-muted"
-                        style={{ height: 22, paddingLeft: SPACE[8], paddingRight: SPACE[8], borderRadius: RADIUS.xs, justifyContent: "center" }} // token-exempt: compact readonly badge height
+                        style={{ height: 22, paddingLeft: SPACE[8], paddingRight: SPACE[8], borderRadius: RADIUS.xs, justifyContent: "center", flexShrink: 0 }} // token-exempt: compact readonly badge height
                       >
-                        <Text style={{ fontSize: FONT_SIZE.caption }} class="text-muted-foreground">
+                        <Text style={{ fontSize: FONT_SIZE.caption, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-muted-foreground">
                           {archived() ? t("contests.archived") : frozen() ? t("contests.finalized") : t("common.readOnlyWorkspace")}
                         </Text>
                       </View>
@@ -1672,7 +1672,7 @@ export function StudioView(props: { active: boolean }) {
                     }}
                     class="bg-muted/60 border-border"
                   >
-                    <Text style={{ flex: 1, fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
+                    <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis", fontSize: FONT_SIZE.caption }} class="text-secondary-foreground">
                       {t("studio.conflict.message")}
                     </Text>
                     <Btn label={t("studio.conflict.takeTheirs")} variant="ghost" onPress={takeTheirs} />

@@ -8,12 +8,14 @@
 
 import {
   Canvas,
+  cleanup,
   colorScheme,
   computed,
   effect,
   Scroll,
   signal,
   Text,
+  untracked,
   View,
   type ViewStyle,
 } from "nsh";
@@ -31,6 +33,7 @@ import {
   CONTROL,
   FONT_WEIGHT,
   hoverHighlightTransition,
+  panelExitMs,
   panelTransform,
   panelTransition,
   RADIUS,
@@ -287,6 +290,56 @@ export function SkillTreePane(props: {
   const selectedNode = computed(() =>
     props.selectedNodeId ? nodeById().get(props.selectedNodeId) : undefined,
   );
+
+  // Hide closed floating drawer with `display: "none"` after exit transition so off-screen
+  // controls never leak into the Tab focus chain (matching `studio/Inspector.tsx`).
+  const drawerOpen = computed(() => narrowMode() && Boolean(selectedNode()));
+  const drawerDisplayed = signal(false);
+  const drawerShown = signal(false);
+  let drawerHideTimer: ReturnType<typeof setTimeout> | undefined;
+  let drawerOpenRaf: number | undefined;
+  effect(() => {
+    const isOpen = drawerOpen();
+    if (drawerHideTimer !== undefined) {
+      clearTimeout(drawerHideTimer);
+      drawerHideTimer = undefined;
+    }
+    if (drawerOpenRaf !== undefined) {
+      cancelAnimationFrame(drawerOpenRaf);
+      drawerOpenRaf = undefined;
+    }
+    if (isOpen) {
+      if (untracked(drawerDisplayed)) {
+        drawerShown.set(true);
+      } else {
+        drawerDisplayed.set(true);
+        if (panelExitMs() === 0) {
+          drawerShown.set(true);
+        } else {
+          drawerShown.set(false);
+          drawerOpenRaf = requestAnimationFrame(() => {
+            drawerOpenRaf = undefined;
+            drawerShown.set(true);
+          });
+        }
+      }
+    } else {
+      drawerShown.set(false);
+      const dur = panelExitMs();
+      if (dur === 0) {
+        drawerDisplayed.set(false);
+      } else {
+        drawerHideTimer = setTimeout(() => {
+          drawerHideTimer = undefined;
+          drawerDisplayed.set(false);
+        }, dur);
+      }
+    }
+  });
+  cleanup(() => {
+    if (drawerHideTimer !== undefined) clearTimeout(drawerHideTimer);
+    if (drawerOpenRaf !== undefined) cancelAnimationFrame(drawerOpenRaf);
+  });
 
   const selectedBoundSections = computed(() => {
     const sel = selectedNode();
@@ -1084,7 +1137,7 @@ export function SkillTreePane(props: {
             }}
           >
             {/* Overall progress (Phase 8E A-5: unified "点亮 x / N" + progress bar only) */}
-            <View testID="skill-overall-header" style={{ padding: SPACE[12], paddingBottom: SPACE[8], gap: SPACE[6] }}>
+            <View testID="skill-overall-header" style={{ padding: SPACE[8], gap: SPACE[6] }}>
               <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: SPACE[4] }}>
                 <TruncText
                   style={[TYPE.caption, { flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }]}
@@ -1425,10 +1478,12 @@ export function SkillTreePane(props: {
                     right: 0,
                     bottom: 0,
                     width: INSPECTOR_W,
+                    display: drawerDisplayed() ? "flex" : "none",
+                    flexDirection: "column",
                     boxShadow: popoverShadow(),
-                    opacity: selectedNode() ? 1 : 0,
-                    transform: panelTransform(Boolean(selectedNode()), INSPECTOR_W),
-                    pointerEvents: selectedNode() ? "auto" : "none",
+                    opacity: drawerShown() ? 1 : 0,
+                    transform: panelTransform(drawerShown(), INSPECTOR_W),
+                    pointerEvents: drawerOpen() ? "auto" : "none",
                     ...panelTransition(),
                   }}
                 >

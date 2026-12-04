@@ -6,14 +6,13 @@
 import { batch, cleanup, Clipboard, computed, effect, keymap, Scroll, signal, Text, View, type InputRef, type ScrollRef } from "nsh";
 import {
   Editor,
-  Input,
   Popover,
   ResizablePanel,
   ResizablePanelGroup,
 } from "nsh/base";
 import { Menu as DesktopMenu } from "nsh/desktop";
 import type { PreviewRequest } from "xcpc-workstation/native";
-import { Btn, Chevron, Chip, FOCUS_RING, IconBtn, RatingBadge, Segmented, tip, TruncText } from "./kit";
+import { Btn, Chevron, Chip, FOCUS_RING, IconBtn, RatingBadge, SearchInput, Segmented, tip, TruncText } from "./kit";
 import { locale, t } from "./i18n";
 import { Icon } from "./Icon";
 import { AppMenu, MoreTrigger, PrimarySplitBtn, type MenuEntry } from "./Menu";
@@ -143,7 +142,7 @@ function SortRadioRow(props: { label: string; selected: boolean; onPress: () => 
           <View style={{ width: 6, height: 6, borderRadius: RADIUS.full }} class="bg-primary" />
         </If>
       </View>
-      <Text style={{ ...TYPE.body, flex: 1 }} class="text-foreground">
+      <Text style={{ ...TYPE.body, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-foreground">
         {props.label}
       </Text>
     </View>
@@ -820,66 +819,23 @@ export function LibraryView(props: { active: boolean }) {
               <Toolbar>
                 <SidebarToggle testID="library-sidebar-toggle" open={effectiveSidebarOpen()} onToggle={toggleSidebar} />
 
-                <View
-                  style={{
-                    flex: 1,
-                    minWidth: 80,
-                    height: CONTROL.md,
-                    borderRadius: RADIUS.sm,
-                    borderWidth: 1,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    paddingLeft: SPACE[8],
-                    paddingRight: SPACE[4],
-                    gap: SPACE[6],
-                  }}
-                  class="border-border bg-card focus-within:border-primary focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring transition-colors"
+                <SearchInput
+                  value={inputText()}
+                  onChange={setSearch}
+                  placeholder={t("library.searchPlaceholder")}
+                  testID="library-search"
+                  inputRef={(r) => (search = r)}
+                  style={{ flex: 1, minWidth: 80 }}
                   captureKeys={["up", "down", "enter", "escape"]}
                   onKeyDown={(e) => {
                     if (e.key === "ArrowDown") move(1);
                     else if (e.key === "ArrowUp") move(-1);
                     else if (e.key === "Enter") open();
-                    else if (e.key === "Escape") {
-                      if (selection().selectedIds.size > 0) applySel({ kind: "clear" });
-                      else if (inputText().length > 0) setSearch("");
+                    else if (e.key === "Escape" && selection().selectedIds.size > 0) {
+                      applySel({ kind: "clear" });
                     }
                   }}
-                >
-                  <Icon name="search" size="sm" tone="muted-foreground" />
-                  <Input
-                    ref={(r) => (search = r)}
-                    testID="library-search"
-                    class="bg-transparent text-foreground placeholder:text-muted-foreground"
-                    style={{ flex: 1, height: CONTROL.sm, fontSize: FONT_SIZE.body }}
-                    value={inputText()}
-                    placeholder={t("library.searchPlaceholder")}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    onChange={(e) => setSearch(e.value)}
-                  />
-                  <If when={inputText().length > 0}>
-                    <View
-                      testID="library-search-clear"
-                      onPress={() => {
-                        setSearch("");
-                        search?.focus();
-                      }}
-                      tooltip={tip(t("library.clearSearch"), "escape")}
-                      class={`hover:bg-muted active:bg-accent ${FOCUS_RING}`}
-                      style={{
-                        width: 20,
-                        height: 20, // token-exempt: compact inline icon box
-                        borderRadius: RADIUS.xs,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        flexShrink: 0,
-                        ...colorTransition(),
-                      }}
-                    >
-                      <Icon name="x" size="sm" tone="muted-foreground" />
-                    </View>
-                  </If>
-                </View>
+                />
 
                 <Popover
                   open={filterOpen()}
@@ -1423,9 +1379,8 @@ function ProblemInspector(props: {
 
   return (
     <View style={{ flex: 1, minWidth: 0 }} class="bg-card">
-      <View style={{ borderBottomWidth: 1 }} class="border-border">
-        <DetailHeader
-          title={detail().title}
+      <DetailHeader
+        title={detail().title}
           badge={
             detail().rating != null || !!detail().sources?.[0]?.difficulty?.trim() ? (
               <RatingBadge
@@ -1487,7 +1442,7 @@ function ProblemInspector(props: {
                       class="bg-muted"
                     >
                       <Icon name="link" size="sm" tone="muted-foreground" />
-                      <TruncText
+                      <Text
                         style={{
                           fontSize: FONT_SIZE.caption,
                           fontVariant: ["tabular-nums"],
@@ -1499,7 +1454,7 @@ function ProblemInspector(props: {
                         class="text-secondary-foreground"
                       >
                         {`${s().platform} ${s().id}`}
-                      </TruncText>
+                      </Text>
                     </View>
                   )}
                 </Each>
@@ -1524,7 +1479,7 @@ function ProblemInspector(props: {
                       }}
                     >
                       <Icon name="trophy" size="sm" tone="muted-foreground" />
-                      <TruncText
+                      <Text
                         style={{
                           fontSize: FONT_SIZE.caption,
                           flexShrink: 1,
@@ -1535,7 +1490,7 @@ function ProblemInspector(props: {
                         class="text-secondary-foreground"
                       >
                         {c().name}
-                      </TruncText>
+                      </Text>
                     </View>
                   )}
                 </Each>
@@ -1621,7 +1576,6 @@ function ProblemInspector(props: {
             </>
           }
         />
-      </View>
       <If when={tabs().length > 1}>
         <View style={{ height: ROW.table, flexDirection: "row", alignItems: "stretch", paddingLeft: SPACE[20], paddingRight: SPACE[20], gap: SPACE[8], borderBottomWidth: 1 }} class="border-border">
           <Segmented items={tabs()} value={tab()} onChange={(v) => tab.set(v)} itemWidth={72} underline />

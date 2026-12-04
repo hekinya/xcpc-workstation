@@ -87,12 +87,12 @@ export function NewSnippetModal() {
       <View style={{ padding: SPACE[16], gap: SPACE[12] }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
           <View
-            style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center" }}
+            style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center", flexShrink: 0 }}
             class="bg-muted"
           >
             <Icon name="code" size="md" tone="foreground" />
           </View>
-          <View style={{ flex: 1, gap: SPACE[2] }}>
+          <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
             <Text style={{ fontSize: FONT_SIZE.strong, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
               {t("snippets.newModal.title")}
             </Text>
@@ -232,12 +232,12 @@ export function NewTrdModal() {
       <View style={{ padding: SPACE[16], gap: SPACE[12] }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
           <View
-            style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center" }}
+            style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center", flexShrink: 0 }}
             class="bg-muted"
           >
             <Icon name="bookOpen" size="md" tone="foreground" />
           </View>
-          <View style={{ flex: 1, gap: SPACE[2] }}>
+          <View style={{ flex: 1, minWidth: 0, gap: SPACE[2] }}>
             <Text style={{ fontSize: FONT_SIZE.strong, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
               {t("snippets.trd.newTitle")}
             </Text>

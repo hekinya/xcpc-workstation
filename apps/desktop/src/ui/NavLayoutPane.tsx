@@ -45,10 +45,14 @@ export function NavLayoutPane() {
             return (
               <View
                 testID={`settings-nav-row-${sp()}`}
-                ref={(v) => reorder.row(index(), v)}
+                ref={reorder.bindRow(index)}
                 onMouseEnter={() => hovered.set(sp())}
                 onPressDown={(e) => reorder.pressDown(index(), e, order().length)}
-                class={dragging() ? "bg-card border border-border" : `hover:bg-muted border-border ${FOCUS_RING}`}
+                class={
+                  dragging()
+                    ? "bg-card border border-border"
+                    : `${index() === 0 ? "border border-transparent" : "border border-transparent border-t-border"} hover:bg-muted ${FOCUS_RING}`
+                }
                 style={{
                   height: ROW.list,
                   paddingLeft: SPACE[8],
@@ -56,11 +60,10 @@ export function NavLayoutPane() {
                   flexDirection: "row",
                   alignItems: "center",
                   gap: SPACE[12],
-                  borderTopWidth: index() === 0 || dragging() ? 0 : 1,
                   borderRadius: dragging() ? RADIUS.sm : RADIUS.none,
                   zIndex: reorder.isElevated(index()) ? 2 : 0,
                   transform: reorder.rowTransform(index()),
-                  boxShadow: dragging() ? popoverShadow() : "none",
+                  boxShadow: reorder.isElevated(index()) ? popoverShadow() : "none",
                   cursor: dragging() ? "grabbing" : "grab",
                   ...colorTransition(),
                 }}
@@ -106,10 +109,6 @@ export function NavLayoutPane() {
             );
           }}
         </Each>
-        <If when={reorder.line() !== undefined}>
-          {/* token-exempt: 2px drag-drop insertion line */}
-          <View style={{ position: "absolute", left: 8, right: 8, top: reorder.line()!, height: 2, borderRadius: 1 }} class="bg-primary" />
-        </If>
       </View>
     </View>
   );

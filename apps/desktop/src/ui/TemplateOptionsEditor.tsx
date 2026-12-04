@@ -144,7 +144,7 @@ export function TemplatePicker(props: {
                   gap: SPACE[6],
                 }}
               >
-                <TruncText style={{ flex: 1, fontSize: FONT_SIZE.body, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-secondary-foreground">
+                <TruncText style={{ flex: 1, minWidth: 0, fontSize: FONT_SIZE.body, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-secondary-foreground">
                   {currentName()}
                 </TruncText>
               </View>
@@ -177,7 +177,7 @@ export function TemplatePicker(props: {
                     ...colorTransition(),
                   }}
                 >
-                  <TruncText style={{ flex: 1, fontSize: FONT_SIZE.body, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-foreground">
+                  <TruncText style={{ flex: 1, minWidth: 0, fontSize: FONT_SIZE.body, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-foreground">
                     {currentName()}
                   </TruncText>
                   <Chevron size="sm" tone="muted-foreground" />
@@ -508,7 +508,7 @@ function SchemaFieldRow(props: {
                     style={{ height: CONTROL.lg, borderRadius: RADIUS.sm, paddingLeft: SPACE[12], paddingRight: SPACE[8], flexDirection: "row", alignItems: "center", gap: SPACE[6], ...colorTransition() }}
                   >
                     <TruncText
-                      style={{ flex: 1, fontSize: FONT_SIZE.body, numberOfLines: 1, textOverflow: "ellipsis" }}
+                      style={{ flex: 1, minWidth: 0, fontSize: FONT_SIZE.body, numberOfLines: 1, textOverflow: "ellipsis" }}
                       class={strVal() ? "text-foreground" : "text-muted-foreground"}
                     >
                       {strVal() || defaultFontLabel()}
@@ -908,7 +908,7 @@ function ImageOptionField(props: {
           }}
         >
           <Icon name="image" size="sm" tone={displayName() ? "foreground" : "muted-foreground"} />
-          <TruncText
+          <Text
             style={{
               flex: 1,
               minWidth: 0,
@@ -920,7 +920,7 @@ function ImageOptionField(props: {
             class={displayName() ? "text-foreground" : "text-muted-foreground"}
           >
             {displayName() || (props.placeholder ?? t("template.noImageSelected"))}
-          </TruncText>
+          </Text>
         </View>
         <If when={!props.readOnly}>
           <Btn label={t("template.chooseImage")} onPress={() => void pickImage()} />
@@ -1005,10 +1005,10 @@ export function ForkTemplateModal(props: {
     <Modal open={props.open} onClose={props.onClose} width={380}>
       <View style={{ padding: SPACE[16], gap: SPACE[12] }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
-          <View class="bg-muted border border-border" style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center" }}>
+          <View class="bg-muted border border-border" style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
             <Icon name="copy" size="md" tone="foreground" />
           </View>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ fontSize: FONT_SIZE.strong, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
               {t("template.fork.title")}
             </Text>
@@ -1142,10 +1142,10 @@ export function InstallPresetModal(props: {
     <Modal open={props.open} onClose={props.onClose} width={420}>
       <View style={{ padding: SPACE[16], gap: SPACE[12] }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
-          <View class="bg-muted border border-border" style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center" }}>
+          <View class="bg-muted border border-border" style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
             <Icon name="plus" size="md" tone="foreground" />
           </View>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ fontSize: FONT_SIZE.strong, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
               {t("template.preset.title")}
             </Text>

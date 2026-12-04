@@ -100,7 +100,7 @@ function ActionRow(props: {
         tone={props.destructive ? "destructive" : "secondary-foreground"}
       />
       <TruncText
-        style={{ fontSize: FONT_SIZE.body, flex: 1, numberOfLines: 1, textOverflow: "ellipsis" }}
+        style={{ fontSize: FONT_SIZE.body, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
         class={props.destructive ? "text-destructive" : "text-foreground"}
       >
         {props.label}
@@ -176,20 +176,19 @@ export function BatchInspector(props: {
 
   return (
     <View testID="library-batch-inspector" style={{ flex: 1, minWidth: 0 }} class="bg-card">
-      <View style={{ borderBottomWidth: 1 }} class="border-border">
-        <DetailHeader
-          title={headerTitle()}
-          actions={
-            props.selectedProblems.length > 0 ? (
-              <Btn
-                variant="ghost"
-                label={t("library.batch.clearSelection")}
-                onPress={props.onClearSelection}
-              />
-            ) : undefined
-          }
-        />
-      </View>
+      <DetailHeader
+        bordered
+        title={headerTitle()}
+        actions={
+          props.selectedProblems.length > 0 ? (
+            <Btn
+              variant="ghost"
+              label={t("library.batch.clearSelection")}
+              onPress={props.onClearSelection}
+            />
+          ) : undefined
+        }
+      />
 
       <If when={props.selectedProblems.length > 0}>
         <View
@@ -294,7 +293,7 @@ export function BatchInspector(props: {
               <View style={{ padding: SPACE[12], gap: SPACE[8], borderBottomWidth: 1 }} class="border-border">
                 <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
                   <TruncText
-                    style={{ flex: 1, fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis" }}
+                    style={{ flex: 1, minWidth: 0, fontSize: FONT_SIZE.body, fontWeight: FONT_WEIGHT.semibold, fontVariant: ["tabular-nums"], numberOfLines: 1, textOverflow: "ellipsis" }}
                     class="text-foreground"
                   >
                     {taskHeadline(snap())}
@@ -365,45 +364,92 @@ export function BatchInspector(props: {
                               <Icon name={vis().icon!} size="sm" tone={vis().tone} />
                             ) : null}
                           </View>
-                          <View style={{ flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-                            <TruncText
-                              style={{ fontSize: FONT_SIZE.caption, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
-                              class="text-foreground"
-                            >
-                              {title()}
-                            </TruncText>
-                            <TruncText
+                          <If
+                            when={vis().clickable}
+                            else={
+                              <>
+                                <View style={{ flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+                                  <TruncText
+                                    style={{ fontSize: FONT_SIZE.caption, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
+                                    class="text-foreground"
+                                  >
+                                    {title()}
+                                  </TruncText>
+                                  <TruncText
+                                    style={{
+                                      fontSize: FONT_SIZE.micro,
+                                      fontVariant: ["tabular-nums"],
+                                      maxWidth: 96,
+                                      flexShrink: 2,
+                                      minWidth: 0,
+                                      numberOfLines: 1,
+                                      textOverflow: "ellipsis",
+                                    }}
+                                    class="text-muted-foreground"
+                                  >
+                                    {it().problemId}
+                                  </TruncText>
+                                </View>
+                                <TruncText
+                                  style={{
+                                    fontSize: FONT_SIZE.caption,
+                                    fontVariant: ["tabular-nums"],
+                                    maxWidth: 120,
+                                    flexShrink: 0,
+                                    numberOfLines: 1,
+                                    textOverflow: "ellipsis",
+                                  }}
+                                  class={
+                                    it().status === "failed" || it().status === "error"
+                                      ? "text-destructive"
+                                      : "text-muted-foreground"
+                                  }
+                                >
+                                  {detailText()}
+                                </TruncText>
+                              </>
+                            }
+                          >
+                            <View style={{ flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
+                              <Text
+                                style={{ fontSize: FONT_SIZE.caption, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}
+                                class="text-foreground"
+                              >
+                                {title()}
+                              </Text>
+                              <Text
+                                style={{
+                                  fontSize: FONT_SIZE.micro,
+                                  fontVariant: ["tabular-nums"],
+                                  maxWidth: 96,
+                                  flexShrink: 2,
+                                  minWidth: 0,
+                                  numberOfLines: 1,
+                                  textOverflow: "ellipsis",
+                                }}
+                                class="text-muted-foreground"
+                              >
+                                {it().problemId}
+                              </Text>
+                            </View>
+                            <Text
                               style={{
-                                fontSize: FONT_SIZE.micro,
+                                fontSize: FONT_SIZE.caption,
                                 fontVariant: ["tabular-nums"],
-                                maxWidth: 96,
-                                flexShrink: 2,
-                                minWidth: 0,
+                                maxWidth: 120,
+                                flexShrink: 0,
                                 numberOfLines: 1,
                                 textOverflow: "ellipsis",
                               }}
-                              class="text-muted-foreground"
+                              class={
+                                it().status === "failed" || it().status === "error"
+                                  ? "text-destructive"
+                                  : "text-muted-foreground"
+                              }
                             >
-                              {it().problemId}
-                            </TruncText>
-                          </View>
-                          <TruncText
-                            style={{
-                              fontSize: FONT_SIZE.caption,
-                              fontVariant: ["tabular-nums"],
-                              maxWidth: 120,
-                              flexShrink: 0,
-                              numberOfLines: 1,
-                              textOverflow: "ellipsis",
-                            }}
-                            class={
-                              it().status === "failed" || it().status === "error"
-                                ? "text-destructive"
-                                : "text-muted-foreground"
-                            }
-                          >
-                            {detailText()}
-                          </TruncText>
+                              {detailText()}
+                            </Text>
+                          </If>
                         </View>
                       );
                     }}

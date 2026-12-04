@@ -200,7 +200,7 @@ export function ToolsView(props: { active?: boolean }) {
               {(group) => (
                 <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
                   {/* Every tool gets the host 52pt Toolbar so the sidebar toggle always sits at its left end (G-3). */}
-                  <Toolbar style={{ paddingLeft: SPACE[12], paddingRight: GUTTER }}>
+                  <Toolbar style={{ paddingRight: GUTTER }}>
                     <SidebarToggle
                       testID="tools-sidebar-toggle"
                       open={sidebarOpen("tools")}
@@ -215,7 +215,7 @@ export function ToolsView(props: { active?: boolean }) {
                   </Toolbar>
 
                   {/* Render interactive UI (`ui.html`) if available, otherwise headless (`index.js`) runner */}
-                  <View style={{ flex: 1, minHeight: 0 }}>
+                  <View style={{ flex: 1, minWidth: 0, minHeight: 0, flexDirection: "column" }}>
                     <If
                       when={group().has_ui}
                       else={

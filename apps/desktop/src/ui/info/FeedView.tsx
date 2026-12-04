@@ -8,7 +8,7 @@
 // - Keyboard shortcuts: j/k/Up/Down, m, s, o, r.
 
 import { batch, colorScheme, computed, effect, keymap, openUrl, Scroll, signal, Text, View, type ScrollRef } from "nsh";
-import { Input, TextView } from "nsh/base";
+import { TextView } from "nsh/base";
 import { locale, resolveLocalized, t } from "../i18n";
 import { Icon } from "../Icon";
 import {
@@ -17,6 +17,7 @@ import {
   createTransientFlag,
   FOCUS_RING,
   IconBtn,
+  SearchInput,
   Segmented,
   tip,
   TruncText,
@@ -377,43 +378,21 @@ export function FeedView(props: {
           >
             {/* Compact filter row */}
             <View
-              class="border-border"
               style={{
-                paddingHorizontal: SPACE[12],
-                paddingVertical: SPACE[8],
-                borderBottomWidth: 1,
+                padding: SPACE[8],
+                paddingBottom: SPACE[4],
                 gap: SPACE[8],
                 flexShrink: 0,
               }}
             >
               <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }}>
-                <View
-                  class={`bg-card border border-border focus-within:border-primary ${FOCUS_RING}`}
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    height: CONTROL.md,
-                    borderRadius: RADIUS.sm,
-                    paddingLeft: SPACE[8],
-                    paddingRight: SPACE[6],
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: SPACE[6],
-                  }}
-                >
-                  <Icon name="search" size="sm" tone="muted-foreground" />
-                  <Input
-                    testID="info-feed-search"
-                    value={query()}
-                    placeholder={t("info.feed.searchPlaceholder")}
-                    onChange={(e) => query.set(e.value)}
-                    class="bg-transparent text-foreground placeholder:text-muted-foreground"
-                    style={{ flex: 1, height: CONTROL.sm, fontSize: FONT_SIZE.body }}
-                  />
-                  {query().length > 0 && (
-                    <IconBtn icon="x" tone="muted-foreground" onPress={() => query.set("")} />
-                  )}
-                </View>
+                <SearchInput
+                  testID="info-feed-search"
+                  value={query()}
+                  placeholder={t("info.feed.searchPlaceholder")}
+                  onChange={(v) => query.set(v)}
+                  style={{ flex: 1, minWidth: 0 }}
+                />
 
                 <AppMenu
                   entries={sourceMenuEntries()}
@@ -512,9 +491,8 @@ export function FeedView(props: {
                         onMouseLeave={() => hovered.set(false)}
                         class={isSelected() ? `bg-muted ${FOCUS_RING}` : `hover:bg-muted/60 active:bg-accent/50 ${FOCUS_RING}`}
                         style={{
-                          marginHorizontal: SPACE[6],
-                          paddingLeft: SPACE[12],
-                          paddingRight: SPACE[6],
+                          marginHorizontal: SPACE[8],
+                          paddingHorizontal: SPACE[8],
                           paddingVertical: SPACE[8],
                           borderRadius: RADIUS.sm,
                           gap: SPACE[4],

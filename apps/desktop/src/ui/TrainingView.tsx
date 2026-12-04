@@ -894,6 +894,7 @@ export function TrainingView(props: TrainingViewProps) {
         <If when={tab() === "progression"}>
           <SubTabs
             testID="progression-subtabs"
+            bordered
             items={progressionSubItems()}
             value={progressionSubTab()}
             onChange={(sub) => progressionSubTab.set(sub)}

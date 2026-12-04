@@ -1729,3 +1729,206 @@ fn feed_render_keeps_title_resolves_links_and_blocks_images() {
         }
     )));
 }
+
+#[test]
+fn undated_feed_item_keeps_null_published_at_preserves_first_seen_fetched_at_and_upgrades() {
+    let mut db = InfoDb::open_in_memory().unwrap();
+    let src = crate::model::InfoSource {
+        id: "feed:undated".to_string(),
+        kind: SourceKind::FeedUrl,
+        name: LocalizedText::plain("Undated Source"),
+        url: Some("https://undated.example/feed".to_string()),
+        plugin_id: None,
+        enabled: true,
+        ttl_seconds: 3600,
+        etag: None,
+        last_modified: None,
+        body_hash: None,
+        last_synced_at: None,
+        last_error: None,
+        consecutive_failures: 0,
+        next_retry_at: None,
+        config_json: None,
+        filter: crate::model::SourceFilter::default(),
+        created_at: 1,
+    };
+    db.upsert_source(&src).unwrap();
+
+    let item_v1 = FeedItemInput {
+        id: Some("item-1".to_string()),
+        title: "Undated Post".to_string(),
+        url: "https://undated.example/post/1".to_string(),
+        author: None,
+        published_at: None,
+        summary: Some("First fetch".to_string()),
+        content: None,
+        content_format: ContentFormat::Text,
+        tags: vec![],
+    };
+    db.upsert_feed_items(
+        &src.id,
+        std::slice::from_ref(&item_v1),
+        1_700_000_100,
+        100,
+        None,
+    )
+    .unwrap();
+
+    let rows = db.list_items(&FeedQuery::default()).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].published_at, None);
+    assert_eq!(rows[0].fetched_at, 1_700_000_100);
+
+    // Re-syncing later without published_at keeps published_at = None and preserves first-seen fetched_at.
+    let item_v2 = FeedItemInput {
+        summary: Some("Second fetch".to_string()),
+        ..item_v1.clone()
+    };
+    db.upsert_feed_items(&src.id, &[item_v2], 1_700_009_999, 100, None)
+        .unwrap();
+
+    let rows = db.list_items(&FeedQuery::default()).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].published_at, None);
+    assert_eq!(rows[0].fetched_at, 1_700_000_100);
+    assert_eq!(rows[0].summary_md, "Second fetch");
+
+    // Upstream later supplies published_at -> upgrades via COALESCE while keeping first-seen fetched_at.
+    let item_v3 = FeedItemInput {
+        published_at: Some(1_699_999_000),
+        ..item_v1
+    };
+    db.upsert_feed_items(&src.id, &[item_v3], 1_700_020_000, 100, None)
+        .unwrap();
+
+    let rows = db.list_items(&FeedQuery::default()).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].published_at, Some(1_699_999_000));
+    assert_eq!(rows[0].fetched_at, 1_700_000_100);
+}
+
+#[test]
+fn migration_v9_clears_legacy_published_at_equal_to_fetched_at() {
+    let db_path =
+        std::env::temp_dir().join(format!("xcpc-info-migration-v9-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&db_path);
+
+    {
+        let db = InfoDb::open(&db_path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), crate::db::SCHEMA_VERSION);
+        let src = crate::model::InfoSource {
+            id: "feed:legacy".to_string(),
+            kind: SourceKind::FeedUrl,
+            name: LocalizedText::plain("Legacy"),
+            url: Some("https://legacy.example/feed".to_string()),
+            plugin_id: None,
+            enabled: true,
+            ttl_seconds: 3600,
+            etag: None,
+            last_modified: None,
+            body_hash: None,
+            last_synced_at: None,
+            last_error: None,
+            consecutive_failures: 0,
+            next_retry_at: None,
+            config_json: None,
+            filter: crate::model::SourceFilter::default(),
+            created_at: 1,
+        };
+        db.upsert_source(&src).unwrap();
+    }
+
+    // Simulate a v8 database containing one legacy fallback row (published_at == fetched_at)
+    // and one genuinely dated row (published_at != fetched_at).
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO info_items (id, source_id, external_id, title, url, published_at, fetched_at)
+             VALUES ('feed:legacy::u1', 'feed:legacy', 'u1', 'Legacy Undated', 'https://legacy.example/1', 1700000500, 1700000500)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO info_items (id, source_id, external_id, title, url, published_at, fetched_at)
+             VALUES ('feed:legacy::d1', 'feed:legacy', 'd1', 'Real Dated', 'https://legacy.example/2', 1699000000, 1700000500)",
+            [],
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 8).unwrap();
+    }
+
+    let db = InfoDb::open(&db_path).unwrap();
+    assert_eq!(db.schema_version().unwrap(), 9);
+    let undated = db.get_item("feed:legacy::u1").unwrap().unwrap();
+    let dated = db.get_item("feed:legacy::d1").unwrap().unwrap();
+    assert_eq!(undated.published_at, None);
+    assert_eq!(undated.fetched_at, 1_700_000_500);
+    assert_eq!(dated.published_at, Some(1_699_000_000));
+    assert_eq!(dated.fetched_at, 1_700_000_500);
+
+    let _ = std::fs::remove_file(&db_path);
+}
+
+#[test]
+fn feed_render_preserves_cjk_soft_breaks_and_br_sanitization() {
+    use crate::{RenderBlock, RenderInline};
+
+    // Single newline in feed Markdown becomes an explicit RenderInline::Break (not glued CJK).
+    let md = "**栏目**：红榜热议\n**来源**：知乎";
+    let doc = crate::render_feed_markdown(md, None);
+    let [RenderBlock::Paragraph { content }] = doc.blocks.as_slice() else {
+        panic!("one paragraph expected: {:?}", doc.blocks);
+    };
+    assert!(
+        content.iter().any(|n| matches!(n, RenderInline::Break)),
+        "expected hard break between CJK lines: {content:?}"
+    );
+
+    // HTML <br> sanitizes to Markdown hard break ("  \n") and renders as RenderInline::Break.
+    let html = "<p><strong>栏目</strong>：红榜热议<br><strong>来源</strong>：知乎</p>";
+    let sanitized = sanitize_content(html, ContentFormat::Html, None);
+    assert!(
+        sanitized.contains("  \n"),
+        "expected two-space hard break in sanitized HTML: {sanitized:?}"
+    );
+    let html_doc = crate::render_feed_markdown(&sanitized, None);
+    let [
+        RenderBlock::Paragraph {
+            content: html_content,
+        },
+    ] = html_doc.blocks.as_slice()
+    else {
+        panic!("one paragraph expected: {:?}", html_doc.blocks);
+    };
+    assert!(
+        html_content
+            .iter()
+            .any(|n| matches!(n, RenderInline::Break)),
+        "expected RenderInline::Break from <br>: {html_content:?}"
+    );
+
+    // Plain text preserves line breaks between non-empty lines with "  \n".
+    let plain = sanitize_content("第一行\n第二行\n\n第三行", ContentFormat::Text, None);
+    assert_eq!(plain, "第一行  \n第二行\n\n第三行");
+
+    // Wiki rendering still keeps soft breaks collapsed (soft_break_as_hard = false).
+    let wiki_doc = crate::render_wiki_markdown("中文第一行\n中文第二行", "Title");
+    let [
+        RenderBlock::Paragraph {
+            content: wiki_content,
+        },
+    ] = wiki_doc.sections[0].blocks.as_slice()
+    else {
+        panic!("one paragraph expected: {:?}", wiki_doc.sections);
+    };
+    assert!(
+        !wiki_content
+            .iter()
+            .any(|n| matches!(n, RenderInline::Break)),
+        "wiki soft breaks should remain collapsed: {wiki_content:?}"
+    );
+    assert_eq!(
+        crate::wiki_render::plain_text(wiki_content),
+        "中文第一行中文第二行"
+    );
+}

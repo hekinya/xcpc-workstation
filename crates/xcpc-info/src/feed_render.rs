@@ -31,7 +31,7 @@ pub struct FeedRenderDoc {
 /// for relative links and images.
 pub fn render_feed_markdown(content_md: &str, article_url: Option<&str>) -> FeedRenderDoc {
     let base = article_url.and_then(|u| Url::parse(u.trim()).ok());
-    let (blocks, footnotes) = render_blocks(content_md, true);
+    let (blocks, footnotes) = render_blocks(content_md, true, true);
     let ctx = Ctx {
         base: base.as_ref(),
     };

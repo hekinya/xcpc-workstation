@@ -117,7 +117,7 @@ export function BundlerModal() {
       <View style={{ padding: SPACE[16], gap: SPACE[12] }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[8] }}>
           <View
-            style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center" }}
+            style={{ width: 32, height: CONTROL.lg, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center", flexShrink: 0 }}
             class="bg-muted"
           >
             <Icon name="combine" size="md" tone="foreground" />
@@ -192,7 +192,7 @@ export function BundlerModal() {
           >
             <Icon name="fileText" size="sm" tone="secondary-foreground" />
             <TruncText
-              style={{ flex: 1, fontSize: FONT_SIZE.caption, fontFamily: MONO, numberOfLines: 1, textOverflow: "ellipsis" }}
+              style={{ flex: 1, minWidth: 0, fontSize: FONT_SIZE.caption, fontFamily: MONO, numberOfLines: 1, textOverflow: "ellipsis" }}
               class="text-foreground"
             >
               {filePath()}

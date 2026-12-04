@@ -481,6 +481,7 @@ export function AssetsGalleryModal(props: {
                   <TruncText
                     style={{
                       flex: 1,
+                      minWidth: 0,
                       fontSize: FONT_SIZE.body,
                       fontWeight: FONT_WEIGHT.semibold,
                       numberOfLines: 1,
@@ -1030,6 +1031,7 @@ function AssetTile(props: {
               <TruncText
                 style={{
                   flex: 1,
+                  minWidth: 0,
                   fontSize: FONT_SIZE.caption,
                   fontWeight: FONT_WEIGHT.semibold,
                   lineHeight: LINE_HEIGHT.caption,

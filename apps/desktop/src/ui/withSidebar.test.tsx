@@ -21,8 +21,10 @@ describe("WithSidebar (Phase 9D G-4)", () => {
     expectNear(app.layout("id:right")!.x, rightX);
 
     await app.press("id:toggle");
-    expectNear(app.layout("id:main")!.width, 960 - SIDEBAR.standard);
-    await app.wait(500);
+    await app.waitUntil(() => {
+      const main = app.layout("id:main");
+      return main !== null && Math.abs(main.width - (960 - SIDEBAR.standard)) < 1;
+    });
     expectNear(app.layout("id:side")!.width, SIDEBAR.standard);
     expectNear(app.layout("id:right")!.x, rightX);
   });
@@ -32,7 +34,10 @@ describe("WithSidebar (Phase 9D G-4)", () => {
     await app.wait(50);
     await app.press("id:toggle");
     await app.press("id:toggle");
-    await app.wait(500);
+    await app.waitUntil(() => {
+      const main = app.layout("id:main");
+      return main !== null && Math.abs(main.width - (960 - SIDEBAR.standard)) < 1;
+    });
     expectNear(app.layout("id:side")!.x, 0);
     expectNear(app.layout("id:main")!.width, 960 - SIDEBAR.standard);
   });

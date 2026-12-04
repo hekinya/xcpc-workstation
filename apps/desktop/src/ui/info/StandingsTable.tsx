@@ -17,8 +17,7 @@
 import { colorScheme, computed, createAnimatedValue, List, Scroll, signal, Text, View, type AnimatedNode, type JSX } from "nsh";
 import { Input, Popover, Switch } from "nsh/base";
 import { t } from "../i18n";
-import { Icon } from "../Icon";
-import { DelayedSpinner, FOCUS_RING, TruncText } from "../kit";
+import { DelayedSpinner, FOCUS_RING, SearchInput, TruncText } from "../kit";
 import { oklchToHex, withAlpha } from "../oklch";
 import { popoverShadow } from "../theme";
 import {
@@ -27,6 +26,7 @@ import {
   CONTROL,
   FONT_SIZE,
   FONT_WEIGHT,
+  GUTTER,
   LINE_HEIGHT,
   overlayTransform,
   overlayTransition,
@@ -51,7 +51,7 @@ const ROW_MIN_H = 44;
 const ACCENT_W = 3;
 const BADGE_SIZE = 14;
 const HEADER_H = 44;
-const FILTER_BAR_H = 44;
+const FILTER_BAR_H = CONTROL.lg + SPACE[8];
 const MEDAL_TIERS = ["gold", "silver", "bronze"] as const;
 
 export function medalLabel(medal: BoardMedal | null | undefined): string {
@@ -496,22 +496,15 @@ export function StandingsTable(props: {
       {/* Filter bar */}
       <View
         class="border-b border-border"
-        style={{ height: FILTER_BAR_H, flexShrink: 0, flexDirection: "row", alignItems: "center", gap: SPACE[12], paddingHorizontal: SPACE[12] }}
+        style={{ height: FILTER_BAR_H, flexShrink: 0, flexDirection: "row", alignItems: "center", gap: SPACE[12], paddingHorizontal: GUTTER }}
       >
-        <View
-          class={`bg-card border border-border focus-within:border-primary ${FOCUS_RING}`}
-          style={{ width: SEARCH_W, height: CONTROL.md, borderRadius: RADIUS.sm, paddingHorizontal: SPACE[8], flexDirection: "row", alignItems: "center", gap: SPACE[6] }}
-        >
-          <Icon name="search" size="sm" tone="muted-foreground" />
-          <Input
-            testID="board-team-search"
-            value={props.teamQuery}
-            placeholder={t("info.board.teamSearchPlaceholder")}
-            onChange={(e) => props.onTeamQueryChange(e.value)}
-            class="bg-transparent text-foreground placeholder:text-muted-foreground"
-            style={{ flex: 1, height: CONTROL.md - 4, fontSize: FONT_SIZE.caption }}
-          />
-        </View>
+        <SearchInput
+          testID="board-team-search"
+          value={props.teamQuery}
+          placeholder={t("info.board.teamSearchPlaceholder")}
+          onChange={(v) => props.onTeamQueryChange(v)}
+          style={{ width: SEARCH_W }}
+        />
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[6] }} onPress={() => props.onOfficialOnlyChange(!props.officialOnly)}>
           <Switch
             testID="board-official-only-toggle"

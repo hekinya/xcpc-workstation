@@ -89,7 +89,7 @@ export function Outline(props: {
               const dragging = () => r.drag()?.from === index();
               return (
                 <View
-                  ref={(v) => r.row(index(), v)}
+                  ref={r.bindRow(index)}
                   testID={`outline-${x().label}`}
                   onPressDown={(e) => canDrag() && r.pressDown(index(), e, items().length)}
                   onPress={() => r.clicked() && props.onSelect(x().label)}
@@ -97,9 +97,9 @@ export function Outline(props: {
                   style={{
                     zIndex: r.isElevated(index()) ? 2 : 0,
                     transform: r.rowTransform(index()),
-                    boxShadow: dragging() ? popoverShadow() : "none",
+                    boxShadow: r.isElevated(index()) ? popoverShadow() : "none",
                     borderRadius: RADIUS.sm,
-                    cursor: canDrag() ? "grab" : "default",
+                    cursor: canDrag() ? (dragging() ? "grabbing" : "grab") : "default",
                   }}
                   class={dragging() ? `bg-card border border-border ${FOCUS_RING}` : `border border-transparent ${FOCUS_RING}`}
                 >
@@ -115,10 +115,6 @@ export function Outline(props: {
               );
             }}
           </Each>
-          <If when={r.line() !== undefined}>
-            {/* token-exempt: 2px drag-drop insertion line */}
-            <View style={{ position: "absolute", left: 8, right: 8, top: r.line()!, height: 2, borderRadius: 1 }} class="bg-primary" />
-          </If>
         </View>
       </Scroll>
       <If when={!locked() && !!props.onPickProblems}>
@@ -173,7 +169,7 @@ function Row(props: {
         ...colorTransition(),
       }}
     >
-      <View style={{ width: 16, alignItems: "center", justifyContent: "center" }}>
+      <View style={{ width: 16, flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
         <If
           when={props.isCover}
           else={
@@ -189,13 +185,13 @@ function Row(props: {
         </If>
       </View>
       <TruncText
-        style={{ numberOfLines: 1, textOverflow: "ellipsis", flex: 1, fontSize: FONT_SIZE.body }}
+        style={{ numberOfLines: 1, textOverflow: "ellipsis", flex: 1, minWidth: 0, fontSize: FONT_SIZE.body }}
         class={props.missing ? "text-destructive" : props.isCover ? "text-secondary-foreground" : "text-foreground"}
       >
         {props.title}
       </TruncText>
       <If when={props.missing}>
-        <View tooltip={tip(t("contests.missingSuffix", { title: props.title }))}>
+        <View style={{ flexShrink: 0 }} tooltip={tip(t("contests.missingSuffix", { title: props.title }))}>
           <Icon name="triangleAlert" size="sm" tone="destructive" />
         </View>
       </If>

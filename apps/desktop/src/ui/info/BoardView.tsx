@@ -11,10 +11,9 @@
 // its scroll position; every level has only a 「←」 at its top left.
 
 import { colorScheme, computed, effect, Scroll, signal, Text, View, type JSX } from "nsh";
-import { Input } from "nsh/base";
 import { locale, t } from "../i18n";
 import { Icon } from "../Icon";
-import { Btn, DelayedSpinner, FOCUS_RING, IconBtn, Segmented, tip, TruncText } from "../kit";
+import { Btn, DelayedSpinner, FOCUS_RING, IconBtn, SearchInput, Segmented, tip, TruncText } from "../kit";
 import { DetailHeader, EmptyState, FilterEmpty, SubTabs } from "../layout";
 import { AppMenu, type MenuEntry } from "../Menu";
 import { activeVpSessionId, boardFocusContestId, boardOpenContestId, infoRevision, preview } from "../store";
@@ -394,20 +393,13 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
           typeTab.set(v);
         }}
         trailing={
-          <View
-            class={`bg-card border border-border focus-within:border-primary ${FOCUS_RING}`}
-            style={{ width: SEARCH_W, flexShrink: 1, minWidth: 120, height: CONTROL.md, borderRadius: RADIUS.sm, paddingHorizontal: SPACE[8], flexDirection: "row", alignItems: "center", gap: SPACE[6] }}
-          >
-            <Icon name="search" size="sm" tone="muted-foreground" />
-            <Input
-              testID="board-search-input"
-              value={query()}
-              placeholder={t("info.board.searchPlaceholder")}
-              onChange={(e) => query.set(e.value)}
-              class="bg-transparent text-foreground placeholder:text-muted-foreground"
-              style={{ flex: 1, height: CONTROL.md - 4, fontSize: FONT_SIZE.body }}
-            />
-          </View>
+          <SearchInput
+            testID="board-search-input"
+            value={query()}
+            placeholder={t("info.board.searchPlaceholder")}
+            onChange={(v) => query.set(v)}
+            style={{ width: SEARCH_W, flexShrink: 1, minWidth: 120 }}
+          />
         }
       />
 
@@ -558,16 +550,16 @@ export function BoardView(props: { active: boolean; onOpenSourceManager: () => v
                   onPress={() => openVp(s)}
                   style={{ flexDirection: "row", alignItems: "center", gap: SPACE[12], height: CONTROL.lg, paddingLeft: SPACE[8], paddingRight: SPACE[4], marginLeft: -SPACE[8], borderRadius: RADIUS.sm, ...colorTransition() }}
                 >
-                  <Text style={{ ...TYPE.body, fontVariant: ["tabular-nums"], width: 92, numberOfLines: 1 }} class="text-secondary-foreground">
+                  <Text style={{ ...TYPE.body, fontVariant: ["tabular-nums"], width: 92, flexShrink: 0, numberOfLines: 1 }} class="text-secondary-foreground">
                     {formatContestDate(s.started_at)}
                   </Text>
                   <TruncText style={{ flex: 1, minWidth: 0, fontSize: FONT_SIZE.body, numberOfLines: 1, textOverflow: "ellipsis" }} class="text-foreground">
                     {s.team_name}
                   </TruncText>
                   {isVpFinished(s) && isPodiumMedal(s.final_medal) ? (
-                    <Text style={{ ...TYPE.body, color: medalAccentStyle(s.final_medal)?.fg, numberOfLines: 1 }}>{medalLabel(s.final_medal)}</Text>
+                    <Text style={{ ...TYPE.body, color: medalAccentStyle(s.final_medal)?.fg, flexShrink: 0, numberOfLines: 1 }}>{medalLabel(s.final_medal)}</Text>
                   ) : null}
-                  <Text style={{ ...TYPE.body, fontVariant: ["tabular-nums"], numberOfLines: 1 }} class={isVpFinished(s) ? "text-secondary-foreground" : "text-primary"}>
+                  <Text style={{ ...TYPE.body, fontVariant: ["tabular-nums"], flexShrink: 0, numberOfLines: 1 }} class={isVpFinished(s) ? "text-secondary-foreground" : "text-primary"}>
                     {sessionSummary(s)}
                   </Text>
                   <IconBtn size="sm" icon="trash" tone="muted-foreground" tooltip={tip(t("info.vp.deleteSession"))} onPress={() => handleDeleteSession(s.id)} />

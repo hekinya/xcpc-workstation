@@ -248,9 +248,9 @@ function StatusRow(props: { item: StatusItem; tone: "issue" | "reminder"; onGo: 
         borderRadius: RADIUS.sm,
       }}
     >
-      <View style={{ paddingTop: SPACE[4] }}>
+      <View style={{ paddingTop: SPACE[4], flexShrink: 0 }}>
         <View
-          style={{ width: 6, height: 6, borderRadius: RADIUS.xs }}
+          style={{ width: 6, height: 6, borderRadius: RADIUS.xs, flexShrink: 0 }}
           class={props.tone === "issue" ? "bg-destructive" : "bg-muted-foreground"}
         />
       </View>

@@ -94,7 +94,7 @@ export function AppMenu(props: {
               indicator={<View />}
             >
               <If when={column()}>
-                <View style={{ width: 16, alignItems: "center" }}>
+                <View style={{ width: 16, alignItems: "center", flexShrink: 0 }}>
                   {item().checked !== undefined ? (
                     <Icon name="check" size="sm" tone={item().disabled ? "muted-foreground" : "foreground"} style={{ opacity: item().checked ? 1 : 0 }} />
                   ) : item().icon ? (
@@ -107,13 +107,13 @@ export function AppMenu(props: {
                 </View>
               </If>
               <TruncText
-                style={{ flex: 1, fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, numberOfLines: 1, textOverflow: "ellipsis" }}
+                style={{ flex: 1, minWidth: 0, fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, numberOfLines: 1, textOverflow: "ellipsis" }}
                 class={item().disabled ? "text-muted-foreground" : item().destructive ? "text-destructive" : "text-foreground"}
               >
                 {item().label}
               </TruncText>
               {item().note && (
-                <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"] }} class="text-muted-foreground">
+                <Text style={{ fontSize: FONT_SIZE.caption, fontVariant: ["tabular-nums"], flexShrink: 0, numberOfLines: 1 }} class="text-muted-foreground">
                   {item().note}
                 </Text>
               )}
@@ -135,6 +135,7 @@ export function MoreTrigger(props: { testID?: string }) {
       style={{
         width: 28,
         height: CONTROL.md,
+        flexShrink: 0,
         borderRadius: RADIUS.sm,
         alignItems: "center",
         justifyContent: "center",
