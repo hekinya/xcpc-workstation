@@ -12,7 +12,6 @@ import {
   View,
 } from "nsh";
 import { Input, Switch } from "nsh/base";
-import { promptForUpdate, shellInfo } from "nsh/updater";
 import { Preview, type AboutInfoJs, type PluginsOverviewJs, type ToolchainStatusJs } from "xcpc-workstation/native";
 import { BrandIcon } from "./BrandIcon";
 import { ErrorDisplay } from "./ErrorDisplay";
@@ -24,6 +23,7 @@ import { Collapsible, DetailHeader, GUTTER, Section, SectionRow } from "./layout
 import { abbreviateHome, pathBase } from "./logic";
 import { AppMenu, MoreTrigger, type MenuEntry } from "./Menu";
 import { DialogHeader, Modal } from "./Modal";
+import { checkForUpdatesInteractive, isDevShell, previewUpdates, setPreviewUpdates } from "./updater";
 import {
   isOverridesBuiltin,
   OjAccountsCard,
@@ -191,14 +191,6 @@ function formatDiagnostics(about: AboutInfoJs): string {
     `Platform: ${about.os} (${about.arch})`,
     `Fonts: UI=${uiFontSource()}; Typesetting=${about.fontSource}`,
   ].join("\n");
-}
-
-function isDevShell(): boolean {
-  try {
-    return shellInfo().version == null;
-  } catch {
-    return true;
-  }
 }
 
 /** A folder: its name over its path, with the full path on hover when it is cut off. */
@@ -1718,9 +1710,9 @@ function EditorPane() {
   );
 }
 
-export function AboutPane() {
+export function AboutPane(props?: { devShell?: boolean }) {
   const about = readAboutInfo();
-  const devShell = isDevShell();
+  const devShell = props?.devShell ?? isDevShell();
   const copiedDiag = signal(false);
   const checkingUpdate = signal(false);
 
@@ -1739,7 +1731,7 @@ export function AboutPane() {
     if (devShell || checkingUpdate()) return;
     checkingUpdate.set(true);
     try {
-      await promptForUpdate({ quiet: false, locale: locale() });
+      await checkForUpdatesInteractive(locale());
     } finally {
       checkingUpdate.set(false);
     }
@@ -1799,6 +1791,29 @@ export function AboutPane() {
             </If>
           </View>
         </SectionRow>
+
+        <If when={!devShell}>
+          <SectionRow
+            trailing={
+              <Switch
+                testID="preview-updates-switch"
+                checked={previewUpdates()}
+                onChange={(e) => setPreviewUpdates(e.checked)}
+                trackClass="w-8 h-[18px] rounded-full bg-input checked:bg-primary transition-colors duration-[120ms]"
+                thumbClass="size-[14px] m-[2px] rounded-full bg-white shadow-sm checked:translate-x-[14px] transition-transform duration-[120ms]"
+              />
+            }
+          >
+            <View style={{ gap: SPACE[2] }}>
+              <Text style={{ fontSize: FONT_SIZE.body, lineHeight: LINE_HEIGHT.body, fontWeight: FONT_WEIGHT.semibold }} class="text-foreground">
+                {t("settings.about.previewUpdates")}
+              </Text>
+              <Text style={{ fontSize: FONT_SIZE.caption, lineHeight: LINE_HEIGHT.caption }} class="text-muted-foreground">
+                {t("settings.about.previewUpdatesDesc")}
+              </Text>
+            </View>
+          </SectionRow>
+        </If>
 
         <SectionRow
           trailing={

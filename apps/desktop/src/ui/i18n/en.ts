@@ -417,6 +417,8 @@ export const en: Record<MessageKey, string> = {
   "settings.about.checkUpdate": "Software Update",
   "settings.about.checkNow": "Check Now",
   "settings.about.checking": "Checking…",
+  "settings.about.previewUpdates": "Receive Preview Updates",
+  "settings.about.previewUpdatesDesc": "Try new features early (may be unstable). Turning this off keeps your current version until a newer stable release arrives.",
   "settings.about.installOnQuit": "Install on Quit",
   "settings.about.installNow": "Restart & Install",
   "settings.about.replayIntro": "Replay Welcome Screen",

@@ -24,7 +24,10 @@
   },
   "updater": {
     "github": "lihaoze123/xcpc-workstation",
-    "publicKey": "pwNYzmuxVIlJQUm37UN13Bl14aXIFbYnEx/WmZ8zXME="
+    "publicKey": "pwNYzmuxVIlJQUm37UN13Bl14aXIFbYnEx/WmZ8zXME=",
+    "channels": {
+      "preview": "https://github.com/lihaoze123/xcpc-workstation/releases/download/update-preview/latest.json"
+    }
   },
   "window": {
     "titleBar": {

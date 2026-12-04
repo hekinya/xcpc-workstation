@@ -415,6 +415,8 @@ export const zhCN = {
   "settings.about.checkUpdate": "检查更新",
   "settings.about.checkNow": "立即检查",
   "settings.about.checking": "检查中…",
+  "settings.about.previewUpdates": "接收预览版更新",
+  "settings.about.previewUpdatesDesc": "抢先体验新功能，但可能不稳定；关闭后将停留在当前版本，直到正式版超过它",
   "settings.about.installOnQuit": "退出时安装",
   "settings.about.installNow": "立即重启安装",
   "settings.about.replayIntro": "重播首次引导",

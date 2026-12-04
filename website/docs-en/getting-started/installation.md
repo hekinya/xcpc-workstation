@@ -123,8 +123,9 @@ Download the latest release for your platform from [GitHub Releases](https://git
 
 ## In-App Auto-Update
 
-The desktop client includes built-in update checks, which can be triggered manually under **Settings → About**.
+The desktop client checks for updates quietly in the background after launch (at most once every 12 hours, prompting only when a newer version is available), and you can also trigger a check manually under **Settings → About**.
 
+- **Preview update channel**: To try new features early, enable **Receive Preview Updates** under **Settings → About** to track both prereleases (`beta` / `rc`) and stable releases (enabled by default when installed from a prerelease package). Turning it off keeps your current version until a newer stable release arrives.
 - **In-place auto-update supported**: macOS `.app` (installed from `.dmg` into `/Applications` or extracted from `.tar.gz`), Windows per-user installer (`setup.exe`), Windows portable `.zip` (extracted to a user-writable directory), and Linux `.tar.gz` (extracted to a user-writable directory).
 - **System packages & read-only bundles**: Debian / Ubuntu `.deb` and Arch Linux `.pkg.tar.zst` install under `/opt/xcpc-workstation/`; upgrade by downloading the new package and installing via `apt` or `pacman`. Linux `AppImage` runs from a read-only mount; replace it with the new release from [GitHub Releases](https://github.com/lihaoze123/xcpc-workstation/releases).
 - **Development builds**: Builds run from source have automatic updates disabled by default.

@@ -9,7 +9,7 @@ import { ErrorDisplay } from "./src/ui/ErrorDisplay";
 import { Btn, Chevron, Kbd, tip } from "./src/ui/kit";
 import { InsetPanel } from "./src/ui/layout";
 import { Icon } from "./src/ui/Icon";
-import { t } from "./src/ui/i18n";
+import { locale, t } from "./src/ui/i18n";
 import { InfoView } from "./src/ui/info/InfoView";
 import { pathBase, visibleSpaces, windowTitle } from "./src/ui/logic";
 import { AppMenu, type MenuEntry } from "./src/ui/Menu";
@@ -37,6 +37,7 @@ import { fontsReady, popoverShadow, uiFontSource } from "./src/ui/theme";
 import { TITLE_BAR, TitleBar, useWindowTitle } from "./src/ui/TitleBar";
 import { bindDiagnosticsLifecycle, openDiagnosticsWindow } from "./src/ui/o11y/windowManager";
 import { syncTraceStatus, traceInteraction } from "./src/ui/trace";
+import { hydrateUpdaterPrefs, scheduleStartupUpdateCheck } from "./src/ui/updater";
 import {
   activeSnippetStudio,
   activeTrdStudio,
@@ -196,6 +197,7 @@ function BrandReplayOverlay(props: { version: string }) {
 
 function App() {
   cleanup(flushPrefs);
+  cleanup(scheduleStartupUpdateCheck(() => locale()));
   const appVersion = formatAppVersion(readAboutInfo());
 
   // Mounted synchronously on first use (no 1-frame blank flash), then kept mounted.
@@ -632,9 +634,9 @@ function loadExtraEditorFonts(): void {
   }
 }
 
-// Register bundled UI fonts and hydrate persisted appearance preferences before mounting
+// Register bundled UI fonts and hydrate persisted appearance & updater preferences before mounting
 // the root component so the very first frame renders with zero font-swap or light/dark flash.
-void Promise.allSettled([registerBundledUiFonts(), hydrateAppearancePrefs()]).finally(() => {
+void Promise.allSettled([registerBundledUiFonts(), hydrateAppearancePrefs(), hydrateUpdaterPrefs()]).finally(() => {
   mount(App);
   loadExtraEditorFonts();
 });

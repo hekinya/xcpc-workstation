@@ -1,0 +1,157 @@
+name: Sync Preview Update Channel
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Source release tag to sync (e.g. v0.9.0-beta.3); defaults to newest non-draft release"
+        required: false
+        type: string
+      force:
+        description: "Overwrite preview channel even if target version is not newer"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-preview-channel
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Update preview manifest release
+    if: github.event_name != 'release' || github.event.release.tag_name != 'update-preview'
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CHANNEL_TAG: update-preview
+    steps:
+      - name: Resolve source release tag
+        id: source
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [[ -n "$EVENT_TAG" ]]; then
+            TAG="$EVENT_TAG"
+          elif [[ -n "$INPUT_TAG" ]]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 20 --json tagName \
+              --jq '[.[] | select(.tagName != "update-preview")][0].tagName // empty')
+          fi
+          if [[ -z "$TAG" || "$TAG" == "$CHANNEL_TAG" ]]; then
+            echo "::notice::No eligible source release tag found; skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: Download manifest assets from source release
+        id: download
+        if: steps.source.outputs.skip != 'true'
+        env:
+          SOURCE_TAG: ${{ steps.source.outputs.tag }}
+        run: |
+          mkdir -p stage/source stage/current
+          gh release download "$SOURCE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --dir stage/source \
+            --pattern 'latest.json' \
+            --pattern 'latest.json.sig' \
+            --pattern 'notes.*.md' || true
+
+          if [[ ! -f stage/source/latest.json || ! -f stage/source/latest.json.sig ]]; then
+            echo "::notice::Release ${SOURCE_TAG} does not contain signed latest.json + latest.json.sig; skipping preview channel sync."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Check semver ordering against current preview manifest
+        id: compare
+        if: steps.download.outputs.ready == 'true'
+        env:
+          FORCE_SYNC: ${{ inputs.force }}
+        run: |
+          gh release download "$CHANNEL_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --dir stage/current \
+            --pattern 'latest.json' 2>/dev/null || true
+
+          python3 - <<'PY'
+          import json, os, re, sys
+
+          def parse_semver(raw: str):
+              m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?", raw.strip())
+              if not m:
+                  raise ValueError(f"Invalid semver: {raw!r}")
+              major, minor, patch = int(m.group(1)), int(m.group(2)), int(m.group(3))
+              pre = m.group(4)
+              if pre is None:
+                  return (major, minor, patch, 1, ())
+              parts = []
+              for ident in pre.split("."):
+                  if ident.isdigit():
+                      parts.append((0, int(ident), ""))
+                  else:
+                      parts.append((1, 0, ident))
+              return (major, minor, patch, 0, tuple(parts))
+
+          src = json.load(open("stage/source/latest.json"))
+          src_ver = src["version"]
+          cur_path = "stage/current/latest.json"
+          force = os.environ.get("FORCE_SYNC", "").lower() == "true"
+
+          should_update = True
+          cur_ver = ""
+          if os.path.exists(cur_path):
+              cur = json.load(open(cur_path))
+              cur_ver = cur.get("version", "")
+              if cur_ver and not force:
+                  if parse_semver(src_ver) < parse_semver(cur_ver):
+                      should_update = False
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"should_update={'true' if should_update else 'false'}\n")
+              out.write(f"version={src_ver}\n")
+              out.write(f"previous={cur_ver}\n")
+
+          print(f"source={src_ver}, current={cur_ver or '<none>'}, force={force}, should_update={should_update}")
+          PY
+
+      - name: Upload manifest assets to preview channel release
+        if: steps.compare.outputs.should_update == 'true'
+        env:
+          SOURCE_TAG: ${{ steps.source.outputs.tag }}
+          SOURCE_VERSION: ${{ steps.compare.outputs.version }}
+        run: |
+          NOTES=$(printf '%s\n\n%s\n\n%s' \
+            "Automated update manifest for the in-app **Preview** update channel (tracks latest prereleases and stable releases)." \
+            "Current version: \`${SOURCE_VERSION}\` (from release \`${SOURCE_TAG}\`)." \
+            "Download installers from the tagged release page instead of this channel entry.")
+
+          if ! gh release view "$CHANNEL_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$CHANNEL_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --prerelease \
+              --title "Preview Update Channel" \
+              --notes "$NOTES"
+          else
+            gh release edit "$CHANNEL_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --prerelease \
+              --title "Preview Update Channel" \
+              --notes "$NOTES"
+          fi
+
+          gh release upload "$CHANNEL_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber \
+            stage/source/*
