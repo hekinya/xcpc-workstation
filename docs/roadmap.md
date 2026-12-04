@@ -504,7 +504,7 @@
 
 **不做**（Phase 8 整体）：全局 RPG 经验值/人物等级数值体系、桌面端可视化拖拽式技能树编辑器、技能树/成就插件 QuickJS 脚本钩子、社交排行榜/好友对比/年度海报、混入出题/验题/定稿等创作者指标、初次或后台静默同步弹窗轰炸及礼花粒子动画、将 `luogu`/`nowcoder` 内置进主仓库、跨平台官方难度换算公式、把优先级写入工作区内容文件（`problem.toml` 等）。
 
-## Phase 9：「信息」空间（动态导航、榜单与本地 VP、离线算法百科，收口中，`v0.9.0`）
+## Phase 9：「信息」空间（动态导航、榜单与本地 VP、离线算法百科，已完成，`v0.9.0`）
 
 2026-12-02 `/grill-me` 对齐确认并正式排期，聚焦「信息（Info）」模块完整三期，详细规格见 [specs/info/prd.md](./specs/info/prd.md)、[specs/info/hub.md](./specs/info/hub.md)、[specs/info/board-vp.md](./specs/info/board-vp.md)、[specs/info/wiki.md](./specs/info/wiki.md) 与 [specs/9d-convergence.md](./specs/9d-convergence.md)。9A–9C 已完成并依次发布 `v0.9.0-beta.0`–`beta.2`，2026-12-03 增设 **Phase 9D（全局 UI/UX 收敛）** 统一全部一级空间的共享组件、改版榜单与插件市场入口并收口 9A/9B/9C 遗留，验收通过后统一发布 **`v0.9.0`** 正式版与 `@xcpc-workstation/plugin-sdk` **`v0.5.0`**。
 
@@ -546,7 +546,7 @@
 4. **验收与发布**：
    - 完成 9C 的 linux-cua 实机走查与 UI 精修、首批 3 个官方知识包独立仓库发布（`oi-wiki`、`cp-algorithms`、`xcpc-beginner-guide`），同步收口 `@xcpc-workstation/plugin-sdk` **`v0.5.0`**、`docs/` 与中英双语 `website/` 文档站，通过全量本地门禁后切出 **`v0.9.0-beta.2`**。
 
-### Phase 9D：全局 UI/UX 收敛（收口中，9D-1 已发布 `v0.9.0-beta.3`，9D-2 已发布 `v0.9.0-beta.4`，9D-3 已发布 `v0.9.0-rc.0`）
+### Phase 9D：全局 UI/UX 收敛（已完成，9D-1 `v0.9.0-beta.3`，9D-2 `v0.9.0-beta.4`，9D-3 `v0.9.0-rc.0`，正式版 `v0.9.0`）
 
 2026-12-03 linux-cua 双 profile 实机走查 + 独立审阅 + `/grill-me` 28 项对齐，详细规格见 [specs/9d-convergence.md](./specs/9d-convergence.md)。范围从「信息」空间扩大为全部一级空间，`v0.9.0` 正式版前不新增与收敛无关的业务功能。分三个子阶段、七个本地验收点，只在子阶段末发版：
 
