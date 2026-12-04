@@ -1,111 +1,84 @@
 # Quickstart
 
-XCPC Workstation ships with a complete built-in example workspace so you can walk through statement typesetting, full booklet PDF publishing, and CLI verification in a few minutes without manual setup. You can start with either the desktop app or the command line.
+Pick the track that matches what you want to do first — you can get up and running in just a few minutes.
 
-## Option 1: Desktop App (Recommended)
+## Track 1: Daily Training &amp; Contest Prep (Recommended)
 
-1. Launch **XCPC Workstation**.
-2. On the welcome screen, click **New Workspace**. The dialog presents two workflow paths:
-   - **Practice & Training**: Pick an empty folder to create a blank workspace with the default template and land directly in the **Training** space to connect OJ accounts and sync records.
-   - **Problem Authoring & Typesetting**: Choose a **Statement Layout**, then select **Start from Example** to unpack the built-in example workspace into an empty folder, or choose **Empty Workspace** to start a clean library in the **Problems** view.
-3. The built-in Chinese example workspace includes:
-   - **4 persistent groups** and **12 sample problems** (covering standard statements, Typst layout examples, and buildable problem packages)
-   - **2 sample contests**: `welcome-round` using `olymp-classic`, and `oi-mock` using `cnoi-classic`
-   - **4 sample algorithm snippets** and **1 sample Team Reference Document (TRD)** (`icpc-regional`)
-4. Once inside the workspace, explore the core views in order:
-   - In the **Problems** view, browse groups, search problems, inspect the statement preview on the right, and select multiple problems to try batch actions.
-   - Click any problem or open **Contests → `welcome-round`** to enter the Publishing Studio. Edit Markdown or math in the editor and observe incremental live preview updates on the right.
-   - Click **Export PDF** in the top bar and choose **Export Statements** or **Export Editorial** to generate the statement and editorial PDFs.
-   - Press ++ctrl+k++ to open the **Command Palette** to jump to problems, contests, or views; type `>` to search executable actions only; press ++ctrl+slash++ to view the full keyboard shortcuts reference.
+### 1. Create a Personal Workspace &amp; Sync OJs
 
-!!! tip "Switching Interface Language or Example Workspace"
-    The desktop client supports live switching between Simplified Chinese and English under **Settings → Appearance**. To unpack the English example workspace, run `xcpc init --example --lang en ./my-xcpc-en` from the CLI and open that folder in the desktop app.
+1. Launch **XCPC Workstation**, click **New Workspace** → **Training**, and choose an empty folder. The app opens directly into the **Training** space.
+2. Enter your Codeforces / AtCoder handles in the onboarding card or **Settings → Accounts**. To add Luogu, NowCoder, or QOJ, click **Add OJ…** at the bottom to install the official extension in place and complete built-in web sign-in if required.
+3. Once verified, incremental sync starts automatically. Open **Training → Overview** for your past-year heatmap, native difficulty distribution &amp; trend, tag breakdown, and Rating curves, and **Training → Progression** for the Algorithm Skill Tree, problem sheets, and achievements.
+4. In **Training → Submissions**, click **Add to Library** on any problem you want to review to save its statement and samples locally for personal editorial notes.
+
+### 2. Set Up the Info Hub (Local VP, Offline Wiki &amp; Feeds)
+
+1. Press `Ctrl+5` (`⌘+5` on macOS) to switch to the **Info** space:
+   - **Directory**: Click **Get More** to install curated directory packs, or click **Add** to maintain personal links and copyable group IDs.
+   - **Feeds**: Official announcements and release notes are built in; click **Add Feed** to subscribe to any blog or community RSS / Atom / JSON Feed with `j` / `k` keyboard reading.
+   - **Boards**: Install a standings source via **Get More** or import local `.srk.json` / XCPCIO / CLICS files. Open any contest's spoiler-free page and click **Start VP** to simulate a 5-hour frozen contest and sync your upsolve notes to training logs afterward.
+   - **Wiki**: Install an offline knowledge pack via **Get More**, or mount a local `git clone` of OI-wiki / CP-Algorithms in **Manage Knowledge Bases** for millisecond search, personal notes, and one-click Save as Snippet Draft.
+
+### 3. Curate Algorithm Snippets &amp; TRD
+
+1. Switch to **Snippets** to organize C++ templates under `snippets/` with self-tests or Library Checker verification.
+2. Create a **Team Reference Document (TRD)** to arrange chapters and preview print-grade 3-column (`trd-compact`) or book (`trd-book`) PDFs live.
 
 ---
 
-## Option 2: Command Line (CLI) Walkthrough
+## Track 2: Problem Authoring, Contests &amp; Publishing
 
-The following commands demonstrate how to unpack the example workspace with `xcpc` and run preflight checks, PDF builds, and per-page PNG rendering.
+### 1. Explore the Bundled Example Workspace
 
-### 1. Initialize an Example Workspace
+1. Launch **XCPC Workstation**, click **New Workspace** → **Authoring &amp; Publishing**, choose a default statement layout, and click **Create from Example** to unpack the bundled workspace (complete with sample problems, Typst typesetting showcases, 4 strictly verifiable problem packages, 2 example contests, snippets, and a TRD).
+2. Browse groups and live previews in **Library**, then open any problem or **Contests → `welcome-round`** in **Publishing Studio**. Edit Markdown or math formulas to watch millisecond incremental PDF updates, and export statement and editorial PDFs.
+3. Switch to the Studio **Build** view to run test matrices, stress tests, interactive &amp; OI subtask verification, or export lossless **XCPC packages (`.xcpc.zip`)**, **Hydro**, or **DOMjudge** packages.
 
-```bash
-# Unpack the Chinese example workspace into ./my-xcpc
-xcpc init --example ./my-xcpc
-```
+!!! tip "Command Palette, Themes &amp; Extensions"
+    - Press ++ctrl+k++ (++cmd+k++ on macOS) to jump to problems, contests, wiki articles (`oi:` / `cp:` / `note:` / `skill:`), or type `>` for actions; press ++ctrl+slash++ for all shortcuts.
+    - Open **Settings → Appearance** to hot-switch English / Simplified Chinese and **9 built-in light/dark color presets**; open **Settings → Extensions** to manage all plugins in one place.
 
-Common options:
+---
 
-- `--lang en` (or `--lang english`): Unpack the English example workspace (includes two contests: `welcome-round` and `minimal-round`).
-- `--with-skills`: Also copy the official AI Skills into `.agents/skills/` inside the workspace.
-- Without `--example` (`xcpc init ./my-xcpc`): Create a clean empty workspace containing `workspace.toml`, `problems/`, `contests/`, `templates/`, `.gitignore`, and `AGENTS.md`.
+## Track 3: Command Line (CLI)
 
-### 2. Inspect Workspace Contents and Fonts
-
-```bash
-# List all problems and contests in the workspace
-xcpc -w ./my-xcpc list
-
-# List font families currently detected by the typesetting engine
-xcpc fonts
-```
-
-!!! note "Workspace Discovery Rules"
-    `xcpc` resolves the workspace root (marked by the presence of `workspace.toml`) in the following order:
-    1. CLI flag `-w <DIR>` / `--workspace <DIR>`
-    2. Environment variable `XCPC_WORKSPACE`
-    3. Walking upward from the current working directory
-
-    If you run commands from inside `./my-xcpc`, `-w ./my-xcpc` can be omitted in the examples below.
-
-### 3. Typesetting Check and Preflight (`xcpc check`)
-
-`xcpc check` compiles the target document in full and runs typesetting and preflight checks without writing any output files:
+The following commands demonstrate training sync, offline wiki search, PDF publishing, and strict verification from the terminal:
 
 ```bash
-# Check the full contest statement booklet
+# 1. Configure an OJ handle and sync training data
+xcpc sync handle codeforces tourist
+xcpc sync
+
+# 2. Search the offline wiki or list cached standings
+xcpc info wiki search "segment tree"
+xcpc info board list
+
+# 3. Unpack the bundled example workspace (--with-skills installs official AI skills)
+xcpc init --example --lang en ./my-xcpc
+
+# 4. Pre-flight check and build contest statement & editorial PDFs (to my-xcpc/build/)
 xcpc -w ./my-xcpc check contest welcome-round
-
-# Check the full contest editorial booklet
-xcpc -w ./my-xcpc check contest welcome-round --editorial
-
-# Check a single problem (--json outputs structured diagnostics)
-xcpc -w ./my-xcpc check problem crc-check --json
-```
-
-Exit code convention: `0` means no errors, `1` means document or preflight errors were found, and `2` indicates usage, workspace, or I/O errors.
-
-### 4. Build PDFs (`xcpc build`)
-
-```bash
-# Build full statement and editorial booklets (output defaults to my-xcpc/build/)
 xcpc -w ./my-xcpc build contest welcome-round
 xcpc -w ./my-xcpc build contest welcome-round --editorial
 
-# Build a single problem, or specify an explicit output path
-xcpc -w ./my-xcpc build problem crc-check -o ./my-xcpc/build/crc-check.pdf
-
-# Combine multiple problems into an ad-hoc PDF booklet
-xcpc -w ./my-xcpc build problems crc-check tree-beacon --title "Weekend Practice" --cover true
+# 5. Strictly verify a problem package and export XCPC / DOMjudge packages
+xcpc -w ./my-xcpc package build interval-sum --strict
+xcpc -w ./my-xcpc export xcpc contest welcome-round
+xcpc -w ./my-xcpc export domjudge contest welcome-round
 ```
 
-To inspect typesetting details, append `--emit-typst <file.typ>` to write out the intermediate Typst source generated by the conversion pipeline.
+!!! note "Workspace Discovery"
+    `xcpc` resolves the workspace root (marked by `workspace.toml`) in this order:
+    1. `-w <DIR>` / `--workspace <DIR>`
+    2. `XCPC_WORKSPACE` environment variable
+    3. Walking upward from the current working directory
 
-### 5. Render Single-Page PNG Previews (`xcpc render`)
+    When running commands inside `./my-xcpc`, `-w ./my-xcpc` can be omitted.
 
-```bash
-# Render page 1 of welcome-round as PNG (default scale = 2.0, ~144 DPI)
-xcpc -w ./my-xcpc render contest welcome-round --page 1
+## Continue Exploring
 
-# Render all pages of the statement booklet into a directory
-xcpc -w ./my-xcpc render contest welcome-round -o ./my-xcpc/build/pages --scale 2.0
-```
-
-Rendered images are named `page-1.png`, `page-2.png`, and so on.
-
-## Next Steps
-
-- Learn about the open-directory layout and Git collaboration: [Workspace & Open Directory](../publishing/workspace.md).
-- Try building and verifying problem test data in the example workspace: [Problem Authoring & Export](../problem-build/index.md).
-- Customize PDF layouts or switch to `cnoi-classic`: [Templates & Theme Customization](../publishing/templates.md).
-- Connect `xcpc` to Claude Desktop, Cursor, or Codex: [MCP Server Integration](../cli-mcp/mcp.md).
+- Multi-platform sync, skill tree, sheets, and achievements: [Training Dashboard](../training/index.md)
+- Directory, feeds, offline standings &amp; local VP, and offline wiki: [Info Hub](../info/index.md)
+- Verified templates and print-grade TRD publishing: [Snippets &amp; TRD](../templates-trd/index.md)
+- Open directory layout and Git collaboration: [Workspace &amp; Open Directory](../publishing/workspace.md)
+- Connect `xcpc` to Claude Desktop, Cursor, or Codex: [MCP Server](../cli-mcp/mcp.md)

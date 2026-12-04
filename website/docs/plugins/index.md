@@ -6,7 +6,7 @@ title: 插件生态概览
 
 XCPC Workstation 采用**混合沙箱插件架构**：核心逻辑运行于 Rust Core 内嵌的 QuickJS 沙箱（桌面端、CLI 与 MCP 共用），需要复杂交互界面的工具则运行于桌面端三层隔离的纯 Web `<WebView>` 沙箱中。
 
-![XCPC Workstation 工具空间与纯 Web 沙箱插件界面](../assets/images/tools.png)
+![XCPC Workstation 设置 → 扩展：统一管理 OJ、信息源、知识库、题面版式与工具扩展](../assets/images/extensions.png)
 
 ---
 
@@ -32,7 +32,7 @@ XCPC Workstation 采用**混合沙箱插件架构**：核心逻辑运行于 Rust
 
 为保持主仓库构建零 Node 依赖，XCPC Workstation 对内置插件与外置工具做了清晰边界划分：
 
-- **主仓库内置插件**：仅内置 `codeforces` 与 `atcoder` 两个核心 `oj_source` 插件，开箱即可用于「训练」空间的数据同步。如需本地定制内置插件，可执行 `xcpc plugin export <id>` 将其导出到 `<dataDir>/plugins/<id>/` 覆写（卸载后自动恢复内置版本）。
+- **主仓库内置插件**：内置 `codeforces` 与 `atcoder` 两个核心 `oj_source` 插件（开箱用于「训练」空间同步），以及 `xcpc-official` 信息源插件（提供官方公告与版本更新日志）。如需本地定制内置插件，可执行 `xcpc plugin export <id>` 将其导出到 `<dataDir>/plugins/<id>/` 覆写（卸载后自动恢复内置版本）。
 - **官方插件仓库（`xcpc-plugins`）**：官方离线工具维护在独立仓库 [lihaoze123/xcpc-plugins](https://github.com/lihaoze123/xcpc-plugins)，桌面端与 CLI 默认预置订阅其索引地址：
   ```text
   https://github.com/lihaoze123/xcpc-plugins/releases/download/official-latest/index.json

@@ -6,7 +6,7 @@ title: Plugin Ecosystem Overview
 
 XCPC Workstation uses a **hybrid sandbox plugin architecture**: core logic runs inside an embedded QuickJS sandbox in the Rust Core (shared by the desktop app, CLI, and MCP), while tools requiring rich interactive interfaces run inside a three-layer isolated pure-Web `<WebView>` sandbox in the desktop app.
 
-![XCPC Workstation Tools space and pure-Web sandbox plugin interface](../assets/images/tools.png)
+![XCPC Workstation Settings → Extensions: unified management for OJ, info sources, knowledge packs, layouts, and tools](../assets/images/extensions.png)
 
 ---
 
@@ -32,7 +32,7 @@ In addition to these seven primary modes, `manifest.toml` supports `commands` (C
 
 To keep the main repository build free of Node.js dependencies, XCPC Workstation maintains a clear boundary between built-in plugins and external tools:
 
-- **Built-in plugins**: Only two core `oj_source` plugins—`codeforces` and `atcoder`—are bundled in the main repository, enabling out-of-the-box data synchronization in the **Training** space. To customize a built-in plugin locally, run `xcpc plugin export <id>` to export it to `<dataDir>/plugins/<id>/` as a local override (uninstalling the override restores the built-in version).
+- **Built-in plugins**: Bundles two core `oj_source` plugins (`codeforces` and `atcoder`) for out-of-the-box sync in **Training**, plus `xcpc-official` (`info_source`) for Official Announcements and Release Notes. To customize a built-in plugin locally, run `xcpc plugin export <id>` to export it to `<dataDir>/plugins/<id>/` as a local override (uninstalling the override restores the built-in version).
 - **Official plugin repository (`xcpc-plugins`)**: Official offline tools are maintained in a separate repository at [lihaoze123/xcpc-plugins](https://github.com/lihaoze123/xcpc-plugins). Both the desktop app and CLI subscribe to its index URL by default:
   ```text
   https://github.com/lihaoze123/xcpc-plugins/releases/download/official-latest/index.json

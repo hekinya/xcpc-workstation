@@ -1,6 +1,6 @@
 [project]
 site_name = "XCPC Workstation"
-site_description = "A local-first personal XCPC workstation: open-directory problem library, Typst PDF publishing, problem authoring & export, algorithm snippets & Team Reference Documents (TRD), training dashboard, sandboxed plugins, and native MCP."
+site_description = "A local-first all-in-one personal XCPC workstation: multi-platform training dashboard & progression, offline standings & local VP, offline algorithm wiki & feed reader, Algorithm Snippets & Team Reference Documents (TRD), open-directory problem library & Typst PDF publishing, problem authoring & export, sandboxed plugins, and native MCP."
 site_url = "https://lihaoze123.github.io/xcpc-workstation/en/"
 repo_url = "https://github.com/lihaoze123/xcpc-workstation"
 repo_name = "lihaoze123/xcpc-workstation"
@@ -20,6 +20,23 @@ nav = [
     { "Quickstart" = "getting-started/quickstart.md" },
     { "Fonts" = "getting-started/fonts.md" },
   ] },
+  { "Training Dashboard" = [
+    "training/index.md",
+    { "Views & Manual Logs" = "training/dashboard.md" },
+    { "Progression: Skill Tree, Sheets & Achievements" = "training/progression.md" },
+  ] },
+  { "Info Hub" = [
+    "info/index.md",
+    { "Directory & Feed Reader" = "info/nav-and-feed.md" },
+    { "Offline Standings & Local VP" = "info/boards-and-vp.md" },
+    { "Offline Algorithm Wiki" = "info/wiki.md" },
+  ] },
+  { "Snippets & TRD" = [
+    "templates-trd/index.md",
+    { "Algorithm Snippets & Bundler" = "templates-trd/snippets.md" },
+    { "Three-Source Verification" = "templates-trd/verification.md" },
+    { "Team Reference Document (TRD)" = "templates-trd/trd.md" },
+  ] },
   { "Library & Publishing" = [
     { "Workspace & Open Directory" = "publishing/workspace.md" },
     { "Library & Search" = "publishing/library.md" },
@@ -33,25 +50,6 @@ nav = [
     { "Interactive, Communication & OI Subtasks" = "problem-build/interactive-and-oi.md" },
     { "Package Import & Export" = "problem-build/import-export.md" },
   ] },
-  { "Snippets & TRD" = [
-    "templates-trd/index.md",
-    { "Algorithm Snippets & Bundler" = "templates-trd/snippets.md" },
-    { "Three-Source Verification" = "templates-trd/verification.md" },
-    { "Team Reference Document (TRD)" = "templates-trd/trd.md" },
-  ] },
-  { "Training Dashboard" = [
-    "training/index.md",
-    { "Views & Manual Logs" = "training/dashboard.md" },
-    { "Progression: Skill Tree, Sheets & Achievements" = "training/progression.md" },
-  ] },
-  { "Info Hub" = [
-    "info/index.md",
-  ] },
-  { "CLI & AI Agent" = [
-    { "CLI Reference" = "cli-mcp/cli.md" },
-    { "MCP Server" = "cli-mcp/mcp.md" },
-    { "Official AI Skills" = "cli-mcp/skills.md" },
-  ] },
   { "Plugins" = [
     "plugins/index.md",
     { "Development Workflow & CLI" = "plugins/development.md" },
@@ -60,6 +58,11 @@ nav = [
     { "Training Pack Plugins" = "plugins/training-packs.md" },
     { "OJ Sources & Extensions" = "plugins/oj-and-extensions.md" },
     { "Security & Trust Gate" = "plugins/security.md" },
+  ] },
+  { "CLI & AI Agent" = [
+    { "CLI Reference" = "cli-mcp/cli.md" },
+    { "MCP Server" = "cli-mcp/mcp.md" },
+    { "Official AI Skills" = "cli-mcp/skills.md" },
   ] },
   { "Reference" = [
     { "Configuration Files" = "reference/workspace-files.md" },

@@ -5,7 +5,7 @@
 <h1 align="center">XCPC Workstation</h1>
 
 <p align="center">
-  A local-first personal XCPC workstation — unifying an open-directory problem library, problem authoring & strict verification, Polygon / DOMjudge / Hydro package exchange, live-reference contest assembly, Typst PDF publishing, Algorithm Snippets & Team Reference Documents (TRD), a multi-platform training dashboard & progression system (skill tree, problem sheets, achievements), and a hybrid sandboxed plugin ecosystem, with first-class AI Agent / MCP support.
+  A local-first all-in-one personal XCPC workstation — unifying a multi-platform training dashboard &amp; progression system, offline standings &amp; local virtual contests (VP), offline algorithm wiki &amp; feed reader, Algorithm Snippets &amp; Team Reference Documents (TRD), open-directory problem library &amp; Typst PDF publishing, problem authoring &amp; package exchange, and a sandboxed extension ecosystem, with first-class CLI and AI Agent / MCP support.
 </p>
 
 <p align="center">
@@ -21,114 +21,123 @@
 </p>
 
 <p align="center">
-  <img src="./docs/images/studio-en.png" width="100%" alt="XCPC Workstation Publishing Studio: outline on the left, Markdown/LaTeX/Typst editor in the center, and millisecond live olymp-classic preview on the right" />
+  <img src="./docs/images/training-en.png" width="100%" alt="XCPC Workstation Training Overview: cross-platform KPIs, progression summary, past-year heatmap, native difficulty distribution &amp; trend, tag breakdown, and per-OJ rating curves" />
 </p>
 
 ---
 
-## Key Features
+## Core Workflows
 
-- **Zero TeX Installation, Millisecond Live Preview**: Powered by a native [Typst](https://typst.app/) engine with incremental tile rasterization — no multi-gigabyte TeX Live required. Ships with `olymp-classic` (aligned with `olymp.sty`), `cnoi-classic` (CCF CSP/NOI style), and `minimal` declarative presets, plus declarative Typst template plugins, independent editorial templates (`editorial-template`), full contest booklets with covers and problem lists, optional odd-page problem starts, multi-page sample tables, and A4/slide editorials, with bundled offline `cetz`, `pinit`, `mannot`, and `touying:0.8.0` packages and `templates/preamble.typ` macros.
-- **Problem Authoring & Strict Verification (Traditional / stdio Interactive / Functional Grader / Multi-Run Communication / OI Subtasks)**: Uses native `g++` / `clang++` with bundled `testlib.h`, 3-tier content-hash caching (compile / generate / run), and lightweight process monitoring:
-  - **Traditional**: Built-in standard checker family (`wcmp`/`ncmp`/`fcmp`/`lcmp`/`rcmp4`/`rcmp6`/`rcmp9`/`yesno`/`nyesno`) & custom `checker.cpp` (with self-tests), `validator.cpp` with self-tests, declarative `[[test]]` generators, and stress testing (`stress`);
-  - **stdio Interactive & Multi-Run Communication (`runs = N`)**: Dual-pipe proxy capturing bounded bidirectional transcripts (`→` / `←`), distinguishing CPU `TLE` from flush-deadlock `ILE`, supporting direct interactor verdicts or 2-stage `checker` judging and cumulative multi-run CPU limits;
-  - **Functional Interactive (`grader/`)**: Zero new required `problem.toml` fields, orthogonal to `interactor.cpp`, `runs`, and `[[subtask]]` for both single-process and dual-process functional interactive/communication problems; isolates headers via `-I grader/`, auto-links stress tests, ASan/UBSan checks, and external verifier runs, and enforces `sample_grader.cpp` compilation under `--strict`;
-  - **OI Subtasks & Partial Scoring (`[[subtask]]`)**: `min` (bundled) and `sum` scoring, DAG `depends`, `testlib.h` `quitp` partial ratios, automatic `validator --group <id>` validation, and per-solution `score` / `subtasks` expectations;
-  - **Dual-Mode Gate & Static/Dynamic Separation**: Fast subset debugging in dev mode, strict `--strict` verification enforcing self-tests, full validation, and reference time margins; `xcpc check`, finalization, and export verify hashes without silently re-running test data.
-- **Polygon / DOMjudge / Hydro Package Exchange**: Import single-problem or full-contest Polygon ZIPs (converting LaTeX statements to Markdown and preserving `interactor`, `run-count`, and `groups` subtasks); export minimal DOMjudge and Hydro ZIP packages (stripping internal solutions/generators, embedding Typst-compiled PDFs, with native interactive, functional grader & attachments, and Hydro subtask `config.yaml` support).
-- **Scalable Problem Library, Live-Reference Contests & Multi-Author Git**: Plain Markdown + TOML files in an open directory cleanly separated from personal preferences and `.xcpc/` cache. Includes a collapsible persistent group sidebar, dynamic view grouping, multi-select batch actions (add to contest, regroup, batch strict verify, batch export), and an anchored `Ctrl+K` command palette with `>` action search; contests assemble by live reference with full-booklet PDF preview, and finalization archives sources, active templates, and both PDFs into a read-only `snapshot/`.
-- **Algorithm Snippets & Team Reference Documents (TRD)**: Open-directory `snippets/` and `trds/` unifying code, mathematical notes, and verification scripts. Features automatic `#include` dependency DAG resolution, a single-file C++ bundler (`xcpc bundle`), cumulative line verification hashes, three-source automated verification (self-test / workspace problem / on-demand cached Library Checker), `trd-compact` (landscape 3-column) and `trd-book` templates, and reversible finalization snapshots.
-- **Multi-Platform Training Dashboard & Progression (Skill Tree, Problem Sheets, Achievements)**: Built-in incremental sync for Codeforces and AtCoder plus one-click official `oj_source` plugins for Luogu, NowCoder, and QOJ (with built-in desktop WebView web sign-in and platform-native difficulty scales), merging external submissions with local `training/logs.jsonl` at runtime without polluting problem files.
-  - **Dashboard Views**: Panoramic Overview (cross-platform core KPIs, progression summary band, past-year adaptive heatmap, native difficulty bands & trailing 6-month median/P25–P75 trend, cross-platform tag breakdown, per-OJ Rating tabs & curves), Contests calendar, compact Submissions search with one-click Add to Library (automatically fetching statements and samples), and Editorials browser;
-  - **Progression System**: Built-in 10-domain, 110-node **Algorithm Skill Tree** (unified 0–100 proficiency model, single lit/proficient standard, per-node & per-domain overrides), **three-layer Problem Sheets** (built-in StudyingFather SFOI Luogu sheet + declarative `training_pack` plugin sheets + editable workspace `training/sheets/*.toml`), and **43 declarative Milestone Achievements** (27 metric primitives with deterministic ascending-timestamp date backtracking).
-- **Hybrid Sandboxed Plugin Ecosystem & Unified Tools Space**: Runs OJ sync and headless utilities in a Core QuickJS sandbox while hosting interactive `ui.html` panels inside a pure-Web `<WebView>` sandbox (official zero-permission tools include CodeSnap, Graph & Geometry Studio, Number Theory & Bitwise Lab, String Algorithm Debugger, and Complexity Estimator), alongside declarative Typst template plugins and `training_pack` plugins — all gated by Core-enforced `pending_trust` approval and permission allowlists.
-- **AI Agent / MCP First-Class Support & Official Skills**: Desktop app, `xcpc` CLI, and `xcpc mcp` (stdio) share a single Rust Core covering search, statement editing, contest assembly, package verification/stress testing, snippet verification/TRD building, training & progression queries, and OJ import/export (`--read-only` guard + flicker-free reload). Install bundled [`xcpc-problem-creator`](./skills/xcpc-problem-creator/SKILL.md), [`xcpc-trd-curator`](./skills/xcpc-trd-curator/SKILL.md), and [`xcpc-plugin-creator`](./skills/xcpc-plugin-creator/SKILL.md) skills via `xcpc init --with-skills`.
-- **Crafted Writing, Customization, Diagnostics & Bilingual UI**: Instant hot-switching between English and Simplified Chinese, `/` slash commands, inline floating math preview, drag-and-drop sample editor, asset gallery, Focus Mode, practical Vim subset, customizable `templates/*.typ`, and global appearance customization. Includes an independent multi-window `nsh-o11y` diagnostics console (`Ctrl+Shift+D` / `Ctrl+K`) with live frame/pipeline/IPC metrics, cross-thread trace waterfalls & baseline comparison, structured logs, and Perfetto JSON export while keeping the main workspace clutter-free.
+### Training & Personal Progression
+
+- **Multi-Platform Training Dashboard**: Built-in incremental sync for Codeforces and AtCoder, plus in-place official OJ extensions for Luogu, NowCoder, and QOJ with built-in desktop WebView sign-in. External submissions merge with local `training/logs.jsonl` at runtime without polluting problem files. Includes an Overview dashboard (cross-platform KPIs, past-year heatmap, platform-native difficulty distribution &amp; trailing 6-month trend, tag breakdown, per-OJ Rating curves), a Contests calendar, compact Submissions search with one-click Add to Library (automatically fetching statements and samples), and an Editorials browser.
+- **Algorithm Skill Tree, Problem Sheets &amp; Achievements**: Interactive algorithm skill tree canvas deriving proficiency from historical submissions and verified snippets, with per-node and per-domain manual overrides; three-layer problem sheets (built-in, extension packs, and workspace sheets) and declarative milestone achievements with deterministic unlock-date backtracking.
 
 <p align="center">
-  <img src="./docs/images/build-en.png" width="100%" alt="XCPC Workstation Problem Build & Verification Console: interactive and OI subtask matrix, ILE deadlock detection, and bidirectional colored interaction transcript" />
+  <img src="./docs/images/progression-en.png" width="100%" alt="XCPC Workstation Progression View: algorithm skill tree canvas, domain progress bar, and node inspector" />
 </p>
 
+### Contest Info Hub
+
+- **Offline Standings &amp; Local Virtual Contests (VP)**: Native parsers for RankLand (`.srk.json`), XCPCIO, and CLICS Contest API (supporting remote feeds, local imports, and compressed offline cache). Browse by contest type and season/region with spoiler-free contest pages; start a 5-hour local VP with live frozen standings, pinned team-row keyboard scoring, speed/time adjustments, post-contest unfreeze, suggested upsolve order, auto-saved notes, and one-click sync to training logs.
+- **Offline Algorithm Wiki**: Install declarative knowledge packs from Extensions or mount local OI-wiki, CP-Algorithms, and personal Markdown repositories with zero copy. Pure-Rust offline rendering for KaTeX math, syntax-highlighted code, admonitions, and tabbed code blocks; millisecond full-text search, refactor-resilient personal notes, one-click Save as Snippet Draft, and bidirectional linking with the Algorithm Skill Tree.
+- **Curated Directory &amp; Distraction-Free Feed Reader**: Aggregate remote/local resource directories (grid cards and compact copy-enabled tables, pinned favorites, and personal entries) alongside on-demand RSS / Atom / JSON Feed subscriptions and built-in official announcements &amp; release notes feeds. Native typography reader with math &amp; nested-list rendering, `j`/`k` keyboard navigation, per-source keyword filters, remote image blocking by default, and zero unread badges in the sidebar.
+
 <p align="center">
-  <img src="./docs/images/library-en.png" width="100%" alt="XCPC Workstation Problem Library: collapsible group sidebar, dynamic contest grouping, Polygon import, verification status, and live statement preview" />
+  <img src="./docs/images/info-en.png" width="100%" alt="XCPC Workstation Info Hub: curated directory, feed reader, offline standings &amp; local VP, and offline algorithm wiki" />
 </p>
+
+### Algorithm Snippets &amp; Team Reference Documents (TRD)
+
+- **Single-Source Maintenance &amp; Automated Verification**: Manage C++ snippets, mathematical notes, and verification scripts together in open `snippets/` and `trds/` directories. Automatic `#include` dependency DAG resolution, single-file C++ bundler (`xcpc bundle`), cumulative line verification hashes, and three-source automated verification (self-test, workspace problems, and on-demand cached Library Checker).
+- **Print-Grade TRD Publishing**: Built-in landscape 3-column (`trd-compact`) and book (`trd-book`) templates, custom template extensions, live preview, and reversible finalization snapshots.
 
 <p align="center">
   <img src="./docs/images/trd-en.png" width="100%" alt="XCPC Workstation Team Reference Document (TRD) Studio: chapter outline, 3-column landscape A4 live preview, and cumulative verification hashes" />
 </p>
 
-<p align="center">
-  <img src="./docs/images/training-en.png" width="100%" alt="XCPC Workstation Training Dashboard Overview: cross-platform KPIs, progression band, past-year heatmap, native difficulty distribution and trend, tag breakdown, and per-OJ rating curves" />
-</p>
+### Problem Library, Contests &amp; Publishing
+
+- **Zero TeX Setup, Millisecond Live Preview**: Powered by a native [Typst](https://typst.app/) engine with incremental tile rendering — no multi-gigabyte TeX Live required. Ships with `olymp-classic` (aligned with `olymp.sty`), `cnoi-classic` (CCF CSP/NOI style), and `minimal` declarative presets, plus custom and plugin templates, independent editorial templates, bundled offline packages (`cetz`, `pinit`, `mannot`, `touying`), and full contest statement &amp; editorial PDF booklets.
+- **Open Directory &amp; Multi-Author Git**: Plain Markdown + TOML files cleanly separated from personal cache and configuration. Features collapsible persistent groups, dynamic grouping, multi-select batch actions, and `Ctrl+K` command palette; contests assemble by live reference and freeze into self-contained read-only `snapshot/` archives.
 
 <p align="center">
-  <img src="./docs/images/progression-en.png" width="100%" alt="XCPC Workstation Progression View: 10-domain 110-node Algorithm Skill Tree DAG canvas, domain progress sidebar, and node inspector" />
+  <img src="./docs/images/studio-en.png" width="100%" alt="XCPC Workstation Publishing Studio: outline on the left, Markdown/LaTeX/Typst editor in the center, and millisecond live preview on the right" />
 </p>
 
+### Problem Authoring, Strict Verification &amp; Package Exchange
+
+- **Full Problem Types &amp; Strict Gates**: Uses native `g++` / `clang++` with bundled `testlib.h`, 3-tier content-hash caching, and lightweight process monitoring across traditional, stdio interactive, functional interactive (`grader/`, single- and dual-process), multi-run communication, and OI subtask problems. Includes standard &amp; custom checker/validator self-tests, stress testing, ASan/UBSan checks, zero-pollution external verifier runs, and `--strict` verification gates.
+- **Seamless Package Exchange**: Lossless source-only **XCPC standard packages (`.xcpc.zip`)** for sharing and handoff across workspaces; one-click Polygon single-problem or full-contest ZIP import; minimal DOMjudge and Hydro ZIP export with embedded Typst PDFs.
+
 <p align="center">
-  <img src="./docs/images/tools-en.png" width="100%" alt="XCPC Workstation Tools Space: unified extension directory and pure-Web sandboxed official tool plugins running out of the box with zero permissions" />
+  <img src="./docs/images/build-en.png" width="100%" alt="XCPC Workstation Problem Authoring &amp; Verification Console: test matrix, interactive &amp; subtask checks, and strict verification gates" />
 </p>
+
+### Extensions, CLI &amp; AI Agent / MCP
+
+- **Unified Extensions &amp; Sandboxed Security**: Manage all extensions (OJ sources, info sources, knowledge packs, statement layouts, training packs, and tools) in **Settings → Extensions**, or install directly in place via **Get More** modals inside each workspace. The **Tools** space focuses cleanly on running installed offline utilities (such as CodeSnap, Graph &amp; Geometry Studio, Number Theory &amp; Bitwise Lab, String Debugger, and Complexity Estimator). Background logic runs in a Core QuickJS sandbox while interactive panels run in an isolated pure-Web `<WebView>` sandbox with Core-enforced trust gates and permission allowlists.
+- **Shared Rust Core &amp; AI Agent / MCP**: Desktop app, `xcpc` CLI, and `xcpc mcp` (stdio) share a single Rust Core. `xcpc mcp` ships built-in workflow guides via MCP Resources so Claude Desktop, Cursor, or Codex can assist with problem authoring, verification, TRD curation, and training/wiki queries out of the box (with `--read-only` guard support).
+- **Lightweight Native Desktop**: Native non-Electron desktop architecture with low memory footprint and fluid interactions, 9 built-in light/dark color presets, instant English / Simplified Chinese switching, `/` slash commands, floating math preview, Vim mode, and an independent diagnostics window (`Ctrl+Shift+D`) keeping the main workspace clutter-free.
 
 ---
 
-## Download & Install
+## Download &amp; Installation
 
-Download the latest release packages from [GitHub Releases](https://github.com/lihaoze123/xcpc-workstation/releases) (all desktop packages bundle the `xcpc` CLI):
+Download the latest release from [GitHub Releases](https://github.com/lihaoze123/xcpc-workstation/releases) (every desktop package bundles the `xcpc` CLI):
 
 | Platform | Recommended Package | Notes |
-|---|---|---|
-| **Windows (x86_64)** | `xcpc-workstation-*-windows-x86_64-setup.exe` | Per-user Inno Setup installer (no admin required, optional `PATH` entry for `xcpc`, in-app auto-update) |
+| :--- | :--- | :--- |
+| **Windows (x86_64)** | `xcpc-workstation-*-windows-x86_64-setup.exe` | Per-user installer (no admin required, optional PATH setup, in-app auto-update) |
 | **Windows (x86_64)** | `xcpc-workstation-*-windows-x86_64.zip` | Portable archive (desktop app + `xcpc.exe`) |
 | **macOS (Apple Silicon)** | `xcpc-workstation-*-macos-aarch64.dmg` / `.tar.gz` | Drag-to-install disk image (`.app` bundles `xcpc` CLI); `.tar.gz` supports in-app auto-update |
 | **Debian / Ubuntu** | `xcpc-workstation_*_amd64.deb` | `sudo apt install ./xcpc-workstation_*_amd64.deb` |
 | **Arch Linux** | `xcpc-workstation-*-x86_64.pkg.tar.zst` | `sudo pacman -U xcpc-workstation-*-x86_64.pkg.tar.zst` |
-| **Generic Linux** | `xcpc-workstation-*-linux-x86_64.AppImage` / `.tar.gz` | Run AppImage directly; `.tar.gz` supports in-app auto-update |
-| **CLI / MCP Only** | `xcpc-cli-*-{linux,windows,macos}-*.{tar.gz,zip}` | Headless `xcpc` binary for servers, CI, and AI agent environments |
+| **Linux Generic** | `xcpc-workstation-*-linux-x86_64.AppImage` / `.tar.gz` | Make AppImage executable and run; `.tar.gz` supports in-app auto-update |
+| **Headless CLI / MCP** | `xcpc-cli-*-{linux,windows,macos}-*.{tar.gz,zip}` | Standalone `xcpc` binary for servers, CI, and AI Agent environments |
 
 > **Linux Runtime Dependencies**: The desktop app uses native GTK4 + WebKitGTK 6.0. `.deb` and `.pkg.tar.zst` declare these automatically; for AppImage or `.tar.gz`, make sure `gtk4` and `webkitgtk-6.0` are installed.
 
 ---
 
-## Quick Start
+## Quickstart
 
 ### Desktop App
 
-1. Launch **XCPC Workstation**.
-2. On first launch, click **Open Example** to unpack the built-in example workspace (12 problems across 4 groups, 3 Typst typesetting showcases, 4 complete `--strict`-verifiable problem packages, and 2 contests), or click **New Workspace** to start a **Practice & Training** or **Problem Authoring & Publishing** workspace.
-3. Press `Ctrl+K` to open the anchored command palette to jump to any problem, contest, or action (prefix with `>` to filter actions only), and `Ctrl+/` to view all keyboard shortcuts.
+1. Launch **XCPC Workstation** and click **New Workspace** to pick your starting path:
+   - **Training**: Create a personal workspace and jump straight into the **Training** space to connect OJ accounts, explore the skill tree and sheets, or open the **Info** space for local VP, offline wiki, and feeds.
+   - **Authoring &amp; Publishing**: Choose your default statement layout and click **Create from Example** to unpack the bundled example workspace and try live PDF preview, TRD publishing, and strict problem verification.
+2. Press `Ctrl+K` (`⌘+K` on macOS) to open the command palette (type `>` for actions, or `oi:` / `cp:` / `skill:` for wiki and skills), and `Ctrl+/` for all keyboard shortcuts.
 
 ### Command Line (CLI)
 
 ```bash
-# Initialize the built-in English example workspace (add --with-skills to install problem-creator skills)
-xcpc init --example --lang en ./my-xcpc
-
-# Build contest statement and editorial PDFs (outputs to my-xcpc/build/)
-xcpc -w ./my-xcpc build contest welcome-round
-xcpc -w ./my-xcpc build contest welcome-round --editorial
-
-# Strictly verify all 4 bundled example packages (traditional / OI quitp / interactive+subtasks / 2-run)
-for p in interval-sum weighted-walk hidden-peak secret-relay; do
-  xcpc -w ./my-xcpc package build "$p" --strict
-done
-
-# Export the full contest to Hydro / DOMjudge ZIP packages
-xcpc -w ./my-xcpc export hydro contest minimal-round
-xcpc -w ./my-xcpc export domjudge contest minimal-round
-
-# Import an external Polygon problem or contest ZIP
-xcpc -w ./my-xcpc import polygon ./contest-package.zip
-
 # Sync OJ training data and inspect progression
 xcpc sync
 xcpc -w ./my-xcpc training progression
+
+# Search offline wiki and list cached contest standings
+xcpc info wiki search "segment tree"
+xcpc info board list
+
+# Unpack the bundled example workspace (--with-skills installs official AI skills)
+xcpc init --example --lang en ./my-xcpc
+
+# Build contest statement and editorial PDFs (written to my-xcpc/build/)
+xcpc -w ./my-xcpc build contest welcome-round
+xcpc -w ./my-xcpc build contest welcome-round --editorial
+
+# Strictly verify a problem package and export XCPC / Hydro / DOMjudge packages
+xcpc -w ./my-xcpc package build interval-sum --strict
+xcpc -w ./my-xcpc export xcpc contest welcome-round
+xcpc -w ./my-xcpc export domjudge contest welcome-round
 ```
 
 ---
 
 ## AI Agent / MCP Integration
 
-Add the following configuration to Claude Desktop, Cursor, Codex, or any stdio MCP client (or copy the ready-made snippet from **Settings → Workspace** in the desktop app):
+Add the following configuration to Claude Desktop, Cursor, Codex, or any stdio MCP client (or copy it directly from **Settings → Workspace** in the desktop app):
 
 ```json
 {
@@ -141,54 +150,43 @@ Add the following configuration to Claude Desktop, Cursor, Codex, or any stdio M
 }
 ```
 
-Append `"--read-only"` to `args` if you want to restrict the agent to review and diagnostics without modifying workspace files. Combine with `xcpc init --with-skills` to guide agents through full problem authoring, data generation, strict verification, and stress testing.
+- Append `"--read-only"` to `args` to restrict the Agent to read-only inspection, review, and analysis.
+- `xcpc mcp` serves built-in guides for statement format, `problem.toml`, authoring workflows, and contest templates via MCP Resources. For deeper step-by-step workflows, install the official skills via `xcpc init --with-skills` ([`xcpc-problem-creator`](./skills/xcpc-problem-creator/SKILL.md), [`xcpc-trd-curator`](./skills/xcpc-trd-curator/SKILL.md), [`xcpc-plugin-creator`](./skills/xcpc-plugin-creator/SKILL.md)).
 
 ---
 
-## Plugins & Extensions
+## Extension Ecosystem
 
-Browse and install official tools, Typst template plugins, OJ sources (Luogu / NowCoder / QOJ), and training packs with one click from the **Tools** space extension directory, powered by the official [`xcpc-plugins`](https://github.com/lihaoze123/xcpc-plugins) repository (or manage and develop plugins via CLI):
+Browse and install official extensions from [`xcpc-plugins`](https://github.com/lihaoze123/xcpc-plugins) — including OJ sources (Luogu, NowCoder, QOJ), offline knowledge packs, info &amp; standings sources, layout templates, training packs, and interactive tools — directly in **Settings → Extensions** or via in-place **Get More** dialogs, or build your own with the CLI:
 
 ```bash
-# Scaffold a plugin project, hot-link it for development, and validate manifest/bundle rules
 xcpc plugin init ./my-tool --template ui
 xcpc plugin link ./my-tool
 xcpc plugin check ./my-tool
 ```
 
-- **Sandboxed by Default**: Pure-Web UI panels run inside an isolated `<WebView>` sandbox (no filesystem or Node access) and talk to the host strictly via the structured `window.xcpc` bridge. Background OJ sync and headless tools execute inside the Rust Core QuickJS sandbox with explicit allowlists for network domains, credentials, and workspace access.
-- **Core-Enforced Trust Gate**: Zero-permission tools work out of the box. Any third-party plugin declaring network domains, credentials, or workspace permissions starts in `pending_trust` on install or permission expansion and is blocked by Rust Core until explicitly trusted.
-- **Authoring Guide**: See the [Online Plugin Development Guide](https://lihaoze123.github.io/xcpc-workstation/en/plugins/) and [`docs/plugin-development.md`](./docs/plugin-development.md) for manifest specs, `@xcpc-workstation/plugin-sdk` APIs, single-file Vite bundling, and community registry submission; for AI-assisted plugin authoring, see [`skills/xcpc-plugin-creator/SKILL.md`](./skills/xcpc-plugin-creator/SKILL.md).
+See the [Online Plugin Guide](https://lihaoze123.github.io/xcpc-workstation/en/plugins/) and [`docs/plugin-development.md`](./docs/plugin-development.md) for the manifest schema, `@xcpc-workstation/plugin-sdk` API, and security model.
 
 ---
 
-## Fonts
+## Fonts &amp; CJK Notes
 
-Release binaries bundle **Latin Modern** (body, math, monospace) and **JetBrains Mono** (code blocks), so English and math PDFs work out of the box. CJK characters automatically fall back to installed system fonts (such as SimSun/SimHei on Windows or Noto CJK on Linux).
+Release binaries bundle **Latin Modern** (body, math, monospace) and **JetBrains Mono** (code blocks) so PDFs compile out of the box, with automatic fallback to system fonts for CJK characters.
 
-To match the `olymp.sty` (`ctex` `fontset=founder`) Chinese typography reference identically, place the FounderType CJK font files in a `fonts/` directory next to the executable or point `XCPC_FONT_DIRS` to them.
-
----
-
-## Roadmap & Current Status
-
-- **Phase 1–2.5 (Completed)**: Open-directory problem library & multi-author Git workspaces, live-reference contest assembly / finalization / archiving, declarative `olymp-classic` / `cnoi-classic` / `minimal` template engine, Publishing Studio, English / Simplified Chinese i18n, slash commands, asset gallery, floating math preview, Vim mode, CLI, and MCP server.
-- **Phase 3A–3D (Completed)**: End-to-end Problem Authoring & Verification (native `g++`/`clang++` + bundled `testlib.h`, 3-tier content-hash cache, strict verification gate, stress testing, ASan/UBSan check mode, zero-pollution external verifier trial runs & contest audits), Polygon ZIP import & DOMjudge / Hydro minimal ZIP export, library groups / batch operations, stdio interactive / multi-run communication / OI subtasks, plus official problem-creator skills.
-- **Phase 4A–4D (Completed)**: Hybrid sandboxed plugin engine (Core QuickJS + Core-enforced `pending_trust` + pure-Web `<WebView>` sandbox `ui.html`), Codeforces / AtCoder training sync & training dashboard, pure plugin-hosted Tools space, `@xcpc-workstation/plugin-sdk` + Vite single-file toolchain, and official plugin repository [`xcpc-plugins`](https://github.com/lihaoze123/xcpc-plugins).
-- **Phase 5A–5C (Completed, v0.5.0)**: Team Reference Document (TRD) & verifiable Algorithm Snippet library (open-directory `snippets/` and `trds/`, dependency DAG, single-file C++ bundler, cumulative verification hashes, three-source verification including Library Checker, `trd-compact` / `trd-book` templates, reversible finalization, desktop Algorithms space, and CLI / MCP / `xcpc-trd-curator` skill).
-- **Phase 6A–6G (Completed, v0.6.0)**: Upgraded host framework to NSH 0.7.1 with `nshm` modules (`nsh-icon` / `nsh-o11y`), Core decoupling (`xcpc-app`), independent multi-window `nsh-o11y` diagnostics console, complete design-system & desktop UI overhaul (centralized tokens, physics-based spring motion), plus full Linux / Windows / macOS (Apple Silicon) platform polish, memory optimization, and the bilingual documentation site.
-- **Phase 7A–7C (Completed, v0.7.0)**: Shipped Plugin API v2 — pure declarative Typst template plugins, independent editorial templates with offline bundled Touying 0.8, unified QuickJS/WebView workspace read projections and Core-gated `workspace_write`, pure in-memory Typst/LaTeX rendering, in-memory ZIP & SHA-256, and `@xcpc-workstation/plugin-sdk` `v0.3.0`.
-- **v0.7.1 Update (Completed, v0.7.1)**: Added native **functional interactive problems (`grader/`)** — orthogonal single-process and dual-process functional interactive/communication support, `-I grader/` header isolation with cached multi-source and ASan/UBSan compilation, `--strict` `sample_grader.cpp` compile gate, Hydro / DOMjudge export support, desktop Submission toggle & Grader file tabs, and full CLI (`--grader` / `--sample-grader`), MCP, and authoring skill coverage.
-- **Phase 8 (Beta, v0.8.0-beta.1 – beta.4)**: Personal Training Progression & app-wide UI craft refinement — 10-domain 110-node Algorithm Skill Tree (unified 0–100 proficiency, single counting standard, batch domain overrides), three-layer Problem Sheets (built-in SFOI Luogu sheet + `training_pack` plugin sheets + workspace sheets), and 43 declarative Milestone Achievements (27 metric primitives); multi-OJ native difficulty scales, built-in WebView web sign-in proxy, and one-click statement/sample ingestion (Luogu / NowCoder / QOJ plugins in the default registry); flat anti-nesting surface architecture, unified collapsible sidebars, OKLCH non-text color calibration, rebuilt Training Overview, and unified rating bands.
-
-Full design specifications (in Chinese) live under [`docs/`](./docs/README.md) ([Product](./docs/product.md), [Architecture](./docs/architecture.md), [Statement Style](./docs/statement-style.md), [Design System](./docs/design-system.md), [Roadmap](./docs/roadmap.md)).
+For exact visual parity with the Chinese `olymp.sty` (`ctex` `fontset=founder`) reference layout, place the FounderType (`方正书宋 / 黑体 / 楷体 / 仿宋`) font files in a `fonts/` directory next to the executable or point `XCPC_FONT_DIRS` to them. See the [Fonts Guide](https://lihaoze123.github.io/xcpc-workstation/en/getting-started/fonts/).
 
 ---
+
+## Documentation &amp; Changelog
+
+- **Online User &amp; Developer Guide**: [https://lihaoze123.github.io/xcpc-workstation/en/](https://lihaoze123.github.io/xcpc-workstation/en/)
+- **Release History**: See [`CHANGELOG.md`](./CHANGELOG.md)
+- **Internal Architecture &amp; Specs**: See [`docs/`](./docs/README.md)
 
 <details>
-<summary><strong>Building from Source & Development (Nix Flake)</strong></summary>
+<summary><strong>Building from Source &amp; Testing (Nix Flake)</strong></summary>
 
-The repository uses a Nix Flake to pin the Rust toolchain, NSH 0.7.1, `sccache`, and reference fonts:
+The repository pins the Rust toolchain, NSH, `sccache`, and reference fonts via Nix Flake:
 
 ```bash
 # Enter the development shell
@@ -204,7 +202,7 @@ cargo test --workspace --exclude xcpc-desktop
 scripts/olymp-regress.sh
 cd apps/desktop && nsh check && nsh test
 
-# Local packaging (UPX disabled by default; pass --upx to enable)
+# Package release artifacts locally (UPX off by default; pass --upx to enable)
 scripts/package.sh --target linux
 ```
 
@@ -212,14 +210,14 @@ scripts/package.sh --target linux
 
 ---
 
-## Community & Feedback
+## Community &amp; Feedback
 
-- **QQ User Group**: `1134941278` (feedback on typesetting, problem authoring, training progression, custom templates, and feature ideas welcome)
-- **Issues & Feature Requests**: Open a [GitHub Issue](https://github.com/lihaoze123/xcpc-workstation/issues). When reporting a bug, use **Settings → About → Copy Diagnostics** in the desktop app to attach environment details.
+- **QQ User Group**: `1134941278`
+- **Issues &amp; Feature Requests**: Open a [GitHub Issue](https://github.com/lihaoze123/xcpc-workstation/issues) (use **Settings → About → Copy Diagnostic Info** in the desktop app to attach environment details).
 
-## Acknowledgements & License
+## Acknowledgments &amp; License
 
-- Default statement layout is inspired by [`olymp.sty`](https://github.com/GassaFM/olymp.sty/), the CNOI preset draws inspiration from [`Wallbreaker5th/fuzzy-cnoi-statement`](https://github.com/Wallbreaker5th/fuzzy-cnoi-statement), and judging primitives & standard checkers are powered by [`testlib.h`](https://github.com/MikeMirzayanov/testlib).
-- The built-in problem sheet `builtin:sfoi-luogu` is adapted from **StudyingFather**'s [`SFOI-Team/luogu-problem-list`](https://github.com/SFOI-Team/luogu-problem-list) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) / [SATA](https://github.com/zTrix/sata-license)).
-- Built with [Typst](https://typst.app/), [NSH](https://github.com/longbridge/nsh), and [MiTeX](https://github.com/mitex-rs/mitex); bundled offline fallback packages include [CeTZ](https://github.com/cetz-package/cetz) (LGPL-3.0), [oxifmt](https://github.com/PgBiel/typst-oxifmt), [Pinit](https://github.com/OrangeX4/typst-pinit), [Mannot](https://github.com/y-nakagami/mannot), and [Tiptoe](https://github.com/Mc-Zen/tiptoe).
+- Default statement layout inspired by [`olymp.sty`](https://github.com/GassaFM/olymp.sty/), CNOI preset inspired by [`Wallbreaker5th/fuzzy-cnoi-statement`](https://github.com/Wallbreaker5th/fuzzy-cnoi-statement), and judging primitives inspired by [`testlib.h`](https://github.com/MikeMirzayanov/testlib).
+- Built-in problem sheet `builtin:sfoi-luogu` is adapted from [`SFOI-Team/luogu-problem-list`](https://github.com/SFOI-Team/luogu-problem-list) maintained by **StudyingFather** ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) / [SATA](https://github.com/zTrix/sata-license)).
+- Powered by [Typst](https://typst.app/), [NSH](https://github.com/longbridge/nsh), and [MiTeX](https://github.com/mitex-rs/mitex), with offline fallback packages [CeTZ](https://github.com/cetz-package/cetz) (LGPL-3.0), [oxifmt](https://github.com/PgBiel/typst-oxifmt), [Pinit](https://github.com/OrangeX4/typst-pinit), [Mannot](https://github.com/y-nakagami/mannot), and [Tiptoe](https://github.com/Mc-Zen/tiptoe).
 - Licensed under the [Apache License 2.0](./LICENSE).
