@@ -556,15 +556,15 @@
 
 **不做**（Phase 9 整体）：在 Core 硬编码第三方站点清单/RSS/榜单 CDN/百科正文、内置通用浏览器或外链网页 iframe、自动拉取正文外链图片、Legado 式 JSON 内嵌任意 JS 规则、原网页正文抓取（Readability）、赛前战力预测 / Elo 排行、重型现场滚榜演出器（Resolver）、代选手向外部 OJ 提交代码、内置 MDX/JSX 编译器、本地编译 TikZ/Graphviz、向量数据库/本地 Embedding、上游百科编辑器或 Git PR、将百科正文塞进 TRD PDF。
 
-## Phase 10：训练、补题、笔记与出题职责收敛（已对齐，待实施）
+## Phase 10：训练、做题、笔记与出题职责收敛（已对齐，待实施）
 
-2026-12-04 `/grill-me` 对齐确认，规格见 [specs/phase-10-training-notes-authoring.md](./specs/phase-10-training-notes-authoring.md)。聚焦个人训练、复盘与出题的职责边界和跨空间闭环：
+2026-12-04 `/grill-me` 二次对齐确认，规格见 [specs/phase-10-training-notes-authoring.md](./specs/phase-10-training-notes-authoring.md)。按「我的 / 外部 / 生产」重划空间职责：
 
-1. **一级导航重组与职责分离**：合并「题库 + 比赛」为一级空间「出题」（顶栏 `题库 | 比赛`），新增一级空间「笔记」，侧栏保持 6 个主入口（`训练 / 笔记 / 算法库 / 信息 / 出题 / 工具` + 底部 `设置`）；移除「训练 → 题解」Tab，「训练」顶栏收敛为 `总览 | 补题 | 成长 | 提交 | 比赛日历`。
-2. **轻量题目状态模型与「补题」队列**：任意题目（OJ 提交、VP 题、题单题、手工记录）统一按题目标识维护状态，不再要求先建题库目录，支持在提交、VP、题单与「训练 → 补题」队列中就地一键改状态。
-3. **VP 赛后 → 补题队列闭环**：VP 复盘页按推荐顺序展示未过题，支持勾选/一键「加入补题队列」（带赛站与题号上下文），与 VP 复盘状态双向同步，支持绑定外部 OJ 链接以便同步自动核销。
-4. **统一「笔记」中心与标准化底座**：落盘为工作区 `notes/<slug>.md`（+ `notes/assets/`，兼容 `notes/<slug>/index.md`），采用标准 YAML Frontmatter（`title`/`kind`/`created`/`updated`/`tags` + 多对多 `links` 关联数组，无损保留未知字段，暂不区分公开/私密状态）；界面采用两栏 `WithSidebar`（左侧扁平搜索 + 类型/标签筛选，右侧「阅读 / 编辑 / 分栏预览」三态切换 + 标题下紧凑属性头与点击直达的实体关联胶囊，彻底不混入 `problems/*/editorial.md`）；百科页尾与 VP 复盘统一收敛为读写 `notes/`（旧 `info.db` 零散笔记可一键迁入）；配套 `xcpc notes list|show|export --json`（输出带关联上下文的标准 Bundle，为后续博客导出等插件/GitHub Actions 留好底座）与 `list_notes` / `read_note` / `write_note` MCP 工具。
-5. **做减法**：移除冷门且断链的「百科代码块存为算法库草稿」功能与 `snippets/drafts/` 遗留，代码块仅保留复制。
+1. **一级导航**：默认 `训练 / 笔记 / 信息 / 算法库 / 出题 / 工具` + 底部 `设置`，用户可在设置「侧栏」小节拖拽排序与开关（各模块分散开关收口于此）；「题库 + 比赛」合并为「出题」（`题库 | 比赛`），题库去掉全部训练状态；「训练 → 比赛日历」移至「信息 → 赛程」；删除「训练 → 题解」。
+2. **训练 → 做题**：训练顶栏 `总览 | 做题 | 提交 | 成长`。「做题」按场分组统一 VP 与补题（VP 全部题自动入组、AC 静默入账、未过即待补；零散组收手动、提交、题单与技能树加入的题），不显示算法标签；VP 详情页从看榜迁入；VP 题用 `board:<contest>/<题号>` 稳定标识；比赛级 OJ 绑定（`training/bindings.json`）自动核销；状态收敛为 `todo / attempted / ac / upsolved`。
+3. **提交**：只读流水 +「只看未通过」+「加入做题」。
+4. **笔记（Memos 式）**：一条 memo 一个 `notes/<时间戳>.md`，frontmatter 仅 `created / updated / links`，正文行内 `#tag`；单栏时间流 + 顶部输入框 + 原地编辑，`@` 添加关联；从做题、百科、技能树带上下文筛选跳入；删除 `info.db` 的 `wiki_notes` 与 `notes_md`（不迁移）；`xcpc notes list|show --json` 与 `list_notes / read_note / write_note`。
+5. **做减法**：移除「百科代码块存为算法库草稿」与 `snippets/drafts/` 遗留。
 
 ## 待定与远期（尚未排期）
 
